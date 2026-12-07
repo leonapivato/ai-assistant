@@ -21,6 +21,7 @@ from ai_assistant.core.types import DomainExport, DomainExportResult, RecordHome
 from ai_assistant.interfaces import cli
 from ai_assistant.testing import FakeAssistantEngine
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import rescored
 from ai_assistant.wire.errors import TransportError
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def _seeded() -> _Answering:
         ("m-own", "they like the window seat", _MINE),
         ("m-shared", "the hall light is on a timer", _SHARED),
     ):
-        asyncio.run(engine.episode_memory.add(memory(record_id, words, home=home)))
+        asyncio.run(engine.episode_memory.add(rescored(memory(record_id, words), home=home)))
     return engine
 
 

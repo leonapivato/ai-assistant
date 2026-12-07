@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     SupportOrigin,
     TranscriptMessage,
     converted_score,
+    said_score,
     scores_together,
 )
 from ai_assistant.orchestration.cut import BuiltFrom, people_of
@@ -145,7 +146,15 @@ async def test_a_peer_read_carries_what_its_view_is_built_from() -> None:
     labelled = held.written.model_copy(
         update={
             "processing_record": processing.model_copy(
-                update={"trigger": processing.trigger.model_copy(update={"labels": (ANYONE,)})}
+                update={
+                    "trigger": processing.trigger.model_copy(
+                        update={
+                            "score": said_score(
+                                processing.trigger.say, processing.trigger.level, (ANYONE,)
+                            )
+                        }
+                    )
+                }
             )
         }
     )

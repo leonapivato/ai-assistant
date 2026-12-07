@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     StatementCitation,
     SupportDirection,
     SupportOrigin,
+    said_score,
     statement_citations,
 )
 from ai_assistant.testing.memories import memory, message_support
@@ -184,13 +185,11 @@ def _joined(at_seconds: int, *, relayed: bool = False) -> JoinedInput:
                 sent_at=_NOW,
                 position=4,
                 party=OWNERS_WORDS[0],
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         relayed=relayed,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 

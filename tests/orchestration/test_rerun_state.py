@@ -105,7 +105,8 @@ async def test_a_join_never_puts_a_block_of_the_first_pass_below_the_cut() -> No
     for label in (OWNER, NO_ONE):
         state.take_inputs((_joined(label),), merged=())
         assert not state.rerun_owed
-    assert state.cut == NO_ONE
+    # ADR-0417 §9's note: the joined input's reach of no one comes back its sender alone.
+    assert state.cut == OWNER
 
 
 async def test_a_join_that_narrows_the_cut_makes_nothing_re_run() -> None:

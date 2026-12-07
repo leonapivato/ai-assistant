@@ -36,6 +36,7 @@ from understanding_support import STATED_PROPOSAL
 from ai_assistant.core.types import Say, Sureness
 from ai_assistant.orchestration.cut import GROUNDS_RERAN, CutMode
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory
@@ -52,7 +53,7 @@ async def _after_a_search(*, continuing: bool) -> _Chat:
     reply = CONTINUES_THE_SEARCH if continuing else STATED_PROPOSAL
     chat = _Chat(CutMode.DECIDE, decides=True, reply=reply)
     held = episode(SEARCHED, text="camping trip at Riverside", placement=OWNER_ONLY)
-    await chat.store.add(held.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE}))
+    await chat.store.add(rescored(held, say=Say.a_stranger(), level=Sureness.NONE))
     return await chat.holding("m-weak", "camping trip: bring the blue tent", **WEAK)
 
 

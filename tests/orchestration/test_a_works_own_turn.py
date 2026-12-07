@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     WholeTextReply,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -160,12 +161,13 @@ def _joins(state: ActivationState, came_through: str) -> None:
                 channel=conversation_channel(came_through),
                 messages=(
                     RecordedInputMessage(
-                        text="and this", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        text="and this",
+                        sent_at=_AT,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
                 ),
                 taken_over_from="act-absorbed",
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             )
         ],
         merged=["act-absorbed"],

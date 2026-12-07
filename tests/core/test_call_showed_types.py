@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnclearPoint,
     UnderstandingProducer,
+    reach_score,
 )
 
 _SHOWED: Final = CallShowed(
@@ -199,6 +200,7 @@ def _version(
             "recorded_at": _NOW + at,
             "producer": UnderstandingProducer.INTERPRETATION,
             "meaning": meaning,
+            "score": reach_score(None),
             **fields,
         }
     )
@@ -414,6 +416,7 @@ def _digest(result: str | None, at: timedelta, text: str) -> ActivationDigest:
         outcome=DigestOutcome.ANSWERED,
         evidence=(EvidenceItem(text=text, source="R1"),),
         recorded_at=_NOW + at,
+        score=reach_score(None),
     )
 
 

@@ -58,7 +58,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -149,8 +149,10 @@ async def seed(subject: DomainExportSubject) -> None:
     and a held notification.
     """
     await subject.memory.add(episode("a-own"))
-    await subject.memory.add(memory("m-own", "they like the window seat", home=_OWNERS))
-    await subject.memory.add(memory("m-shared", "the hall light is on a timer", home=_SHARED))
+    await subject.memory.add(memory("m-own", "they like the window seat"))
+    await subject.memory.add(
+        rescored(memory("m-shared", "the hall light is on a timer"), home=_SHARED)
+    )
     for activation, home in (("a-own", _OWNERS), ("a-shared", _SHARED)):
         made = await subject.stories.create(
             [act(activation)],

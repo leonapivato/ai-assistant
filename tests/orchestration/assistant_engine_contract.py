@@ -2167,53 +2167,37 @@ class AssistantEngineContract(
         with pytest.raises(OversizedValueError, match=r"\w"):
             await tiny_engine.unguard("z" * (_TINY_LIMIT * 4))
 
-    async def test_an_unguard_on_the_default_placement_records_the_owner_s_act(
+    async def test_an_unguard_on_the_default_placement_answers_it_and_records_nothing(
         self, beliefs: BeliefSubject
     ) -> None:
-        """§7's writing rule in the direction that looks like a no-op and is not.
-
-        The default placement is already reach ``ANYONE``, so an ``unguard`` on it moves
-        no reach — and it **writes anyway**, because §7's exception is for an act that
-        changes "neither the reach nor the setter", and this changes the setter from
-        ``None`` to ``OWNER_ACT``.
-
-        What the write buys is ADR-0217 §3's eligibility clause, which is the whole
-        reason the case matters: a placement whose setter is ``OWNER_ACT`` is **not**
-        displaced by a freshly proposed ``OWNER``/``PROPOSED`` side in a fold, while one
-        whose setter is ``None`` is. So an implementation that returned the default
-        unchanged here would look correct on every reach assertion and would leave a
-        record the owner had explicitly released open to a model narrowing it again by
-        duplication — §3's finality defeated without anything ever writing to the
-        owner's record.
+        """ADR-0431 §4:1, for the length of the build: the default placement is reach
+        ``ANYONE`` with no setter, and no score holds ``OWNER_ACT``, so the act would
+        change neither the reach nor a setter a score can hold. It writes nothing and
+        answers the standing placement, ``Placement()``, with no setter and no instant,
+        each call the same.
         """
         record_id = await beliefs.hold("the office is in Boston")
 
         released = await beliefs.engine.unguard(record_id)
 
-        assert released is not None
-        assert released.reach == PeopleSet.anyone()
-        assert released.set_by is PlacementSetter.OWNER_ACT
-        assert released.set_at is not None
+        assert released == Placement()
         assert await beliefs.engine.unguard(record_id) == released
 
-    async def test_an_unguard_lifts_the_owner_s_own_write_time_guard(
+    async def test_an_unguard_leaves_the_owner_s_own_write_time_guard_as_derived(
         self, beliefs: BeliefSubject
     ) -> None:
-        """The write-time flag, then the act after the fact that widens it (§7).
-
-        The record is held as §7's write-time act left it — ``learn``'s ``guarded``
-        was that act's route until ADR-0293 §11 retired it — and ``unguard`` is the act
-        that widens it. §3 is explicit that an act "may widen one whose setter is
-        ``PROPOSED`` or ``OWNER_ACT``", so a record the owner guarded when they taught
-        it is one the owner can release.
+        """ADR-0431 §4:1, for the length of the build: a record held as §7's write-time
+        act left it is read as its score derives it, reach ``OWNER`` with setter
+        ``DERIVED``, so ``unguard`` widens nothing and answers that placement unchanged,
+        each call the same.
         """
         record_id = await beliefs.hold("the office is in Boston", guarded=True)
 
         lifted = await beliefs.engine.unguard(record_id)
 
         assert lifted is not None
-        assert lifted.reach == PeopleSet.anyone()
-        assert lifted.set_by is PlacementSetter.OWNER_ACT
+        assert lifted.reach == PeopleSet.owner()
+        assert lifted.set_by is PlacementSetter.DERIVED
         assert await beliefs.engine.unguard(record_id) == lifted
 
     async def test_an_unguard_on_a_derived_placement_returns_it_unchanged_rather_than_raising(
@@ -2237,7 +2221,8 @@ class AssistantEngineContract(
         assert after is not None
         assert after.reach == PeopleSet.owner()
         assert after.set_by is PlacementSetter.DERIVED
-        assert after.set_at is not None
+        # ADR-0417 §9's note: a stored placement's instant does not come back, so the
+        # instant is not asserted; the second unguard's equality below still pins it unmoved.
         assert await derived_placement.engine.unguard(derived_placement.record_id) == after
 
     # --- clause 6: an error's structured state survives (§10a) --------------

@@ -61,12 +61,14 @@ from ai_assistant.core.types import (
     parties_are_assistants,
     parties_are_outside,
     parties_are_persons_own,
+    reach_score,
     relay_mark_counts,
+    said_score,
     stamped_support,
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, messages_level, messages_say
 
 _AT: Final = datetime(2026, 10, 27, 9, 0, tzinfo=UTC)
 _OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
@@ -88,8 +90,7 @@ def _note(position: int = 1) -> RecordedInputMessage:
         sent_at=_AT,
         position=position,
         sender=OWNER_SENDER,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -100,8 +101,7 @@ def _forward(account: int | None = 77) -> RecordedInputMessage:
         position=2,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=account),
         sender=OWNER_SENDER,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -112,6 +112,7 @@ def _understood(version: int, *, relayed: bool) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="The user asks about Ana.",
         relayed=relayed,
+        score=reach_score(None),
     )
 
 
@@ -136,8 +137,9 @@ def _episode(
     )
     versions = tuple(_understood(n, relayed=one) for n, one in enumerate(relayed, start=1))
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=_ID,
         content="",
         occurred_at=_AT,
@@ -157,8 +159,10 @@ def _episode(
                 senders=canonical_senders(
                     (*senders, *(one.sender for one in messages if one.sender is not None))
                 ),
-                say=messages_say(recorded if parties is None else messages),
-                level=messages_level(recorded if parties is None else messages),
+                score=said_score(
+                    messages_say(recorded if parties is None else messages),
+                    messages_level(recorded if parties is None else messages),
+                ),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
@@ -166,8 +170,6 @@ def _episode(
             understanding_omitted=None if versions else UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_AT),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -374,9 +376,9 @@ def test_the_parties_are_exactly_the_messages_parties(
             reply=WholeTextReply(),
             parties=parties,
             messages=tuple(one.model_copy(update={"sender": None}) for one in messages),
-            say=messages_say(tuple(one.model_copy(update={"sender": None}) for one in messages)),
-            level=messages_level(
-                tuple(one.model_copy(update={"sender": None}) for one in messages)
+            score=said_score(
+                messages_say(tuple(one.model_copy(update={"sender": None}) for one in messages)),
+                messages_level(tuple(one.model_copy(update={"sender": None}) for one in messages)),
             ),
         )
 
@@ -507,8 +509,10 @@ def test_a_version_and_a_joined_input_stored_before_the_fields_mark_nothing() ->
         joined_at=_AT,
         channel=_LINE,
         messages=(_note().model_copy(update={"party": _OWNER}),),
-        say=messages_say((_note().model_copy(update={"party": _OWNER}),)),
-        level=messages_level((_note().model_copy(update={"party": _OWNER}),)),
+        score=said_score(
+            messages_say((_note().model_copy(update={"party": _OWNER}),)),
+            messages_level((_note().model_copy(update={"party": _OWNER}),)),
+        ),
     ).model_dump(mode="json")
     del joined["relayed"]
     proposal = {"understanding": "m"}
@@ -525,15 +529,16 @@ def test_a_joined_inputs_messages_all_carry_a_party_or_none_does() -> None:
             joined_at=_AT,
             channel=_LINE,
             messages=(_note().model_copy(update={"party": _OWNER}), _note(2)),
-            say=messages_say((_note().model_copy(update={"party": _OWNER}), _note(2))),
-            level=messages_level((_note().model_copy(update={"party": _OWNER}), _note(2))),
+            score=said_score(
+                messages_say((_note().model_copy(update={"party": _OWNER}), _note(2))),
+                messages_level((_note().model_copy(update={"party": _OWNER}), _note(2))),
+            ),
         )
     assert JoinedInput(
         joined_at=_AT,
         channel=_LINE,
         messages=(_note(), _note(2)),
-        say=messages_say((_note(), _note(2))),
-        level=messages_level((_note(), _note(2))),
+        score=said_score(messages_say((_note(), _note(2))), messages_level((_note(), _note(2)))),
     )
 
 

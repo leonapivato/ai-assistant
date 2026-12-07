@@ -21,6 +21,7 @@ from ai_assistant.orchestration.disclosure import (
     admitted_to_understanding,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import rescored
 
 _AT: Final = datetime(2026, 11, 29, 9, 0, tzinfo=UTC)
 
@@ -30,18 +31,15 @@ _SCORED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIV
 
 def test_a_record_the_upgrade_scored_reaches_a_bounded_pass_as_before() -> None:
     before = memory("m1", "The user prefers window seats.")
-    after = before.model_copy(update={"placement": _SCORED})
-    shared = memory("m2", "The house wifi is on the router.", home=RecordHome.shared())
+    after = rescored(before, placement=_SCORED)
+    shared = rescored(memory("m2", "The house wifi is on the router."), home=RecordHome.shared())
     bounded = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 
     assert admitted_to_understanding(bounded, [before]) == (before,)
     assert admitted_to_understanding(bounded, [after]) == (after,)
-    scored = shared.model_copy(
-        update={
-            "placement": Placement(
-                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
-            )
-        }
+    scored = rescored(
+        shared,
+        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
     )
     assert admitted_to_understanding(bounded, [scored]) == (scored,)
 
@@ -53,7 +51,5 @@ def test_the_score_is_read_as_whether_it_is_anyone() -> None:
 
     assert admitted_to_understanding(unbounded, [said]) == (said,)
     for reach in (PeopleSet.owner(), PeopleSet.no_one()):
-        narrowed = said.model_copy(
-            update={"placement": Placement(reach=reach, set_by=PlacementSetter.DERIVED)}
-        )
+        narrowed = rescored(said, placement=Placement(reach=reach, set_by=PlacementSetter.DERIVED))
         assert admitted_to_understanding(unbounded, [narrowed]) == ()

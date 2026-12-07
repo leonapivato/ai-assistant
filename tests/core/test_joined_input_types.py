@@ -37,11 +37,12 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, messages_level, messages_say
 
 _NOW = datetime(2026, 10, 21, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -62,12 +63,14 @@ def _joined(
         channel=channel,
         messages=(
             RecordedInputMessage(
-                text=text, sent_at=at, position=4, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text=text,
+                sent_at=at,
+                position=4,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from=taken_over_from,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -82,8 +85,7 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     }
     values.update(fields)
@@ -113,15 +115,17 @@ def _frozen(record: EpisodeProcessingRecord) -> EpisodeProcessingRecord:
 def _extends(before: EpisodeProcessingRecord, after: EpisodeProcessingRecord) -> bool:
     def episode(record: EpisodeProcessingRecord) -> EpisodicMemory:
         return EpisodicMemory(
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=_OWNER_ONLY,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id="activation:activation",
             content="",
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
             occurred_at=_NOW,
             processing_record=record,
-            placement=_OWNER_ONLY,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
 
     return episode_extends(episode(before), episode(after))
@@ -135,7 +139,8 @@ def test_a_joined_input_carries_exactly_the_decisions_fields() -> None:
 
     ADR-0351 §5:14 adds ``relayed``, the relay mark an absorption or a take records,
     ADR-0368 §2:4 ``facts``, the work's three facts recorded again once it joined, and
-    ADR-0393 §5:2 ``labels``, its messages' audience labels.
+    ADR-0393 §5:2 ``labels``, its messages' audience labels. From ADR-0417's format
+    step it stores one ``score`` in place of its labels, say and level (§6, §9:1).
     """
     assert set(JoinedInput.model_fields) == {
         "joined_at",
@@ -144,9 +149,7 @@ def test_a_joined_input_carries_exactly_the_decisions_fields() -> None:
         "taken_over_from",
         "relayed",
         "facts",
-        "labels",
-        "say",
-        "level",
+        "score",
     }
     assert _joined().taken_over_from is None
     assert not _joined().relayed
@@ -160,8 +163,7 @@ def test_a_joined_input_carries_at_least_one_message() -> None:
             joined_at=_NOW,
             channel=_CHAT,
             messages=(),
-            say=messages_say(()),
-            level=messages_level(()),
+            score=said_score(messages_say(()), messages_level(())),
         )
 
 

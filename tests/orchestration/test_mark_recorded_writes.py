@@ -3,8 +3,8 @@
 ADR-0393 §4:3, §4:4, §5:4, ADR-0394 §3:5: an effect record a round's call is claimed under,
 a task a work sets and a request it asks are records the work writes, so each takes the
 work's mark when acting runs its call, and a task and a request record that mark as theirs.
-While §4:4 holds each is scored for its home's people and marked so, exactly as before; a
-work with no floor has no mark, and its writes stay so too. A task the owner's own act
+While §4:4 holds each is scored for its home's people and marked so, exactly as before;
+every work has a floor (ADR-0431 §3:1), so none is left without a mark. A task the owner's own act
 replaces is no work's write, and stays its home's people's whatever.
 """
 
@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     home_people,
     home_say,
     home_score,
+    said_score,
     with_hubs_stamp,
 )
 from ai_assistant.orchestration.approval_calls import ApprovalCalls, asking
@@ -61,7 +62,9 @@ def _marked(
     with in_a_work(at=AT) as state:
         state.records_mark = recorded
         if floor is not None:
-            state.trigger = state.trigger.model_copy(update={"labels": (floor,)})
+            state.trigger = state.trigger.model_copy(
+                update={"score": said_score(state.trigger.say, state.trigger.level, (floor,))}
+            )
         handed_understanding(state, 1, (Block(kind=BlockKind.MEMORY, people=shown),))
         yield state
 
@@ -79,10 +82,11 @@ CASES: Final = [
     pytest.param(False, OWNER, ANYONE, None, id="counting-owner"),
     pytest.param(True, ANYONE, ANYONE, ANYONE, id="recorded-anyone"),
     pytest.param(True, OWNER, ANYONE, OWNER, id="recorded-owner"),
-    pytest.param(True, ANYONE, None, None, id="recorded-no-floor"),
 ]
 """Whether the mark is recorded, what the run was shown, the floor, and the mark the writes
-take; ``None`` for today's, the home's people's."""
+take; ``None`` for today's, the home's people's. No case has no floor: every work has one
+(ADR-0431 §3:1), and a work whose input records no label derives anyone, which is
+``recorded-anyone``."""
 
 
 # --- an effect record acting claims (ADR-0393 §4:3) ---------------------------------------

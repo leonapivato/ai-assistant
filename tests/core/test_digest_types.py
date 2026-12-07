@@ -42,11 +42,13 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -65,7 +67,12 @@ def _digest(
     question: str = "when does the loop close",
 ) -> ActivationDigest:
     return ActivationDigest(
-        result=result, question=question, outcome=outcome, evidence=evidence, recorded_at=_NOW
+        result=result,
+        question=question,
+        outcome=outcome,
+        evidence=evidence,
+        recorded_at=_NOW,
+        score=reach_score(None),
     )
 
 
@@ -80,8 +87,7 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     }
     values.update(fields)
@@ -110,15 +116,14 @@ def _frozen(record: EpisodeProcessingRecord) -> EpisodeProcessingRecord:
 
 def _episode(record: EpisodeProcessingRecord) -> EpisodicMemory:
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=_OWNER_ONLY, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:activation",
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
         processing_record=record,
-        placement=_OWNER_ONLY,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

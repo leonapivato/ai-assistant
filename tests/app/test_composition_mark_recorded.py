@@ -74,7 +74,6 @@ async def test_with_both_modes_counting_nothing_recorded_moves(
 
     record = episode.processing_record
     assert record is not None
-    assert record.mark is None
     assert record.understanding
     assert record.rounds
     assert all(one.shown is None for one in record.understanding)
@@ -104,7 +103,6 @@ async def test_with_either_mode_counting_nothing_recorded_moves(
 
     record = episode.processing_record
     assert record is not None
-    assert record.mark is None
     assert all(one.shown is None for one in record.understanding)
     assert all(one.shown is None for one in record.rounds)
     assert _owners(episode.placement.reach, episode.placement.set_by)
@@ -128,10 +126,11 @@ async def test_as_composed_the_mark_is_recorded(
 
     record = episode.processing_record
     assert record is not None
-    assert record.mark == ANYONE
-    assert [one.shown for one in record.understanding] == [ANYONE]
+    # ADR-0417 §9: the record's mark is gone (the episode's placement below is the mark
+    # that scored it), and a run's shown of anyone reads as None.
+    assert [one.shown for one in record.understanding] == [None]
     assert record.rounds
-    assert all(one.shown == ANYONE for one in record.rounds)
+    assert all(one.shown is None for one in record.rounds)
     assert episode.placement.reach == ANYONE
     replies = [one for one in messages if one.author is MessageAuthor.ASSISTANT]
     assert [one.text for one in replies] == [REPLY]

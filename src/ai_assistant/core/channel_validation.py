@@ -82,6 +82,7 @@ from ai_assistant.core.types import (
     canonical_parties,
     forward_party,
     message_said,
+    said_score,
 )
 
 if TYPE_CHECKING:
@@ -359,8 +360,7 @@ def _stamped(kind: str, one: RecordedInputMessage) -> RecordedInputMessage:
         forwarded_from=one.forwarded_from,
         party=message_party(kind, one.forwarded_from, one.sender),
         sender=one.sender,
-        say=say,
-        level=level,
+        score=said_score(say, level),
     )
 
 

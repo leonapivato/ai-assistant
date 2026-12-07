@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import ALREADY_ON_A_CARD, REQUEST_APPROVAL
@@ -185,7 +186,7 @@ def _round(
     }
     return RoundToAuthorize(
         activation_id="act-1",
-        round=PlanningRound(id="round:1", recorded_at=_AT, calls=proposed),
+        round=PlanningRound(id="round:1", recorded_at=_AT, calls=proposed, score=reach_score(None)),
         working=WorkingRecord(),
         calls=calls,
         call_messages=texts,

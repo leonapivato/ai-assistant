@@ -42,13 +42,15 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.story_standing import OWNER_READER, story_standing
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -72,8 +74,7 @@ def _trigger(*, outside: bool) -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=None if outside else WholeTextReply(),
         parties=UNIDENTIFIED_WORDS if outside else OWNERS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -83,6 +84,7 @@ def _understanding(meaning: str, version: int = 1) -> ActivationUnderstanding:
         recorded_at=_AT,
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=meaning,
+        score=reach_score(None),
     )
 
 
@@ -123,7 +125,9 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
         else Placement()
     )
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=f"activation:{activation_id}",
         content="" if open_ else f"the search text of {activation_id}",
         occurred_at=at,
@@ -133,10 +137,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
             last_updated=at,
             derived_from_external=external,
         ),
-        placement=placement,
         processing_record=processing,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

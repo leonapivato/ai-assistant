@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     WorkAuthority,
     WorkFacts,
     WorkFor,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS
@@ -139,8 +140,7 @@ def _message(sender: InputSender, *, forwarded: bool = False) -> RecordedInputMe
         position=7,
         forwarded_from=_SAM if forwarded else None,
         sender=sender,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -161,8 +161,7 @@ def _joining(sender: InputSender, *, forwarded: bool = False) -> JoinedInput:
         joined_at=_AT,
         channel=_LINE,
         messages=messages,
-        say=messages_say(messages),
-        level=messages_level(messages),
+        score=said_score(messages_say(messages), messages_level(messages)),
     )
 
 

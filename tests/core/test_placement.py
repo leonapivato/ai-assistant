@@ -27,6 +27,7 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     Provenance,
+    SemanticMemory,
 )
 
 _EARLIER = datetime(2026, 8, 29, 9, 0, tzinfo=UTC)
@@ -342,15 +343,38 @@ def _stored_episode(*, withheld: bool) -> dict[str, object]:
     }
 
 
+def _minted(*, withheld: bool) -> dict[str, object]:
+    """One minted record, as a peer written under ADR-0204 sends it.
+
+    From ADR-0417's format step a stored record stores its score and derives its
+    placement (§9:1, §9:2), and a store at an earlier label is dropped whole (§8:3), so
+    §9's decode stands on the record that still carries a placement of its own: the
+    minted one (ADR-0328 §2:4).
+    """
+    return {
+        "id": "s1",
+        "kind": "semantic",
+        "content": "the user asked about a guarded belief",
+        "fact": "the user asked about a guarded belief",
+        "provenance": {
+            "source": MemorySource.OBSERVED.value,
+            "confidence": 0.6,
+            "last_updated": _EARLIER,
+            "supplied_withheld_content": withheld,
+        },
+    }
+
+
 def test_a_record_stamped_before_the_field_existed_decodes_narrowed() -> None:
     """§9's decode, on the load-bearing site: the persistent store.
 
     Without it every record ADR-0204 narrowed would decode as **unnarrowed** on the
     day this field landed — ADR-0204 §1's fourth clause hazard, a decode default read
     as a measurement, with a disclosure consequence. The decoded placement carries no
-    instant, because nothing timed an act that predates the field.
+    instant, because nothing timed an act that predates the field. Asserted on the
+    minted record (:func:`_minted`), the one that still carries its placement.
     """
-    record = EpisodicMemory.model_validate(_stored_episode(withheld=True))
+    record = SemanticMemory.model_validate(_minted(withheld=True))
 
     assert record.placement == Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
     assert record.placement.set_at is None
@@ -394,7 +418,7 @@ def test_the_removed_member_is_not_readable_off_a_decoded_provenance() -> None:
     Two recorded values in front of one read is the shape ADR-0217 §1 refuses, and a
     ``Provenance`` that still answered to the old name would be exactly that.
     """
-    record = EpisodicMemory.model_validate(_stored_episode(withheld=True))
+    record = SemanticMemory.model_validate(_minted(withheld=True))
 
     assert not hasattr(record.provenance, "supplied_withheld_content")
     assert "supplied_withheld_content" not in Provenance.model_fields

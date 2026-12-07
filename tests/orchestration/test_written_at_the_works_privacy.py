@@ -25,7 +25,15 @@ from story_support import AT
 from task_support import activation, spawn_effect
 from test_activation_writer import _AT, Wiring
 from test_approval_calls import _DAY, _asker, _call, _effect, _nothing
-from test_mark_recorded_episode import TODAYS, _first_pass, _frozen, _round, _state, _stored
+from test_mark_recorded_episode import (
+    STORED_TODAYS,
+    TODAYS,
+    _first_pass,
+    _frozen,
+    _round,
+    _state,
+    _stored,
+)
 from test_phases_approvals import _start
 from test_phases_ticket_text import _a_ticket_for_a_text, _Approval, _approvals_end, _hub, _Line
 from test_task_manager import _call as _task_call
@@ -185,7 +193,7 @@ async def test_guard_in_the_private_chat_an_episode_is_scored_the_owner_as_on_ma
     frozen = await _frozen(wiring, state)
 
     assert state.mark == OWNER
-    assert [one.placement for one in (opened, extended, frozen)] == [TODAYS] * 3
+    assert [one.placement for one in (opened, extended, frozen)] == [STORED_TODAYS] * 3
     assert _frozen_at(OWNER) == TODAYS
 
 
@@ -213,7 +221,9 @@ async def test_a_work_at_anyone_freezes_its_episode_at_anyone() -> None:
 
     assert state.mark == ANYONE
     assert frozen.placement == Placement()
-    assert [one.placement for one in (opened, extended)] == [TODAYS] * 2, "as built while open"
+    assert [one.placement for one in (opened, extended)] == [STORED_TODAYS] * 2, (
+        "as built while open"
+    )
 
 
 # --- a work made private to its person in that place ---------------------------------------
@@ -236,7 +246,7 @@ async def test_a_work_made_private_to_its_person_freezes_its_episode_at_that_per
     frozen = await _frozen(wiring, state)
 
     assert state.mark == OWNER
-    assert frozen.placement == _frozen_at(OWNER)
+    assert frozen.placement == _frozen_at(OWNER).model_copy(update={"set_at": None})
 
 
 async def test_a_work_more_private_than_its_home_freezes_at_its_privacy() -> None:
@@ -248,7 +258,9 @@ async def test_a_work_more_private_than_its_home_freezes_at_its_privacy() -> Non
     await _round(wiring, state, NO_ONES_MEMORY)
     frozen = await _frozen(wiring, state)
 
-    assert frozen.placement == _frozen_at(NO_ONE)
+    # ADR-0417 §9's note: the owner's reach of no one comes back the owner alone, and the
+    # instant does not come back.
+    assert frozen.placement == STORED_TODAYS
 
 
 async def test_a_withheld_supply_still_meets_the_frozen_score_with_the_home_s_people() -> None:
@@ -260,7 +272,7 @@ async def test_a_withheld_supply_still_meets_the_frozen_score_with_the_home_s_pe
     frozen = await _frozen(wiring, state)
 
     assert state.mark == ANYONE
-    assert frozen.placement == TODAYS
+    assert frozen.placement == STORED_TODAYS
 
 
 # --- a message naming a stored record more private than the work ---------------------------
@@ -364,7 +376,7 @@ async def test_an_open_episode_keeps_its_placeholder_and_reaches_no_model() -> N
 
     assert state.mark == ANYONE
     assert is_open_episode(opened)
-    assert opened.placement == TODAYS
+    assert opened.placement == STORED_TODAYS
     assert opened.placement.set_by is PlacementSetter.DERIVED
     assert without_open_episodes({opened.id: opened}) == {}
 

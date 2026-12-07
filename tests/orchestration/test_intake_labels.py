@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     WholeTextReply,
     converted_viewers,
     home_people,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.matters import held_inputs
@@ -133,13 +134,13 @@ def _joined(label: PeopleSet) -> JoinedInput:
         channel=_CHAT,
         messages=(
             RecordedInputMessage(
-                text="for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="for four",
+                sent_at=_AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from="act-0",
-        labels=(label,),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, (label,)),
     )
 
 
@@ -151,7 +152,8 @@ def test_the_trigger_records_its_labels_and_the_floor_is_their_meet() -> None:
         id_factory=lambda: _ACTIVATION,
         labels=(_ANYONE, _OWNER),
     )
-    assert state.trigger.labels == (_ANYONE, _OWNER)
+    # ADR-0417 §9: an input's labels come back as their one meet.
+    assert state.trigger.labels == (_OWNER,)
     assert state.floor == _OWNER
     assert state.open_processing().floor == _OWNER
 
@@ -175,18 +177,20 @@ def test_the_floor_only_falls_at_a_join() -> None:
     state.take_inputs([_joined(_ANYONE)], merged=["act-0"])
     record = state.processing(_AT + timedelta(minutes=1), None)
     assert record.floor == _OWNER, "a later wider input never raises it"
-    assert record.mark is None, "no write of this build keeps the mark"
+    assert state.frozen_mark is None, "no write of this build keeps the mark"
 
 
-def test_an_input_with_no_label_records_no_floor() -> None:
+def test_an_input_with_no_label_records_the_floor_anyone() -> None:
+    """ADR-0431 §3:1, §3:2: an input's label is the one reach its score derives, so one
+    recorded with no label derives anyone, and the work's floor is anyone, never none."""
     state = admit_channel(
         ChannelInput(target=_CHAT, payload=TextChannelPayload(text="Book Riverside")),
         WholeTextReply(),
         clock=lambda: _AT,
         id_factory=lambda: _ACTIVATION,
     )
-    assert state.floor is None
-    assert state.open_processing().floor is None
+    assert state.floor == _ANYONE
+    assert state.open_processing().floor == _ANYONE
 
 
 # --- the hub chat: fixed at the transcript write -------------------------------------
@@ -214,7 +218,8 @@ async def test_a_label_fixed_at_the_transcript_write_does_not_move(
     (episode,) = await _episodes(harness.memory)
     processing = episode.processing_record
     assert processing is not None
-    assert processing.trigger.labels == (_ANYONE, _OWNER)
+    # ADR-0417 §9: an input's labels come back as their one meet.
+    assert processing.trigger.labels == (_OWNER,)
     assert processing.floor == _OWNER
     said = [
         one
@@ -274,7 +279,7 @@ async def test_a_works_episode_is_scored_for_its_home_s_people() -> None:
     (episode,) = await _episodes(harness.memory)
     assert episode.placement.reach == home_people(episode.home) == _OWNER
     assert episode.placement.set_by is PlacementSetter.DERIVED
-    assert episode.placement.set_at is not None
+    assert episode.placement.set_at is None, "ADR-0417 §9's note: no instant comes back"
     assert episode.placement != Placement()
     assert episode.home == RecordHome.owners()
 
@@ -417,7 +422,9 @@ def test_an_absorbed_work_brings_every_input_with_the_labels_it_recorded() -> No
     )
     older.input_messages = (
         RecordedInputMessage(
-            text="Book Riverside", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+            text="Book Riverside",
+            sent_at=_AT,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     older.take_inputs([_joined(_ANYONE)], merged=["act-0"])

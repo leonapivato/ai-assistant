@@ -129,7 +129,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import message_score, placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -170,14 +170,13 @@ def _owners_work() -> Iterator[None]:
 
 def _episode(episode_id: str) -> EpisodicMemory:
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=episode_id,
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         occurred_at=_AT - timedelta(days=1),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -1679,7 +1678,7 @@ async def test_a_group_with_an_empty_list_of_notes_groups_and_writes_none() -> N
 
 
 def _shared_episode(episode_id: str) -> EpisodicMemory:
-    return _episode(episode_id).model_copy(update={"home": RecordHome.shared()})
+    return rescored(_episode(episode_id), home=RecordHome.shared())
 
 
 async def _stores_with_shared(*shared: str) -> tuple[FakeStoryStore, FakeMemoryStore]:
@@ -1889,7 +1888,7 @@ def _tidy_reply(lines: list[str], flags: list[dict[str, str]] | None = None) -> 
 
 
 def _shared(record: EpisodicMemory) -> EpisodicMemory:
-    return record.model_copy(update={"home": RecordHome.shared()})
+    return rescored(record, home=RecordHome.shared())
 
 
 def _not_done_with(result: ToolResult, kind: ToolFailureKind, message: str) -> None:
@@ -1943,36 +1942,6 @@ async def test_a_tidy_up_whose_episode_is_not_held_is_not_done_and_writes_nothin
     result = await _tidying(model, stories, memory).run(_call(TIDY_STORY, {STORY_ARGUMENT: trip}))
 
     _not_done_with(result, ToolFailureKind.INVALID_REQUEST, "the activation named has no episode")
-    assert model.calls == []
-
-
-class _HoldingAnyHome(FakeMemoryStore):
-    """A memory store answering one episode in a home no write may carry (ADR-0383 §2:3),
-    which no store holds once written, so a read answers it here."""
-
-    def __init__(self, record: EpisodicMemory) -> None:
-        super().__init__(now=_now)
-        self._record = record
-
-    async def get(self, record_id: str) -> Any:
-        return self._record if record_id == self._record.id else await super().get(record_id)
-
-
-async def test_a_tidy_up_whose_episode_carries_a_home_no_write_may_carry_is_not_done() -> None:
-    stories = FakeStoryStore(now=_now)
-    memory = _HoldingAnyHome(
-        story_episode(_ACTIVATION).model_copy(update={"home": RecordHome.person("person:sam")})
-    )
-    trip = await _story(stories)
-    model = FakeModelProvider(reply=_tidy_reply(["A camping trip."]))
-
-    result = await _tidying(model, stories, memory).run(_call(TIDY_STORY, {STORY_ARGUMENT: trip}))
-
-    _not_done_with(
-        result,
-        ToolFailureKind.REFUSED,
-        "this work's records land in a home no write may carry",
-    )
     assert model.calls == []
 
 

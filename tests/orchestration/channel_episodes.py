@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     RecordHome,
     UnderstandingOmission,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.testing.activation import ended_pass
@@ -38,7 +39,7 @@ from ai_assistant.testing.parties import (
     OWNERS_FACTS,
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore
@@ -75,8 +76,9 @@ def conversation_episode(
     """
     channel = conversation_channel(conversation_id)
     record = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=episode_id,
         content=content if content is not None else f"the user said something in {episode_id}",
         occurred_at=occurred_at,
@@ -94,8 +96,7 @@ def conversation_episode(
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             # ADR-0368 §2: the owner's own message's work, as admission records it.
             facts=OWNERS_FACTS,
@@ -104,8 +105,6 @@ def conversation_episode(
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(occurred_at),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     return record.model_copy(update=fields) if fields else record
 

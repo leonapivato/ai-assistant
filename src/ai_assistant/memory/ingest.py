@@ -76,6 +76,7 @@ from ai_assistant.core.types import (
     names_not_given,
     part_episode,
     record_band,
+    said_anew,
     said_folded,
     stamped_support,
 )
@@ -777,7 +778,7 @@ def _ended(target: MemoryRecord, successor: Memory, now: datetime) -> Memory:
         raise MemoryStoreError(msg) from exc
     # ADR-0395 §3:5: the write that ends it folds the successor's say and level into its own.
     say, level = said_folded(ended, successor.say, successor.level)
-    return ended.model_copy(update={"say": say, "level": level})
+    return said_anew(ended, say=say, level=level)
 
 
 #: How many of a channel's episode numbers one read takes, its bound (ADR-0283 §3:5).
@@ -991,12 +992,11 @@ def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Mem
         raise MemoryStoreError(msg)
     # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels.
     say, level = said_folded(target, incoming.say, incoming.level)
-    return folded.model_copy(
-        update={
-            "placement": target.placement.folded_with(incoming.placement),
-            "say": say,
-            "level": level,
-        }
+    return said_anew(
+        folded,
+        placement=target.placement.folded_with(incoming.placement),
+        say=say,
+        level=level,
     )
 
 
@@ -1059,7 +1059,7 @@ class _Retiring:
             raise MemoryStoreError(msg) from exc
         # ADR-0395 §3:5: the write folds the proposal's say and level into the memory's.
         say, level = said_folded(applied, *self.said)
-        return applied.model_copy(update={"say": say, "level": level})
+        return said_anew(applied, say=say, level=level)
 
     def write(self, successor: str | None) -> MemoryWrite:
         """The retired memory's write, conditional on the revision it was read at (§5:4)."""
@@ -2233,7 +2233,7 @@ class MemoryIngestor:
             match
             for match in found.records
             if match.id not in {memory.id, withheld}
-            and (match.score or 0.0) >= self._conflict_threshold
+            and (match.relevance or 0.0) >= self._conflict_threshold
         ]
         if len(conflicts) > self._conflict_limit:
             msg = (

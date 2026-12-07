@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     ClaimedAuthor,
     RecordedInputMessage,
     SupportHolder,
+    said_score,
 )
 from ai_assistant.orchestration.channel_kinds import (
     Audience,
@@ -67,14 +68,16 @@ def test_the_kind_reads_its_parties_per_input_from_cores_register() -> None:
     """ADR-0351 §3:1: the line's message is the owner's, a forward its sender's, claimed."""
     line = line_channel("conn-1", 42)
     typed = RecordedInputMessage(
-        text="hi", sent_at=_AT, sender=OWNER_SENDER, say=OWNERS_SAY, level=LOWERS_NOTHING
+        text="hi",
+        sent_at=_AT,
+        sender=OWNER_SENDER,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     forwarded = RecordedInputMessage(
         text="see you",
         sent_at=_AT,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=7),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     assert TELEGRAM.input_parties(line, (typed,)) == declared_input(line, (typed,))
     parties, (message,) = TELEGRAM.input_parties(line, (forwarded,))

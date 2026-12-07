@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     Sureness,
     WorkAuthority,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.chat import COULDNT_FINISH
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
@@ -221,8 +222,7 @@ async def test_a_tasks_work_may_reply_into_the_origin_of_an_input_it_took() -> N
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             # ADR-0368 §3: a task's work, for its person, carrying none.
             work_facts=OWNERS_FACTS.model_copy(
@@ -236,12 +236,13 @@ async def test_a_tasks_work_may_reply_into_the_origin_of_an_input_it_took() -> N
                     channel=taken,
                     messages=(
                         RecordedInputMessage(
-                            text="tell me there", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                            text="tell me there",
+                            sent_at=AT,
+                            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                         ),
                     ),
                     taken_over_from="act-newer",
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 )
             ],
         )

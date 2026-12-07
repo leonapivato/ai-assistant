@@ -1,14 +1,17 @@
 """The upgrade of a record stored before ADR-0395 into its record (ADR-0395 §4:5, §3's last row).
 
 Mechanical, with no model and nothing dropped (ADR-0326 §4:1, §4:4), in two steps of one
-transaction.
+transaction. The memory store's own two steps left the tree with its older steps at
+ADR-0417's format step (ADR-0428 §3), and with them ``provisional_said``,
+``said_levels`` and ``with_levels``; what follows describes them as they ran, and the
+other stores' steps that stay share the rule and the event.
 
-**The first step** (:func:`provisional_said`) runs at the head of the store's chain, on
+**The first step** (``provisional_said``) runs at the head of the store's chain, on
 the stored JSON, so every earlier upgrade that decodes a stored record reads it with the
 say and level this build requires: every episode and memory, and every input and message
 an episode holds, takes its home's people's say, never a stranger's, and lowers nothing.
 
-**The second step** (:func:`said_levels`, :func:`with_levels`) runs once the chain has
+**The second step** (``said_levels``, ``with_levels``) runs once the chain has
 carried the record to this build's shape, on the record as the store decodes it, and
 gives weak where §3's last row does:
 
@@ -55,25 +58,17 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     Identifier,
     LevelField,
-    Memory,
     NonBlankEncodableText,
-    RecordHome,
     SayField,
     Sureness,
     UtcInstant,
-    home_say,
     parties_are_outside,
     rests_on_recorded_external_content,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from ai_assistant.core.types import (
         JoinedInput,
-        MemoryRecord,
-        RecordedChannelTrigger,
-        RecordedInputMessage,
     )
 
 _log = structlog.get_logger(__name__)
@@ -81,16 +76,12 @@ _log = structlog.get_logger(__name__)
 __all__ = [
     "SaidCandidate",
     "SaidCounts",
-    "SaidLevels",
     "joined_parties",
     "log_said",
     "outside_episode",
-    "provisional_said",
     "reads_as_a_said_candidate",
     "said_candidate",
-    "said_levels",
     "weak_where",
-    "with_levels",
 ]
 
 #: The channel an approval's outcome arrives on (ADR-0361 §3:6), whose input carries no
@@ -103,71 +94,6 @@ _LOWERS_NOTHING_JSON: Final = "lowers_nothing"
 #: How a say and a level are written into a stored candidate's JSON.
 _SAY: Final[TypeAdapter[SayField]] = TypeAdapter(SayField)
 _LEVEL: Final[TypeAdapter[LevelField]] = TypeAdapter(LevelField)
-
-
-def provisional_said(record: dict[str, Any]) -> bool:
-    """Write the first step's say and level into one stored record, in place.
-
-    Every field the record and its inputs reserve takes its home's people's say and
-    lowers nothing; the second step then gives weak where §3's last row does.
-
-    Args:
-        record: The record exactly as it was stored, decoded from its JSON blob.
-
-    Returns:
-        Whether it was changed: ``False`` for one already carrying a say, for one whose
-        home cannot be read or has no say of its people (a group's), and for one whose
-        inputs are not of the shape any build wrote, each left as it is for the decoder
-        to refuse. Nothing is raised.
-    """
-    if "say" in record:
-        return False
-    processing = record.get("processing_record")
-    if processing is not None and not _inputs_readable(processing):
-        return False
-    try:
-        say = home_say(RecordHome.model_validate(record.get("home"))).model_dump(mode="json")
-    except ValidationError, ValueError:
-        return False
-    record["say"] = dict(say)
-    record["level"] = _LOWERS_NOTHING_JSON
-    if isinstance(processing, dict):
-        for one in (processing["trigger"], *processing.get("joined", [])):
-            one["say"] = dict(say)
-            one["level"] = _LOWERS_NOTHING_JSON
-            for message in one.get("messages", []):
-                message["say"] = dict(say)
-                message["level"] = _LOWERS_NOTHING_JSON
-    return True
-
-
-def _inputs_readable(processing: object) -> bool:
-    """Whether a stored processing record's inputs have the shape a build wrote them in."""
-    if not isinstance(processing, dict) or not isinstance(processing.get("trigger"), dict):
-        return False
-    joined = processing.get("joined", [])
-    inputs = [processing["trigger"], *(joined if isinstance(joined, list) else [None])]
-    return all(
-        isinstance(one, dict)
-        and isinstance(one.get("messages", []), list)
-        and all(isinstance(message, dict) for message in one.get("messages", []))
-        for one in inputs
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class SaidLevels:
-    """The levels §3's last row gives one record and its inputs.
-
-    Attributes:
-        record: The record's own.
-        inputs: For an episode, each input's, its trigger's first, each beside its
-            messages', in order; empty for a memory and an episode with no processing
-            record.
-    """
-
-    record: LevelField
-    inputs: tuple[tuple[LevelField, tuple[LevelField, ...]], ...] = ()
 
 
 @dataclass(slots=True)
@@ -186,33 +112,6 @@ class SaidCounts:
         """Count one ``kind`` given ``level``."""
         held = self.weak if level is Sureness.WEAK else self.lowers_nothing
         held[kind] = held.get(kind, 0) + 1
-
-    def counted(self, levels: SaidLevels, *, episode: bool) -> None:
-        """Count one record's levels, its inputs' and its messages' among them."""
-        self.count("episode" if episode else "statement", levels.record)
-        for whole, messages in levels.inputs:
-            self.count("input", whole)
-            for one in messages:
-                self.count("input_part", one)
-
-
-def said_levels(record: MemoryRecord) -> SaidLevels:
-    """The levels §3's last row gives ``record`` and each of its inputs (ADR-0395 §4:5).
-
-    Args:
-        record: The record, carried by the chain to this build's shape.
-
-    Returns:
-        Its levels.
-    """
-    if isinstance(record, Memory):
-        return SaidLevels(record=weak_where(record.rests_on_outside_content))
-    processing = record.processing_record
-    inputs: list[tuple[LevelField, tuple[LevelField, ...]]] = []
-    if processing is not None:
-        inputs.append(_input_levels(processing.trigger))
-        inputs.extend(_joined_levels(one) for one in processing.joined)
-    return SaidLevels(record=weak_where(outside_episode(record)), inputs=tuple(inputs))
 
 
 def outside_episode(record: EpisodicMemory) -> bool:
@@ -260,37 +159,6 @@ def joined_parties(joined: JoinedInput) -> tuple[Any, ...] | None:
     return tuple(held)
 
 
-def _input_levels(
-    trigger: RecordedChannelTrigger,
-) -> tuple[LevelField, tuple[LevelField, ...]]:
-    """A trigger's level as a whole and its messages', each by its parties alone (§3:7)."""
-    messages = _message_levels(trigger.messages)
-    if messages:
-        return _lowest(messages), messages
-    return weak_where(parties_are_outside(trigger.parties)), ()
-
-
-def _joined_levels(joined: JoinedInput) -> tuple[LevelField, tuple[LevelField, ...]]:
-    """A joined input's level and its messages'; an approval's lowers nothing (§3:2)."""
-    if joined.channel.channel_type == _APPROVALS:
-        return LOWERS_NOTHING, tuple(LOWERS_NOTHING for _ in joined.messages)
-    messages = _message_levels(joined.messages)
-    return _lowest(messages), messages
-
-
-def _message_levels(messages: Sequence[RecordedInputMessage]) -> tuple[LevelField, ...]:
-    """Each message's level, by its own party: weak where it is outside or unknown."""
-    return tuple(
-        weak_where(parties_are_outside(None if one.party is None else (one.party,)))
-        for one in messages
-    )
-
-
-def _lowest(levels: Sequence[LevelField]) -> LevelField:
-    """Weak where any of ``levels`` is, lowers nothing otherwise."""
-    return Sureness.WEAK if Sureness.WEAK in levels else LOWERS_NOTHING
-
-
 def weak_where(outside: bool) -> LevelField:
     """Weak where the record is marked outside, lowers nothing otherwise (§3's last row).
 
@@ -298,30 +166,6 @@ def weak_where(outside: bool) -> LevelField:
     conversation store's read it as the memory store's does.
     """
     return Sureness.WEAK if outside else LOWERS_NOTHING
-
-
-def with_levels(stored: dict[str, Any], levels: SaidLevels) -> dict[str, Any]:
-    """``stored`` with the second step's levels written into it, in place, and returned.
-
-    Only the level fields move; the say the first step wrote, and every other member,
-    stay as stored.
-
-    Args:
-        stored: The record as stored, decoded from its JSON blob.
-        levels: Its levels, from :func:`said_levels`.
-
-    Returns:
-        ``stored``.
-    """
-    stored["level"] = _json_level(levels.record)
-    processing = stored.get("processing_record")
-    if isinstance(processing, dict):
-        held = [processing["trigger"], *processing.get("joined", [])]
-        for one, (whole, messages) in zip(held, levels.inputs, strict=True):
-            one["level"] = _json_level(whole)
-            for message, level in zip(one.get("messages", []), messages, strict=True):
-                message["level"] = _json_level(level)
-    return stored
 
 
 def _json_level(level: LevelField) -> str:

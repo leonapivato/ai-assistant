@@ -33,10 +33,12 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedInputMessage,
     RecordedTextInput,
+    Sureness,
     TextChannelPayload,
     WholeTextReply,
     parties_are_outside,
     parties_are_persons_own,
+    said_score,
 )
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS, line_input
 from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
@@ -46,15 +48,17 @@ AT: Final = datetime(2026, 10, 17, 9, 0, tzinfo=UTC)
 
 
 _TYPED: Final = RecordedInputMessage(
-    text="ok", sent_at=AT, position=1, say=OWNERS_SAY, level=LOWERS_NOTHING
+    text="ok",
+    sent_at=AT,
+    position=1,
+    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
 )
 _FORWARDED: Final = RecordedInputMessage(
     text="see you",
     sent_at=AT,
     position=2,
     forwarded_from=ClaimedAuthor(name="Sam"),
-    say=OWNERS_SAY,
-    level=LOWERS_NOTHING,
+    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
 )
 
 
@@ -116,8 +120,9 @@ def _trigger(*messages: RecordedInputMessage) -> RecordedChannelTrigger:
         # declares each.
         parties=line_input(messages)[0],
         messages=line_input(messages)[1],
-        say=messages_say(line_input(messages)[1]),
-        level=messages_level(line_input(messages)[1]),
+        score=said_score(
+            messages_say(line_input(messages)[1]), messages_level(line_input(messages)[1])
+        ),
     )
 
 
@@ -128,11 +133,13 @@ def test_the_recorded_input_keeps_each_message_dated_with_a_forwards_sender() ->
         sent_at=AT,
         position=7,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=77),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     own = RecordedInputMessage(
-        text="Is that ok?", sent_at=AT, position=8, say=OWNERS_SAY, level=LOWERS_NOTHING
+        text="Is that ok?",
+        sent_at=AT,
+        position=8,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     trigger = _trigger(forwarded, own)
@@ -152,8 +159,8 @@ def test_a_trigger_recording_no_messages_reads_as_before() -> None:
         "context": {"history": [], "reply_to": None},
         "reply": {"kind": "whole_text"},
         "parties": [{"kind": "person", "identifier": "person:owner"}],
-        "say": {"people": ["person:owner"]},
-        "level": "normal",
+        # A trigger stores its score from ADR-0417's format step (§6, §9:1).
+        "score": said_score(OWNERS_SAY, Sureness.NORMAL).model_dump(mode="json"),
     }
     assert RecordedChannelTrigger.model_validate(stored).messages == ()
 
@@ -163,8 +170,7 @@ def test_a_recorded_message_refuses_a_naive_time_and_an_unknown_field() -> None:
         RecordedInputMessage(
             text="hi",
             sent_at=datetime(2026, 1, 1),  # noqa: DTZ001 — the naive time refused
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         )
     with pytest.raises(ValidationError):
         RecordedInputMessage.model_validate({"text": "hi", "sent_at": AT, "author": "me"})

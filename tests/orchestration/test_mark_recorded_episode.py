@@ -60,6 +60,8 @@ NO_ONE: Final = PeopleSet.no_one()
 NO_ONES_MEMORY: Final = Block(kind=BlockKind.MEMORY, people=NO_ONE)
 #: The owner's home's people, set by a write's rule at the admission write's reading.
 TODAYS: Final = home_score(RecordHome.owners(), at=_AT)
+#: ``TODAYS`` as a stored episode derives it: ADR-0417 §9's note, its instant does not come back.
+STORED_TODAYS: Final = TODAYS.model_copy(update={"set_at": None})
 
 
 async def _state(
@@ -136,10 +138,11 @@ async def test_while_section_4_4_holds_every_write_is_as_before() -> None:
     frozen = await _frozen(wiring, state)
 
     assert state.mark == ANYONE
-    assert [one.placement for one in (opened, extended, frozen)] == [TODAYS] * 3
+    assert [one.placement for one in (opened, extended, frozen)] == [STORED_TODAYS] * 3
+    assert state.written_mark is None
+    assert state.frozen_mark is None
     for one in (opened, extended, frozen):
         assert one.processing_record is not None
-        assert one.processing_record.mark is None
         assert [v.shown for v in one.processing_record.understanding] in ([], [None])
 
 
@@ -152,14 +155,15 @@ async def test_once_it_has_ended_an_anyone_mark_s_episode_is_held_then_freezes_a
     await _first_pass(wiring, state, ANYONES_INPUT)
     extended = await _round(wiring, state, ANYONES_MESSAGE)
     assert extended.processing_record is not None
-    assert extended.processing_record.mark == ANYONE
+    assert state.written_mark == ANYONE
     frozen = await _frozen(wiring, state)
 
-    assert [one.placement for one in (opened, extended)] == [TODAYS] * 2
+    assert [one.placement for one in (opened, extended)] == [STORED_TODAYS] * 2
     assert frozen.placement == Placement(), "set in place of the placeholder, not met with it"
     assert frozen.processing_record is not None
-    assert frozen.processing_record.mark == ANYONE
-    assert [one.shown for one in frozen.processing_record.understanding] == [ANYONE]
+    assert state.frozen_mark == ANYONE
+    # ADR-0417 §9: a run's shown of anyone reads as None.
+    assert [one.shown for one in frozen.processing_record.understanding] == [None]
 
 
 async def test_a_mark_narrower_than_the_home_s_people_narrows_the_episode() -> None:
@@ -170,10 +174,11 @@ async def test_a_mark_narrower_than_the_home_s_people_narrows_the_episode() -> N
     extended = await _round(wiring, state, NO_ONES_MEMORY)
     frozen = await _frozen(wiring, state)
 
-    no_ones = Placement(reach=NO_ONE, set_by=PlacementSetter.DERIVED, set_at=_AT)
-    assert extended.placement == frozen.placement == no_ones
+    # ADR-0417 §9's note: the owner's reach of no one comes back the owner alone, and the
+    # instant does not come back.
+    assert extended.placement == frozen.placement == STORED_TODAYS
     assert frozen.processing_record is not None
-    assert frozen.processing_record.mark == NO_ONE
+    assert state.frozen_mark == NO_ONE
 
 
 async def test_a_narrower_run_narrows_every_later_write_and_none_widens() -> None:
@@ -184,10 +189,10 @@ async def test_a_narrower_run_narrows_every_later_write_and_none_widens() -> Non
     extended = await _round(wiring, state, OWNERS_MEMORY)
     frozen = await _frozen(wiring, state)
 
-    owners = Placement(reach=OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT)
+    owners = Placement(reach=OWNER, set_by=PlacementSetter.DERIVED)
     assert extended.placement == frozen.placement == owners
     assert frozen.processing_record is not None
-    assert frozen.processing_record.mark == OWNER
+    assert state.frozen_mark == OWNER
 
 
 async def test_the_stamp_of_a_withheld_supply_meets_the_frozen_score() -> None:
@@ -199,10 +204,10 @@ async def test_the_stamp_of_a_withheld_supply_meets_the_frozen_score() -> None:
     await _first_pass(wiring, state, ANYONES_INPUT)
     frozen = await _frozen(wiring, state)
 
-    assert opened.placement == TODAYS, "an open episode is never anyone's"
-    assert frozen.placement == TODAYS
+    assert opened.placement == STORED_TODAYS, "an open episode is never anyone's"
+    assert frozen.placement == STORED_TODAYS
     assert frozen.processing_record is not None
-    assert frozen.processing_record.mark == ANYONE, "the stamp is the score's, not the mark's"
+    assert state.frozen_mark == ANYONE, "the stamp is the score's, not the mark's"
 
 
 async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> None:
@@ -220,7 +225,7 @@ async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> Non
     assert state.first_pass_mark == OWNER
     first = await _stored(wiring)
     assert first.processing_record is not None
-    assert first.processing_record.mark is None, "no mark the re-run would widen"
+    assert state.written_mark is None, "no mark the re-run would widen"
 
     state.rerun_begins()
     handed(state, 2, (ANYONES_INPUT, ANYONES_MESSAGE))
@@ -230,20 +235,25 @@ async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> Non
 
     assert state.mark == ANYONE
     assert frozen.processing_record is not None
-    assert frozen.processing_record.mark == ANYONE
-    assert [one.shown for one in frozen.processing_record.understanding] == [OWNER, ANYONE]
+    assert state.frozen_mark == ANYONE
+    # ADR-0417 §9: a run's shown of anyone reads as None.
+    assert [one.shown for one in frozen.processing_record.understanding] == [OWNER, None]
     assert first.placement.reach == OWNER
     assert frozen.placement.reach == OWNER, "the first pass's mark is met in at freezing"
 
 
-async def test_a_work_with_no_floor_writes_its_episode_as_before() -> None:
+async def test_a_work_whose_input_records_no_label_freezes_its_episode_at_its_derived_mark() -> (
+    None
+):
+    """ADR-0431 §3:1: a work whose input records no label has the floor anyone, so the
+    mark anyone, and its episode freezes at it as an anyone-labelled work's does."""
     wiring = Wiring()
     state = await _state(wiring, recorded=True, labels=())
     await wiring.admit(state)
     await _first_pass(wiring, state, ANYONES_INPUT)
     frozen = await _frozen(wiring, state)
 
-    assert state.mark is None
-    assert frozen.placement == TODAYS
+    assert state.mark == ANYONE
+    assert frozen.placement == Placement()
     assert frozen.processing_record is not None
-    assert frozen.processing_record.mark is None
+    assert state.frozen_mark == ANYONE

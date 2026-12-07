@@ -34,8 +34,11 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     RecordHome,
     Say,
+    Score,
+    Stamp,
     Sureness,
     UnderstandingOmission,
+    Viewers,
     WholeTextReply,
     home_say,
     level_field_of,
@@ -44,12 +47,14 @@ from ai_assistant.core.types import (
     said_folded,
     said_kept,
     said_may_be_written,
+    said_score,
     say_field_of,
     says_kept,
     sender_said,
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import LevelField, SayField
@@ -108,7 +113,11 @@ def test_a_links_unread_owner_on_the_hubs_machine_is_the_owners() -> None:
 
 
 def _message(say: Say, level: Sureness) -> RecordedInputMessage:
-    return RecordedInputMessage(text="hi", sent_at=_AT, say=say, level=level)
+    return RecordedInputMessage(
+        text="hi",
+        sent_at=_AT,
+        score=said_score(say, level),
+    )
 
 
 def _trigger(
@@ -123,8 +132,9 @@ def _trigger(
             "reply": WholeTextReply(),
             "parties": None,
             "messages": messages,
-            "say": say,
-            "level": level,
+            # An input stores its score from ADR-0417's format step (§6, §9:1), the say
+            # and the level it derives (§9:2).
+            "score": said_score(say, level),  # type: ignore[arg-type]
         }
     )
 
@@ -140,17 +150,25 @@ def test_an_input_recording_messages_carries_them_taken_together() -> None:
         _trigger(messages, _BOTH, Sureness.NONE)
     with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
         JoinedInput(
-            joined_at=_AT, channel=_LINE, messages=messages, say=_OWNER, level=Sureness.NORMAL
+            joined_at=_AT,
+            channel=_LINE,
+            messages=messages,
+            score=said_score(_OWNER, Sureness.NORMAL),
         )
 
 
 def test_an_input_of_messages_that_add_no_one_adds_no_one() -> None:
     """§3:2: an approval's outcome offered to the work that asked."""
     stated = RecordedInputMessage(
-        text="approved", sent_at=_AT, say=ADDS_NO_ONE, level=LOWERS_NOTHING
+        text="approved",
+        sent_at=_AT,
+        score=said_score(ADDS_NO_ONE, LOWERS_NOTHING),
     )
     joined = JoinedInput(
-        joined_at=_AT, channel=_LINE, messages=(stated,), say=ADDS_NO_ONE, level=LOWERS_NOTHING
+        joined_at=_AT,
+        channel=_LINE,
+        messages=(stated,),
+        score=said_score(ADDS_NO_ONE, LOWERS_NOTHING),
     )
     assert (joined.say, joined.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
 
@@ -202,33 +220,43 @@ def test_the_two_forms_round_trip_through_the_records_json() -> None:
 def test_a_say_naming_anyone_but_the_owner_is_refused_for_a_write() -> None:
     held = memory("m1", "c", say=_OWNER, level=Sureness.WEAK)
     assert said_may_be_written(held)
-    other = held.model_copy(update={"say": Say(people=("person:someone-else",))})
+    other = rescored(held, say=Say(people=("person:someone-else",)))
     assert not said_may_be_written(other)
 
 
+def _stamped_round_its_validation(sureness: object) -> Score:
+    """The owner's score, its one stamp's sureness ``sureness`` past the stamp's validation."""
+    stamp = Stamp.model_construct(
+        speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=sureness
+    )
+    return Score.model_construct(stamps=(stamp,))
+
+
 @pytest.mark.parametrize(
-    ("say", "level"),
+    "score",
     [
-        ({"people": ("person:owner",), "stranger": False}, LOWERS_NOTHING),
-        ("adds_no_one", LOWERS_NOTHING),
-        (Say.owner(), "weak"),
-        (Say.owner(), "lowers_nothing"),
-        (Say.owner(), 2),
+        {"stamps": [{"speaker": "person:owner", "viewers": {"kind": "anyone"}}]},
+        "adds_no_one",
+        _stamped_round_its_validation("weak"),
+        _stamped_round_its_validation("lowers_nothing"),
+        _stamped_round_its_validation(2),
     ],
     ids=["a-mapping", "text-for-the-form", "text-for-a-level", "text-for-the-form", "a-number"],
 )
-def test_a_record_built_round_its_validation_is_refused_for_a_write(
-    say: object, level: object
-) -> None:
+def test_a_record_built_round_its_validation_is_refused_for_a_write(score: object) -> None:
+    """From ADR-0417's format step a record stores its score and derives its say and level
+    (§9:1, §9:2), so the field built round its validation is the score."""
     held = memory("m1", "c")
-    bypassed = held.model_construct(**{**dict(held), "say": say, "level": level})
+    bypassed = held.model_construct(**{**dict(held), "score": score})
     assert not said_may_be_written(bypassed)
 
 
 def test_an_input_built_round_its_validation_out_of_step_with_its_messages_is_refused() -> None:
     messages = (_message(_STRANGER, Sureness.NONE),)
     trigger = _trigger(messages, _STRANGER, Sureness.NONE)
-    lying = trigger.model_construct(**{**dict(trigger), "say": _OWNER, "level": Sureness.NORMAL})
+    lying = trigger.model_construct(
+        **{**dict(trigger), "score": said_score(_OWNER, Sureness.NORMAL)}
+    )
     episode = EpisodicMemory.model_validate(_episode(say=_OWNER, level=Sureness.NONE))
     processing_free = episode.model_construct(**dict(episode))
     assert said_may_be_written(processing_free)
@@ -258,8 +286,12 @@ def test_a_fold_takes_the_says_together_and_the_lower_level() -> None:
     assert said_folded(held, _STRANGER, Sureness.NONE) == (_BOTH, Sureness.NORMAL)
     assert said_folded(held, _OWNER, Sureness.WEAK) == (_OWNER, Sureness.WEAK)
     assert said_folded(held, ADDS_NO_ONE, LOWERS_NOTHING) == (_OWNER, Sureness.NORMAL)
+    # ``LOWERS_NOTHING`` beside a person comes back ``normal`` (ADR-0417 §9's note), and
+    # ``strong`` is no stamp's (§4:2): a record lowering nothing is the hub's alone.
     unlowered = memory("m2", "c", say=_OWNER, level=LOWERS_NOTHING)
-    assert said_folded(unlowered, _OWNER, Sureness.STRONG) == (_OWNER, Sureness.STRONG)
+    assert said_folded(unlowered, _OWNER, Sureness.STRONG) == (_OWNER, Sureness.NORMAL)
+    hubs = memory("m3", "c", say=ADDS_NO_ONE, level=LOWERS_NOTHING)
+    assert said_folded(hubs, _OWNER, Sureness.STRONG) == (_OWNER, Sureness.STRONG)
 
 
 @pytest.mark.parametrize(
@@ -304,8 +336,8 @@ def test_a_level_is_kept_only_where_it_does_not_rise(
 def test_a_write_over_a_stored_record_is_judged_on_its_own_say_and_level() -> None:
     stored = memory("m1", "c", say=_BOTH, level=Sureness.WEAK)
     assert said_kept(stored, stored)
-    assert not said_kept(stored, stored.model_copy(update={"say": _OWNER}))
-    assert not said_kept(stored, stored.model_copy(update={"level": Sureness.NORMAL}))
+    assert not said_kept(stored, rescored(stored, say=_OWNER))
+    assert not said_kept(stored, rescored(stored, level=Sureness.NORMAL))
 
 
 # --- §3's last row: a home's people's say ---------------------------------------------

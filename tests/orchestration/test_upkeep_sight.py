@@ -84,7 +84,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     default_prompt,
 )
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -105,7 +105,7 @@ _NO_MATCH: Final = 1.5
 
 def _of(home: RecordHome, record: EpisodicMemory) -> EpisodicMemory:
     """``record`` landed in ``home``."""
-    return record.model_copy(update={"home": home})
+    return rescored(record, home=home)
 
 
 class _Model:

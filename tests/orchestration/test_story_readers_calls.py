@@ -37,6 +37,7 @@ from ai_assistant.core.types import (
     ProposedCall,
     RecordedCall,
     RecordedDelivery,
+    reach_score,
 )
 from ai_assistant.testing import FakeModelProvider
 
@@ -53,6 +54,7 @@ def _after(activation_id: str) -> EpisodicMemory:
         recorded_at=AT,
         notes=_NOTES,
         calls=(ProposedCall(call_id="c1", name="text", arguments={"words": _SENT}),),
+        score=reach_score(None),
     )
     entry = RecordedCall(
         round="r1",
@@ -68,7 +70,9 @@ def _after(activation_id: str) -> EpisodicMemory:
 
 def _before(activation_id: str) -> EpisodicMemory:
     """An episode recorded before the decision: its round's text is the message it wrote."""
-    planned = PlanningRound(id="r1", recorded_at=AT, text=_SAID, notes=_NOTES)
+    planned = PlanningRound(
+        id="r1", recorded_at=AT, text=_SAID, notes=_NOTES, score=reach_score(None)
+    )
     return _with(episode(activation_id), rounds=(planned,), outcome=_SAID)
 
 

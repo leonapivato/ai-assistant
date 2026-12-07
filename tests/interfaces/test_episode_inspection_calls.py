@@ -22,6 +22,7 @@ from ai_assistant.core.types import (
     ProposedCall,
     RecordedCall,
     RecordedDelivery,
+    reach_score,
 )
 from ai_assistant.interfaces import episode_inspection
 
@@ -52,6 +53,7 @@ def _after() -> EpisodicMemory:
             notes="look up the 18th first",
             notes_marked=False,
             calls=(ProposedCall(call_id="c1", name="web_search", arguments={"query": "q"}),),
+            score=reach_score(None),
         ),
         PlanningRound(
             id="r2",
@@ -64,6 +66,7 @@ def _after() -> EpisodicMemory:
                 ProposedCall(call_id="c3", name="text", arguments={"words": "y"}),
                 ProposedCall(call_id="c4", name="tidy_up", arguments={}),
             ),
+            score=reach_score(None),
         ),
     )
     entries = (
@@ -131,6 +134,7 @@ def test_a_round_before_the_decision_shows_the_message_its_text_wrote() -> None:
             text="Riverside has pitch 4 free.",
             notes="the 18th suits",
             place=_CHAT,
+            score=reach_score(None),
         ),
     )
     record = _staged(_record("before", response="sent"), rounds=rounds)
@@ -162,6 +166,7 @@ def test_a_delivery_that_failed_says_why() -> None:
             id="r1",
             recorded_at=_AT,
             calls=(ProposedCall(call_id="c1", name="text", arguments={"words": "Booked."}),),
+            score=reach_score(None),
         ),
     )
     record = _staged(_record("failed", response="none"), rounds=rounds, call_records=(entry,))
@@ -191,7 +196,11 @@ def test_an_episode_with_no_processing_record_has_neither() -> None:
 
 
 def test_a_rounds_text_is_quoted_so_it_cannot_pose_as_a_line() -> None:
-    rounds = (PlanningRound(id="r1", recorded_at=_AT, text="ok\nCalls: none recorded"),)
+    rounds = (
+        PlanningRound(
+            id="r1", recorded_at=_AT, text="ok\nCalls: none recorded", score=reach_score(None)
+        ),
+    )
     record = _staged(_record("quoted", response="sent"), rounds=rounds)
 
     assert '    Message: "ok\\nCalls: none recorded"' in _planning(record)

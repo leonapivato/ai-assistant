@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     SupportHolder,
     Sureness,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.evaluation.diagnostic_record import FileDiagnosticRecord
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
@@ -162,8 +163,7 @@ async def understanding_entries() -> tuple[DiagnosticEntry, ...]:
                 reply=WholeTextReply(),
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
                 senders=(InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL),),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             zone=ZoneInfo("America/New_York"),
             own_zone=True,

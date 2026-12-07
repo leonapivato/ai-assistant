@@ -35,7 +35,9 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     ChannelInput,
     DeletedMessage,
+    EpisodicMemory,
     JoinedInput,
+    Memory,
     MemorySource,
     MessageAuthor,
     NewConversation,
@@ -60,6 +62,8 @@ from ai_assistant.core.types import (
     Viewers,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration import cut, read_allowance
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -100,6 +104,15 @@ NO_ONE: Final = PeopleSet.no_one()
 CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
 #: A score narrowed to no one, as a person's act may set it (ADR-0217 §1's table).
 NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+
+
+def _no_ones[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` below every cut: ADR-0417 §9's note converts a person's reach of no one
+    to that person alone, so a record of no one is stamped :data:`NO_ONES_STAMPS`."""
+    copied: object = record.model_copy(update={"score": NO_ONES_STAMPS})
+    return copied  # type: ignore[return-value]  # a copy of ``record``, of its own type
+
+
 #: The text of the work's input, which no event may carry.
 WORDS: Final = "the surprise party is on Friday"
 WORK_ID: Final = "9b1c3f6e-2f44-4f0f-9d6a-2d1b7c1f4a10"
@@ -113,9 +126,7 @@ def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=(),
-        labels=labels,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
     )
 
 
@@ -125,12 +136,12 @@ def _joined(*labels: PeopleSet) -> JoinedInput:
         channel=CHAT,
         messages=(
             RecordedInputMessage(
-                text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and Saturday?",
+                sent_at=AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        labels=labels,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
     )
 
 
@@ -212,8 +223,15 @@ def test_an_input_that_records_no_label_is_anyone_s_and_still_never_below() -> N
     ("placement", "people"), [(Placement(), ANYONE), (OWNERS_SCORE, OWNER), (NO_ONES, NO_ONE)]
 )
 def test_a_stored_record_s_people_are_its_score(placement: Placement, people: PeopleSet) -> None:
-    assert people_of(episode("a-1", placement=placement)) == people
-    assert people_of(memory("m-1", "Eats no meat.", placement=placement)) == people
+    # ADR-0417 §9's note: a person's reach of no one comes back that person alone, so the
+    # no one's episode and memory are stamped so (:func:`_no_ones`).
+    stored = (
+        episode("a-1", placement=placement),
+        memory("m-1", "Eats no meat.", placement=placement),
+    )
+    if people.is_no_one:
+        stored = (_no_ones(stored[0]), _no_ones(stored[1]))
+    assert [people_of(one) for one in stored] == [people, people]
     assert people_of(_transcript(1, placement)) == people
     assert people_of(_note(placement)) == people
     # ADR-0419 §2:4: a profile's people are its parts'; a person's reach of no one converts
@@ -251,7 +269,7 @@ def test_a_short_view_s_people_are_the_meet_of_what_it_is_built_from() -> None:
     assert people_of(_view(summary=ANYONE)) == ANYONE
     assert people_of(_view(summary=OWNER)) == OWNER
     assert people_of(_view(summary=ANYONE, notes=(_note(OWNERS_SCORE),))) == OWNER
-    assert people_of(_view(summary=ANYONE, episodes=(episode("a-1", placement=NO_ONES),))) == NO_ONE
+    assert people_of(_view(summary=ANYONE, episodes=(_no_ones(episode("a-1")),))) == NO_ONE
 
 
 def test_a_short_view_showing_no_summary_line_is_not_bounded_by_its_summary() -> None:
@@ -385,7 +403,7 @@ async def test_a_story_member_s_audience_narrows_nothing() -> None:
     stories = _stories()
     inner = await _story(stories, activation("a-2"))
     outer = await _story(stories, activation("a-1"), story(inner))
-    memory = await memory_of(episode("a-1"), episode("a-2", placement=NO_ONES))
+    memory = await memory_of(episode("a-1"), _no_ones(episode("a-2")))
     assert (await _cut((story(outer),), memory, stories)).people == ANYONE
 
 
@@ -536,6 +554,7 @@ def _version(version: int, *links: StoryMember) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=WORDS,
         story_links=links,
+        score=reach_score(None),
     )
 
 
@@ -699,7 +718,9 @@ async def test_while_deciding_the_cut_is_taken_and_nothing_is_counted() -> None:
     assert await _run(state, _version(2), (OWNERS_EPISODE,), counting=False) == []
 
 
-async def test_a_work_with_no_floor_takes_no_cut_and_counts_nothing() -> None:
+async def test_a_work_whose_input_records_no_label_takes_its_cut_at_anyone() -> None:
+    """ADR-0431 §3:1: every work has a floor, so a work built with no labelled input
+    takes its cut at the reach its score derives, here anyone, and counts it."""
     state = admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text=WORDS)),
         WholeTextReply(),
@@ -707,8 +728,10 @@ async def test_a_work_with_no_floor_takes_no_cut_and_counts_nothing() -> None:
         id_factory=lambda: WORK_ID,
         senders=(OWNER_SENDER,),
     )
-    assert await _run(state, _version(1), (OWNERS_EPISODE,)) == []
-    assert state.taken_cut is None
+    (event,) = await _run(state, _version(1), (OWNERS_EPISODE,))
+    assert (event["floor"], event["cut"], event["would_rerun"]) == ("anyone", "anyone", True)
+    assert state.taken_cut is not None
+    assert state.cut == ANYONE
 
 
 async def test_no_cut_is_taken_at_a_version_after_the_first() -> None:

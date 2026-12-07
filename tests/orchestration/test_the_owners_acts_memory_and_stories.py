@@ -57,6 +57,7 @@ from ai_assistant.core.types import (
     SupportOrigin,
     ToolOutcome,
     converted_score,
+    reach_score,
 )
 from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.memory.story_store import SqliteStoryStore
@@ -66,7 +67,7 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
 from ai_assistant.testing.memories import memory, remembered_support, said_support
-from ai_assistant.testing.scores import placed_home_stamps, stored_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored, stored_home_stamps
 
 if TYPE_CHECKING:
     import sqlite3
@@ -153,7 +154,7 @@ class _World:
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
         marks = ", ".join("?" for _ in ids)
-        if table == "stories":
+        if table in {"stories", "records"}:
             # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
@@ -262,14 +263,15 @@ async def _seed_the_owners(world: _World) -> None:
     the shared things'; nothing of another home."""
     shared = RecordHome.shared()
     await world.memory.add(episode(_OWN))
-    await world.memory.add(episode(_SHARED).model_copy(update={"home": shared}))
+    await world.memory.add(rescored(episode(_SHARED), home=shared))
     await world.memory.add(episode(_OPEN, open_=True))
     await world.memory.add(
         memory("m-own", "they like the window seat", said_support(_address(_OWN)))
     )
     await world.memory.add(
-        memory(
-            "m-shared", "the hall light is on a timer", said_support(_address(_SHARED)), home=shared
+        rescored(
+            memory("m-shared", "the hall light is on a timer", said_support(_address(_SHARED))),
+            home=shared,
         )
     )
     await world.memory.add(memory("m-placed", "they are vegetarian", said_support(_address(_OWN))))
@@ -485,7 +487,9 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
         subject,
         _REMEMBERED,
         at,
-        PlanningRound(id=f"round:{_REMEMBERED}", recorded_at=at, calls=(call,)),
+        PlanningRound(
+            id=f"round:{_REMEMBERED}", recorded_at=at, calls=(call,), score=reach_score(None)
+        ),
     )
     remembered = ActivationEffect(
         id=f"effect:{_REMEMBERED}:1",

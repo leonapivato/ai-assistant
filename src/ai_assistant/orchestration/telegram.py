@@ -162,6 +162,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     labels_floor,
     message_said,
+    said_score,
     telegram_length,
 )
 from ai_assistant.orchestration.approval_calls import (
@@ -639,8 +640,7 @@ def _one_recorded(message: TelegramMessage, sender: InputSender | None) -> Recor
         forwarded_from=forwarded,
         party=message_party(TELEGRAM_CHANNEL_TYPE, forwarded, sender),
         sender=sender,
-        say=say,
-        level=level,
+        score=said_score(say, level),
     )
 
 

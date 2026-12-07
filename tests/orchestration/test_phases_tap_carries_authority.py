@@ -179,7 +179,8 @@ async def test_a_tap_at_none_carries_an_unidentified_senders_authority_once_it_d
     finally:
         await harness.engine.aclose()
 
-    assert (episode.say, episode.level) == (_BOTH, Sureness.NONE)
+    # ADR-0417 §9's note: a person at none comes back a stranger.
+    assert (episode.say, episode.level) == (Say.a_stranger(), Sureness.NONE)
     approvals = [one for one in rounds.handed if one.asked_from is not None]
     assert approvals
     if decides:

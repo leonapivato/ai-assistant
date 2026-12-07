@@ -48,6 +48,8 @@ from ai_assistant.core.types import (
     WholeTextReply,
     WorkAuthority,
     parties_are_persons_own,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import (
     ActivationState,
@@ -89,7 +91,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, messages_level, messages_say
 from ai_assistant.tools.web_search import WEB_SEARCH
 
 
@@ -128,21 +130,28 @@ def _place(name: str) -> ChannelIdentity:
 
 def _said(text: str, *, position: int | None = 1) -> RecordedInputMessage:
     return RecordedInputMessage(
-        text=text, sent_at=_AT, position=position, say=OWNERS_SAY, level=LOWERS_NOTHING
+        text=text,
+        sent_at=_AT,
+        position=position,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
 def _episode(state: ActivationState, activation_id: str) -> EpisodicMemory:
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement(
+                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=f"activation:{activation_id}",
         content="",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
         processing_record=state.open_processing(),
-        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -188,6 +197,7 @@ def _version(*continues: str, version: int = 1) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=f"reading {version}",
         continues=continues,
+        score=reach_score(None),
     )
 
 
@@ -478,8 +488,10 @@ def test_the_newest_absorbs_the_older_and_brings_every_input_it_holds_naming_it(
                 channel=_place("x"),
                 messages=(_said("at eight", position=2),),
                 taken_over_from=_IDS[3],
-                say=messages_say((_said("at eight", position=2),)),
-                level=messages_level((_said("at eight", position=2),)),
+                score=said_score(
+                    messages_say((_said("at eight", position=2),)),
+                    messages_level((_said("at eight", position=2),)),
+                ),
             ),
         ),
         merged=(_IDS[3],),
@@ -682,7 +694,10 @@ def test_a_take_rounds_after_the_offer_joins_when_taken_and_projects_there() -> 
     def planned(state: ActivationState, number: int) -> None:
         follows = None if number == 1 else f"round-{number - 1}"
         state.recorded_round(
-            PlanningRound(id=f"round-{number}", follows=follows, recorded_at=clock()), ()
+            PlanningRound(
+                id=f"round-{number}", follows=follows, recorded_at=clock(), score=reach_score(None)
+            ),
+            (),
         )
 
     older = _running("a", _IDS[0], order=1)
@@ -750,8 +765,7 @@ def test_a_take_above_the_limit_is_refused_as_a_decline() -> None:
                 channel=_place("a"),
                 messages=(_said("x"),),
                 taken_over_from=_IDS[3],
-                say=messages_say((_said("x"),)),
-                level=messages_level((_said("x"),)),
+                score=said_score(messages_say((_said("x"),)), messages_level((_said("x"),))),
             ),
         ),
         merged=(_IDS[3],),
@@ -846,8 +860,7 @@ def test_inputs_held_count_toward_the_limit() -> None:
                 channel=_place("a"),
                 messages=(_said("x"),),
                 taken_over_from=_IDS[1],
-                say=messages_say((_said("x"),)),
-                level=messages_level((_said("x"),)),
+                score=said_score(messages_say((_said("x"),)), messages_level((_said("x"),))),
             ),
         ),
         merged=(_IDS[1],),

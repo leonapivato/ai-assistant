@@ -60,7 +60,7 @@ from ai_assistant.core.types import (
     Sha256Hex,
     VisibleIdentifier,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 #: A ``str`` with no UTF-8 encoding: half of a character rather than a character.
 SURROGATE = "\ud800"
@@ -361,15 +361,17 @@ def test_a_memory_participant_with_no_utf8_encoding_is_refused() -> None:
     """Inside a collection, not only at the top level."""
     with pytest.raises(ValidationError, match="UTF-8"):
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id="m-1",
             content="fine",
             occurred_at=AT,
             participants=("ana", SURROGATE),
             provenance=_provenance(),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
 
 

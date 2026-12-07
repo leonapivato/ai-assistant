@@ -140,7 +140,9 @@ async def test_the_mark_never_widens() -> None:
         assert people_meet(before, after) == after, "each mark lies within the one before"
 
 
-def test_a_work_with_no_floor_has_no_mark() -> None:
+def test_a_work_whose_input_records_no_label_has_a_mark_from_its_derived_floor() -> None:
+    """ADR-0431 §3:1: every work has a floor, anyone for a work built with no labelled
+    input, so it has a mark, its floor met with what its runs were shown."""
     state = admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text=WORDS)),
         WholeTextReply(),
@@ -148,10 +150,11 @@ def test_a_work_with_no_floor_has_no_mark() -> None:
         id_factory=lambda: "9b1c3f6e-2f44-4f0f-9d6a-2d1b7c1f4a10",
         senders=(OWNER_SENDER,),
     )
-    assert state.floor is None
+    assert state.floor == ANYONE
+    assert state.mark == ANYONE
     handed_understanding(state, 1, (OWNERS_EPISODE,))
     _round(state, "round:1", NO_ONES_MEMORY, briefing=True)
-    assert state.mark is None
+    assert state.mark == NO_ONE
 
 
 async def test_an_understanding_run_s_blocks_are_kept_once() -> None:

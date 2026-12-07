@@ -14,6 +14,10 @@ neither base document validates, so their labels moved from 35 to 36 and from 10
 ``PersonModelExport`` and ``TelegramIntakeExport`` carry records whose shape moved too,
 and a base document does not validate against any of them, but none carries a label to
 move. ``DomainExport`` has no label of its own; its ``plans`` carries ``PlanExport``'s.
+
+The memory store's records are exported as a bare list (``MemoryStore.export``) and inside
+``DomainExport.memory``; neither carries a label, so the memory store's move moves none,
+though a base memory record no longer validates.
 """
 
 from __future__ import annotations
@@ -23,11 +27,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
     ConversationExport,
     DomainExport,
+    MemoryRecord,
     PersonModelExport,
     PlanExport,
     StoryExport,
@@ -97,3 +102,17 @@ def test_an_unlabelled_export_s_base_document_no_longer_validates(
 def test_the_domain_export_has_no_label_of_its_own() -> None:
     """Its plans carry ``PlanExport``'s label, which is the one that moved."""
     assert "schema_version" not in DomainExport.model_fields
+
+
+def test_a_memory_record_the_base_exported_no_longer_validates_and_carries_no_label() -> None:
+    """The memory store's export is a bare list of records, and ``DomainExport``'s memory a
+    tuple of them, with no label of either; a base record, holding its home, say, level and
+    placement, and under ``score`` its relevance, does not validate (ADR-0417 §9:1, §9:3)."""
+    base = _base_document("memory/legacy/memory-before-adr-0417.json")["export"]
+
+    assert isinstance(base, list)
+    adapter: TypeAdapter[Any] = TypeAdapter(MemoryRecord)
+    for record in base:
+        with pytest.raises(ValidationError):
+            adapter.validate_python(record)
+    assert DomainExport.model_fields["memory"].annotation == tuple[MemoryRecord, ...]

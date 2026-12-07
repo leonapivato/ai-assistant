@@ -72,12 +72,14 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts, card_text
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -210,8 +212,7 @@ async def hold_asking_episode(
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -223,6 +224,7 @@ async def hold_asking_episode(
                 id=round_id,
                 recorded_at=at,
                 calls=(ProposedCall(call_id="c1", name="request_approval", arguments={}),),
+                score=reach_score(None),
             ),
         ),
         call_records=(
@@ -238,16 +240,18 @@ async def hold_asking_episode(
     )
     await memory.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=f"activation:{activation}",
             content="",
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=at),
             occurred_at=at,
             outcome="Asked.",
             processing_record=record,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
 

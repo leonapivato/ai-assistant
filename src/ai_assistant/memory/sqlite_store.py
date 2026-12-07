@@ -31,7 +31,7 @@ import json
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -85,38 +85,14 @@ from ai_assistant.core.types import (
     said_may_be_written,
 )
 from ai_assistant.memory import traces
-from ai_assistant.memory._calls_upgrade import called_episode
 from ai_assistant.memory._channel_reads import (
     MAX_EPISODE_NUMBER,
     channel_of,
     check_channel_page,
 )
-from ai_assistant.memory._continuing_upgrade import continuing_episode
 from ai_assistant.memory._episode_format import (
-    CALLED_RECORD_FORMAT,
-    CAME_THROUGH_RECORD_FORMAT,
-    CHECKED_RECORD_FORMAT,
-    CONTINUING_RECORD_FORMAT,
-    EPISODE_RECORD_FORMAT,
-    FACTS_RECORD_FORMAT,
-    HOME_COLUMNS_RECORD_FORMAT,
-    HOME_RECORD_FORMAT,
-    JOINED_RECORD_FORMAT,
-    MEMORIES_RECORD_FORMAT,
     MEMORY_RECORD_FORMAT,
     MEMORY_RECORD_FORMATS,
-    PARTIES_RECORD_FORMAT,
-    PINNED_RECORD_FORMAT,
-    PLACED_RECORD_FORMAT,
-    SAID_RECORD_FORMAT,
-    SCHEDULED_RECORD_FORMAT,
-    SCORED_RECORD_FORMAT,
-    SHOWED_RECORD_FORMAT,
-    SHOWN_RECORD_FORMAT,
-    TAKEN_OVER_RECORD_FORMAT,
-    UNDERSTOOD_RECORD_FORMAT,
-    UNREAD_RECORD_FORMAT,
-    VOICES_RECORD_FORMAT,
     inspect_existing,
     stored_format,
 )
@@ -125,7 +101,7 @@ from ai_assistant.memory._episode_guard import (
     refuse_episode_change,
     refuse_said_change,
 )
-from ai_assistant.memory._facts_upgrade import facts_episode
+from ai_assistant.memory._home_columns import register_score_home, score_home
 from ai_assistant.memory._home_guard import (
     episode_address,
     named_records,
@@ -133,36 +109,14 @@ from ai_assistant.memory._home_guard import (
     refuse_home_change,
     refuse_unresolved_names,
 )
-from ai_assistant.memory._legacy import LEGACY_KINDS, memory_from_legacy
-from ai_assistant.memory._parties_upgrade import parties_episode
-from ai_assistant.memory._placed_upgrade import placed_memory
-from ai_assistant.memory._says_upgrade import (
-    SaidCounts,
-    log_said,
-    provisional_said,
-    said_levels,
-    with_levels,
-)
-from ai_assistant.memory._scores_upgrade import scored_record
 from ai_assistant.memory._sight import (
     count_given,
     count_records,
-    home_columns,
-    home_from_columns,
     made_by,
     made_by_id,
     seen_sql,
 )
 from ai_assistant.memory._transactions import transaction
-from ai_assistant.memory._understanding_upgrade import understood_episode
-from ai_assistant.memory._voices_upgrade import (
-    VoicesCounts,
-    homes_said,
-    log_voices,
-    record_voices,
-    refold_inputs,
-    said_json,
-)
 from ai_assistant.memory._walk import (
     check_walk_limit,
     check_walk_name,
@@ -216,14 +170,7 @@ _ADAPTER: TypeAdapter[MemoryRecord] = TypeAdapter(
 # subsumes the wider signed-64-bit bind range the crash was first theorised
 # against, and its value stays coupled to the pinned dependency (#411 part 2).
 _VEC_KNN_MAX_K = 4096
-#: Rows one pass of a column backfill reads and rewrites (:meth:`_backfill_valid_from`).
-#: Large enough that a migration is a handful of statements per thousand records,
-#: small enough that a store of any size is never materialised at once.
-_BACKFILL_CHUNK = 500
 
-#: The owner's domain as a stored record carries it, which ADR-0383 §5:1's upgrade writes
-#: into every record from before it.
-_OWNERS_HOME: Final = RecordHome.owners().model_dump_json()
 
 _OWNER_ONLY = 0o600
 #: The sidecars SQLite may keep beside a database file. Each holds the same pages
@@ -343,11 +290,14 @@ def _refuse_people(record: MemoryRecord) -> None:
     Raises:
         MemoryStoreError: If any of them names a set no write may carry.
     """
-    if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
-        msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
-        raise MemoryStoreError(msg)
+    # Its scores are judged first, so a score no write may store, one naming two persons
+    # among them, is refused as such before anything reads a value derived from it
+    # (ADR-0417 §10:1): its home is not derived from such a score (§9's note).
     if not said_may_be_written(record):
         msg = "a record carries a say or a level no write may carry (ADR-0395 §2:5, §3:3)"
+        raise MemoryStoreError(msg)
+    if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
+        msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
         raise MemoryStoreError(msg)
 
 
@@ -536,6 +486,89 @@ def _retrieval_reading(retrieved: _Retrieved) -> traces.Reading:
     )
 
 
+#: Where a stored record holds a score (ADR-0417 §6's memory rows), the built fields it
+#: does not hold beside it (§9:1).
+_BUILT_ON_A_RECORD: Final = frozenset({"home", "say", "level", "placement"})
+_BUILT_ON_AN_INPUT: Final = frozenset({"say", "level", "labels"})
+_BUILT_ON_A_MESSAGE: Final = frozenset({"say", "level"})
+_BUILT_ON_A_RUN: Final = frozenset({"shown"})
+_BUILT_ON_A_PROCESSING_RECORD: Final = frozenset({"floor", "mark"})
+
+
+def _scored(held: object, built: frozenset[str]) -> bool:
+    """Whether ``held`` is an object holding a score and none of ``built``."""
+    return isinstance(held, dict) and "score" in held and not built.intersection(held)
+
+
+def _stores_scores(stored: object) -> bool:
+    """Whether a stored record's JSON holds a score, and no built field, where §6 gives one.
+
+    The record itself and, in an episode's processing record, its trigger and each joined
+    input, each of their messages, and each understanding version, round and digest
+    (ADR-0417 §6, §9:1); the processing record holds neither floor nor mark. A value of
+    another shape is left to the decoder to refuse.
+    """
+    if not _scored(stored, _BUILT_ON_A_RECORD) or not isinstance(stored, dict):
+        return False
+    processing = stored.get("processing_record")
+    if not isinstance(processing, dict):
+        return True
+    joined = processing.get("joined", [])
+    inputs = [processing.get("trigger"), *(joined if isinstance(joined, list) else [None])]
+    runs = [processing.get(key, []) for key in ("understanding", "rounds", "digests")]
+    return (
+        not _BUILT_ON_A_PROCESSING_RECORD.intersection(processing)
+        and all(_input_stores_scores(one) for one in inputs)
+        and all(
+            isinstance(held, list) and all(_scored(run, _BUILT_ON_A_RUN) for run in held)
+            for held in runs
+        )
+    )
+
+
+def _input_stores_scores(stored: object) -> bool:
+    """Whether a stored input holds a score and no built field, each of its messages too."""
+    if not _scored(stored, _BUILT_ON_AN_INPUT) or not isinstance(stored, dict):
+        return False
+    messages = stored.get("messages", [])
+    return isinstance(messages, list) and all(
+        _scored(message, _BUILT_ON_A_MESSAGE) for message in messages
+    )
+
+
+def _drop_every_record(conn: sqlite3.Connection) -> None:
+    """ADR-0417's format step, in the open's transaction (§8:2, §8:3, ADR-0428 §4:1).
+
+    Under the owner's ruling recorded on issue #3998, for a file at any label this store
+    opened before the step, with no earlier step run (ADR-0428 §3, §4): it decodes
+    nothing. Every virtual table is dropped first, with the tables it keeps its vectors
+    in, then every other table the file holds but the label's, with its indexes, and the
+    key counter is cleared; the open then makes the tables again as it does in a file
+    first created, so the store holds what a store first created holds and no other
+    record or table. The embedder's marks go with ``meta``, so a file another embedder
+    built is dropped rather than refused (ADR-0428 §4:5).
+    """
+
+    def tables(where: str) -> list[str]:
+        return [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "  # noqa: S608 — module text
+                "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
+                f"AND name != 'episode_record_format' AND {where}"
+            )
+        ]
+
+    for table in tables("sql LIKE 'CREATE VIRTUAL TABLE%'"):
+        conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+    for table in tables("1"):
+        conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
+    ).fetchone():
+        conn.execute("DELETE FROM sqlite_sequence")
+
+
 class SqliteMemoryStore:
     """A persistent, semantically-searchable ``MemoryStore``.
 
@@ -547,25 +580,29 @@ class SqliteMemoryStore:
     sight does not see. Counting, every statement is the unbound one, and each read
     logs what the sight would have withheld of the rows it gave back.
 
-    **Each row's home is also kept in two columns**, ``home_kind`` and ``home_id``,
-    beside the record that carries it, and the sight's expression compares those, so
-    no statement decodes a row to apply a sight (#3732). :meth:`_persist_record`, the
-    one body every door that stores a record writes through, writes them in the same
-    statement as the record, from that record's own ``home``; the upgrade to
-    :data:`HOME_COLUMNS_RECORD_FORMAT` filled them for every row stored before, from the
-    record as :meth:`_decode` reads it, and left them empty on a row it could not read
-    a home from (ADR-0383 §5:3). Nothing else writes them, and no write changes a
-    stored record's home (§4:6), so on every row this store wrote the columns and the
-    decoded record name one home, and the statement answers as the predicate over the
-    decoded record does (§7:3).
+    **Each row's score is also kept in a column**, ``score``, beside the record that
+    stores it (ADR-0417 §9:1), and the sight's expression compares the home that score
+    derives, by two SQL functions registered on the connection
+    (:func:`~ai_assistant.memory._home_columns.register_score_home`), so no statement
+    decodes a row to apply a sight (#3732) and no home is stored (§9:2).
+    :meth:`_persist_record`, the one body every door that stores a record writes
+    through, writes it in the same statement as the record, from that record's own
+    score. Nothing else writes it, and no write changes the home a stored record's score
+    derives (ADR-0383 §4:6), so on every row this store wrote the column and the decoded
+    record derive one home, and the statement answers as the predicate over the decoded
+    record does (§7:3).
 
-    **A row altered outside the store** may hold a record whose home its columns do
-    not name. No read is ever wider for it: a row whose columns name no home is held by
-    no bound store, and a withholding read that decodes a record its sight does not see
-    refuses with ``MemoryStoreError``, as a row that does not decode is refused, rather
-    than give it back (:meth:`_decoded_at`). Counting classifies each record a read
-    gave back by its decoded home, and :meth:`channel_episode_ids`, which decodes
-    nothing, by the columns.
+    **A row altered outside the store** may hold a record whose home its score column
+    does not derive. No read is ever wider for it: a row whose score derives no home is
+    held by no bound store, and a withholding read that decodes a record its sight does
+    not see refuses with ``MemoryStoreError``, as a row that does not decode is refused,
+    rather than give it back (:meth:`_decoded_at`). Counting classifies each record a
+    read gave back by its decoded home, and :meth:`channel_episode_ids`, which decodes
+    nothing, by the column.
+
+    **ADR-0417's format step** (§8:2, §8:3; ADR-0428 §3, §4): the store's older upgrade
+    steps left the tree, and a file at any earlier label it opened is dropped whole,
+    with no earlier step run, and left as a store first created (:func:`_drop_every_record`).
     """
 
     def __init__(  # noqa: PLR0913 — each is a construction-fixed seam
@@ -670,6 +707,9 @@ class SqliteMemoryStore:
             conn.enable_load_extension(True)
             sqlite_vec.load(conn)
             conn.enable_load_extension(False)
+            # The home a stored score derives, callable from a statement, so a bound
+            # store's sight compares it and decodes no row (ADR-0417 §9:2, ADR-0383 §7:3).
+            register_score_home(conn)
             # Serialize format inspection with initialization by other openers.
             # BEGIN acquires the lock without modifying database pages. Refuse
             # old state before chmod or schema writes, then restrict permissions
@@ -681,6 +721,15 @@ class SqliteMemoryStore:
                 conn.execute("CREATE TABLE episode_record_format(version INTEGER NOT NULL)")
                 conn.execute(
                     "INSERT INTO episode_record_format VALUES (?)", (MEMORY_RECORD_FORMAT,)
+                )
+            elif existing_format != MEMORY_RECORD_FORMAT:
+                # ADR-0417's format step, as ADR-0428 §4:1 has it: a file at any earlier
+                # label this store opened loses every record, with no earlier step run.
+                # Before the embedder check, so a file at an earlier label another
+                # embedder built is dropped, not refused (ADR-0428 §4:5).
+                _drop_every_record(conn)
+                conn.execute(
+                    "UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,)
                 )
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
@@ -709,17 +758,18 @@ class SqliteMemoryStore:
                 # below, so the reads that pass over an open episode, the walk that
                 # stops at one and ``open_episodes`` decode no blob to find it.
                 #
-                # ``home_kind`` and ``home_id`` are the record's home (ADR-0383 §2:2),
-                # written with every write of the record from its own ``home``, so a
-                # bound store's sight is a comparison of columns and decodes no blob
-                # (§7:3). ``NULL`` in both is a row with no home (§5:3).
+                # ``score`` is the record's score (ADR-0417 §6, §9:1), the JSON text of the
+                # one the record stores, written with every write of the record, so a
+                # bound store's sight compares the home it derives (``score_home_kind``
+                # and ``score_home_id``, registered on the connection) and decodes no
+                # blob (ADR-0383 §7:3). No home is stored (§9:2).
                 "CREATE TABLE IF NOT EXISTS records("
                 "rowid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, "
                 "kind TEXT NOT NULL, data TEXT NOT NULL, "
                 "expires_at INTEGER, valid_until INTEGER, valid_from INTEGER, "
                 "about_person TEXT, revision INTEGER NOT NULL DEFAULT 0, occurred_at INTEGER, "
                 "channel_type TEXT, channel_instance TEXT, is_open INTEGER NOT NULL DEFAULT 0, "
-                "band TEXT, home_kind TEXT, home_id TEXT)"
+                "band TEXT, score TEXT)"
             )
             self._init_revision_issuer(conn)
             conn.execute(
@@ -732,9 +782,6 @@ class SqliteMemoryStore:
                 "CREATE TABLE IF NOT EXISTS walk_positions("
                 "walk TEXT PRIMARY KEY, position TEXT NOT NULL)"
             )
-            self._migrate_records(conn)
-            self._migrate_walk_key(conn)
-            self._upgrade(conn, existing_format)
             self._index_channels(conn)
             self._verify_or_init_meta(conn)
             conn.execute(
@@ -757,46 +804,6 @@ class SqliteMemoryStore:
             msg = f"failed to open memory store at {self._path!r}: {exc}"
             raise MemoryStoreError(msg) from exc
         return conn
-
-    def _upgrade(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Apply, in order, each upgrade from the file's label (ADR-0326 §4:5).
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``. :meth:`_write_homes` comes
-        first, so every upgrade that decodes a stored record reads it with the home this
-        build requires, :meth:`_write_scores` next, so it reads it with the score, and
-        :meth:`_write_says` next, so it reads it with the say and the level; each step
-        after them carries a file one label on.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        self._write_homes(conn, found)
-        self._write_scores(conn, found)
-        self._write_says(conn, found)
-        self._upgrade_to_memories(conn, found)
-        self._upgrade_to_joined(conn, found)
-        self._upgrade_to_pinned(conn, found)
-        self._upgrade_to_placed(conn, found)
-        self._upgrade_to_scheduled(conn, found)
-        self._upgrade_to_continuing(conn, found)
-        self._upgrade_to_taken_over(conn, found)
-        self._upgrade_to_parties(conn, found)
-        self._upgrade_to_understood(conn, found)
-        self._upgrade_to_called(conn, found)
-        self._upgrade_to_showed(conn, found)
-        self._upgrade_to_facts(conn, found)
-        self._upgrade_to_unread(conn, found)
-        self._upgrade_to_checked(conn, found)
-        self._upgrade_to_came_through(conn, found)
-        self._upgrade_to_home(conn, found)
-        self._upgrade_to_home_columns(conn, found)
-        self._upgrade_to_scored(conn, found)
-        self._upgrade_to_shown(conn, found)
-        self._upgrade_to_said(conn, found)
-        self._upgrade_to_voices(conn, found)
-        self._upgrade_to_bar(conn, found)
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
         """Create the tables a memory's labels are embedded into (ADR-0345 §7:4).
@@ -887,1464 +894,6 @@ class SqliteMemoryStore:
         ).fetchone()
         return int(issued)
 
-    def _migrate_records(self, conn: sqlite3.Connection) -> None:
-        """Bring the lifecycle columns to epochs, and add the subject and window columns.
-
-        Three migrations, applied in that order because the first rebuilds the
-        table the others would otherwise alter.
-
-        **The open-window column** (ADR-0128 §1, mechanism left to this lane by §6)
-        is a nullable ``valid_from INTEGER`` holding the exact microsecond epoch of
-        each record's ``validity.valid_from``, so ``search`` can bind that end of
-        the window *before* its ranking cut. It is the one eligibility axis with no
-        column of its own: ADR-0045 §9 left the rare end in the JSON blob because
-        the post-cut pass could afford to decode it, and §1 removes that pass.
-        Comparing it as stored is not an option — pydantic emits ISO text of
-        **variable precision** (``...T00:00:00Z`` for a whole second and
-        ``...T00:00:00.123456Z`` otherwise) and ``'.' < 'Z'``, so a SQL text
-        comparison orders a sub-second instant *before* a whole-second one at the
-        same second and would hide a record that is live or admit one that is not.
-        The column makes every predicate in the pre-filter exact integer
-        arithmetic, beside the two lifecycle columns doing the same job.
-
-        Unlike ``about_person`` it is **backfilled from each blob** rather than left
-        ``NULL``, and the difference is not cosmetic: ``NULL`` reads as *open*, so
-        an un-backfilled column would make every not-yet-live record eligible on a
-        migrated store — a record ADR-0045 §6 requires the read path to hide. The
-        backfill is chunked by ``rowid`` and each chunk is fetched whole before any
-        ``UPDATE`` runs, so no read cursor is open over ``records`` while it is
-        being written and a large store is still not materialised at once.
-
-        **The subject column** (ADR-0100 §8) is a nullable ``about_person TEXT``
-        added to an existing table and backfilled ``NULL`` — which is what
-        ``ALTER TABLE ... ADD COLUMN`` does with no default, and it is the right
-        value rather than a placeholder: a record written before the field existed
-        states no subject, and ADR-0100 §8 forbids inferring one for it from
-        content, from ``participants`` or from a model. No re-derivation, no
-        behaviour change; ADR-0045 §9's shape.
-
-        **The blob stays the truth and the column is a derived index**, exactly as
-        ``expires_at`` and ``valid_until`` are: every read decodes the record from
-        ``data``, so nothing here can disagree with what was stored. Nothing
-        queries the column yet — ADR-0101 is the ADR that gives it a predicate, and
-        ADR-0100 §2 placed the field on the envelope partly so that predicate
-        lands on a column beside the two that already filter reads rather than
-        reaching through a nested object into JSON.
-
-        Every legacy table shape is handled by one rebuild: a pre-ADR-0007 table
-        (neither column), a post-ADR-0007 table (``expires_at REAL`` only), and
-        the current-but-``REAL`` table (both columns ``REAL``) all become a table
-        whose lifecycle columns are ``INTEGER`` microsecond epochs. All three are
-        backfilled from each record's *exact* ISO instant in its JSON blob
-        (ADR-0045 §9), so a value a prior ``REAL`` column had already rounded is
-        restored to full precision, and a pre-column table does not resurrect an
-        already-expired memory as ``NULL`` (no deadline).
-
-        The rebuild is required rather than an in-place ``ALTER``: SQLite has no
-        ``ALTER COLUMN TYPE``, and ``REAL`` affinity would silently re-float any
-        integer written to a legacy column, so the *affinity* itself must change.
-        We recreate the table and copy the rows rather than ``DROP COLUMN`` (which
-        needs SQLite 3.35+); the copy carries each original ``rowid`` forward
-        explicitly, so the ``vec_records`` join by rowid stays intact.
-
-        It runs in an **explicit** transaction — its caller's. SQLite auto-commits
-        a bare DDL statement when no transaction is open (issue #289 review), so
-        without one a failure during the row copy would leave the schema already
-        swapped and the values un-backfilled — permanently, since a later open
-        would see ``INTEGER`` columns and skip migration, resurrecting expired
-        rows. Inside the transaction every statement — the DDL included — rolls
-        back together on any failure, and a crash mid-rebuild is covered too: the
-        uncommitted transaction is discarded by SQLite on the next open.
-
-        The transaction is :meth:`_setup`'s ``BEGIN IMMEDIATE`` rather than one
-        opened here, which is what puts the ``PRAGMA table_info`` read below
-        *inside* it. Opened here, the shape check would run outside the write lock
-        and two processes upgrading one legacy file could both read the
-        pre-migration columns and both rebuild (#526). It also means this method
-        must not begin or commit anything of its own: nesting a ``BEGIN`` inside
-        the open one raises, and committing here would publish a half-built schema.
-        """
-        info = {row[1]: str(row[2]).upper() for row in conn.execute("PRAGMA table_info(records)")}
-        if info.get("expires_at") == "INTEGER" and info.get("valid_until") == "INTEGER":
-            if "about_person" not in info:
-                # The epoch schema is already current, so only the subject column
-                # is outstanding. An in-place ``ADD COLUMN`` is enough here where
-                # the epoch migration needed a rebuild: this adds a column rather
-                # than changing an existing column's affinity, and the value every
-                # existing row takes is the one ``ADD COLUMN`` supplies.
-                conn.execute("ALTER TABLE records ADD COLUMN about_person TEXT")
-            if "valid_from" not in info:
-                conn.execute("ALTER TABLE records ADD COLUMN valid_from INTEGER")
-                self._backfill_valid_from(conn)
-            if "occurred_at" not in info:
-                # Episode inspection orders and pages by this instant (ADR-0237
-                # §1's window axis, which it was added for, retired with
-                # ``search``'s structured axes), and it lives in the blob as ISO
-                # text of *variable precision* — the same reason ``valid_from``
-                # became a column. Backfilled rather than left ``NULL`` because
-                # ``NULL`` is read as *no instant*, which is correct for every kind
-                # but the episodic one and wrong for every episode already stored:
-                # an un-backfilled column would sort every captured episode last
-                # and drop it from every later page, silently.
-                conn.execute("ALTER TABLE records ADD COLUMN occurred_at INTEGER")
-                self._backfill_occurred_at(conn)
-            if "revision" not in info:
-                # ``NOT NULL DEFAULT 0`` so the migrated shape is byte for byte the
-                # created one, and because ``ADD COLUMN`` demands a non-null default
-                # for a ``NOT NULL`` column. The ``0`` every existing row takes is
-                # the state ADR-0219 §1 *forbids* a stored row to be in, which is
-                # why the backfill below is not optional and why both run inside
-                # :meth:`_setup`'s one transaction: a half-backfilled column would
-                # leave rows at the reserved value.
-                conn.execute("ALTER TABLE records ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
-                self._backfill_revisions(conn)
-            return
-        conn.execute(
-            # Carries ``AUTOINCREMENT`` so a store on the legacy epoch schema pays
-            # for one rebuild rather than two: :meth:`_migrate_walk_key` finds the
-            # key already adopted and returns.
-            "CREATE TABLE records_migrated("
-            "rowid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, "
-            "kind TEXT NOT NULL, data TEXT NOT NULL, "
-            "expires_at INTEGER, valid_until INTEGER, valid_from INTEGER, "
-            "about_person TEXT, revision INTEGER NOT NULL DEFAULT 0, occurred_at INTEGER)"
-        )
-        # Stream the source rows through a dedicated read cursor rather than
-        # ``fetchall()``, so migrating a large legacy store does not
-        # materialise the whole ``records`` table in memory at once. Reads
-        # come from ``records`` and writes go to ``records_migrated`` — a
-        # different table — so the scan cursor stays valid across the inserts.
-        read = conn.execute("SELECT rowid, id, kind, data FROM records")
-        for rowid, id_, kind, data in read:
-            expires = self._micros_from_json(data, "expires_at")
-            valid_until = self._micros_from_json(data, "valid_until", nested="validity")
-            # Recovered from the blob like the two beside it, and for the reason
-            # this migration recovers them at all: an un-backfilled ``valid_from``
-            # is ``NULL``, which reads as an *open* window, so a not-yet-live
-            # record would become eligible for every pre-filtered read.
-            valid_from = self._micros_from_json(data, "valid_from", nested="validity")
-            # Recovered from the blob, for the reason the two beside it are: an
-            # un-backfilled ``occurred_at`` is ``NULL``, ``NULL`` is read as *no
-            # instant*, and every already-stored episode would then fall out of
-            # episode inspection's order and paging.
-            occurred_at = self._micros_from_json(data, "occurred_at")
-            # ``about_person`` is left NULL rather than read out of ``data``: a
-            # table this old predates the field, so its blobs carry no subject to
-            # recover, and ADR-0100 §8 forbids deriving one from anything else.
-            conn.execute(
-                "INSERT INTO records_migrated"
-                "(rowid, id, kind, data, expires_at, valid_until, valid_from, occurred_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (rowid, id_, kind, data, expires, valid_until, valid_from, occurred_at),
-            )
-        conn.execute("DROP TABLE records")
-        conn.execute("ALTER TABLE records_migrated RENAME TO records")
-        # Every copied row landed on the column's ``0`` default — the value ADR-0219
-        # §1 reserves for a record no store has stored — so the rebuild owes the
-        # same backfill the in-place ``ADD COLUMN`` above owes, in this same
-        # transaction.
-        self._backfill_revisions(conn)
-
-    def _backfill_revisions(self, conn: sqlite3.Connection) -> None:
-        """Issue a stamp for every row still at the reserved ``0`` (ADR-0219 §10).
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, like every other migration
-        here, so the column, the stamps and the advanced issuer commit together or
-        not at all. A half-backfilled column would leave some rows at ``0``, which
-        is the state §1 forbids: ``0`` is reserved for a record no store has stored,
-        so a row carrying it would match a caller-constructed default expectation —
-        the fail-open case §2 closes twice, reintroduced by the migration.
-
-        **The stamps are issued, never derived from** ``rowid``. A ``rowid`` is a
-        signed 64-bit integer a legacy table can hold *negative* — this store carries
-        a case planting exactly that
-        (``test_a_walk_yields_a_legacy_record_whose_rowid_is_below_zero``), because
-        ``rowid`` was only issued by ``AUTOINCREMENT`` from ADR-0114 onwards — so a
-        rowid-derived stamp would breach both ``ge=0`` and §1's positivity on rows
-        the store is obliged to keep. Issuing also leaves the issuer standing above
-        every value handed out, which is what makes the *next* write after a reopen
-        take a stamp the backfill never issued.
-
-        **Chunked, each page read whole before anything is written**, and the first
-        page takes no bound at all — :meth:`_backfill_valid_from`'s shape, for the
-        reason stated there: there is no sentinel below every possible ``rowid`` to
-        seed with, and a skipped row would keep the reserved value.
-        """
-        chunk = conn.execute(
-            "SELECT rowid FROM records ORDER BY rowid LIMIT ?", (_BACKFILL_CHUNK,)
-        ).fetchall()
-        while chunk:
-            # One advance of the issuer per page rather than per row: the page's
-            # stamps are the ``len(chunk)`` integers ending at ``last``, every one of
-            # them a value this store has never issued.
-            last = self._issue_revision(conn, len(chunk))
-            first = last - len(chunk) + 1
-            for offset, (rowid,) in enumerate(chunk):
-                conn.execute(
-                    "UPDATE records SET revision = ? WHERE rowid = ?", (first + offset, rowid)
-                )
-            chunk = conn.execute(
-                "SELECT rowid FROM records WHERE rowid > ? ORDER BY rowid LIMIT ?",
-                (chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-
-    def _backfill_valid_from(self, conn: sqlite3.Connection) -> None:
-        """Fill a freshly-added ``valid_from`` column from each record's blob.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, like every other
-        migration here, so the ``ADD COLUMN`` and the values it needs commit
-        together or not at all — a half-backfilled column would leave every
-        unvisited row reading as an open window, which is the state ADR-0045 §6
-        forbids the read path to be in.
-
-        **Chunked, and each chunk is read whole before anything is written.** The
-        sibling rebuilds stream a cursor because their reads and writes are on
-        different tables; here both are ``records``, and SQLite leaves the
-        behaviour of a scan undefined when the table under it is modified. Paging
-        by ``rowid`` keeps the memory bound of a streamed read without opening a
-        cursor across an ``UPDATE``.
-
-        **The first page is unbounded, and that is not a stylistic choice.** A
-        ``rowid`` is a signed 64-bit integer and a legacy table can hold a
-        *negative* one — this store has a case that plants exactly that
-        (``test_a_walk_yields_a_legacy_record_whose_rowid_is_below_zero``), because
-        ``rowid`` was only issued by ``AUTOINCREMENT`` from ADR-0114 onwards.
-        Seeding the cursor at ``0`` and paging on ``rowid > ?`` would skip every row
-        at or below it, which is the failure ADR-0114 §4 names for the walk's own
-        cursor — ``0`` "silently skips every row at or below it". It is worse here
-        than there: a skipped row keeps ``valid_from = NULL``, ``NULL`` is an *open*
-        window, and ``search`` binds that column before its ranking cut, so the
-        skipped record is not merely missed but **returned**. There is no sentinel
-        below every possible ``rowid`` to seed with, so the first page takes no
-        bound at all and the cursor starts from what it actually found.
-        """
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records ORDER BY rowid LIMIT ?", (_BACKFILL_CHUNK,)
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                conn.execute(
-                    "UPDATE records SET valid_from = ? WHERE rowid = ?",
-                    (self._micros_from_json(data, "valid_from", nested="validity"), rowid),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE rowid > ? ORDER BY rowid LIMIT ?",
-                (chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-
-    def _backfill_occurred_at(self, conn: sqlite3.Connection) -> None:
-        """Fill a freshly-added ``occurred_at`` column from each record's blob.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, like every other
-        migration here, so the ``ADD COLUMN`` and the values it needs commit
-        together or not at all — a half-backfilled column leaves every unvisited
-        episode reading as *no instant*, which episode inspection's order and
-        paging would then misplace.
-
-        **Chunked, each chunk read whole before anything is written, and the first
-        page unbounded**, for :meth:`_backfill_valid_from`'s reasons exactly: reads
-        and writes are on one table so a cursor may not straddle them, and a legacy
-        ``rowid`` can be negative, so seeding the cursor at ``0`` would skip every
-        row at or below it.
-
-        A record of a kind carrying no ``occurred_at`` takes ``NULL``, which is the
-        right value rather than a placeholder: only :class:`EpisodicMemory` carries
-        the field, and ADR-0237 §6 rules that a record carrying no value on an axis
-        is reached by no filter on it.
-        """
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records ORDER BY rowid LIMIT ?", (_BACKFILL_CHUNK,)
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                conn.execute(
-                    "UPDATE records SET occurred_at = ? WHERE rowid = ?",
-                    (self._micros_from_json(data, "occurred_at"), rowid),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE rowid > ? ORDER BY rowid LIMIT ?",
-                (chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-
-    def _migrate_walk_key(self, conn: sqlite3.Connection) -> None:
-        """Adopt the never-reissued walk key over an existing table (ADR-0114 §1).
-
-        A one-time rebuild, and the largest piece of work ADR-0114 creates. It is
-        bounded: it changes how **new** positions are issued, not what any existing
-        row's position is, and every current ``rowid`` stays exactly where it is so
-        the ``vec_records`` join — by ``rowid``, with no foreign key — keeps
-        working. A deployment that has never run a scheduled walk loses nothing by
-        it, which is every deployment on the schema this replaces.
-
-        **Seeding the high-water mark is the ordinary thing rather than a
-        contrivance**: copying the rows with their original ``rowid``s is itself
-        what sets ``sqlite_sequence`` to ``max(rowid)``, because that is what
-        adopting ``AUTOINCREMENT`` over an existing table does. So the first key
-        issued afterwards is greater than every key *present* at that moment, which
-        is precisely the guarantee ADR-0114 §1's third clause states — and no more.
-        A number some long-deleted row once held may be issued again, and that is
-        sound rather than merely tolerated: no walk position exists before the walk
-        surface does, so no cursor has ever named that range. A legacy database
-        holding only ``rowid`` 1 is indistinguishable from one that held 2 and
-        deleted it — neither ``records`` nor ``meta`` retains a deleted maximum and
-        there is no ``sqlite_sequence`` to consult — so seeding above the largest
-        value the store *ever* held is not a thing any implementation could do.
-
-        Detected from the table's own DDL rather than from a schema-version row,
-        because this store has never carried one: :meth:`_migrate_records`
-        shape-sniffs through ``PRAGMA table_info`` for the same reason, and
-        ``AUTOINCREMENT`` is not a column attribute ``table_info`` reports.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, like its sibling and for
-        its reasons: the DDL and the row copy roll back together on any failure, a
-        crash mid-rebuild is discarded on the next open, and the shape check itself
-        sits inside the write lock so two processes upgrading one file cannot both
-        decide to rebuild.
-        """
-        row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'records'"
-        ).fetchone()
-        if row is None or "AUTOINCREMENT" in str(row[0]).upper():
-            return
-        conn.execute(
-            "CREATE TABLE records_walkable("
-            "rowid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, "
-            "kind TEXT NOT NULL, data TEXT NOT NULL, "
-            "expires_at INTEGER, valid_until INTEGER, valid_from INTEGER, "
-            "about_person TEXT, revision INTEGER NOT NULL DEFAULT 0, occurred_at INTEGER)"
-        )
-        # Streamed through a dedicated read cursor rather than ``fetchall()``, as
-        # the sibling rebuild is, so migrating a large store does not materialise
-        # ``records`` whole. Reads and writes are on different tables, so the scan
-        # cursor stays valid across the inserts.
-        #
-        # ``revision`` is carried across explicitly rather than re-backfilled:
-        # :meth:`_migrate_records` runs first and leaves every row stamped on every
-        # path, so re-issuing here would burn a second stamp per row for nothing and
-        # — worse — would make a rebuild look like a write to a caller holding a
-        # revision it read before the upgrade (ADR-0219 §1).
-        read = conn.execute(
-            "SELECT rowid, id, kind, data, expires_at, valid_until, valid_from, about_person, "
-            "revision, occurred_at FROM records"
-        )
-        for source in read:
-            conn.execute(
-                "INSERT INTO records_walkable"
-                "(rowid, id, kind, data, expires_at, valid_until, valid_from, about_person, "
-                "revision, occurred_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                source,
-            )
-        conn.execute("DROP TABLE records")
-        conn.execute("ALTER TABLE records_walkable RENAME TO records")
-
-    def _upgrade_to_memories(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at the previous label into the memory record (ADR-0328 §16).
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after the column migrations
-        and before any read or write is admitted, and either completes or leaves the
-        file as it found it (ADR-0326 §4:3): every statement below rolls back with the
-        transaction on any failure, the label included.
-
-        - **The band column** is added where the file lacks it, and filled for every
-          row from :func:`~ai_assistant.core.types.record_band` — ADR-0328 §7:11's
-          derivation, which every later write rewrites.
-        - **Each semantic, preference or procedural record becomes a memory at the
-          same id**, by §16's table (:func:`~ai_assistant.memory._legacy.memory_from_legacy`):
-          no model, and nothing dropped (§16:1, ADR-0326 §4:4). Its ``revision`` is
-          carried rather than reissued, as :meth:`_migrate_walk_key` carries it: the
-          upgrade is no caller's write. Its vector is kept: it embeds the record's
-          ``content``, which is the wording except where a preference's context or a
-          procedural record's steps were appended.
-        - **No episode is rewritten** (§16:7), a recall item naming ``semantic``
-          included; only its band column is filled.
-        - **The label advances** to :data:`MEMORIES_RECORD_FORMAT` (§16:8), from which
-          :meth:`_upgrade_to_joined` takes it on (ADR-0326 §4:5).
-
-        A fresh store, written at the new label from its first open, has nothing to
-        upgrade, and neither has a file already at it.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store.
-
-        Raises:
-            MemoryStoreError: If a stored record cannot be upgraded. Nothing is
-                written, and the file is left as it was found.
-        """
-        columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(records)")}
-        if "band" not in columns:
-            conn.execute("ALTER TABLE records ADD COLUMN band TEXT")
-        if found != EPISODE_RECORD_FORMAT:
-            return
-        now = self._now()
-        chunk = conn.execute(
-            "SELECT rowid, kind, data FROM records ORDER BY rowid LIMIT ?", (_BACKFILL_CHUNK,)
-        ).fetchall()
-        while chunk:
-            for rowid, kind, data in chunk:
-                self._upgrade_row(conn, int(rowid), str(kind), str(data), now)
-            chunk = conn.execute(
-                "SELECT rowid, kind, data FROM records WHERE rowid > ? ORDER BY rowid LIMIT ?",
-                (chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORIES_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_joined(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0332 §7:8's, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_memories` has carried a file at 12 to 13, so the upgrades
-        chain (ADR-0326 §4:5), and it completes or rolls back with the transaction
-        (§4:3).
-
-        **The label alone advances.** A record written at 13 validates unchanged under
-        this build: ``joined`` and ``continues`` default to empty, and no record names a
-        stage or a rule that did not exist. Nothing is rewritten, so nothing can be
-        dropped (§4:4). What the label buys is §5:3's refusal: an older build, which
-        reads 12 and 13, refuses a file whose records may carry what it would misread.
-        The label is :data:`JOINED_RECORD_FORMAT`, from which :meth:`_upgrade_to_pinned`
-        takes it on.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which needs no upgrade, or a file already past this one.
-        """
-        if found is None or found >= JOINED_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (JOINED_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_pinned(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0338 §4:4's, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_joined` has carried a file at 13 to 14, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone advances.** A record written at 14 validates unchanged under
-        this build: no stored support names the ``pin`` part or the ``pinned`` origin,
-        which only this build admits, and every value one names keeps its meaning, its
-        standing and its band, so no ``band`` column moves. Nothing is rewritten, so
-        nothing can be dropped (§4:4). What the label buys is §5:3's refusal: an older
-        build, which reads 12 to 14, refuses a file whose memories may carry a pinned
-        support it would not read.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= PINNED_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (PINNED_RECORD_FORMAT,))
-
-    def _upgrade_to_placed(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0345 §13's, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_pinned` has carried a file to 15, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **Every memory is rewritten** by
-        :func:`~ai_assistant.memory._placed_upgrade.placed_memory`, with no model and
-        nothing dropped (§13:1): each support gains its holder from the record it
-        points at as this file holds it, or from its origin alone where that episode is
-        gone (§13:2); ``about_person`` becomes ``subjects``; each topic becomes a label
-        added by ``migration`` (§10:2). Its ``revision`` and its vector are kept: the
-        upgrade is no caller's write, and its wording is unchanged. **A carried label is
-        not embedded here**, as ADR-0328 §16's upgrade embedded nothing: the store embeds
-        a memory's labels as it embeds its wording, at a write, and the next write of
-        the memory embeds them. No episode is rewritten.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-
-        Raises:
-            MemoryStoreError: If a stored memory cannot be upgraded. Nothing is
-                written, and the file is left as it was found.
-        """
-        if found is None or found >= PLACED_RECORD_FORMAT:
-            return
-        now = self._now()
-
-        def episode(episode_id: str) -> EpisodicMemory | None:
-            held = conn.execute(
-                "SELECT data FROM records WHERE id = ? AND kind = ?",
-                (episode_id, MemoryKind.EPISODIC.value),
-            ).fetchone()
-            if held is None:
-                return None
-            # The episode is read before ADR-0349 §10:6's upgrade, later in the chain,
-            # has carried its ``continues``: carried here first, so this build reads it.
-            decoded = self._decode_carried(str(held[0]))
-            return decoded if isinstance(decoded, EpisodicMemory) else None
-
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records WHERE kind = ? ORDER BY rowid LIMIT ?",
-            (MemoryKind.MEMORY.value, _BACKFILL_CHUNK),
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                try:
-                    memory = placed_memory(json.loads(data), episode=episode, now=now)
-                except (ValueError, TypeError, KeyError) as exc:
-                    msg = f"a memory stored before ADR-0345 could not be upgraded: {exc}"
-                    raise MemoryStoreError(msg) from exc
-                conn.execute(
-                    "UPDATE records SET data = ?, band = ? WHERE rowid = ?",
-                    (
-                        memory.model_dump_json(exclude={"revision"}),
-                        str(record_band(memory)),
-                        int(rowid),
-                    ),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE kind = ? AND rowid > ? "
-                "ORDER BY rowid LIMIT ?",
-                (MemoryKind.MEMORY.value, chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-        conn.execute("UPDATE episode_record_format SET version = ?", (PLACED_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_scheduled(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0350's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_placed` has carried a file to 16, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone advances** (#3429). A record written at 16 validates
-        unchanged under this build: ``PlanningRound.place`` defaults to ``None``, which
-        is what every round a build at 16 wrote holds or omits (§12:8), and no stored
-        episode names ``InputOrigin.assistant``, which only this build admits (§12:7).
-        Nothing is rewritten, so nothing can be dropped (§4:4). What the label buys is
-        §5:3's refusal: an older build, which reads 12 to 16, refuses a file whose
-        episodes may carry a place or an origin it would not read, rather than failing
-        on the read.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= SCHEDULED_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (SCHEDULED_RECORD_FORMAT,))
-
-    def _upgrade_to_continuing(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0349 §10:6's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_scheduled` has carried a file to 17, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **Each episode whose understandings record ``continues`` is rewritten** by
-        :func:`~ai_assistant.memory._continuing_upgrade.continuing_episode`: one naming
-        an activation becomes a one-element sequence, and one naming none an empty one
-        (§10:6). The rewritten record is decoded whole before it is written, so nothing
-        is dropped or cut (§4:4), and it is written as the store writes every record.
-        An earlier upgrade that reads an episode before this one has run reads it through
-        :meth:`_decode_carried`, carried the same way, so the chain holds (§4:5).
-        Its ``revision`` and its vector are kept: the upgrade is no caller's write, and
-        an episode's search text, which its vector embeds, does not move. An episode
-        that records no ``continues``, as one written before ADR-0332, and every
-        memory, are not rewritten.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-
-        Raises:
-            MemoryStoreError: If a stored episode cannot be upgraded. Nothing is
-                written, and the file is left as it was found.
-        """
-        if found is None or found >= CONTINUING_RECORD_FORMAT:
-            return
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records WHERE kind = ? ORDER BY rowid LIMIT ?",
-            (MemoryKind.EPISODIC.value, _BACKFILL_CHUNK),
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                try:
-                    stored = json.loads(data)
-                except ValueError as exc:
-                    msg = f"an episode stored before ADR-0349 could not be upgraded: {exc}"
-                    raise MemoryStoreError(msg) from exc
-                if not isinstance(stored, dict) or not continuing_episode(stored):
-                    continue
-                # ADR-0351 §9's and ADR-0353 §9:6's upgrades, later in the chain, carry
-                # the trigger's parties and the versions' form, which this build reads:
-                # carried here first, so the record decodes, and those upgrades find it
-                # already carried (each is idempotent).
-                self._carry_parties(stored)
-                understood_episode(stored)
-                called_episode(stored)
-                episode = self._decode(json.dumps(stored))
-                conn.execute(
-                    "UPDATE records SET data = ? WHERE rowid = ?",
-                    (episode.model_dump_json(exclude={"revision"}), int(rowid)),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE kind = ? AND rowid > ? "
-                "ORDER BY rowid LIMIT ?",
-                (MemoryKind.EPISODIC.value, chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-        conn.execute("UPDATE episode_record_format SET version = ?", (CONTINUING_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_taken_over(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0352 §6:5's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_continuing` has carried a file to 18, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone advances.** A record written at 18 validates unchanged under
-        this build: ``EpisodeProcessingRecord.taken_over_by`` defaults to ``None``, which
-        is what every record a build at 18 wrote omits, since no build before ADR-0352
-        recorded who took a matter (§5:2). Nothing is rewritten, so nothing can be
-        dropped (§4:4). What the label buys is §5:3's refusal: an older build, which
-        reads 12 to 18, refuses a file whose episodes carry a field it would not read,
-        rather than failing on the read.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= TAKEN_OVER_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (TAKEN_OVER_RECORD_FORMAT,))
-
-    def _upgrade_to_parties(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0351 §9's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_taken_over` has carried a file to 19, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **Every stored episode with a processing record is rewritten** by
-        :func:`~ai_assistant.memory._parties_upgrade.parties_episode`, with no model and
-        nothing dropped (ADR-0351 §9:1): its trigger's stored ``origin`` gives way to
-        the parties its kind declares, applied to the record as stored (§9:2), and each
-        message it or a join on it records gains its party; a record the rule does not
-        cover gets ``None`` parties, and each of its messages ``None`` (§9:3). The
-        rewritten record is decoded whole before it is written, so nothing is dropped
-        or cut (ADR-0326 §4:4), and it is written as the store writes every record. Its
-        ``revision`` and its vector are kept: the upgrade is no caller's write, and an
-        episode's search text, which its vector embeds, does not move, since what the
-        parties give every stored record is the origin it was recorded under. **No
-        support is rewritten** (ADR-0351 §9:4), and no understanding version or joined
-        input gains a relay mark (§9:6). An earlier upgrade that reads an episode before
-        this one has run reads it through :meth:`_decode_carried`, carried the same way.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-
-        Raises:
-            MemoryStoreError: If a stored episode cannot be upgraded. Nothing is
-                written, and the file is left as it was found.
-        """
-        if found is None or found >= PARTIES_RECORD_FORMAT:
-            return
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records WHERE kind = ? ORDER BY rowid LIMIT ?",
-            (MemoryKind.EPISODIC.value, _BACKFILL_CHUNK),
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                try:
-                    stored = json.loads(data)
-                except ValueError as exc:
-                    msg = f"an episode stored before ADR-0351 could not be upgraded: {exc}"
-                    raise MemoryStoreError(msg) from exc
-                if not isinstance(stored, dict) or not self._carry_parties(stored):
-                    continue
-                # ADR-0353 §9:6's upgrade, next in the chain, carries the versions' form,
-                # and ADR-0356 §13:5's the record's version, which this build reads:
-                # carried here first, as above.
-                understood_episode(stored)
-                called_episode(stored)
-                episode = self._decode(json.dumps(stored))
-                conn.execute(
-                    "UPDATE records SET data = ? WHERE rowid = ?",
-                    (episode.model_dump_json(exclude={"revision"}), int(rowid)),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE kind = ? AND rowid > ? "
-                "ORDER BY rowid LIMIT ?",
-                (MemoryKind.EPISODIC.value, chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-        conn.execute("UPDATE episode_record_format SET version = ?", (PARTIES_RECORD_FORMAT,))
-
-    def _upgrade_to_understood(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0353 §9's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_parties` has carried a file to 20, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **Every stored episode whose understanding versions hold a retired field is
-        rewritten** by :func:`~ai_assistant.memory._understanding_upgrade.understood_episode`,
-        with no model (ADR-0353 §9:6): each version loses its ground, references,
-        relationships, unresolved matters and answer pointers, by the owner's ruling
-        under ADR-0326 §4:4, and keeps what it drew on, its references' and
-        relationships' referents joining its ``meaning_referents``. Nothing else of the
-        episode moves, and no record is dropped. The rewritten record is decoded whole
-        before it is written, and written as the store writes every record. Its
-        ``revision`` and its vector are kept: the upgrade is no caller's write, and an
-        episode's vector embeds its ``content``, which does not move. An open episode is
-        rewritten as a frozen one is. Every memory is left alone. An earlier upgrade
-        that reads an episode before this one has run reads it through
-        :meth:`_decode_carried`, carried the same way.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-
-        Raises:
-            MemoryStoreError: If a stored episode cannot be upgraded. Nothing is
-                written, and the file is left as it was found.
-        """
-        if found is None or found >= UNDERSTOOD_RECORD_FORMAT:
-            return
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records WHERE kind = ? ORDER BY rowid LIMIT ?",
-            (MemoryKind.EPISODIC.value, _BACKFILL_CHUNK),
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                try:
-                    stored = json.loads(data)
-                except ValueError as exc:
-                    msg = f"an episode stored before ADR-0353 could not be upgraded: {exc}"
-                    raise MemoryStoreError(msg) from exc
-                if not isinstance(stored, dict) or not understood_episode(stored):
-                    continue
-                # ADR-0356 §13:5's upgrade, next in the chain, carries the record's
-                # version, which this build reads: carried here first, as above.
-                called_episode(stored)
-                episode = self._decode(json.dumps(stored))
-                conn.execute(
-                    "UPDATE records SET data = ? WHERE rowid = ?",
-                    (episode.model_dump_json(exclude={"revision"}), int(rowid)),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE kind = ? AND rowid > ? "
-                "ORDER BY rowid LIMIT ?",
-                (MemoryKind.EPISODIC.value, chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-        conn.execute("UPDATE episode_record_format SET version = ?", (UNDERSTOOD_RECORD_FORMAT,))
-
-    def _upgrade_to_called(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0356 §13's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_understood` has carried a file to 21, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **Every stored episode with a processing record is rewritten** by
-        :func:`~ai_assistant.memory._calls_upgrade.called_episode`, with no model: its
-        record is carried to ``schema_version`` 12, every stored field whole, with
-        ``call_records`` empty, since no build before ADR-0356 recorded what came of a
-        call (§13:5). The rewritten record is decoded whole before it is written, and
-        written as the store writes every record. Its ``revision`` and its vector are
-        kept: the upgrade is no caller's write, and an episode's vector embeds its
-        ``content``, which does not move. An open episode is rewritten as a frozen one
-        is. No memory is rewritten: ``SupportPart`` gains ``message_call``, which no
-        stored support names, and the label is what makes an older build refuse a file
-        whose memories may name it (ADR-0326 §5:3). An earlier upgrade that reads an
-        episode before this one has run reads it through :meth:`_decode_carried`,
-        carried the same way.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-
-        Raises:
-            MemoryStoreError: If a stored episode cannot be upgraded. Nothing is
-                written, and the file is left as it was found.
-        """
-        if found is None or found >= CALLED_RECORD_FORMAT:
-            return
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records WHERE kind = ? ORDER BY rowid LIMIT ?",
-            (MemoryKind.EPISODIC.value, _BACKFILL_CHUNK),
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                try:
-                    stored = json.loads(data)
-                except ValueError as exc:
-                    msg = f"an episode stored before ADR-0356 could not be upgraded: {exc}"
-                    raise MemoryStoreError(msg) from exc
-                if not isinstance(stored, dict) or not called_episode(stored):
-                    continue
-                episode = self._decode(json.dumps(stored))
-                conn.execute(
-                    "UPDATE records SET data = ? WHERE rowid = ?",
-                    (episode.model_dump_json(exclude={"revision"}), int(rowid)),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE kind = ? AND rowid > ? "
-                "ORDER BY rowid LIMIT ?",
-                (MemoryKind.EPISODIC.value, chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-        conn.execute("UPDATE episode_record_format SET version = ?", (CALLED_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_showed(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0358 §11's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_called` has carried a file to 22, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone advances.** A record written at 22 validates unchanged under
-        this build (§11:6): ``RecordedCall.showed`` defaults to ``None``, which is what
-        every entry a build at 22 wrote omits, since no build before ADR-0358 kept what a
-        call showed. Nothing is rewritten, so nothing can be dropped (§4:4). What the
-        label buys is §5:3's refusal: an older build, which reads 12 to 22, refuses a
-        file whose episodes carry a field it would not read, rather than failing on the
-        read.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= SHOWED_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (SHOWED_RECORD_FORMAT,))
-
-    def _upgrade_to_facts(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0368 §2's episode record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_showed` has carried a file to 23, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **Every stored episode with a processing record is rewritten** by
-        :func:`~ai_assistant.memory._facts_upgrade.facts_episode`, with no model: its
-        trigger and each of its messages, and each joined input's messages, gain who sent
-        them, and the record and each joined input gain the three facts, each as the
-        channel-type rule of its day said of it (ADR-0368 §2), so a work stored before
-        reads whole once that rule is gone. Nothing is dropped (§4:4). The rewritten
-        record is decoded whole before it is written, and written as the store writes
-        every record. Its ``revision`` and its vector are kept: the upgrade is no caller's
-        write, and an episode's vector embeds its ``content``, which does not move. An
-        open episode is rewritten as a frozen one is, and every memory is left alone.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-
-        Raises:
-            MemoryStoreError: If a stored episode cannot be upgraded. Nothing is
-                written, and the file is left as it was found.
-        """
-        if found is None or found >= FACTS_RECORD_FORMAT:
-            return
-        chunk = conn.execute(
-            "SELECT rowid, data FROM records WHERE kind = ? ORDER BY rowid LIMIT ?",
-            (MemoryKind.EPISODIC.value, _BACKFILL_CHUNK),
-        ).fetchall()
-        while chunk:
-            for rowid, data in chunk:
-                try:
-                    stored = json.loads(data)
-                    carried = isinstance(stored, dict) and facts_episode(stored)
-                except ValueError as exc:
-                    msg = f"an episode stored before ADR-0368 could not be upgraded: {exc}"
-                    raise MemoryStoreError(msg) from exc
-                if not carried:
-                    continue
-                episode = self._decode(json.dumps(stored))
-                conn.execute(
-                    "UPDATE records SET data = ? WHERE rowid = ?",
-                    (episode.model_dump_json(exclude={"revision"}), int(rowid)),
-                )
-            chunk = conn.execute(
-                "SELECT rowid, data FROM records WHERE kind = ? AND rowid > ? "
-                "ORDER BY rowid LIMIT ?",
-                (MemoryKind.EPISODIC.value, chunk[-1][0], _BACKFILL_CHUNK),
-            ).fetchall()
-        conn.execute("UPDATE episode_record_format SET version = ?", (FACTS_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_unread(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0374 §5:1's record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_facts` has carried a file to 24, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone moves.** Each stored sender gains ``links_unread``, which reads
-        ``False`` where it is absent: a sender recorded before the field existed reads as
-        one whose links were read, since nothing read a sender then and the log is the
-        only record of a fault from that time (ADR-0374 §7). So every record a file at 24
-        holds validates unchanged, and none is rewritten (§4:4).
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= UNREAD_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (UNREAD_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_checked(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0379 §3:2's record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_unread` has carried a file to 25, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone moves.** Each stored call's entry gains ``check``, which reads
-        ``None`` where it is absent: an entry recorded before the check was built reads
-        as one the check never reached, which it was. So every record a file at 25 holds
-        validates unchanged, and none is rewritten (§4:4).
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= CHECKED_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (CHECKED_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_came_through(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0378 §7:1's record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_checked` has carried a file to 26, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone moves.** Each recorded message gains ``device_id`` and
-        ``came_through``, and each trigger ``message_devices``, which read as absent and
-        empty: a message recorded before them records neither of its devices, which
-        reads as its having come through the device it is written from (ADR-0378 §8:2).
-        So every record a file at 26 holds validates unchanged, and none is rewritten
-        (§4:4).
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= CAME_THROUGH_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (CAME_THROUGH_RECORD_FORMAT,))
-
-    @staticmethod
-    def _write_homes(conn: sqlite3.Connection, found: int | None) -> None:
-        """Write the owner's domain into every stored record: ADR-0383 §5:1's upgrade.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
-        :data:`HOME_RECORD_FORMAT`, and completes or rolls back with the transaction
-        (ADR-0326 §4:3). **Every stored record takes the owner's domain**, an episode and
-        a memory alike, open or frozen, whatever an episode's facts say of whom its work
-        was for (ADR-0383 §5:1): nothing asks the owner anything. The home is set inside
-        the record's stored JSON, as ``home.kind`` and ``home.id`` (§2:2), and nothing
-        else in the row moves: not a byte of the rest of the record, its ``revision``,
-        its columns or its vector, since the upgrade is no caller's write and a vector
-        embeds ``content``, which does not move. Nothing is dropped (§4:4). A record of
-        a kind ADR-0328 §16 upgrades is left as it is here: that upgrade makes it a memory
-        in the owner's domain (:func:`~ai_assistant.memory._legacy.memory_from_legacy`),
-        and its legacy support carries the record exactly as it was stored.
-
-        **It runs first, ahead of every earlier upgrade in the chain**, and
-        :meth:`_upgrade_to_home` moves the label last (ADR-0326 §4:5). This build's
-        episode and memory each require a home (ADR-0383 §5:4), so an earlier upgrade
-        that decodes a stored record, or rewrites one whole, reads it with the home it
-        will hold once the chain has run, and carries it.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= HOME_RECORD_FORMAT:
-            return
-        conn.execute(
-            "UPDATE records SET data = json_set(data, '$.home', json(?)) WHERE kind IN (?, ?)",
-            (_OWNERS_HOME, MemoryKind.EPISODIC.value, MemoryKind.MEMORY.value),
-        )
-
-    @staticmethod
-    def _upgrade_to_home(conn: sqlite3.Connection, found: int | None) -> None:
-        """Move a file's label to ADR-0383 §5:1's record, once the chain has run.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_came_through` has carried a file to 27, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-        :meth:`_write_homes` wrote every record's home at the head of the chain, so
-        **the label alone moves** here, to :data:`HOME_RECORD_FORMAT`, from which
-        :meth:`_upgrade_to_home_columns` carries it on.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= HOME_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (HOME_RECORD_FORMAT,))
-
-    @classmethod
-    def _write_scores(cls, conn: sqlite3.Connection, found: int | None) -> None:
-        """Write each stored record's score and inputs' labels: ADR-0393 §4:6's upgrade.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
-        :data:`SCORED_RECORD_FORMAT`, after :meth:`_write_homes`, and completes or rolls
-        back with the transaction (ADR-0326 §4:3). **Every episode and memory takes its
-        home's people as its score**, with the setter and instant it had where its reach
-        was ``owner`` and set by derivation with no instant otherwise, so none is
-        anyone's; every episode's inputs take the home's people as their label and its
-        processing record as its floor, and no mark is written (§4:6, §5, §8:1;
-        :func:`~ai_assistant.memory._scores_upgrade.scored_record`). Nothing else in the
-        row moves: its ``revision``, its columns and its vector stay, since the upgrade
-        is no caller's write and a vector embeds ``content``. Nothing is dropped (§4:4).
-        A row whose bytes are not UTF-8 or not a JSON object, or whose home cannot be
-        read, is left as it is: the decoder refuses it as before, and no sight sees it
-        (ADR-0383 §5:3). A record of a kind ADR-0328 §16 upgrades is scored by that
-        upgrade (:func:`~ai_assistant.memory._legacy.memory_from_legacy`).
-
-        **It runs ahead of every earlier upgrade in the chain**, as :meth:`_write_homes`
-        does, and :meth:`_upgrade_to_scored` moves the label last (ADR-0326 §4:5): this
-        build's records require a score that is a people set, so an earlier upgrade
-        that decodes a stored record reads it with the score it will hold.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= SCORED_RECORD_FORMAT:
-            return
-        factory = conn.text_factory
-        conn.text_factory = bytes
-        try:
-            query = (
-                "SELECT rowid, data FROM records WHERE kind IN (?, ?) {after}ORDER BY rowid LIMIT ?"
-            )
-            kinds = (MemoryKind.EPISODIC.value, MemoryKind.MEMORY.value)
-            rows = conn.execute(query.format(after=""), (*kinds, _BACKFILL_CHUNK)).fetchall()
-            while rows:
-                written = [
-                    (scored, rowid)
-                    for rowid, data in rows
-                    if (scored := cls._scored_payload(data)) is not None
-                ]
-                conn.executemany("UPDATE records SET data = ? WHERE rowid = ?", written)
-                rows = conn.execute(
-                    query.format(after="AND rowid > ? "),
-                    (*kinds, int(rows[-1][0]), _BACKFILL_CHUNK),
-                ).fetchall()
-        finally:
-            conn.text_factory = factory
-
-    @staticmethod
-    def _scored_payload(data: object) -> str | None:
-        """One stored payload with ADR-0393 §4:6's score written, or ``None`` to leave it."""
-        try:
-            text = data.decode("utf-8") if isinstance(data, bytes) else str(data)
-            record = json.loads(text)
-        except UnicodeDecodeError, ValueError:
-            return None
-        if not isinstance(record, dict) or not scored_record(record):
-            return None
-        written = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-        try:
-            written.encode("utf-8")
-        except UnicodeEncodeError:
-            # A lone surrogate its JSON escaped: kept escaped, so the value is carried
-            # whole and the decoder refuses it as before, rather than the open failing.
-            return json.dumps(record, separators=(",", ":"))
-        return written
-
-    @staticmethod
-    def _upgrade_to_scored(conn: sqlite3.Connection, found: int | None) -> None:
-        """Move a file's label to ADR-0393 §8:1's record, once the chain has run.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_home_columns` has carried a file to 29, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-        :meth:`_write_scores` wrote every record's score at the head of the chain, so
-        **the label alone moves** here.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= SCORED_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (SCORED_RECORD_FORMAT,))
-
-    @staticmethod
-    def _upgrade_to_shown(conn: sqlite3.Connection, found: int | None) -> None:
-        """Upgrade a file at an earlier label to ADR-0394 §3:2's and §4:6's record, in place.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, after
-        :meth:`_upgrade_to_scored` has carried a file to 30, so the upgrades chain
-        (ADR-0326 §4:5), and it completes or rolls back with the transaction (§4:3).
-
-        **The label alone moves.** Each understanding version, planning round and digest
-        gains ``shown``, and the processing record ``rerun``, which read as unset: a run
-        recorded before them records no shown, and a work recorded before them did not
-        re-run, which is what each holds until a build writes it (ADR-0394 §3:3, §4:6).
-        So every record a file at 30 holds validates unchanged, and none is rewritten
-        (§4:4).
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= SHOWN_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (SHOWN_RECORD_FORMAT,))
-
-    @classmethod
-    def _write_says(cls, conn: sqlite3.Connection, found: int | None) -> None:
-        """Write the first step of ADR-0395 §4:5's upgrade into every stored record.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
-        :data:`SAID_RECORD_FORMAT`, after :meth:`_write_scores` and ahead of every
-        earlier upgrade in the chain, so one that decodes a stored record reads it with
-        the say and level this build requires: every episode and memory, and every input
-        and message an episode holds, takes its home's people's say and lowers nothing
-        (:func:`~ai_assistant.memory._says_upgrade.provisional_said`).
-        :meth:`_upgrade_to_said` then gives weak where §3's last row does, in the same
-        transaction. Nothing else in the row moves, and a row this cannot read is left
-        as it is for the decoder to refuse.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= SAID_RECORD_FORMAT:
-            return
-        cls._rewrite_rows(conn, provisional_said)
-
-    @classmethod
-    def _rewrite_rows(
-        cls, conn: sqlite3.Connection, rewrite: Callable[[dict[str, Any]], bool]
-    ) -> None:
-        """Rewrite each stored episode and memory ``rewrite`` changes, a page at a time."""
-        factory = conn.text_factory
-        conn.text_factory = bytes
-        try:
-            query = (
-                "SELECT rowid, data FROM records WHERE kind IN (?, ?) {after}ORDER BY rowid LIMIT ?"
-            )
-            kinds = (MemoryKind.EPISODIC.value, MemoryKind.MEMORY.value)
-            rows = conn.execute(query.format(after=""), (*kinds, _BACKFILL_CHUNK)).fetchall()
-            while rows:
-                written = [
-                    (payload, rowid)
-                    for rowid, data in rows
-                    if (payload := cls._rewritten_payload(data, rewrite)) is not None
-                ]
-                conn.executemany("UPDATE records SET data = ? WHERE rowid = ?", written)
-                rows = conn.execute(
-                    query.format(after="AND rowid > ? "),
-                    (*kinds, int(rows[-1][0]), _BACKFILL_CHUNK),
-                ).fetchall()
-        finally:
-            conn.text_factory = factory
-
-    @staticmethod
-    def _rewritten_payload(data: object, rewrite: Callable[[dict[str, Any]], bool]) -> str | None:
-        """One stored payload as ``rewrite`` leaves it, or ``None`` to leave it as stored."""
-        try:
-            text = data.decode("utf-8") if isinstance(data, bytes) else str(data)
-            record = json.loads(text)
-        except UnicodeDecodeError, ValueError:
-            return None
-        if not isinstance(record, dict) or not rewrite(record):
-            return None
-        written = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-        try:
-            written.encode("utf-8")
-        except UnicodeEncodeError:
-            # A lone surrogate its JSON escaped: kept escaped, as the score's upgrade does.
-            return json.dumps(record, separators=(",", ":"))
-        return written
-
-    def _upgrade_to_said(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Give weak where §3's last row does, and move the label to ADR-0395 §4's record.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, so every row
-        it reads is one the chain has carried to this build's record (ADR-0326 §4:5),
-        :meth:`_write_says` having written its say and lowers nothing; it completes or
-        rolls back with the transaction (§4:3). Each episode and memory is decoded and
-        its level, and each of its inputs' and messages', becomes weak where it is
-        marked as resting on outside content, is an outside episode, or, for an input,
-        is outside by its parties (:func:`~ai_assistant.memory._says_upgrade.said_levels`);
-        only those fields move. A row the decoder refuses is left as it is, for every
-        later read to refuse as before. One log event gives the counts (§6:3).
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= SAID_RECORD_FORMAT:
-            return
-        counts = SaidCounts()
-
-        def leveled(stored: dict[str, Any]) -> bool:
-            try:
-                record = self._decode(json.dumps(stored))
-            except MemoryStoreError:
-                return False
-            levels = said_levels(record)
-            counts.counted(levels, episode=isinstance(record, EpisodicMemory))
-            with_levels(stored, levels)
-            return True
-
-        self._rewrite_rows(conn, leveled)
-        conn.execute("UPDATE episode_record_format SET version = ?", (SAID_RECORD_FORMAT,))
-        log_said(counts)
-
-    def _upgrade_to_voices(self, conn: sqlite3.Connection, found: int | None) -> None:
-        """Give every record the voices ADR-0409 §5 names, and move the label to 33.
-
-        ADR-0401 §3:1's one step for this store, under ADR-0407 §11's rule as ADR-0409 §5
-        replaces its §11:2 and §11:3, in place at the same label (ADR-0409 §6:1). Runs
-        inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, after
-        :meth:`_upgrade_to_said` has carried a file to 32, so every row it reads is one the
-        chain has carried to this build's record (ADR-0326 §4:5), and it completes or rolls
-        back with the transaction (§4:3). For each episode and memory, on the row as stored
-        (:mod:`~ai_assistant.memory._voices_upgrade`):
-
-        - **each message and each input are given their voices first**, on the stored JSON
-          and before the record is decoded (ADR-0409 §5:2, §5:3,
-          :func:`~ai_assistant.memory._voices_upgrade.refold_inputs`): a message naming a
-          person is that person at normal, and one whose words no person was established
-          for anyone's at none (:func:`~ai_assistant.memory._voices_upgrade.message_voices`);
-          an input that records messages is folded again from them, and one that records
-          none names its people at normal, a source's report anyone's. A build before this
-          one stored a person's message beside a forward at ``none``, which the input's
-          validator now refuses, so decoding first would leave the row unreadable;
-        - the record is then decoded, and its own say and level become its home's people's
-          at normal (ADR-0407 §11:1), an episode's taken together with its trigger's and
-          each joined input's, and with anyone's voice where it marks an input relayed
-          (ADR-0409 §5:4, :func:`~ai_assistant.memory._voices_upgrade.record_voices`).
-
-        So no row leaves it naming a person below normal or at strong (ADR-0409 §5:1).
-        **Only those fields move**, and only on a row whose say or level they change: no
-        other member of a message, no mark, revision or other column. A row whose inputs or
-        messages do not read, and one the decoder refuses once they are given theirs, are
-        left exactly as they are, for every later read to refuse as before; a record whose
-        home gives no say a write may carry, which no build writes, keeps its own say and
-        level, its inputs given theirs. One log event gives the counts (ADR-0407 §11:4), by
-        kind: ``episode``, ``statement``, ``input`` and ``input_part``, a message.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= VOICES_RECORD_FORMAT:
-            return
-        counts = VoicesCounts()
-
-        def voiced(stored: dict[str, Any]) -> bool:
-            folded = refold_inputs(stored)
-            if folded is None:
-                return False
-            try:
-                record = self._decode(json.dumps(stored))
-            except MemoryStoreError:
-                return False
-            refolded = False
-            for one_before, one_after in folded.inputs:
-                refolded |= counts.count("input", before=one_before, after=one_after)
-            for one_before, one_after in folded.messages:
-                refolded |= counts.count("input_part", before=one_before, after=one_after)
-            home = homes_said(record.home)
-            before = (record.say, record.level)
-            after = before if home is None else record_voices(record, home)
-            kind = "episode" if isinstance(record, EpisodicMemory) else "statement"
-            changed = counts.count(kind, before=before, after=after)
-            if changed:
-                stored["say"], stored["level"] = said_json(after)
-            return changed or refolded
-
-        self._rewrite_rows(conn, voiced)
-        conn.execute("UPDATE episode_record_format SET version = ?", (VOICES_RECORD_FORMAT,))
-        log_voices(counts, store="memory")
-
-    @staticmethod
-    def _upgrade_to_bar(conn: sqlite3.Connection, found: int | None) -> None:
-        """Move the label to :data:`MEMORY_RECORD_FORMAT`, for ADR-0418 §10:2's bar.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE`` for a file at a label before
-        :data:`MEMORY_RECORD_FORMAT`, after :meth:`_upgrade_to_voices` has carried a file
-        to 33, so the upgrades chain (ADR-0326 §4:5), and it completes or rolls back with
-        the transaction (§4:3).
-
-        **The label alone moves.** ``CheckOutcome.bar`` admits ``confirmed`` from here, and
-        every outcome a file at 33 holds carries a bar it already held, so every record
-        validates unchanged, and none is rewritten (§4:4, ADR-0418 §10's note).
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= MEMORY_RECORD_FORMAT:
-            return
-        conn.execute("UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,))
-
-    @classmethod
-    def _upgrade_to_home_columns(cls, conn: sqlite3.Connection, found: int | None) -> None:
-        """Add and fill each row's home columns: the upgrade to :data:`HOME_COLUMNS_RECORD_FORMAT`.
-
-        Runs inside :meth:`_setup`'s ``BEGIN IMMEDIATE``, last in the chain, so every
-        row it reads is one the chain has carried to this build's record (ADR-0326
-        §4:5), and it completes or rolls back with the transaction (§4:3). It adds
-        ``home_kind`` and ``home_id`` and fills them from each row by
-        :meth:`_fill_home_columns`; **nothing else in any row moves**, not a byte of
-        its record, its ``revision``, its other columns or its vector, and no row is
-        dropped (§4:4). A row whose home cannot be read is kept, with no home in its
-        columns, which withholds it from every sight (ADR-0383 §5:3); the upgrade does
-        not fail on it. Then the label moves.
-
-        Args:
-            conn: The connection, inside :meth:`_setup`'s transaction.
-            found: The label the file held when it was opened; ``None`` for a fresh
-                store, which is already written at the new label.
-        """
-        if found is None or found >= HOME_COLUMNS_RECORD_FORMAT:
-            return
-        columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(records)")}
-        for column in ("home_kind", "home_id"):
-            if column not in columns:
-                conn.execute(f"ALTER TABLE records ADD COLUMN {column} TEXT")
-        cls._fill_home_columns(conn)
-        conn.execute("UPDATE episode_record_format SET version = ?", (HOME_COLUMNS_RECORD_FORMAT,))
-
-    @classmethod
-    def _fill_home_columns(cls, conn: sqlite3.Connection) -> None:
-        """Set every row's home columns from its record, as :meth:`_decode` reads it.
-
-        The upgrade's one body, inside the caller's transaction. Each row is read as
-        bytes, so a payload that is not text the driver reads, the database's own text
-        encoding whatever it is (SQLite hands the bytes over as UTF-8), is a row read
-        here and not an error raised out of the open. A row whose bytes are not UTF-8,
-        or that :meth:`_decode` refuses, is the home of no one (ADR-0383 §5:3): its
-        columns are set to ``NULL``. Every other row's columns name the home its
-        decoded record carries. Read a page of rows at a time in ``rowid`` order, so a
-        large store is never held in memory whole; the first page has no lower bound,
-        as :meth:`_backfill_valid_from`'s has not, so a row at a ``rowid`` of zero or
-        below is filled too.
-        """
-        factory = conn.text_factory
-        conn.text_factory = bytes
-        try:
-            rows = conn.execute(
-                "SELECT rowid, data FROM records ORDER BY rowid LIMIT ?", (_BACKFILL_CHUNK,)
-            ).fetchall()
-            while rows:
-                conn.executemany(
-                    "UPDATE records SET home_kind = ?, home_id = ? WHERE rowid = ?",
-                    [(*cls._stored_home_columns(data), rowid) for rowid, data in rows],
-                )
-                rows = conn.execute(
-                    "SELECT rowid, data FROM records WHERE rowid > ? ORDER BY rowid LIMIT ?",
-                    (int(rows[-1][0]), _BACKFILL_CHUNK),
-                ).fetchall()
-        finally:
-            conn.text_factory = factory
-
-    @classmethod
-    def _stored_home_columns(cls, data: object) -> tuple[str | None, str | None]:
-        """The home columns of one stored payload, read as bytes; both ``NULL`` for none."""
-        try:
-            text = data.decode("utf-8") if isinstance(data, bytes) else str(data)
-            return home_columns(cls._decode(text).home)
-        except UnicodeDecodeError, MemoryStoreError:
-            return None, None
-
-    @staticmethod
-    def _carry_parties(stored: dict[str, Any]) -> bool:
-        """ADR-0351 §9's carry of one stored record, its failure the store's own error.
-
-        Every upgrade in the chain that carries a record's parties carries it through
-        here, so a record the carry cannot read is refused as a ``MemoryStoreError``,
-        which :meth:`_setup` closes and rolls back on (ADR-0326 §4:3), never as a raw
-        exception that would leave its transaction open.
-
-        Raises:
-            MemoryStoreError: If the carry fails on the record.
-        """
-        try:
-            return parties_episode(stored)
-        except (ValueError, TypeError, KeyError) as exc:
-            msg = f"an episode stored before ADR-0351 could not be upgraded: {exc}"
-            raise MemoryStoreError(msg) from exc
-
-    def _upgrade_row(
-        self, conn: sqlite3.Connection, rowid: int, kind: str, data: str, now: datetime
-    ) -> None:
-        """Upgrade one stored row in place (ADR-0328 §16), inside the caller's transaction.
-
-        Raises:
-            MemoryStoreError: If the row cannot be read or upgraded.
-        """
-        if kind not in LEGACY_KINDS:
-            conn.execute(
-                "UPDATE records SET band = ? WHERE rowid = ?",
-                (str(record_band(self._decode_carried(data))), rowid),
-            )
-            return
-
-        def occurred_at(episode_id: str) -> datetime | None:
-            found = conn.execute(
-                "SELECT occurred_at FROM records WHERE id = ? AND kind = ?",
-                (episode_id, MemoryKind.EPISODIC.value),
-            ).fetchone()
-            if found is None or found[0] is None:
-                return None
-            return _EPOCH + timedelta(microseconds=int(found[0]))
-
-        try:
-            memory = memory_from_legacy(json.loads(data), occurred_at=occurred_at, now=now)
-        except (ValueError, TypeError, KeyError) as exc:
-            msg = f"a record stored before ADR-0328 could not be upgraded: {exc}"
-            raise MemoryStoreError(msg) from exc
-        conn.execute(
-            "UPDATE records SET kind = ?, data = ?, band = ? WHERE rowid = ?",
-            (
-                memory.kind,
-                memory.model_dump_json(exclude={"revision"}),
-                str(record_band(memory)),
-                rowid,
-            ),
-        )
-
     @staticmethod
     def _index_channels(conn: sqlite3.Connection) -> None:
         """Create the indexes ADR-0283's and ADR-0286's reads are served from, in ``_setup``.
@@ -2362,32 +911,6 @@ class SqliteMemoryStore:
         # the number, so the walk's lowest open episode and ``open_episodes``' page
         # are one index range in number order.
         conn.execute("CREATE INDEX IF NOT EXISTS records_by_open ON records(is_open, rowid)")
-
-    def _micros_from_json(self, data: str, key: str, *, nested: str | None = None) -> int | None:
-        """Read a stored ISO instant from a record's JSON, as a µs epoch or None.
-
-        Reads ``data[key]`` at the top level, or ``data[nested][key]`` when
-        ``nested`` is given (the validity window lives under ``"validity"``). A
-        missing container, a missing key, or a ``null`` value all read as
-        ``None`` — an absent window end is *open*, exactly as an absent
-        ``expires_at`` is *no deadline*. The instant is converted with
-        :func:`_to_micros`, so the read-back is exact even at the range extremes
-        (issue #289).
-        """
-        try:
-            payload = json.loads(data)
-            if nested is not None:
-                payload = payload.get(nested) or {}
-            raw = payload.get(key)
-            if raw is None:
-                return None
-            instant = datetime.fromisoformat(raw)
-        except (ValueError, TypeError, AttributeError) as exc:
-            msg = f"failed to read {key!r} from a stored record: {exc}"
-            raise MemoryStoreError(msg) from exc
-        if instant.tzinfo is None:
-            instant = instant.replace(tzinfo=UTC)
-        return _to_micros(instant)
 
     def _verify_or_init_meta(self, conn: sqlite3.Connection) -> None:
         want = {
@@ -2645,8 +1168,8 @@ class SqliteMemoryStore:
                 resolves to no record this store holds (ADR-0388 §2:1). Nothing is written.
         """
         snapshot = record.model_copy(deep=True)
-        _refuse_home(snapshot)
         _refuse_people(snapshot)
+        _refuse_home(snapshot)
         # The store embeds no open episode (ADR-0286 §12:5); the write that freezes it
         # embeds its content.
         vector = None if is_open(snapshot) else await self._embed_one(snapshot.content)
@@ -2771,12 +1294,12 @@ class SqliteMemoryStore:
         # ADR-0100 §8's subject column, an episode's alone: a memory carries no
         # ``about_person`` (ADR-0345 §9:1), and its people are read off the record.
         subject = record.about_person if isinstance(record, EpisodicMemory) else None
-        # ADR-0383 §7:3: the record's home in two columns, from the record this
-        # statement writes, so the sight's expression compares columns and decodes no
-        # row. Written on both branches with every other column; an upsert never moves
-        # them, since :func:`refuse_home_change` below refuses a write that would
-        # change a stored record's home (§4:6).
-        home_kind, home_id = home_columns(record.home)
+        # ADR-0417 §9:1: the record's score in its own column, from the record this
+        # statement writes, so the sight's expression compares the home it derives and
+        # decodes no row (ADR-0383 §7:3). Written on both branches with every other
+        # column; :func:`refuse_home_change` below refuses a write that would change
+        # the home a stored record's score derives (§4:6).
+        score = record.score.model_dump_json()
         row = conn.execute(
             "SELECT rowid, kind, data FROM records WHERE id = ?", (record.id,)
         ).fetchone()
@@ -2800,8 +1323,8 @@ class SqliteMemoryStore:
             cursor = conn.execute(
                 "INSERT INTO records"
                 "(id, kind, data, expires_at, valid_until, valid_from, about_person, revision, "
-                "occurred_at, channel_type, channel_instance, is_open, band, home_kind, home_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "occurred_at, channel_type, channel_instance, is_open, band, score) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.id,
                     record.kind,
@@ -2816,8 +1339,7 @@ class SqliteMemoryStore:
                     channel_instance,
                     int(open_episode),
                     band,
-                    home_kind,
-                    home_id,
+                    score,
                 ),
             )
             rowid = cursor.lastrowid
@@ -2826,8 +1348,8 @@ class SqliteMemoryStore:
             conn.execute(
                 "UPDATE records SET kind = ?, data = ?, expires_at = ?, valid_until = ?, "
                 "valid_from = ?, about_person = ?, revision = ?, occurred_at = ?, "
-                "channel_type = ?, channel_instance = ?, is_open = ?, band = ?, home_kind = ?, "
-                "home_id = ? WHERE rowid = ?",
+                "channel_type = ?, channel_instance = ?, is_open = ?, band = ?, score = ? "
+                "WHERE rowid = ?",
                 (
                     record.kind,
                     data,
@@ -2841,8 +1363,7 @@ class SqliteMemoryStore:
                     channel_instance,
                     int(open_episode),
                     band,
-                    home_kind,
-                    home_id,
+                    score,
                     rowid,
                 ),
             )
@@ -2954,8 +1475,8 @@ class SqliteMemoryStore:
         if not snapshot:
             return []
         for record, _, _ in snapshot:
-            _refuse_home(record)
             _refuse_people(record)
+            _refuse_home(record)
         prepared: list[_PreparedWrite] = []
         for record, mode, expected in snapshot:
             # No embedding for an open episode (ADR-0286 §12:5).
@@ -3035,7 +1556,8 @@ class SqliteMemoryStore:
         Run inside the write's own transaction, after its records are written and before
         it commits, so the homes read are those the write would leave, the batch's own
         included, and a refusal rolls the whole write back. Each named record's home is
-        read from its stored JSON, chunked to the connection's bound-parameter limit.
+        the one its row's stored score derives (ADR-0417 §9:2), chunked to the
+        connection's bound-parameter limit.
         Bound and withholding, only rows this store holds are read, and a record the
         write itself writes is judged by the home it writes (ADR-0388 §2:3).
 
@@ -3046,12 +1568,12 @@ class SqliteMemoryStore:
         """
         names = sorted(set().union(*(named_records(record) for record in records)))
         homes: dict[str, RecordHome] = {}
-        for record_id, home in self._named_rows(conn, names, "json_extract(data, '$.home')"):
-            try:
-                homes[record_id] = RecordHome.model_validate_json(str(home))
-            except ValidationError as exc:
-                msg = f"the home stored for {record_id!r} could not be read: {exc}"
-                raise MemoryStoreError(msg) from exc
+        for record_id, stored in self._named_rows(conn, names, "score"):
+            home = score_home(stored)
+            if home is None:
+                msg = f"the score stored for {record_id!r} derives no home it could read"
+                raise MemoryStoreError(msg)
+            homes[record_id] = home
         homes.update({record.id: record.home for record in records})
         refuse_crossing_names(records, homes.get)
 
@@ -3226,44 +1748,28 @@ class SqliteMemoryStore:
         """
         return _to_micros(self._now())
 
-    @classmethod
-    def _decode_carried(cls, data: str) -> MemoryRecord:
-        """Decode a row an upgrade reads, its episode carried by every later upgrade.
-
-        An upgrade earlier in the chain than ADR-0349 §10:6's may read a row that a build
-        before it wrote, whose understandings hold ``continues`` as one id or ``null``,
-        which this build's record refuses; and one earlier than ADR-0351 §9's, a row whose
-        trigger holds an origin in place of its parties; and one earlier than ADR-0353
-        §9:6's, a row whose versions hold the retired fields; and one earlier than ADR-0356
-        §13:5's, a row whose processing record is at version 11. Carried as those upgrades
-        carry it, the row decodes as it will once they have run, and every earlier upgrade
-        reads what the chain then holds (ADR-0326 §4:5). Nothing is written here.
-
-        Raises:
-            MemoryStoreError: If the row is not JSON, or does not decode once carried.
-        """
-        try:
-            stored = json.loads(data)
-        except ValueError as exc:
-            msg = f"stored memory could not be decoded: {exc}"
-            raise MemoryStoreError(msg) from exc
-        if isinstance(stored, dict) and (
-            continuing_episode(stored)
-            | cls._carry_parties(stored)
-            | understood_episode(stored)
-            | called_episode(stored)
-        ):
-            data = json.dumps(stored)
-        return cls._decode(data)
-
     @staticmethod
     def _decode(data: str) -> MemoryRecord:
-        """Decode a stored JSON record, surfacing corruption as ``MemoryStoreError``."""
+        """Decode a stored JSON record, surfacing corruption as ``MemoryStoreError``.
+
+        **Its scores are judged before it is validated** (ADR-0417 §9:1, §10:1): a row
+        holds a score, and no built field, wherever §6 gives the record or one of its
+        parts one (:func:`_stores_scores`), so a row altered to hold a say, a level or a
+        placement is refused rather than converted; and every score it stores is one a
+        write may store (:func:`~ai_assistant.core.types.said_may_be_written`).
+        """
         try:
-            return _ADAPTER.validate_json(data)
-        except ValidationError as exc:
+            if not _stores_scores(json.loads(data)):
+                msg = "stored memory holds a built field where it stores a score"
+                raise MemoryStoreError(msg)
+            record = _ADAPTER.validate_json(data)
+        except (ValidationError, ValueError) as exc:
             msg = f"stored memory could not be decoded: {exc}"
             raise MemoryStoreError(msg) from exc
+        if not said_may_be_written(record):
+            msg = "stored memory holds a score no write may store (ADR-0417 §10:1)"
+            raise MemoryStoreError(msg)
+        return record
 
     def _decoded_at(self, data: str, revision: int) -> MemoryRecord:
         """Decode a stored row and put its stored ``revision`` back on the record.
@@ -3278,9 +1784,9 @@ class SqliteMemoryStore:
         six rather than taken on one.
 
         **Withholding, the record is held to the predicate too** (ADR-0383 §7:3). The
-        statement chose the row by its home columns, which on every row this store
-        wrote name the home the record carries; a row altered outside the store may
-        hold a record of another home. Such a record is refused as a row that does not
+        statement chose the row by the home its score column derives, which on every row
+        this store wrote is the home the record derives; a row altered outside the store
+        may hold a record of another home. Such a record is refused as a row that does not
         decode is, never given back (§5:3).
 
         Raises:
@@ -3294,7 +1800,7 @@ class SqliteMemoryStore:
             and self._sight_mode is SightMode.WITHHOLD
             and not sight.sees(record.home, made_by=made_by(record))
         ):
-            msg = "a stored record's home is not the one its row's home columns name"
+            msg = "a stored record's home is not the one its row's score column derives"
             raise MemoryStoreError(msg)
         return record
 
@@ -3628,7 +2134,7 @@ class SqliteMemoryStore:
             )
         return _Retrieved(
             records=[
-                self._decoded_at(data, revision).model_copy(update={"score": score})
+                self._decoded_at(data, revision).model_copy(update={"relevance": score})
                 for data, revision, score in rows
             ],
             capped=capped,
@@ -3996,7 +2502,7 @@ class SqliteMemoryStore:
                 msg = "a channel index row holds a non-episodic record"
                 raise MemoryStoreError(msg)
             entries.append(
-                ChannelEpisode(number=number, record=record.model_copy(update={"score": None}))
+                ChannelEpisode(number=number, record=record.model_copy(update={"relevance": None}))
             )
         self._counted("channel_episodes", (entry.record for entry in entries))
         return ChannelEpisodePage(entries=tuple(entries), total=total)
@@ -4072,23 +2578,20 @@ class SqliteMemoryStore:
             count_given(
                 sight,
                 "channel_episode_ids",
-                (
-                    (home_from_columns(home_kind, home_id), made_by_id(kind, rid))
-                    for _, rid, kind, home_kind, home_id in rows
-                ),
+                ((score_home(score), made_by_id(kind, rid)) for _, rid, kind, score in rows),
             )
         return tuple(ChannelEpisodeId(number=number, episode_id=rid) for number, rid, *_ in rows)
 
     def _channel_episode_ids_sync(
         self, channel: ChannelIdentity, after: int | None, limit: int
-    ) -> list[tuple[int, str, str, object, object]]:
-        """The page's rows: number and id, and their kind and home columns.
+    ) -> list[tuple[int, str, str, object]]:
+        """The page's rows: number and id, and their kind and stored score.
 
         Read off the row's columns alone, never its record, so a counting store
-        classifies each by the home its columns name (ADR-0383 §11:1).
+        classifies each by the home its stored score derives (ADR-0383 §11:1).
         """
         sql = (
-            "SELECT rowid, id, kind, home_kind, home_id FROM records "
+            "SELECT rowid, id, kind, score FROM records "
             "WHERE channel_type = ? AND channel_instance = ?"
         )
         params: list[object] = [channel.channel_type, channel.instance_id]
@@ -4103,7 +2606,7 @@ class SqliteMemoryStore:
         params.append(limit)
         try:
             return [
-                (int(row[0]), str(row[1]), str(row[2]), row[3], row[4])
+                (int(row[0]), str(row[1]), str(row[2]), row[3])
                 for row in self._conn.execute(sql, params)
             ]
         except sqlite3.Error as exc:
@@ -4137,7 +2640,7 @@ class SqliteMemoryStore:
                 msg = "the open index holds a record that is not an open episode"
                 raise MemoryStoreError(msg)
             entries.append(
-                ChannelEpisode(number=number, record=record.model_copy(update={"score": None}))
+                ChannelEpisode(number=number, record=record.model_copy(update={"relevance": None}))
             )
         self._counted("open_episodes", (entry.record for entry in entries))
         return tuple(entries)
@@ -4246,7 +2749,7 @@ class SqliteMemoryStore:
         self._counted("list_beliefs", page)
         # Cleared, not merely absent: a record re-added after a search carries that
         # query's relevance, and nothing was ranked here (ADR-0073 §2).
-        return [record.model_copy(update={"score": None}) for record in page]
+        return [record.model_copy(update={"relevance": None}) for record in page]
 
     def _list_beliefs_sync(self, kinds: frozenset[str], now: int) -> list[tuple[str, int]]:
         """Read every candidate row for one page: the column predicates, unpaged.

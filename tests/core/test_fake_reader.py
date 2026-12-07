@@ -33,7 +33,7 @@ from ai_assistant.core.types import (
     SourceProposal,
 )
 from ai_assistant.testing import DEFAULT_READER_NAME, FakeReader, attested_proposal
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -520,8 +520,9 @@ def test_an_episodic_proposal_is_unconstructable() -> None:
     ``SemanticMemory``: an episode cannot be put into one, so no script can carry it.
     """
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="e-1",
         content="the standup happened",
         occurred_at=_WHEN,
@@ -531,8 +532,6 @@ def test_an_episodic_proposal_is_unconstructable() -> None:
             last_updated=_LATER,
             attestation=Attestation(reported_by="calendar", reported_at=_WHEN),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
     with pytest.raises(ValueError, match=r"(?i)semantic"):

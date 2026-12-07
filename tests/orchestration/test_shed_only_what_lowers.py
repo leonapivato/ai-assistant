@@ -76,6 +76,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.cut import (
@@ -147,16 +148,14 @@ def _forward() -> ActivationState:
         position=1,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=7),
         sender=OWNER_SENDER,
-        say=STRANGER,
-        level=Sureness.NONE,
+        score=said_score(STRANGER, Sureness.NONE),
     )
     own = RecordedInputMessage(
         text="see this",
         sent_at=AT,
         position=2,
         sender=OWNER_SENDER,
-        say=OWNERS,
-        level=Sureness.NORMAL,
+        score=said_score(OWNERS, Sureness.NORMAL),
     )
     return admit_channel(
         ChannelInput(target=LINE, payload=TextChannelPayload(text="see this")),

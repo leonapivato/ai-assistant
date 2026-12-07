@@ -513,7 +513,7 @@ class RecallStage:
                 if record.id in shown:
                     continue
                 # Affirmatively at or above: a NaN score is not, and no score is not.
-                score = record.score
+                score = record.relevance
                 if score is None or not score >= self._threshold:
                     continue
                 # A record rewritten into a later band between the searches is kept
@@ -609,7 +609,7 @@ class _Finds:
         self.found.extend(
             {
                 "id": record.id,
-                "score": _score(record.score),
+                "score": _score(record.relevance),
                 "band": band.value,
                 "cue": cue,
                 "admitted": record.id in let_in,

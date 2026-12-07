@@ -212,6 +212,7 @@ from ai_assistant.core.types import (
     parameter_violations,
     parties_are_outside,
     parties_are_persons_own,
+    reach_score,
     relay_mark_counts,
     statement_citations,
 )
@@ -7639,6 +7640,9 @@ class PlanningStage:
             calls=response.calls,
             notes=notes,
             notes_marked=notes is not None and read_outside,
+            # ADR-0417 §6's row: the round's score; its shown is recorded by the work's
+            # state once ADR-0393 §4:4 has ended, and none is until then.
+            score=reach_score(None),
         )
         labels = tuple(book.minted)
         recorded = await self._record(planning_round, labels)

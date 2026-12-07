@@ -533,7 +533,9 @@ async def test_admission_writes_an_open_episode_each_append_extends_and_the_end_
     assert opened.content == ""
     assert opened.placement.reach == PeopleSet.owner()
     assert opened.placement.set_by is PlacementSetter.DERIVED
-    assert opened.placement.set_at == opened.occurred_at == _AT
+    # ADR-0417 §9's note: a derived placement carries no instant.
+    assert opened.placement.set_at is None
+    assert opened.occurred_at == _AT
     stages = (
         (ControllerStage.BEGIN_CONVERSATION, ControllerRule.CONVERSATION_UNRESOLVED),
         (ControllerStage.PLANNING, ControllerRule.FIRST_ROUND_DUE),
@@ -560,15 +562,15 @@ async def test_admission_writes_an_open_episode_each_append_extends_and_the_end_
 
 @pytest.mark.parametrize("recorded", [True, False], ids=["owners-work", "no-facts"])
 async def test_every_write_of_a_works_episode_carries_its_home(*, recorded: bool) -> None:
-    """ADR-0383 §4:1, §4:6: the open episode takes the home whom its work is for gives,
-    and the writes that extend and freeze it leave that home as it was. A work whose
-    facts could not be recorded is read as a work for no one, so its episode lands in
-    the shared things."""
+    """ADR-0431 §2:1: the open episode takes the home its score derives, whoever the work
+    is for, and the writes that extend and freeze it leave that home as it was. The
+    owner speaks in both, so a work whose facts could not be recorded, read as a work for
+    no one, still writes its episode into the owner's domain."""
     wiring = Wiring()
     state = await wiring.state()
     if not recorded:
         state.started_facts = None
-    home = RecordHome.owners() if recorded else RecordHome.shared()
+    home = RecordHome.owners()
 
     await wiring.admit(state)
     opened = await wiring.memory.get(_ADDRESS)
@@ -971,8 +973,9 @@ async def test_forgetting_a_conversation_during_admission_marks_its_domains_capt
 ) -> None:
     """ADR-0385 §5:4: forgetting the owner's domain on a conversation's place marks the
     captures in flight of that domain, by the home each recorded as it was tracked; a
-    capture of the shared things, its admission write still out, is not that domain's,
-    and its episode is written and frozen as usual."""
+    capture tracked as the shared things', its admission write still out, is not that
+    domain's, and its episode is written and frozen as usual, in the home its score
+    derives: the owner's domain, the owner speaking in it (ADR-0431 §2:1)."""
     stories = FakeStoryStore(now=lambda: _AT)
     reading = asyncio.Event()
     release = asyncio.Event()
@@ -1001,7 +1004,7 @@ async def test_forgetting_a_conversation_during_admission_marks_its_domains_capt
         assert report.state == "degraded"
     else:
         assert held is not None
-        assert held.home == RecordHome.shared()
+        assert held.home == RecordHome.owners()
         assert report.state == "recorded"
     assert wiring.writer._in_flight == {}
 

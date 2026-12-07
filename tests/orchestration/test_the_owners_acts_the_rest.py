@@ -94,7 +94,7 @@ from ai_assistant.testing import (
     FakeTraceSink,
 )
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, stored_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, rescored, stored_home_stamps
 
 if TYPE_CHECKING:
     import sqlite3
@@ -181,7 +181,7 @@ class _World:
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
         marks = ", ".join("?" for _ in ids)
-        if table == "notifications":
+        if table in {"notifications", "records"}:
             # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE {key} IN ({marks})",  # noqa: S608 — the case's own names
@@ -299,7 +299,7 @@ async def _seed_the_owners(world: _World) -> None:
     await hold_asking_episode(staged, "act-shared")
     episode = await staged.get("activation:act-shared")
     assert episode is not None
-    await world.memory.add(episode.model_copy(update={"home": shared}))
+    await world.memory.add(rescored(episode, home=shared))
     for one, words, home in (
         ("m-own", "they like the window seat", RecordHome.owners()),
         ("m-pinned", "they are vegetarian", RecordHome.owners()),
@@ -307,7 +307,7 @@ async def _seed_the_owners(world: _World) -> None:
         ("m-suggested", "they cycle to work", RecordHome.owners()),
     ):
         rests_on = "activation:act-shared" if home == shared else "activation:act-ask"
-        await world.memory.add(memory(one, words, said_support(rests_on), home=home))
+        await world.memory.add(rescored(memory(one, words, said_support(rests_on)), home=home))
     people = world.people
     await people.set_field(
         OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, score=OWNERS_STAMPS
@@ -612,7 +612,7 @@ class _Tasks:
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
         marks = ", ".join("?" for _ in ids)
-        if table == "notifications":
+        if table in {"notifications", "records"}:
             # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE id IN ({marks})",  # noqa: S608 — the case's own names

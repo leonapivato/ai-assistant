@@ -484,7 +484,8 @@ def test_admitted_to_understanding_stands_as_a_conjunct_before_the_cut() -> None
         (PeopleSet.anyone(), True),
         (PeopleSet.owner(), False),
         (PeopleSet.no_one(), False),
-        (PeopleSet.named(people=("someone-else",)), False),
+        # ADR-0417 §3:1: an identifier is <kind>:<name>.
+        (PeopleSet.named(people=("person:someone-else",)), False),
     ],
     ids=["anyone", "owner", "no-one", "named"],
 )

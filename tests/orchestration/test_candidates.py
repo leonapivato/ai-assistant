@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     RecordHome,
     ToolOutcome,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.authorizer import values_digest
 from ai_assistant.orchestration.candidates import pending_candidates
@@ -52,7 +53,7 @@ def _arguments(**fields: Any) -> dict[str, Any]:
 
 
 def _round(*calls: ProposedCall) -> PlanningRound:
-    return PlanningRound(id=_ROUND, recorded_at=_AT, calls=calls)
+    return PlanningRound(id=_ROUND, recorded_at=_AT, calls=calls, score=reach_score(None))
 
 
 def _digest(**values: Any) -> str:

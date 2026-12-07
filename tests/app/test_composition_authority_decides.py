@@ -60,6 +60,7 @@ from ai_assistant.orchestration.authorizer import AuthorizingStage, Verdict
 from ai_assistant.orchestration.cut import GROUNDS_RERAN
 from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -192,7 +193,7 @@ async def _looked_up(
         await phased.engine.start()
         conversation = await phased.start_conversation()
         weak = memory("m-weak", _WEAK_MEMORY, placement=OWNERS_SCORE)
-        await phased.memory.add(weak.model_copy(update={"level": Sureness.WEAK}))
+        await phased.memory.add(rescored(weak, level=Sureness.WEAK))
         await phased.say(_EMAIL_ASKED, conversation)
         panel = await phased.engine.approvals()
         cards = [one.text for one in panel.pending]

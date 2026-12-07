@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     Sureness,
     UnderstandingOmission,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.payloads import canonical_payload
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
@@ -63,6 +64,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
+from ai_assistant.testing.scores import message_score
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine, StoryStore
@@ -95,7 +97,14 @@ def episode(activation_id: str, *, running: bool = False) -> EpisodicMemory:
     """The episode at ``activation:<activation_id>``, frozen or still open."""
     at = STORY_SURFACE_AT
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
+            if running
+            else Placement(),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=f"activation:{activation_id}",
         content="",
         occurred_at=at,
@@ -111,19 +120,13 @@ def episode(activation_id: str, *, running: bool = False) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=None if running else ProcessingStatus.FAILED,
             reason=None if running else ProcessingReason.PROCESSING_FAILED,
             understanding_omitted=None if running else UnderstandingOmission.NOT_REACHED,
             stages=() if running else ended_pass(at, ControllerRule.STAGE_FAILED),
         ),
-        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
-        if running
-        else Placement(),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

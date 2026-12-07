@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     Sureness,
     TicketState,
     ToolOutcome,
+    said_score,
 )
 from ai_assistant.orchestration.approval_calls import ApprovalsSeams, CardFacts, card_text
 from ai_assistant.orchestration.approvals import THE_APPROVALS
@@ -800,12 +801,13 @@ def test_a_message_into_a_taken_place_gone_since_goes_nowhere(
                 channel=taken,
                 messages=(
                     RecordedInputMessage(
-                        text="only two bedrooms", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        text="only two bedrooms",
+                        sent_at=AT,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
                 ),
                 taken_over_from="act-newer",
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             )
         ],
     )

@@ -175,7 +175,7 @@ from ai_assistant.testing.grants import source_grant
 # one that does not says which value it wants and why (ADR-0198 §4).
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import said_support
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 from ai_assistant.tools.registry import InMemoryToolRegistry
 
 if TYPE_CHECKING:
@@ -1287,7 +1287,7 @@ async def test_the_owner_creating_a_story_of_an_episode_of_another_home_creates_
     """§4:5, §4:7: the owner's story is the owner's; an episode of the shared things."""
     memory = FakeMemoryStore(now=lambda: STORY_SURFACE_AT)
     stories = FakeStoryStore(now=lambda: STORY_SURFACE_AT)
-    await memory.add(episode("a1").model_copy(update={"home": RecordHome.shared()}))
+    await memory.add(rescored(episode("a1"), home=RecordHome.shared()))
     built = _wire(memory=memory, max_payload_bytes=STORY_LIMIT, stories=stories)
     await built.start()
     try:

@@ -67,6 +67,7 @@ from ai_assistant.core.types import (
     SupportOrigin,
     origin_standing,
     part_episode,
+    said_anew,
     said_folded,
     standing_rank,
 )
@@ -730,15 +731,15 @@ def _narrowed(write: _Write, folds: Sequence[str], proposed: Memory) -> None:
     """
     for memory_id in folds:
         folded = write.records[memory_id]
-        write.records[memory_id] = folded.model_copy(
-            update={"placement": folded.placement.folded_with(proposed.placement)}
+        write.records[memory_id] = said_anew(
+            folded, placement=folded.placement.folded_with(proposed.placement)
         )
 
 
 def _said_into(after: Memory, proposed: Memory) -> Memory:
     """``after`` with the proposal's say and level folded into its own (ADR-0395 §3:5)."""
     say, level = said_folded(after, proposed.say, proposed.level)
-    return after.model_copy(update={"say": say, "level": level})
+    return said_anew(after, say=say, level=level)
 
 
 def placed_write(

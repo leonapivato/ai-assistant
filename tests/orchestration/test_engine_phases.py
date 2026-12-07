@@ -142,6 +142,7 @@ from ai_assistant.core.types import (
     band_of,
     converted_score,
     parties_are_outside,
+    reach_score,
 )
 from ai_assistant.orchestration.acting import ActingStage, OwnRecordsByCapability
 from ai_assistant.orchestration.activation_state import (
@@ -249,19 +250,6 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.story_links import Candidates
     from ai_assistant.orchestration.understanding import Windows
     from ai_assistant.testing import FakePlanStore
-
-#: The interim of the coordinator's ruling on story membership, lifted by the memory store's move.
-_UNTIL_MEMORY_MOVES: Final = pytest.mark.xfail(
-    strict=True,
-    raises=(AssertionError, pytest.fail.Exception),
-    reason=(
-        "ADR-0383 §4:7 judged against the home a story's minting score derives (ADR-0417 "
-        "§9): until the memory store's format step an episode keeps the work's built home, "
-        "so a work with no voice but a stranger's starts no story of its own episode; the "
-        "memory store's move lifts this mark"
-    ),
-)
-
 
 _PHONE: Final = ChatDevice(device_id="phone", access=DeviceAccess.READ_WRITE)
 
@@ -1539,7 +1527,11 @@ async def _recalling_harness(
     """
     store = memory if memory is not None else FakeMemoryStore(now=lambda: AT)
     noted = PlanningRound(
-        id="round:past", recorded_at=AT, text="Booked it for Friday.", notes="they prefer mornings"
+        id="round:past",
+        recorded_at=AT,
+        text="Booked it for Friday.",
+        notes="they prefer mornings",
+        score=reach_score(None),
     )
     past = _past_episode("activation:past", rounds=(noted,)).model_copy(
         update={"content": f"{_DENTIST} booked for Friday"}
@@ -1791,6 +1783,7 @@ async def test_both_runs_outside_records_go_into_one_digest_answering_the_meanin
             outcome=DigestOutcome.ANSWERED,
             evidence=(EvidenceItem(text="The appointment is at three now.", source="M1"),),
             recorded_at=AT,
+            score=reach_score(None),
         ),
     )
     labels = {one.id: one.label for one in record.labels}
@@ -2111,7 +2104,11 @@ async def test_once_recall_digest_is_decided_digesting_reads_the_rounds_results(
     case = await _recall_digest()
     case.working.recall_digest_decided = True
     case.working.planned(
-        PlannedRound(round=PlanningRound(id="r1", recorded_at=AT), labels=(), recorded=True)
+        PlannedRound(
+            round=PlanningRound(id="r1", recorded_at=AT, score=reach_score(None)),
+            labels=(),
+            recorded=True,
+        )
     )
     case.working.step(AT, timedelta(seconds=5)).held.put_nowait(None)
 
@@ -2158,7 +2155,11 @@ async def test_a_found_episode_with_marked_notes_counts_as_the_episode_windows_d
     harness = _harness(completer)
     await harness.memory.add(_episode())
     marked = PlanningRound(
-        id="round:found", recorded_at=AT, notes="from a report", notes_marked=True
+        id="round:found",
+        recorded_at=AT,
+        notes="from a report",
+        notes_marked=True,
+        score=reach_score(None),
     )
     await harness.memory.add(_past_episode("activation:found", rounds=(marked,)))
     path = _phases(completer)(harness)
@@ -2203,6 +2204,7 @@ async def test_a_found_episodes_evidence_reaches_the_ruling_with_no_notes_writte
         outcome=DigestOutcome.ANSWERED,
         evidence=(EvidenceItem(text="The appointment is Friday at 3pm.", source="R1"),),
         recorded_at=AT,
+        score=reach_score(None),
     )
     await harness.memory.add(
         found.model_copy(
@@ -2276,7 +2278,11 @@ async def test_a_digest_the_state_holds_marks_the_episode_though_the_working_set
     given = _Given(deadline=asyncio.get_running_loop().time() + _SETTLE, phases=working)
     state = _admitted()
     answered = ActivationDigest(
-        result="R1", question="when", outcome=DigestOutcome.ANSWERED, recorded_at=AT
+        result="R1",
+        question="when",
+        outcome=DigestOutcome.ANSWERED,
+        recorded_at=AT,
+        score=reach_score(None),
     )
 
     async def controlled() -> None:
@@ -2541,8 +2547,12 @@ async def test_the_writers_read_marks_no_message_a_question_even_from_a_round_th
     path = _phases(completer)(harness)
     asked = tuple(AskedCall(part=part, tool=_BOOK, values={"date": "Friday"}) for part in (1, 2))
     rounds = {
-        "act-a": PlanningRound(id="round:1", recorded_at=AT, text="Looking into it."),
-        "act-b": PlanningRound(id="round:1", recorded_at=AT, text="Shall I?", asked=asked),
+        "act-a": PlanningRound(
+            id="round:1", recorded_at=AT, text="Looking into it.", score=reach_score(None)
+        ),
+        "act-b": PlanningRound(
+            id="round:1", recorded_at=AT, text="Shall I?", asked=asked, score=reach_score(None)
+        ),
     }
     for position, (activation_id, planned) in enumerate(rounds.items(), start=2):
         stored = episode(activation_id)
@@ -4157,7 +4167,6 @@ async def test_an_event_runs_the_phases_in_a_place_that_takes_no_message() -> No
     assert _classified(episode) == (ProcessingStatus.COMPLETED, ProcessingReason.RETURNED)
 
 
-@_UNTIL_MEMORY_MOVES
 async def test_an_event_remembers_starts_a_story_and_notes_it() -> None:
     """ADR-0309 §5:5: an event's planning still remembers and keeps its stories.
 

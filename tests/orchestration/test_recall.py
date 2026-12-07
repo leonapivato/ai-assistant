@@ -48,6 +48,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     band_of,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.disclosure import (
     BoundedAudienceSupply,
@@ -63,7 +65,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -148,8 +150,7 @@ def _text_trigger(
         parties=declared_input(channel, senders=(OWNER_SENDER,))[0]
         if parties == "admitted"
         else parties,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -159,6 +160,7 @@ def _understood(meaning: str) -> ActivationUnderstanding:
         recorded_at=AT,
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=meaning,
+        score=reach_score(None),
     )
 
 
@@ -170,15 +172,17 @@ def _episode(
     placement: Placement | None = None,
 ) -> EpisodicMemory:
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement() if placement is None else placement,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=episode_id,
         content=content,
         occurred_at=AT,
         provenance=_provenance(MemorySource.OBSERVED),
-        placement=Placement() if placement is None else placement,
         processing_record=processing,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -232,7 +236,7 @@ class _Rescored(FakeMemoryStore):
 
     async def search(self, query: str, **kwargs: Any) -> MemorySearchResult:
         found = await super().search(query, **kwargs)
-        rescored = tuple(r.model_copy(update={"score": self._score}) for r in found.records)
+        rescored = tuple(r.model_copy(update={"relevance": self._score}) for r in found.records)
         return found.model_copy(update={"records": rescored})
 
 
@@ -540,8 +544,7 @@ async def test_another_episodes_excerpt_is_its_input_text_or_its_content() -> No
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     records = (
         _episode("typed", processing=_processing(_text_trigger("Book the dentist."))),

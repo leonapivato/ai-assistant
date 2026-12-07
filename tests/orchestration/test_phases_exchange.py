@@ -46,6 +46,7 @@ from ai_assistant.core.types import (
     WorkAuthority,
     WorkFacts,
     WorkFor,
+    reach_score,
 )
 from ai_assistant.orchestration.acting import (
     ActedCall,
@@ -253,7 +254,9 @@ def _working() -> PhaseWorking:
 def _planned(*calls: ProposedCall, refused: tuple[str, ...] = ()) -> PlannedRound:
     from ai_assistant.core.types import PlanningRound  # noqa: PLC0415
 
-    planning_round = PlanningRound(id="round-1", recorded_at=_AT, calls=calls)
+    planning_round = PlanningRound(
+        id="round-1", recorded_at=_AT, calls=calls, score=reach_score(None)
+    )
     return PlannedRound(
         round=planning_round,
         labels=(PlanningLabel(label="S1", kind=LabelKind.STORY, id="story"),),

@@ -19,7 +19,7 @@ from ai_assistant.core.types import (
     RecordHome,
 )
 from ai_assistant.testing.memories import AT, HELD_EPISODE
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -44,12 +44,11 @@ def held_episode(
         The episode.
     """
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=episode_id,
         content=content,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
         occurred_at=at,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )

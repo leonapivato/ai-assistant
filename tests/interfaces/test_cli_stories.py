@@ -66,6 +66,7 @@ from ai_assistant.core.types import (
     StoryView,
     UnderstandingOmission,
     converted_score,
+    said_score,
 )
 from ai_assistant.interfaces import cli, episode_inspection, story_inspection
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine, FakeMemoryStore
@@ -73,7 +74,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import message_score, placed_home_stamps
 from ai_assistant.wire.errors import ProtocolError
 
 if TYPE_CHECKING:
@@ -95,8 +96,7 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
         context=ChannelContext(),
         reply=None,
         parties=UNIDENTIFIED_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     if open_:
         processing = EpisodeProcessingRecord(
@@ -104,21 +104,24 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
         )
         assert processing.is_open
         return EpisodicMemory(
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(
+                    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=f"activation:{activation_id}",
             content="",
             occurred_at=_AT,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-            placement=Placement(
-                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
-            ),
             processing_record=processing,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=f"activation:{activation_id}",
         content="what happened",
         occurred_at=_AT,
@@ -133,22 +136,19 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_AT),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
 def _bare_episode(record_id: str) -> EpisodicMemory:
     """An episode with no processing record, so no activation a story could hold."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content="captured",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

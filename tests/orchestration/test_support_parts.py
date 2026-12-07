@@ -43,6 +43,8 @@ from ai_assistant.core.types import (
     RecordHome,
     RememberCallPart,
     RoundMessagePart,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.authorizer import values_digest
 from ai_assistant.orchestration.planning import LOOKING_FOR
@@ -67,7 +69,7 @@ from ai_assistant.testing.memories import (
     message_support,
     remembered_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -88,7 +90,9 @@ def _held(record: EpisodicMemory, **processing: object) -> EpisodicMemory:
 
 
 def _round(round_id: str, text: str = "", **fields: object) -> PlanningRound:
-    return PlanningRound(id=round_id, recorded_at=AT, text=text).model_copy(update=fields)
+    return PlanningRound(
+        id=round_id, recorded_at=AT, text=text, score=reach_score(None)
+    ).model_copy(update=fields)
 
 
 def _remember_call(call_id: str, statement: str) -> ProposedCall:
@@ -174,6 +178,7 @@ def test_each_part_of_one_episode_reads_as_itself() -> None:
                 outcome=DigestOutcome.ANSWERED,
                 evidence=(EvidenceItem(text="The HQ address is in Boston.", source="R1"),),
                 recorded_at=AT,
+                score=reach_score(None),
             ),
         ),
     )
@@ -185,7 +190,9 @@ def test_each_part_of_one_episode_reads_as_itself() -> None:
             update={
                 "messages": (
                     RecordedInputMessage(
-                        text="moved to Boston", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        text="moved to Boston",
+                        sent_at=AT,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
                 )
             }
@@ -236,6 +243,7 @@ def _evidence(*texts: str) -> ActivationDigest:
         outcome=DigestOutcome.ANSWERED,
         evidence=tuple(EvidenceItem(text=text, source="R1") for text in texts),
         recorded_at=AT,
+        score=reach_score(None),
     )
 
 
@@ -263,7 +271,11 @@ def test_each_position_of_an_indexed_collection_reads_as_its_own_part() -> None:
         trigger=trigger.model_copy(
             update={
                 "messages": tuple(
-                    RecordedInputMessage(text=t, sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING)
+                    RecordedInputMessage(
+                        text=t,
+                        sent_at=AT,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                    )
                     for t in texts
                 )
             }
@@ -339,14 +351,13 @@ def test_a_message_call_reads_as_the_words_it_sent_and_as_nothing_where_it_sent_
 def test_an_episode_recorded_without_a_processing_record_holds_only_its_input() -> None:
     """Its content is the exchange as it was recorded; it keeps no rounds or messages apart."""
     bare = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="ep-bare",
         content="The user asked: is it in Boston?",
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     episodes = {bare.id: bare}
 

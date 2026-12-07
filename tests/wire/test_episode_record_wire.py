@@ -45,11 +45,13 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 from ai_assistant.wire.codec import encode_projection, project
 
 _AT: Final = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
@@ -85,8 +87,7 @@ def _episode(
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -99,15 +100,14 @@ def _episode(
         rounds=rounds,
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:a1",
         content="when?",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -157,8 +157,9 @@ _ROUNDS: Final = (
         text="I'll note that.",
         calls=(ProposedCall(call_id="c1", name="note_story", arguments={"story": "S1"}),),
         notes="then tidy",
+        score=reach_score(None),
     ),
-    PlanningRound(id="round:2", follows="round:1", recorded_at=_AT),
+    PlanningRound(id="round:2", follows="round:1", recorded_at=_AT, score=reach_score(None)),
 )
 
 

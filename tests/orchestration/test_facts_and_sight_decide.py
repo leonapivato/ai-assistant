@@ -63,6 +63,7 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     message_said,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -142,8 +143,7 @@ def _message(
         position=7,
         forwarded_from=claimed,
         sender=sender,
-        say=say,
-        level=level,
+        score=said_score(say, level),
     )
 
 
@@ -194,8 +194,7 @@ def _joining(message: RecordedInputMessage) -> JoinedInput:
         joined_at=_AT,
         channel=_LINE,
         messages=(held,),
-        say=held.say,
-        level=held.level,
+        score=said_score(held.say, held.level),
     )
 
 

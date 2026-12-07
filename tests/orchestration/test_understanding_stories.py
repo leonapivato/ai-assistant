@@ -60,6 +60,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     UnderstandingReferent,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.story_links import Candidates, ShortView, StoryCandidates
@@ -142,6 +143,7 @@ _TRIP: Final = ShortView(
                     recorded_at=AT,
                     producer=UnderstandingProducer.INTERPRETATION,
                     meaning="Asks to book the canoe for Sunday.",
+                    score=reach_score(None),
                 ),
             ),
         ),

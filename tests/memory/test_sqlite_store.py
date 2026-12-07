@@ -68,11 +68,10 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     MemoryWriterName,
-    PeopleSet,
     Placement,
-    PlacementSetter,
     Provenance,
     RecordHome,
+    Say,
     Sight,
     SightMode,
     SituationLabel,
@@ -80,7 +79,8 @@ from ai_assistant.core.types import (
     band_of,
 )
 from ai_assistant.memory import SqliteMemoryStore
-from ai_assistant.memory._sight import home_from_columns, made_by
+from ai_assistant.memory._home_columns import score_home
+from ai_assistant.memory._sight import made_by
 from ai_assistant.memory._walk import mint_position
 from ai_assistant.memory.sqlite_store import (
     _VEC_KNN_MAX_K,
@@ -102,7 +102,13 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    STRANGERS_STAMPS,
+    message_score,
+    rescored,
+    stored_home_stamps,
+)
 from sight_equivalence import SIGHTS
 
 if TYPE_CHECKING:
@@ -188,15 +194,14 @@ def _semantic(  # noqa: PLR0913 — one keyword per record axis a case may need 
 def _episode(record_id: str, content: str, *, about_person: str | None = None) -> MemoryRecord:
     """An episode, the store's other kind (ADR-0328 §2:1), stating a subject or none."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         provenance=_provenance(),
         occurred_at=_WHEN,
         about_person=about_person,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -286,31 +291,31 @@ async def test_add_and_get_round_trips_typed_record(
 
 
 async def test_the_home_is_selectable_in_the_stores_own_query(
-    make_store: Callable[..., SqliteMemoryStore], tmp_path: Path
+    make_store: Callable[..., SqliteMemoryStore],
 ) -> None:
     """ADR-0383 §2:2, §7:3: the home is kept in the stored record as its kind and its
     identifier, where a query over ``records`` selects on it with no further column, so
     the bound store can apply a sight before it ranks, limits, pages or counts with no
-    second advance of the store's label."""
+    second advance of the store's label.
+
+    From ADR-0417's format step the record stores its score and no home: the home is
+    derived from the row's score column by the functions the store registers on its
+    connection (§9:2), so the query selects on those."""
     store = make_store()
     await store.add(_semantic("owners", "prefers concise replies"))
-    await store.add(
-        _semantic("shared", "the house wifi").model_copy(update={"home": RecordHome.shared()})
-    )
-    store.close()
+    await store.add(rescored(_semantic("shared", "the house wifi"), home=RecordHome.shared()))
 
-    with sqlite3.connect(tmp_path / "memory.db") as conn:
-        selected = {
-            (kind, home_id): sorted(
-                str(one)
-                for (one,) in conn.execute(
-                    "SELECT id FROM records WHERE json_extract(data, '$.home.kind') = ? "
-                    "AND json_extract(data, '$.home.id') IS ?",
-                    (kind, home_id),
-                )
+    selected = {
+        (kind, home_id): sorted(
+            str(one)
+            for (one,) in store._conn.execute(
+                "SELECT id FROM records WHERE score_home_kind(score) = ? "
+                "AND score_home_id(score) IS ?",
+                (kind, home_id),
             )
-            for kind, home_id in (("person", OWNER_PERSON_ID), ("shared", None))
-        }
+        )
+        for kind, home_id in (("person", OWNER_PERSON_ID), ("shared", None))
+    }
 
     assert selected == {("person", OWNER_PERSON_ID): ["owners"], ("shared", None): ["shared"]}
 
@@ -332,8 +337,8 @@ async def test_search_ranks_by_similarity_and_scores(
 
     assert {results[0].id, results[1].id} == {"c1", "c2"}
     assert results[-1].id == "r1"
-    assert results[0].score is not None
-    assert results[0].score > results[-1].score  # type: ignore[operator]
+    assert results[0].relevance is not None
+    assert results[0].relevance > results[-1].relevance  # type: ignore[operator]
 
 
 async def test_a_blank_records_stored_vector_has_no_direction_so_vec_reports_no_distance(
@@ -429,7 +434,7 @@ async def test_a_record_with_no_direction_is_served_at_the_floor_and_never_leads
     found = await store.search("coffee", limit=10)
 
     assert [record.id for record in found.records] == ["c1", "blank"]
-    assert found.records[-1].score == 0.0
+    assert found.records[-1].relevance == 0.0
     assert found.capped is False
 
 
@@ -452,7 +457,7 @@ async def test_a_direction_less_record_is_ranked_last_among_several_floored_ones
 
     assert records[0].id == "c1"
     assert records[-1].id == "blank"
-    assert [record.score for record in records[1:]] == [0.0, 0.0]
+    assert [record.relevance for record in records[1:]] == [0.0, 0.0]
 
 
 async def test_a_record_with_no_direction_reaches_a_result_over_a_crowded_eligible_set(
@@ -485,8 +490,8 @@ async def test_a_record_with_no_direction_reaches_a_result_over_a_crowded_eligib
 
     assert len(found.records) == 5
     assert found.records[-1].id == "blank"
-    assert all((record.score or 0.0) > 0.0 for record in found.records[:4])
-    assert found.records[-1].score == 0.0
+    assert all((record.relevance or 0.0) > 0.0 for record in found.records[:4])
+    assert found.records[-1].relevance == 0.0
 
 
 async def test_add_overwrites_same_id(make_store: Callable[..., SqliteMemoryStore]) -> None:
@@ -1440,9 +1445,10 @@ def test_setup_takes_the_write_lock_before_it_inspects_the_schema(
 ) -> None:
     """Setup's reads — the shape check and the meta read — are inside its transaction.
 
-    ``_migrate_records``' ``PRAGMA table_info`` decides whether to rebuild
-    ``records``, and ``_verify_or_init_meta``'s ``SELECT`` decides whether to write
-    the store's embedder identity. Both are reads that a write depends on, so both
+    The read of ``sqlite_master`` decides whether the file is a store first created or
+    one to verify (the migrations that read ``PRAGMA table_info`` left with ADR-0417's
+    format step, §8:3), and ``_verify_or_init_meta``'s ``SELECT`` decides whether to
+    write the store's embedder identity. Both are reads that a write depends on, so both
     have to be under the lock; #526 names the first of them explicitly.
     """
     statements: list[str] = []
@@ -1464,7 +1470,7 @@ def test_setup_takes_the_write_lock_before_it_inspects_the_schema(
     _assert_opens_with_the_write_lock(statements, what="setup")
     # Named rather than left implicit, so a later change that moved either read
     # out of setup's transaction fails here instead of passing quietly.
-    assert "PRAGMA table_info(records)" in statements
+    assert "SELECT name FROM sqlite_master WHERE type='table'" in statements
     assert "SELECT key, value FROM meta" in statements
 
 
@@ -1594,8 +1600,9 @@ async def test_purge_expired_removes_only_expired_and_returns_count(
 def _captured_episode(record_id: str, content: str = "coffee") -> MemoryRecord:
     """An episode at :data:`_MARCH`, carrying the labels the retired index once held."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         provenance=_provenance(),
@@ -1603,62 +1610,6 @@ def _captured_episode(record_id: str, content: str = "coffee") -> MemoryRecord:
         participants=("Alex",),
         topics=("renovation",),
         about_person="Alex",
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-    )
-
-
-def _stored_occurred_at(path: Path, record_id: str) -> object:
-    """The ``occurred_at`` column of one row, as the store wrote it."""
-    conn = sqlite3.connect(str(path))
-    try:
-        row = conn.execute("SELECT occurred_at FROM records WHERE id = ?", (record_id,)).fetchone()
-    finally:
-        conn.close()
-    assert row is not None
-    return row[0]
-
-
-async def test_a_store_written_before_the_instant_column_gains_it_on_the_next_open(
-    tmp_path: Path,
-) -> None:
-    """The migration backfills ``occurred_at`` from the blob, to the instant itself.
-
-    The quiet failure ADR-0128's own ``valid_from`` migration names, one decision
-    on: a store that carried every blob faithfully and left the column ``NULL``, or
-    wrote a wrong instant into it, would round-trip every record intact and pass
-    every count check while the episode read ordered by nothing. So the column is
-    asserted to hold the record's own instant (#3043).
-    """
-    path = tmp_path / "memory.db"
-    embedder = HashingEmbedder(dimensions=8)
-    before = SqliteMemoryStore(
-        traces_sink=FakeTraceSink(), path=path, embedder=embedder, now=_fixed_now
-    )
-    try:
-        await before.add(_captured_episode("captured"))
-    finally:
-        before.close()
-    conn = sqlite3.connect(str(path))
-    try:
-        # Nothing indexes the column, so it can be dropped in place: every other
-        # column, the revision issuer and the vector table stay exactly what the
-        # current writer built.
-        conn.execute("ALTER TABLE records DROP COLUMN occurred_at")
-        conn.commit()
-    finally:
-        conn.close()
-
-    after = SqliteMemoryStore(
-        traces_sink=FakeTraceSink(), path=path, embedder=embedder, now=_fixed_now
-    )
-    try:
-        found = await after.search("coffee", limit=10)
-        assert {r.id for r in found.records} == {"captured"}
-    finally:
-        after.close()
-    assert _stored_occurred_at(path, "captured") == _micros(_MARCH), (
-        "occurred_at was not backfilled from the blob's own instant"
     )
 
 
@@ -2912,8 +2863,9 @@ async def test_a_confirming_instant_survives_the_stores_round_trip(
     confirmed_at = datetime(2025, 7, 4, 8, 30, tzinfo=UTC)
     store = make_store()
     record = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="s1",
         content="the office moved to Lisbon",
         occurred_at=_WHEN,
@@ -2923,8 +2875,6 @@ async def test_a_confirming_instant_survives_the_stores_round_trip(
             last_updated=_WHEN,
             last_confirmed_at=confirmed_at,
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
     await store.add(record)
@@ -2978,52 +2928,6 @@ async def test_a_blob_written_before_the_field_existed_decodes_as_unknown(
 # --- ADR-0217 §9: a record already in a store is decoded, never defaulted ----
 
 
-async def test_a_blob_written_under_adr_0204_decodes_narrowed_on_the_first_read(
-    tmp_path: Path, make_store: Callable[..., SqliteMemoryStore]
-) -> None:
-    """§9's decode, at the site §9 itself calls load-bearing: the persistent store.
-
-    "**The load-bearing site is the persistent store**, which holds records written
-    under ADR-0204 and is read on the first turn after the upgrade… Without it every
-    record ADR-0204 narrowed would decode as unnarrowed on the day this landed, which
-    is ADR-0204 §1's fourth clause hazard — a decode default read as a measurement —
-    with a disclosure consequence."
-
-    The blob is put into exactly the shape the **previous release** wrote: the
-    placement key removed and ``supplied_withheld_content`` restored to the
-    provenance, out of band, so this exercises the real read path rather than a model
-    a test constructed. The decoded placement carries **no instant** — nothing timed
-    an act that predates the field (§1) — and that absence is what makes an untimed
-    ``DERIVED`` placement diagnostic of this decode rather than of a producer that
-    forgot to stamp one.
-
-    Its sibling over the same path is the round trip in the shared contract suite:
-    without one, this case passes against a build that never writes the field at all.
-    """
-    database = tmp_path / "memory.db"
-    store = make_store()
-    await store.add(_episode("p1", "prefers concise replies"))
-    store.close()
-
-    raw = sqlite3.connect(str(database))
-    try:
-        (data,) = raw.execute("SELECT data FROM records WHERE id = 'p1'").fetchone()
-        payload = json.loads(data)
-        assert "placement" in payload, "the rewrite below would be vacuous otherwise"
-        del payload["placement"]
-        payload["provenance"]["supplied_withheld_content"] = True
-        raw.execute("UPDATE records SET data = ? WHERE id = 'p1'", (json.dumps(payload),))
-        raw.commit()
-    finally:
-        raw.close()
-
-    got = await make_store().get("p1")
-
-    assert got is not None
-    assert got.placement == Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
-    assert got.placement.set_at is None
-
-
 async def test_a_blob_with_no_score_and_no_legacy_mark_is_refused(
     tmp_path: Path, make_store: Callable[..., SqliteMemoryStore]
 ) -> None:
@@ -3034,19 +2938,25 @@ async def test_a_blob_with_no_score_and_no_legacy_mark_is_refused(
     default, and the upgrade scored every record from before (§4:6), so a row at this
     build's label carrying neither is no record a build wrote: it is refused rather than
     read as anyone's, which would be the default ADR-0393 removed.
+
+    From ADR-0417's format step the record stores its score and no placement (§9:1), and
+    a file at an earlier label is dropped whole (§8:3), so no record written under
+    ADR-0204 is read: a row at this label carrying ADR-0204's ``true`` and no score is
+    refused too, never decoded narrowed.
     """
     database = tmp_path / "memory.db"
     store = make_store()
     await store.add(_episode("p1", "prefers concise replies"))
     await store.add(_episode("p2", "prefers a written summary"))
+    await store.add(_episode("p3", "prefers a phone call"))
     store.close()
 
     raw = sqlite3.connect(str(database))
     try:
-        for record_id, legacy in (("p1", False), ("p2", None)):
+        for record_id, legacy in (("p1", False), ("p2", None), ("p3", True)):
             (data,) = raw.execute("SELECT data FROM records WHERE id = ?", (record_id,)).fetchone()
             payload = json.loads(data)
-            del payload["placement"]
+            del payload["score"]
             if legacy is not None:
                 payload["provenance"]["supplied_withheld_content"] = legacy
             raw.execute(
@@ -3058,7 +2968,7 @@ async def test_a_blob_with_no_score_and_no_legacy_mark_is_refused(
 
     reopened = make_store()
 
-    for record_id in ("p1", "p2"):
+    for record_id in ("p1", "p2", "p3"):
         with pytest.raises(MemoryStoreError):
             await reopened.get(record_id)
 
@@ -3257,7 +3167,7 @@ async def test_pre_m36_stores_are_refused_without_modification(tmp_path: Path, s
     assert db.stat().st_mode == mode
 
 
-@pytest.mark.parametrize("marker", [None, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 35, 0])
+@pytest.mark.parametrize("marker", [None, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 36, 0])
 def test_current_shape_with_missing_or_unsupported_marker_is_refused(
     tmp_path: Path, marker: int | None
 ) -> None:
@@ -3570,115 +3480,146 @@ async def test_each_label_vector_is_its_own_texts_embedding(
     }
 
 
-# --- a stored home, as the upgrade fills its columns (ADR-0383 §5:3, §7:3, §7:5) ----
+# --- a stored score, as a row altered outside the store holds it (ADR-0383 §5:3, §7:3,
+# §7:5; ADR-0417 §9:2) ---------------------------------------------------------------------
+#
+# From ADR-0417's format step a record stores its score and no home, and the row's
+# ``score`` column is the score a bound store derives the home from (§9:2). These rows are
+# planted over a stored owner's episode's score, in its record and in its column alike, as
+# a file altered outside the store could hold them: the column holds the score the record
+# decoder reads, and nothing where it reads none, as the retired upgrade to the home
+# columns filled them from the decoder's reading.
 
-_OWNERS_STORED = '"home":{"kind":"person","id":"person:owner"}'
+#: The owner's episode's score, as the store writes it into the record's text.
+_OWNERS_SCORE_TEXT = (
+    '{"stamps":[{"speaker":"person:owner","viewers":{"kind":"anyone","names":[]},'
+    '"sureness":"normal"}]}'
+)
+_OWNERS_STORED = f'"score":{_OWNERS_SCORE_TEXT}'
+#: A score whose derived home is the shared things (ADR-0417 §9's derivations).
+_SHARED_SCORE_TEXT = STRANGERS_STAMPS.model_dump_json()
+#: A score the decoder refuses for its escape, a lone surrogate as the speaker.
+_REFUSED_SCORE_TEXT = (
+    '{"stamps":[{"speaker":"\\ud800","viewers":{"kind":"anyone","names":[]},"sureness":"normal"}]}'
+)
 
-#: Stored homes no write leaves, each planted over an owner's episode's home, by the
-#: SQL that plants it, with the home the record decoder reads there (``None`` where
-#: the row has no home it can read, or cannot be decoded at all). Each row's home
-#: columns are then filled as the upgrade to the columns fills them, from the record as
-#: the decoder reads it, so these are the rows an upgraded file can hold.
+#: Stored scores no write leaves, each planted over an owner's episode's score, by the
+#: SQL that plants it, with the home the record decoder reads there (``None`` where the
+#: row has no score it can read, or cannot be decoded at all).
 _PLANTED_HOMES: Final[dict[str, tuple[str, RecordHome | None]]] = {
-    "none": ("json_remove(data, '$.home')", None),
+    "none": ("json_remove(data, '$.score')", None),
     "extra-key": (
-        """json_set(data, '$.home', json('{"kind":"shared","id":null,"x":1}'))""",
+        f"""json_set(data, '$.score', json('{_OWNERS_SCORE_TEXT[:-1]},"x":1}}'))""",
         None,
     ),
-    "string": ("""json_set(data, '$.home', '{"kind":"shared","id":null}')""", None),
-    "number-id": ("""json_set(data, '$.home', json('{"kind":"person","id":7}'))""", None),
-    "object-id": ("""json_set(data, '$.home', json('{"kind":"person","id":{}}'))""", None),
-    "array-id": (
-        """json_set(data, '$.home', json('{"kind":"person","id":["person:owner"]}'))""",
+    "string": (f"""json_set(data, '$.score', '{_SHARED_SCORE_TEXT}')""", None),
+    "number-speaker": ("json_set(data, '$.score.stamps[0].speaker', 7)", None),
+    "object-speaker": ("json_set(data, '$.score.stamps[0].speaker', json('{}'))", None),
+    "array-speaker": (
+        """json_set(data, '$.score.stamps[0].speaker', json('["person:owner"]'))""",
         None,
     ),
-    "object-id-shared": ("""json_set(data, '$.home', json('{"kind":"shared","id":{}}'))""", None),
-    "number-kind": ("""json_set(data, '$.home', json('{"kind":1,"id":null}'))""", None),
+    "no-stamp": ("json_set(data, '$.score.stamps', json('[]'))", None),
+    "number-viewers": ("json_set(data, '$.score.stamps[0].viewers', 1)", None),
     # An earlier value of a repeated key the decoder refuses, before one it would read.
     "refused-earlier-duplicate": (
         f"replace(data, '{_OWNERS_STORED}', "
-        """'"home":{"kind":"shared","id":"\\ud800","id":null}')""",
+        f"""'"score":{_REFUSED_SCORE_TEXT[:-1]},"stamps":{_SHARED_SCORE_TEXT[10:]}')""",
         None,
     ),
-    # The whole record's text read as the decoder reads it: an earlier home key whose
+    # The whole record's text read as the decoder reads it: an earlier score key whose
     # value is a JSON5 number SQLite refuses but the decoder parses, and an earlier one
-    # whose escape the decoder refuses, beside a later home it would read.
-    "earlier-nan-home": (
-        f"replace(data, '{_OWNERS_STORED}', "
-        """'"home":NaN,"home":{"kind":"shared","id":null}')""",
+    # whose escape the decoder refuses, beside a later score it would read.
+    "earlier-nan-score": (
+        f"""replace(data, '{_OWNERS_STORED}', '"score":NaN,"score":{_SHARED_SCORE_TEXT}')""",
         RecordHome.shared(),
     ),
-    "earlier-refused-home": (
+    "earlier-refused-score": (
         f"replace(data, '{_OWNERS_STORED}', "
-        """'"home":{"kind":"shared","id":"\\ud800"},"home":{"kind":"shared","id":null}')""",
+        f"""'"score":{_REFUSED_SCORE_TEXT},"score":{_SHARED_SCORE_TEXT}')""",
         None,
     ),
     # A payload that is not UTF-8 at all, which no driver reads as text.
     "not-utf-8": ("CAST(x'ff' AS TEXT)", None),
     # A lone surrogate's escape, which SQLite decodes to bytes no driver can read.
-    "lone-surrogate-id": (
-        f"replace(data, '{_OWNERS_STORED}', "
-        """'"home":{"kind":"person","id":"\\ud800"}')""",
+    "lone-surrogate-speaker": (
+        f"""replace(data, '{_OWNERS_STORED}', '"score":{_REFUSED_SCORE_TEXT}')""",
         None,
     ),
     "reordered": (
-        """json_set(data, '$.home', json('{"id":null,"kind":"shared"}'))""",
+        """json_set(data, '$.score', json('{"stamps":[{"sureness":null,"""
+        """"viewers":{"names":["person:owner"],"kind":"named"},"speaker":"unknown"}]}'))""",
         RecordHome.shared(),
     ),
-    "shared-without-id": (
-        """json_set(data, '$.home', json('{"kind":"shared"}'))""",
-        RecordHome.shared(),
-    ),
-    # A key given twice: the decoder keeps the last, inside a home and of the home.
+    "shared": (f"json_set(data, '$.score', json('{_SHARED_SCORE_TEXT}'))", RecordHome.shared()),
+    # A key given twice: the decoder keeps the last, inside a score and of the score.
     "inner-duplicate": (
         f"replace(data, '{_OWNERS_STORED}', "
-        """'"home":{"kind":"person","id":"person:owner","kind":"shared","id":null}')""",
+        f"""'"score":{_OWNERS_SCORE_TEXT[:-1]},"stamps":{_SHARED_SCORE_TEXT[10:]}')""",
         RecordHome.shared(),
     ),
     "outer-duplicate": (
-        f"replace(data, '{_OWNERS_STORED}', "
-        """'"home":{"kind":"person","id":"person:owner"},"home":{"kind":"shared","id":null}')""",
+        f"""replace(data, '{_OWNERS_STORED}', '{_OWNERS_STORED},"score":{_SHARED_SCORE_TEXT}')""",
         RecordHome.shared(),
     ),
     "outer-duplicate-owner-last": (
-        f"replace(data, '{_OWNERS_STORED}', "
-        """'"home":{"kind":"shared","id":null},"home":{"kind":"person","id":"person:owner"}')""",
+        f"""replace(data, '{_OWNERS_STORED}', '"score":{_SHARED_SCORE_TEXT},{_OWNERS_STORED}')""",
         RecordHome.owners(),
     ),
 }
 
 
+def _fill_score_column(store: SqliteMemoryStore, record_id: str) -> None:
+    """Set the row's score column to the score its record decodes to, or ``NULL``.
+
+    As a file altered outside the store could hold it, column and record agreeing: the
+    retired upgrade filled the home columns from the decoder's reading so (ADR-0383 §5:3).
+    """
+    try:
+        row = store._conn.execute("SELECT data FROM records WHERE id = ?", (record_id,)).fetchone()
+        score: str | None = SqliteMemoryStore._decode(str(row[0])).score.model_dump_json()
+    except MemoryStoreError, sqlite3.OperationalError:
+        score = None
+    store._conn.execute("UPDATE records SET score = ? WHERE id = ?", (score, record_id))
+
+
 async def _planted(
     make_store: Callable[..., SqliteMemoryStore], planted: str, mode: SightMode
 ) -> tuple[SqliteMemoryStore, MemoryRecord]:
-    """A store holding one owner's episode on ``_CHANNEL_A`` with its home replanted,
-    and its home columns filled from it as the upgrade fills them."""
+    """A store holding one owner's episode on ``_CHANNEL_A`` with its score replanted,
+    and its score column filled from it as the decoder reads it."""
     store = make_store(name=f"planted-{planted}-{mode}.db", sight_mode=mode)
     await store.add(_on_channel("activation:planted"))
     stored = await store.get("activation:planted")
     assert stored is not None
+    assert _OWNERS_STORED in store._conn.execute("SELECT data FROM records").fetchone()[0]
     store._conn.execute(
         f"UPDATE records SET data = {_PLANTED_HOMES[planted][0]} WHERE id = ?",  # noqa: S608 — module literals
         ("activation:planted",),
     )
-    SqliteMemoryStore._fill_home_columns(store._conn)
+    _fill_score_column(store, "activation:planted")
     return store, stored
 
 
 def _home_columns(store: SqliteMemoryStore, record_id: str) -> tuple[object, object]:
-    """The row's two home columns, read out of band."""
+    """The home the row's score column derives, kind and identifier, read out of band.
+
+    By the SQL functions the store registers on its connection (ADR-0417 §9:2), as a
+    bound store's statement reads it.
+    """
     row = store._conn.execute(
-        "SELECT home_kind, home_id FROM records WHERE id = ?", (record_id,)
+        "SELECT score_home_kind(score), score_home_id(score) FROM records WHERE id = ?",
+        (record_id,),
     ).fetchone()
     assert row is not None
     return row[0], row[1]
 
 
 @pytest.mark.parametrize("planted", list(_PLANTED_HOMES))
-async def test_the_upgrade_fills_each_planted_rows_columns_with_the_decoders_home(
+async def test_the_score_column_derives_each_planted_rows_home_as_the_decoder_reads_it(
     make_store: Callable[..., SqliteMemoryStore], planted: str
 ) -> None:
-    """The fill names the home the decoder reads, and none where it reads none (§5:3)."""
+    """The column derives the home the decoder reads, and none where it reads none (§5:3)."""
     store, _ = await _planted(make_store, planted, SightMode.COUNT)
     home = _PLANTED_HOMES[planted][1]
     assert _home_columns(store, "activation:planted") == (
@@ -3710,7 +3651,7 @@ async def test_a_bound_store_reads_a_planted_home_as_the_decoder_and_the_predica
     make_store: Callable[..., SqliteMemoryStore], planted: str, sight_name: str
 ) -> None:
     """§7:3: the statement's answer equals the predicate's over the decoded home, on
-    every row the upgrade filled, a key given twice or in another order included; §5:3:
+    every row planted, a key given twice or in another order included; §5:3:
     a row with no home the decoder could read is held by no bound store.
 
     Withholding, the row is given back, named and counted exactly where the sight sees
@@ -3762,14 +3703,16 @@ async def test_a_bound_store_reads_a_planted_home_as_the_decoder_and_the_predica
 async def test_a_works_own_episode_with_no_home_is_held_by_no_bound_store(
     make_store: Callable[..., SqliteMemoryStore],
 ) -> None:
-    """§5:3 over §7:4: the activation's own episode with no home is no one's either."""
+    """§5:3 over §7:4: the activation's own episode with no home is no one's either.
+
+    From ADR-0417's format step a row with no home is one with no score (§9:2)."""
     store = make_store(name="own-no-home.db", sight_mode=SightMode.WITHHOLD)
     own = "activation:own"
     await store.add(_on_channel(own))
     store._conn.execute(
-        "UPDATE records SET data = json_remove(data, '$.home') WHERE id = ?", (own,)
+        "UPDATE records SET data = json_remove(data, '$.score'), score = NULL WHERE id = ?",
+        (own,),
     )
-    SqliteMemoryStore._fill_home_columns(store._conn)
     bound = store.bound(SIGHTS["unidentified-senders-work"])
     assert SIGHTS["unidentified-senders-work"].activation == "own"
     assert await bound.channel_episode_ids(_CHANNEL_A, limit=10) == ()
@@ -3780,19 +3723,22 @@ async def test_a_works_own_episode_with_no_home_is_held_by_no_bound_store(
 # --- the home in columns: written with the record, never apart (ADR-0383 §7:3) -------
 
 
-def _columns_disagree(store: SqliteMemoryStore) -> dict[str, tuple[object, object]]:
-    """Every row whose home columns name other than its decoded record's home."""
-    return {
-        str(record_id): (home_kind, home_id)
-        for record_id, data, home_kind, home_id in store._conn.execute(
-            "SELECT id, data, home_kind, home_id FROM records"
-        )
-        if home_from_columns(home_kind, home_id) != SqliteMemoryStore._decode(str(data)).home
-    }
+def _columns_disagree(store: SqliteMemoryStore) -> dict[str, object]:
+    """Every row whose score column derives other than its decoded record's home.
+
+    From ADR-0417's format step the column is the record's score, its home derived
+    (§9:2), so it is also held to be the score the record stores.
+    """
+    disagree: dict[str, object] = {}
+    for record_id, data, score in store._conn.execute("SELECT id, data, score FROM records"):
+        record = SqliteMemoryStore._decode(str(data))
+        if score_home(score) != record.home or score != record.score.model_dump_json():
+            disagree[str(record_id)] = score
+    return disagree
 
 
 def _shared(record: MemoryRecord) -> MemoryRecord:
-    return record.model_copy(update={"home": RecordHome.shared()})
+    return rescored(record, home=RecordHome.shared())
 
 
 async def test_every_door_writes_the_records_home_into_its_columns(
@@ -3865,14 +3811,19 @@ async def test_no_sequence_of_writes_leaves_a_row_whose_columns_and_record_disag
     )
     assert _columns_disagree(store) == {}
 
-    # A change of home is refused by every door, and leaves the row as it was.
-    with pytest.raises(CrossHomeWriteError):
+    # A change of home is refused by every door, and leaves the row as it was. A move out
+    # of the owner's domain takes the owner out of the say its score derives (ADR-0417
+    # §9's derivations), and may be refused as that (ADR-0395 §3:5) before its home is.
+    with pytest.raises(MemoryStoreError):
         await store.add(_shared(memory("m-owners", "moved")))
+    # Into it, the stranger the shared record's score derives is kept in the say, so it
+    # is the home that is refused.
+    moved = memory("m-shared", "moved", say=Say.owner_with_a_stranger())
     with pytest.raises(CrossHomeWriteError):
         await store.write_atomic(
             [
                 MemoryWrite(record=memory("m-new", "new"), mode=MemoryWriteMode.UPSERT),
-                MemoryWrite(record=memory("m-shared", "moved"), mode=MemoryWriteMode.UPSERT),
+                MemoryWrite(record=moved, mode=MemoryWriteMode.UPSERT),
             ]
         )
     assert await store.get("m-new") is None
@@ -3911,12 +3862,12 @@ async def test_a_row_altered_outside_the_store_is_never_read_wider_than_it_is(
     await store.add(memory("m-record-moved", "the record moved"))
     await store.add(memory("m-columns-moved", "the columns moved"))
     store._conn.execute(
-        "UPDATE records SET data = json_set(data, '$.home', json(?)) WHERE id = ?",
-        (RecordHome.shared().model_dump_json(), "m-record-moved"),
+        "UPDATE records SET data = json_set(data, '$.score', json(?)) WHERE id = ?",
+        (STRANGERS_STAMPS.model_dump_json(), "m-record-moved"),
     )
     store._conn.execute(
-        "UPDATE records SET home_kind = 'shared', home_id = NULL WHERE id = ?",
-        ("m-columns-moved",),
+        "UPDATE records SET score = ? WHERE id = ?",
+        (stored_home_stamps("shared", None), "m-columns-moved"),
     )
     owners_run = store.bound(SIGHTS["run-over-the-owners-domain"])
     shared_run = store.bound(SIGHTS["run-over-the-shared-things"])
@@ -3948,16 +3899,15 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
 ) -> None:
     """ADR-0385 §3:3, §3:5 with ADR-0383 §5:3: the owner's sight from none sees no such record.
 
-    Bound to the owner's sight, in either mode, a record whose home columns were cleared
-    outside the store is given back by no read, a delete naming it answers ``False``,
-    and no count event is written; the shared record beside it is held.
+    Bound to the owner's sight, in either mode, a record whose score column was cleared
+    outside the store, so that no home derives (ADR-0417 §9:2), is given back by no read,
+    a delete naming it answers ``False``, and no count event is written; the shared record
+    beside it is held.
     """
     store = make_store(sight_mode=mode)
     await store.add(memory("m-no-home", "no home"))
     await store.add(_shared(memory("m-kept", "kept")))
-    store._conn.execute(
-        "UPDATE records SET home_kind = NULL, home_id = NULL WHERE id = ?", ("m-no-home",)
-    )
+    store._conn.execute("UPDATE records SET score = NULL WHERE id = ?", ("m-no-home",))
     bound = store.bound(Sight.of_owners_act(None))
     with structlog.testing.capture_logs() as events:
         assert await bound.get("m-no-home") is None
@@ -3971,7 +3921,8 @@ async def test_a_file_in_another_text_encoding_reads_and_fills_its_homes(
     tmp_path: Path, encoding: str
 ) -> None:
     """No home is read off a row's bytes in the database's own encoding: a file made
-    by hand in UTF-16 is read, withheld and filled as a UTF-8 one is (#3732)."""
+    by hand in UTF-16 is read, withheld and its homes derived as a UTF-8 one's are
+    (#3732), from the score column (ADR-0417 §9:2)."""
     path = tmp_path / "memory.db"
     with sqlite3.connect(path) as conn:
         # The encoding is fixed when the file is first written, so one table is made
@@ -3990,8 +3941,6 @@ async def test_a_file_in_another_text_encoding_reads_and_fills_its_homes(
         assert store._conn.execute("PRAGMA encoding").fetchone()[0] == encoding
         await store.add(_on_channel("activation:owners"))
         await store.add(_shared(_on_channel("activation:shared")))
-        store._conn.execute("UPDATE records SET home_kind = NULL, home_id = NULL")
-        SqliteMemoryStore._fill_home_columns(store._conn)
 
         assert _home_columns(store, "activation:owners") == ("person", OWNER_PERSON_ID)
         assert _home_columns(store, "activation:shared") == ("shared", None)

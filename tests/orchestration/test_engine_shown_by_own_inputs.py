@@ -53,7 +53,7 @@ from ai_assistant.testing import (
     FakePlaceSettingsStore,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, rescored
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -141,7 +141,7 @@ class _Chat:
         """An earlier work in the chat that searched the web: its episode the owner's at
         weak, shown to a later work as ``P1``."""
         held = episode(SEARCHED, text="camping trip at Riverside", placement=OWNER_ONLY)
-        await self.store.add(held.model_copy(update={"say": Say.owner(), "level": Sureness.WEAK}))
+        await self.store.add(rescored(held, say=Say.owner(), level=Sureness.WEAK))
         return self
 
     async def turn(self) -> EpisodeProcessingRecord:

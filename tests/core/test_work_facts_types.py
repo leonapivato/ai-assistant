@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     WorkFor,
     WorkForKind,
     canonical_senders,
+    said_score,
     senders_level,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
@@ -54,8 +55,7 @@ def _message(text: str = "hello", *, sender: InputSender | None = _OWNER) -> Rec
         sent_at=_AT,
         party=OWNERS_WORDS[0],
         sender=sender,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -73,8 +73,7 @@ def _trigger(
         parties=OWNERS_WORDS,
         messages=messages,
         senders=senders,
-        say=messages_say(messages),
-        level=messages_level(messages),
+        score=said_score(messages_say(messages), messages_level(messages)),
     )
 
 
@@ -130,8 +129,7 @@ def test_a_joined_input_records_its_messages_senders() -> None:
         joined_at=_AT,
         channel=_LINE,
         messages=(_message(),),
-        say=messages_say((_message(),)),
-        level=messages_level((_message(),)),
+        score=said_score(messages_say((_message(),)), messages_level((_message(),))),
     )
     assert joined.senders == (_OWNER,)
     with pytest.raises(ValidationError, match="all record their sender"):
@@ -139,8 +137,10 @@ def test_a_joined_input_records_its_messages_senders() -> None:
             joined_at=_AT,
             channel=_LINE,
             messages=(_message(), _message(sender=None)),
-            say=messages_say((_message(), _message(sender=None))),
-            level=messages_level((_message(), _message(sender=None))),
+            score=said_score(
+                messages_say((_message(), _message(sender=None))),
+                messages_level((_message(), _message(sender=None))),
+            ),
         )
 
 
@@ -194,8 +194,7 @@ def test_the_mark_is_held_alike_on_a_trigger_its_messages_and_a_join() -> None:
         joined_at=_AT,
         channel=_LINE,
         messages=messages,
-        say=messages_say(messages),
-        level=messages_level(messages),
+        score=said_score(messages_say(messages), messages_level(messages)),
     )
     assert joined.senders == (_OWNER_UNREAD,)
     with pytest.raises(ValidationError, match="each person once"):
@@ -275,15 +274,16 @@ def test_the_record_keeps_the_facts_and_its_joins_the_facts_as_they_stand() -> N
                     channel=_LINE,
                     messages=(_message(),),
                     facts=lowered,
-                    say=messages_say((_message(),)),
-                    level=messages_level((_message(),)),
+                    score=said_score(messages_say((_message(),)), messages_level((_message(),))),
                 ),
                 JoinedInput(
                     joined_at=_AT,
                     channel=_LINE,
                     messages=(_message(sender=None),),
-                    say=messages_say((_message(sender=None),)),
-                    level=messages_level((_message(sender=None),)),
+                    score=said_score(
+                        messages_say((_message(sender=None),)),
+                        messages_level((_message(sender=None),)),
+                    ),
                 ),
             )
         }

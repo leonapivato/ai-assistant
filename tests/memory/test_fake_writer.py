@@ -34,7 +34,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import FakeMemoryPolicy, FakeMemoryStore, FakeMemoryWriter
 from ai_assistant.testing.memories import derived_from, memory, sourced_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -57,16 +57,18 @@ async def _store(now: Callable[[], datetime] = _fixed_now) -> FakeMemoryStore:
     store = FakeMemoryStore(now=now)
     await store.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=_EPISODE,
             content="the exchange the memories rest on",
             occurred_at=_fixed_now(),
             provenance=Provenance(
                 source=MemorySource.OBSERVED, confidence=0.6, last_updated=_fixed_now()
             ),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
     return store

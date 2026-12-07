@@ -73,6 +73,7 @@ from ai_assistant.core.types import (
     names_not_given,
     part_episode,
     record_band,
+    said_anew,
     said_folded,
     stamped_support,
 )
@@ -595,7 +596,7 @@ def _ended(target: MemoryRecord, successor: Memory, now: datetime) -> Memory:
         raise MemoryStoreError(msg) from exc
     # ADR-0395 §3:5: the write that ends it folds the successor's say and level into its own.
     say, level = said_folded(ended, successor.say, successor.level)
-    return ended.model_copy(update={"say": say, "level": level})
+    return said_anew(ended, say=say, level=level)
 
 
 def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Memory:
@@ -647,12 +648,8 @@ def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Mem
         raise MemoryStoreError(msg)
     # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels.
     say, level = said_folded(target, incoming.say, incoming.level)
-    return folded.model_copy(
-        update={
-            "placement": target.placement.folded_with(incoming.placement),
-            "say": say,
-            "level": level,
-        }
+    return said_anew(
+        folded, placement=target.placement.folded_with(incoming.placement), say=say, level=level
     )
 
 
@@ -683,7 +680,7 @@ class _Retiring:
         # ADR-0395 §3:5: the write folds the proposal's say and level into the memory's.
         say, level = said_folded(record, *self.said)
         return MemoryWrite(
-            record=record.model_copy(update={"say": say, "level": level}),
+            record=said_anew(record, say=say, level=level),
             mode=MemoryWriteMode.IF_UNCHANGED,
             expected_revision=retired.revision,
         )
@@ -1249,7 +1246,7 @@ class FakeMemoryWriter:
             match
             for match in found.records
             if match.id not in {memory.id, withheld}
-            and (match.score or 0.0) >= self._conflict_threshold
+            and (match.relevance or 0.0) >= self._conflict_threshold
         ]
         if len(conflicts) > self._conflict_limit:
             msg = (

@@ -1256,11 +1256,13 @@ class ConversationLifecycle:
         so no later write re-creates it (§2:6). Idempotent by re-walking.
 
         Walked and forgotten through ``memory``, the store the engine bound to the
-        owner's sight from the owner's domain for the call (ADR-0385 §5:4), so an
-        episode of another home on the place is neither found nor destroyed. The mark on
-        the captures in flight from the conversation is set by its id before any read
-        (ADR-0293 §2:6), on those of the owner's domain alone, by the home each capture
-        recorded as it was tracked (§5:4).
+        owner's sight from none for the call: for the length of the build an episode's
+        home is derived from its score, so the act reaches each episode on the place in
+        every home the owner's sight sees, the owner's domain and the shared things
+        (ADR-0431 §2:5). The mark on the captures in flight from the conversation is set
+        by its id before any read (ADR-0293 §2:6), on those of both homes alike, by the
+        home each capture recorded as it was tracked, since a capture tracked as the
+        shared things may write an episode deriving the owner's domain (§2:1).
 
         Returns:
             Whether an episode was forgotten.
@@ -1268,7 +1270,8 @@ class ConversationLifecycle:
         Raises:
             MemoryStoreError: If the store cannot be read or an episode deleted.
         """
-        self.activation_writer.forgetting_conversation(conversation_id, RecordHome.owners())
+        for home in (RecordHome.owners(), RecordHome.shared()):
+            self.activation_writer.forgetting_conversation(conversation_id, home)
         forgot = False
         for episode_id in await episodes_on_place(memory, conversation_id):
             self.activation_writer.forgetting(episode_id)

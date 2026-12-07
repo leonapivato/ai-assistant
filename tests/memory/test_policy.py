@@ -42,7 +42,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryPolicy
@@ -114,8 +114,9 @@ def _episodic(
 ) -> MemoryRecord:
     """An episode: a record that something happened, whose warrant is that it did."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=record_id if content is None else content,
         occurred_at=_WHEN,
@@ -125,8 +126,6 @@ def _episodic(
             last_updated=_WHEN,
             evidence=evidence,
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

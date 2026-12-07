@@ -40,7 +40,7 @@ from ai_assistant.core.types import (
     rests_on_recorded_external_content,
 )
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _WHEN = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = datetime(2026, 6, 1, tzinfo=UTC)
@@ -639,14 +639,16 @@ def test_naive_occurred_at_is_refused() -> None:
     prov = Provenance(source=MemorySource.INFERRED, confidence=0.4, last_updated=_WHEN)
     with pytest.raises(ValidationError, match="occurred_at must be timezone-aware"):
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id="1",
             content="c",
             provenance=prov,
             occurred_at=datetime(2026, 1, 2),  # noqa: DTZ001 — a naive value is the subject
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
 
 
@@ -667,14 +669,13 @@ def test_previously_unvalidated_fields_convert_an_aware_value_to_utc() -> None:
     """The three fields that had no rule now get the whole rule, not half of it."""
     berlin = datetime(2026, 1, 2, 10, tzinfo=ZoneInfo("Europe/Berlin"))  # 09:00 UTC
     record = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="1",
         content="c",
         provenance=Provenance(source=MemorySource.INFERRED, confidence=0.4, last_updated=berlin),
         occurred_at=berlin,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
     assert record.occurred_at == datetime(2026, 1, 2, 9, tzinfo=UTC)
@@ -1120,15 +1121,14 @@ def test_every_ex_list_field_is_an_immutable_tuple_that_round_trips() -> None:
         source=MemorySource.OBSERVED, confidence=0.4, last_updated=_WHEN, evidence=("e1", "e2")
     )
     episodic = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="1",
         content="c",
         provenance=prov,
         occurred_at=_WHEN,
         participants=("a", "b"),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     proposal = MemoryUpdateProposal(proposed=_semantic("3"), rationale="r", conflicts=("x", "y"))
 
@@ -1330,7 +1330,11 @@ def test_the_warrant_no_longer_carries_who_may_receive_the_record() -> None:
     ``tests/core/test_placement.py``, which is where the answer now lives.
     """
     assert "supplied_withheld_content" not in Provenance.model_fields
-    assert "placement" in MemoryBase.model_fields
+    # From ADR-0417's format step a stored record derives its placement from its score
+    # (§9:2); the minted record keeps its own.
+    assert "placement" in SemanticMemory.model_fields
+    assert "placement" in EpisodicMemory.derived_fields()
+    assert "placement" in Memory.derived_fields()
 
 
 @pytest.mark.parametrize("source", list(MemorySource), ids=str)

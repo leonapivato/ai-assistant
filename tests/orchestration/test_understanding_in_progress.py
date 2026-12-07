@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     Sureness,
     UnderstandingReferent,
     parties_are_outside,
+    said_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import InProgressEntry
@@ -80,8 +81,7 @@ def _message(text: str, *, seconds: int = 0, position: int | None = None) -> Rec
         sent_at=_AT + timedelta(seconds=seconds),
         position=position,
         party=SupportHolder.person(OWNER_PERSON_ID),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -154,8 +154,10 @@ async def test_each_taken_in_input_renders_with_the_input_apart_and_dated() -> N
             channel=_THERE,
             messages=(_message("for four", seconds=8, position=7),),
             taken_over_from=_SATURDAY,
-            say=messages_say((_message("for four", seconds=8, position=7),)),
-            level=messages_level((_message("for four", seconds=8, position=7),)),
+            score=said_score(
+                messages_say((_message("for four", seconds=8, position=7),)),
+                messages_level((_message("for four", seconds=8, position=7),)),
+            ),
         ),
     )
 

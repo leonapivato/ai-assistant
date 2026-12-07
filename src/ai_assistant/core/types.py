@@ -29,7 +29,7 @@ from hashlib import sha256
 from itertools import pairwise
 from math import isfinite
 from threading import Lock
-from typing import Annotated, Any, Final, Literal, Self, assert_never
+from typing import Annotated, Any, Final, Literal, Self, assert_never, cast
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -2524,6 +2524,81 @@ class DerivesMark(ScoredRecord):
         return derived_reach(self.score)
 
 
+class DerivesLabels(ScoredRecord):
+    """A scored input whose built labels are derived (ADR-0417 §9:2, the memory store).
+
+    Labels are derived as a placement's reach is, from the input's score (§9's
+    derivations): always the one label its reach is, anyone where its viewers are anyone,
+    never none (ADR-0431 §3:1). So every work has a floor, and a work none of whose inputs
+    recorded a label as built takes its cut at the reach its score derives; no value
+    saying "no label" is stored beside the score (ADR-0431 §3:2).
+    """
+
+    @property
+    def labels(self) -> tuple[PeopleSet, ...]:
+        """The built labels, derived from the score: its reach alone, anyone included."""
+        return (derived_reach(self.score),)
+
+
+class DerivesShown(ScoredRecord):
+    """A scored run whose built shown is derived (ADR-0417 §9:2, the memory store).
+
+    Shown is derived as a placement's reach is, from the run's score (§9's derivations):
+    ``None`` where its privacy is anyone, as a run that recorded none, and otherwise its
+    reach. A run's shown is only ever met into a work's privacy, where anyone and none
+    are alike.
+    """
+
+    @property
+    def shown(self) -> PeopleSet | None:
+        """The built shown, derived from the score: its reach, or ``None`` for anyone."""
+        reach = derived_reach(self.score)
+        return None if reach.is_anyone else reach
+
+
+def reach_score(reach: PeopleSet | None) -> Score:
+    """The score a built reach alone converts to, as a rule gave it (ADR-0417 §9).
+
+    For a record whose built fields held a reach (labels, a shown) and no say or level:
+    :func:`rule_score` of a placement of that reach, set by derivation, ``None`` read as
+    anyone. Its derived reach is ``reach`` (anyone for ``None``), and it adds no one.
+
+    Args:
+        reach: The built reach, or ``None``.
+
+    Returns:
+        The score.
+    """
+    if reach is None or reach.is_anyone:
+        return rule_score(Placement())
+    return rule_score(Placement(reach=reach, set_by=PlacementSetter.DERIVED))
+
+
+def said_score(say: SayField, level: LevelField, labels: Iterable[PeopleSet | None] = ()) -> Score:
+    """The score a built say and level, with an input's labels, convert to (ADR-0417 §9).
+
+    For a recorded input or message, whose built fields held a say and a level and, for an
+    input, labels, but no placement: :func:`converted_score` with the labels' meet as the
+    reach, anyone where none is given, as the viewers of the place it arrived in
+    (ADR-0417 §6's memory rows).
+
+    Args:
+        say: The built say.
+        level: The built level.
+        labels: The built labels, ``None`` among them read as anyone.
+
+    Returns:
+        The score.
+    """
+    reach = PeopleSet.anyone()
+    for one in labels:
+        if one is not None:
+            reach = people_meet(reach, one)
+    if reach.is_anyone:
+        return converted_score(say, level, Placement())
+    return converted_score(say, level, Placement(reach=reach, set_by=PlacementSetter.DERIVED))
+
+
 class RecordEnvelope(BaseModel):
     """Fields shared by every record the memory store holds, regardless of kind.
 
@@ -2609,9 +2684,12 @@ class RecordEnvelope(BaseModel):
 
     id: EncodableText
     content: EncodableText = Field(description="Canonical text rendering, used for retrieval.")
-    score: float | None = Field(
+    relevance: float | None = Field(
         default=None,
-        description="Relevance score, populated by retrieval; None when stored.",
+        description=(
+            "Relevance, populated by retrieval; None when stored. Named ``relevance`` "
+            "since ADR-0417's format step, which gives a stored record its ``score``."
+        ),
     )
     expires_at: UtcInstant | None = Field(
         default=None,
@@ -2639,58 +2717,6 @@ class RecordEnvelope(BaseModel):
             "store has stored. Compared for equality only, never ordered."
         ),
     )
-    placement: Placement = Field(
-        description=(
-            "The record's score: who may receive it (ADR-0217 §1, ADR-0393 §4:1), and "
-            "who narrowed it. Required, with no default, so no write can leave it out "
-            "(ADR-0393 §4:2); a minted SemanticMemory, which no store holds, declares "
-            "its own. A record whose reach is narrower than anyone is withheld from a "
-            "channel of unbounded audience wherever in a turn's supply it stood, and "
-            "from a bounded channel nothing is withheld on this field's account (§2)."
-        ),
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _decode_legacy_withheld_mark(cls, data: Any) -> Any:
-        """Decode a record written before ``placement`` existed (ADR-0217 §9).
-
-        ``provenance.supplied_withheld_content`` of ``true``, on a record carrying no
-        placement of its own, decodes to reach ``OWNER`` with setter ``DERIVED`` and
-        **no** ``set_at`` — nothing timed an act that predates the field, and §1
-        reads that absence as *unknown* rather than as recent. ``false`` or absent
-        decodes to the default. The mapping is **total and one-directional**: it
-        never writes the legacy member back, never widens a placement a record
-        already carries, and never maps a ``false`` onto anything.
-
-        **Here rather than in a migration pass**, because §9 puts it "wherever a
-        record carrying the legacy member is decoded" and names the load-bearing site
-        as the persistent store, which holds records written under ADR-0204 and is
-        read on the first turn after the upgrade. A validator on this envelope is
-        that site and the wire both, in one place, with no store rewritten before it
-        is read. :class:`Provenance` does not set ``extra="forbid"``, so the member
-        itself is dropped by the decode that follows.
-
-        Args:
-            data: Whatever is being validated — a mapping on the decode path, and
-                anything else (a constructed model, most often) on the paths this
-                rule has nothing to say about.
-
-        Returns:
-            ``data``, with the decoded placement added where the legacy member
-            called for one.
-        """
-        if not isinstance(data, Mapping) or "placement" in data:
-            return data
-        provenance = data.get("provenance")
-        if not isinstance(provenance, Mapping) or not provenance.get(
-            "supplied_withheld_content", False
-        ):
-            return data
-        return {
-            **data,
-            "placement": Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
-        }
 
 
 class MemoryBase(RecordEnvelope):
@@ -3920,7 +3946,7 @@ def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]
     """Every people set a record the memory store holds carries (ADR-0393 §4, §5).
 
     Its score's reach and, on an episode with a processing record, each of its inputs'
-    labels, its floor and its mark where set, and each shown its runs record where set
+    labels, its floor where set, and each shown its runs record where set
     (ADR-0394 §3:2, :attr:`EpisodeProcessingRecord.runs_shown`): each a set a write must
     judge by :func:`people_set_may_be_written` before it stores the record (§2:3).
 
@@ -3934,7 +3960,7 @@ def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]
     processing = record.processing_record if isinstance(record, EpisodicMemory) else None
     if processing is not None:
         held.extend(processing.inputs_labels)
-        held.extend(one for one in (processing.floor, processing.mark) if one is not None)
+        held.extend(one for one in (processing.floor,) if one is not None)
         held.extend(processing.runs_shown)
     return tuple(held)
 
@@ -3944,8 +3970,8 @@ def record_said(record: EpisodicMemory | Memory) -> tuple[tuple[object, object],
 
     Its own, and on an episode with a processing record, its trigger's and each joined
     input's, each beside its messages': each a pair a write must judge by
-    :func:`said_may_be_written` before it stores the record (§2:5). Read off the
-    instances' stored fields, so a record built round validation is judged as held.
+    :func:`said_may_be_written` before it stores the record (§2:5). Each is derived from
+    the score the instance stores (ADR-0417 §9:2), which :func:`record_scores` gives.
 
     Args:
         record: The record a write would store.
@@ -3953,7 +3979,7 @@ def record_said(record: EpisodicMemory | Memory) -> tuple[tuple[object, object],
     Returns:
         Each say and level it carries, as ``(say, level)`` pairs, its own first.
     """
-    held: list[tuple[object, object]] = [(_stored(record, "say"), _stored(record, "level"))]
+    held: list[tuple[object, object]] = [(record.say, record.level)]
     processing = record.processing_record if isinstance(record, EpisodicMemory) else None
     if processing is not None:
         inputs: tuple[RecordedChannelTrigger | JoinedInput, ...] = (
@@ -3961,8 +3987,40 @@ def record_said(record: EpisodicMemory | Memory) -> tuple[tuple[object, object],
             *processing.joined,
         )
         for one in inputs:
-            held.append((_stored(one, "say"), _stored(one, "level")))
-            held.extend((_stored(m, "say"), _stored(m, "level")) for m in one.messages)
+            held.append((one.say, one.level))
+            held.extend((m.say, m.level) for m in one.messages)
+    return tuple(held)
+
+
+def record_scores(record: EpisodicMemory | Memory) -> tuple[object, ...]:
+    """Every score a record the memory store holds stores (ADR-0417 §6, §9:1).
+
+    Its own and, on an episode with a processing record, its trigger's and each joined
+    input's, each beside its messages', and each understanding version's, round's and
+    digest's: each a score a write must judge by :func:`checked_stamps` before it stores
+    the record (§10:1). Read off the instances' stored fields, so a record built round
+    validation is judged as held.
+
+    Args:
+        record: The record a write would store.
+
+    Returns:
+        Each score it stores, its own first.
+    """
+    held: list[object] = [_stored(record, "score")]
+    processing = record.processing_record if isinstance(record, EpisodicMemory) else None
+    if processing is not None:
+        inputs: tuple[RecordedChannelTrigger | JoinedInput, ...] = (
+            processing.trigger,
+            *processing.joined,
+        )
+        for one in inputs:
+            held.append(_stored(one, "score"))
+            held.extend(_stored(m, "score") for m in one.messages)
+        held.extend(
+            _stored(one, "score")
+            for one in (*processing.understanding, *processing.rounds, *processing.digests)
+        )
     return tuple(held)
 
 
@@ -3979,9 +4037,10 @@ _UNSTORED: Final = object()
 def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
     """Whether a write may store ``record`` for its say and level (ADR-0395 §2:5, §3:3, §4).
 
-    Every say it carries is one :func:`say_field_may_be_written` allows, every level one
-    :func:`level_field_may_be_written` allows, and each input that records messages
-    carries them taken together (:func:`inputs_said_as_messages`). The one judgment
+    Every score it stores is one :func:`checked_stamps` admits (ADR-0417 §10:1,
+    :func:`record_scores`), every say it derives is one :func:`say_field_may_be_written`
+    allows, every level one :func:`level_field_may_be_written` allows, and each input that
+    records messages carries them taken together (:func:`inputs_said_as_messages`). The one judgment
     every memory store makes before it writes, so a record built round its validators is
     refused as one that failed them is.
 
@@ -3991,6 +4050,8 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
     Returns:
         Whether the write may store it.
     """
+    if not all(score_may_be_stored(one) for one in record_scores(record)):
+        return False
     if not all(
         say_field_may_be_written(say) and level_field_may_be_written(level)
         for say, level in record_said(record)
@@ -4003,10 +4064,7 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
         processing.trigger,
         *processing.joined,
     )
-    return all(
-        inputs_said_as_messages(_stored(one, "say"), _stored(one, "level"), one.messages)
-        for one in inputs
-    )
+    return all(inputs_said_as_messages(one.say, one.level, one.messages) for one in inputs)
 
 
 def said_kept(stored: EpisodicMemory | Memory, record: EpisodicMemory | Memory) -> bool:
@@ -5793,7 +5851,7 @@ def forward_party(sender: ClaimedAuthor) -> SupportHolder:
     return SupportHolder.source(str(sender.account_id), claimed=True)
 
 
-class RecordedInputMessage(BaseModel):
+class RecordedInputMessage(DerivesSaid):
     """One message an input took in, kept separate and dated (ADR-0323 §5:4).
 
     A channel that takes several messages in as one input records each here, so the
@@ -5841,8 +5899,6 @@ class RecordedInputMessage(BaseModel):
     forwarded_from: ClaimedAuthor | None = None
     party: SupportHolder | None = None
     sender: InputSender | None = None
-    say: SayField
-    level: LevelField
     # Left out of a dump where absent, as every message but a hub chat message's is, so
     # such a record dumps exactly as it did before the two existed (ADR-0326 §4:4).
     device_id: Identifier | None = Field(default=None, exclude_if=lambda held: held is None)
@@ -5957,7 +6013,7 @@ def inputs_said_as_messages(
     return said == say and leveled is level
 
 
-class RecordedChannelTrigger(BaseModel):
+class RecordedChannelTrigger(DerivesSaid, DerivesLabels):
     """One admitted channel envelope after transient audio has been discarded.
 
     It records how the input arrived (ADR-0284 §3): the target, the channel it
@@ -6003,10 +6059,9 @@ class RecordedChannelTrigger(BaseModel):
     line's intake, as its place's start level then; for an input no person sent, its
     place's start level when it arrived (ADR-0372 §3:1). Held as a set, each label once
     (:data:`InputLabels`), since a message's label is read by no one apart from its
-    input's floor, their meet (:func:`labels_floor`). Empty only on a trigger built
-    without them, as a test's: every trigger admission records carries them, and the
-    memory store's upgrade wrote the home's people into every trigger from before them
-    (ADR-0393 §4:6, §8:1). Nothing reads them to decide anything yet.
+    input's floor, their meet (:func:`labels_floor`). Since the format step they are
+    derived from its score, always its one reach, anyone included, so a trigger always
+    has a floor (ADR-0417 §9:2, ADR-0431 §3:1). Nothing reads them to decide anything yet.
 
     **Its say and level** (ADR-0395 §3, §4:2): whose say its words as a whole were
     written under and how sure the hub is of who they come from, set by code when it
@@ -6044,9 +6099,6 @@ class RecordedChannelTrigger(BaseModel):
     message_devices: tuple[RecordedMessageDevices, ...] = Field(
         default=(), exclude_if=lambda held: not held
     )
-    labels: InputLabels = ()
-    say: SayField
-    level: LevelField
 
     @property
     def floor(self) -> PeopleSet | None:
@@ -6874,7 +6926,7 @@ class UnderstandingReferent(BaseModel):
     excerpt: EncodableText = Field(max_length=UNDERSTANDING_REFERENT_EXCERPT_CHARS)
 
 
-class ActivationUnderstanding(BaseModel):
+class ActivationUnderstanding(DerivesShown):
     """One recorded version of what the assistant understood an activation to mean.
 
     The recorded form of :class:`ProposedActivationUnderstanding` (ADR-0276 §2, as
@@ -6934,7 +6986,6 @@ class ActivationUnderstanding(BaseModel):
     story_links: tuple[StoryMember, ...] = ()
     continues: tuple[Identifier, ...] = ()
     relayed: bool = False
-    shown: PeopleSet | None = None
 
     @model_validator(mode="after")
     def _continues_each_once(self) -> Self:
@@ -7556,7 +7607,7 @@ class PlanningLabel(BaseModel):
         return self
 
 
-class PlanningRound(BaseModel):
+class PlanningRound(DerivesShown):
     """One planning round as the episode records it (ADR-0307 §2:3, §10).
 
     Its ``id``; ``follows``, the round before it, or ``None`` for the first;
@@ -7606,7 +7657,6 @@ class PlanningRound(BaseModel):
     # says why this one type reaches forward.
     asked: tuple[AskedCall, ...] = ()
     place: ChannelIdentity | None = None
-    shown: PeopleSet | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> Self:
@@ -7669,7 +7719,7 @@ class DigestOutcome(StrEnum):
     FAILED = "failed"
 
 
-class ActivationDigest(BaseModel):
+class ActivationDigest(DerivesShown):
     """One digest, as the episode records it (ADR-0308 §5:2, §7).
 
     ``result`` is the R label of the result digested, or ``None`` for recall's digest;
@@ -7693,7 +7743,6 @@ class ActivationDigest(BaseModel):
     outcome: DigestOutcome
     evidence: tuple[EvidenceItem, ...] = ()
     recorded_at: UtcInstant
-    shown: PeopleSet | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> Self:
@@ -7709,7 +7758,7 @@ class ActivationDigest(BaseModel):
         return self
 
 
-class JoinedInput(BaseModel):
+class JoinedInput(DerivesSaid, DerivesLabels):
     """One input that joined a running activation, as the episode records it (ADR-0332 §3).
 
     ``joined_at`` is when it joined; ``channel`` the place it came from; ``messages`` its
@@ -7756,9 +7805,6 @@ class JoinedInput(BaseModel):
     taken_over_from: Identifier | None = None
     relayed: bool = False
     facts: WorkFacts | None = None
-    labels: InputLabels = ()
-    say: SayField
-    level: LevelField
 
     @property
     def floor(self) -> PeopleSet | None:
@@ -8296,12 +8342,11 @@ class EpisodeProcessingRecord(BaseModel):
     trigger's and each joined input's (ADR-0372 §5:1), written when the admission write
     records the facts and met again at each join, so it is exactly the meet of every
     label its inputs record and never wider than an earlier version's (§5:5). ``None``
-    where no input records a label: a record built without them. ``mark`` is the work's
-    mark, **absent until the send decision's keeping writes it** (§5:3, §4:4): no write
-    of this build sets one, and the extension rule lets it only narrow once set. The
-    memory store's upgrade wrote the home's people as the floor of every record from
-    before them, and no mark (ADR-0393 §8:1). ``schema_version`` does not move for
-    either, as ``joined`` was added.
+    where no input records a label. Since ADR-0417's format step it is derived from its
+    inputs' scores and never stored (§9:2), and the record holds no ``mark``: the work's
+    mark is taken into its episode's score, as §6's row has it (the freezing write scores
+    the episode at the mark, ADR-0412 §6:1). ``schema_version`` does not move: the memory
+    store's label does (§8:2).
 
     ``rerun`` is the work's re-run (ADR-0394 §4:6), an :class:`ActivationRerun`: unset
     until the second pass's run of recall ends and then set once, as a field at its unset
@@ -8345,8 +8390,6 @@ class EpisodeProcessingRecord(BaseModel):
     taken_over_by: Identifier | None = None
     call_records: tuple[RecordedCall, ...] = ()
     facts: WorkFacts | None = None
-    floor: PeopleSet | None = None
-    mark: PeopleSet | None = None
     rerun: ActivationRerun | None = None
 
     @property
@@ -8380,14 +8423,17 @@ class EpisodeProcessingRecord(BaseModel):
             raise ValueError(msg)
         return self
 
-    @model_validator(mode="after")
-    def _the_floor_is_its_inputs_meet(self) -> Self:
-        # ADR-0393 §5:3: the meet of its inputs' floors, met again at each join, so it is
-        # exactly the meet of every label they record, and absent where none records one.
-        if self.floor != labels_floor(self.inputs_labels):
-            msg = "a work's floor is the meet of its inputs' labels (ADR-0393 §5:3)"
-            raise ValueError(msg)
-        return self
+    @property
+    def floor(self) -> PeopleSet | None:
+        """The work's floor, derived (ADR-0417 §9:2): its inputs' labels' meet (ADR-0393 §5:3).
+
+        The meet of its inputs' floors, met again at each join, so exactly the meet of
+        every label they record. Derived from its inputs' scores since the format step,
+        never stored, and never ``None``: each input derives a label, anyone among them, so
+        every work has a floor (ADR-0431 §3:1). The work's mark is taken into its episode's
+        score (ADR-0417 §6's row) and is not held here.
+        """
+        return labels_floor(self.inputs_labels)
 
     @property
     def facts_now(self) -> WorkFacts | None:
@@ -8600,7 +8646,7 @@ class EpisodeChunk(BaseModel):
     total_bytes: int = Field(strict=True, ge=0, lt=2**63)
 
 
-class EpisodicMemory(MemoryBase):
+class EpisodicMemory(DerivesHome, DerivesPlacement, DerivesSaid, MemoryBase):
     """Something that happened: an event, with who and how it turned out.
 
     ``processing_record`` (ADR-0275) records an activation: the experience of
@@ -8616,38 +8662,22 @@ class EpisodicMemory(MemoryBase):
     An episode is **open** or **frozen** as its processing record is (ADR-0286 §1).
     An open episode carries an empty ``content`` and reach ``OWNER`` with setter
     ``DERIVED``: the freezing write derives its search text and its placement.
+
+    **It stores one score** (ADR-0417 §6's row, §9:1): its home, its say, its level and its
+    placement are derived from it (§9:2, :class:`ScoredRecord`), never stored or sent; given
+    a say, a level and a placement and no score it converts them (§9:3), and a home given
+    beside them is not converted (§9's note).
     """
 
     # Its processing record's rounds keep the user's arguments, which the round keeps
     # out of its validation errors (ADR-0145 §8, :class:`PlanningRound`). An episode
-    # validated whole renders by its own configuration, so it hides its input too.
-    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+    # validated whole renders by its own configuration, so it hides its input too. An
+    # unknown member is ignored on decode, as built (ADR-0213 §11), over the scored
+    # record's ``forbid``: only a built field §9:1 names is refused, by the conversion's
+    # validator (ADR-0417 §9:3).
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True, extra="ignore")
 
     kind: Literal["episodic"] = "episodic"
-    home: RecordHome = Field(
-        description=(
-            "The domain the episode landed in (ADR-0383 §2:2, §3), set by code from whom "
-            "its work is for (§4:1) and never changed by a later write (§4:6). Required, "
-            "so no write can leave it out (§5:4). Not whom its work was for: that is "
-            "its processing record's facts."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say the episode was written under (ADR-0395 §3, §4:1, §5:6): its "
-            "work's say at every write of it, each taken together with what it already "
-            "carried, so no write takes anyone out. Every part of the episode is read at "
-            "it (§4:2); its inputs carry their own. Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who the episode comes from (ADR-0395 §3, §4:1, "
-            "§5:6): its work's level of context at every write of it, each the lower of "
-            "it and what it already carried, so it never rises. Required, with no "
-            "default."
-        ),
-    )
     occurred_at: UtcInstant
     participants: tuple[EncodableText, ...] = Field(default=())
     outcome: EncodableText | None = Field(
@@ -10235,7 +10265,7 @@ def _status_after(log: Sequence[MemoryOperation]) -> MemoryStatus:
     return status
 
 
-class Memory(RecordEnvelope):
+class Memory(DerivesHome, DerivesPlacement, DerivesSaid, RecordEnvelope):
     """One statement in fixed wording, resting on supports (ADR-0328 §3).
 
     ``content`` is the wording, the field the store embeds and searches (§3's table);
@@ -10261,35 +10291,15 @@ class Memory(RecordEnvelope):
     Unknown fields are refused rather than dropped, so a record still carrying
     ``about_person`` or ``topics`` is upgraded (§13) and never silently read without
     them.
+
+    **It stores one score** (ADR-0417 §6's row, §9:1): its home, its say, its level and its
+    placement are derived from it (§9:2, :class:`ScoredRecord`). Its situation
+    ``labels`` are what it is for (ADR-0345 §7), not a built field, and stay stored.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     kind: Literal["memory"] = "memory"
-    home: RecordHome = Field(
-        description=(
-            "The domain the memory landed in (ADR-0383 §2:2, §3), set by code: a "
-            "producer's write takes the home of the episode it writes from (§4:2), and "
-            "no later write changes it (§4:6). Required, so no write can leave it out "
-            "(§5:4). Not whom it is about: that is ``subjects`` and ``involved``."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say the memory was written under (ADR-0395 §3, §4:1): every record it "
-            "was written from taken together, for a producer's write, or the owner's for "
-            "the owner's own act; a write that changes it takes it together with its "
-            "own (§3:5), so no write takes anyone out. Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who the memory comes from (ADR-0395 §3, §4:1): the "
-            "lowest of the records it was written from, for a producer's write; a write "
-            "that changes it takes the lower of it and its own (§3:5), so it never "
-            "rises. Required, with no default."
-        ),
-    )
     supports: tuple[MemorySupport, ...] = Field(min_length=1)
     operations: tuple[MemoryOperation, ...] = Field(min_length=1)
     track_record: tuple[TrackRecordEntry, ...] = ()
@@ -10725,6 +10735,48 @@ class SemanticMemory(MemoryBase):
         default=None,
         description="Optional expiry after which the fact is no longer assumed true.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _decode_legacy_withheld_mark(cls, data: Any) -> Any:
+        """Decode a record written before ``placement`` existed (ADR-0217 §9).
+
+        ``provenance.supplied_withheld_content`` of ``true``, on a record carrying no
+        placement of its own, decodes to reach ``OWNER`` with setter ``DERIVED`` and
+        **no** ``set_at`` — nothing timed an act that predates the field, and §1
+        reads that absence as *unknown* rather than as recent. ``false`` or absent
+        decodes to the default. The mapping is **total and one-directional**: it
+        never writes the legacy member back, never widens a placement a record
+        already carries, and never maps a ``false`` onto anything.
+
+        **Here rather than in a migration pass**, because §9 puts it "wherever a
+        record carrying the legacy member is decoded" and names the load-bearing site
+        as the persistent store, which holds records written under ADR-0204 and is
+        read on the first turn after the upgrade. A validator on this envelope is
+        that site and the wire both, in one place, with no store rewritten before it
+        is read. :class:`Provenance` does not set ``extra="forbid"``, so the member
+        itself is dropped by the decode that follows.
+
+        Args:
+            data: Whatever is being validated — a mapping on the decode path, and
+                anything else (a constructed model, most often) on the paths this
+                rule has nothing to say about.
+
+        Returns:
+            ``data``, with the decoded placement added where the legacy member
+            called for one.
+        """
+        if not isinstance(data, Mapping) or "placement" in data:
+            return data
+        provenance = data.get("provenance")
+        if not isinstance(provenance, Mapping) or not provenance.get(
+            "supplied_withheld_content", False
+        ):
+            return data
+        return {
+            **data,
+            "placement": Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
+        }
 
 
 MemoryRecord = Annotated[EpisodicMemory | Memory, Field(discriminator="kind")]
@@ -31593,6 +31645,39 @@ def privacy_score(score: Score) -> Score:
     """
     viewers = _naming(privacy_of(score), HUB_ENTITY_ID)
     return Score.of(Stamp(speaker=HUB_ENTITY_ID, viewers=viewers, sureness=Sureness.NORMAL))
+
+
+def said_anew[R: EpisodicMemory | Memory](
+    record: R,
+    *,
+    say: SayField | None = None,
+    level: LevelField | None = None,
+    placement: Placement | None = None,
+) -> R:
+    """``record`` with a say, a level or a placement of its own, the rest as it derives them.
+
+    For a write that changed a stored memory record's built say, level or placement by a
+    copy before ADR-0417's format step: its new score is §9:3's conversion of the three,
+    each taken from what ``record`` derives where not given (§9:2), so a copy changes
+    what it changed and derives the rest as before, save the values §9's note lists. The
+    home is not converted (§9's note): it is derived from the new score.
+
+    Args:
+        record: The episode or memory.
+        say: Its new say, or ``None`` to keep the one it derives.
+        level: Its new level, or ``None`` to keep the one it derives.
+        placement: Its new placement, or ``None`` to keep the one it derives.
+
+    Returns:
+        The copy.
+    """
+    score = converted_score(
+        record.say if say is None else say,
+        record.level if level is None else level,
+        record.placement if placement is None else placement,
+    )
+    copied: object = record.model_copy(update={"score": score})
+    return cast("R", copied)
 
 
 # --- ADR-0393 §2:3's refusals, on stamps and viewers (ADR-0417 §10) ----------------------

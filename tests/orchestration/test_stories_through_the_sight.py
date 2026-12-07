@@ -81,26 +81,13 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from ai_assistant.core.types import FrozenJson, Sight, ToolDefinition, ToolResult
     from ai_assistant.orchestration.activation_state import ActivationState
-
-#: The interim of the coordinator's ruling on story membership, lifted by the memory store's move.
-_UNTIL_MEMORY_MOVES: Final = pytest.mark.xfail(
-    strict=True,
-    raises=(AssertionError, ValueError, pytest.fail.Exception),
-    reason=(
-        "ADR-0383 §4:7 judged against the home a story's minting score derives (ADR-0417 "
-        "§9): until the memory store's format step an episode keeps the work's built home, "
-        "so a work with no voice but a stranger's starts no story of its own episode; the "
-        "memory store's move lifts this mark"
-    ),
-)
-
 
 _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 _OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
@@ -134,15 +121,26 @@ class _World:
         self.calls = StoryCalls(stores=stores)
         self.trip = ""
 
-    async def seed(self) -> None:
+    async def seed(self, *, own_home: RecordHome | None = None) -> None:
+        """Seed the stores; ``own_home`` is the home the running work's own episode derives.
+
+        ADR-0417 §9's note: an episode's home is derived from who speaks in it, so the
+        episode of a work with no voice but an unidentified device's is the shared
+        things', and so no member of the owner's story (ADR-0383 §4:7).
+        """
+        own = episode(WORK_ACTIVATION, open_=True)
+        members = [activation(_EARLIER), activation(WORK_ACTIVATION)]
+        if own_home is not None:
+            own = rescored(own, home=own_home)
+            members = [activation(_EARLIER)]
         await self.memory.write_atomic(
             [
                 MemoryWrite(record=one, mode=MemoryWriteMode.INSERT_IF_ABSENT)
-                for one in (episode(_EARLIER), episode(WORK_ACTIVATION, open_=True))
+                for one in (episode(_EARLIER), own)
             ]
         )
         made = await self.stories.create(
-            [activation(_EARLIER), activation(WORK_ACTIVATION)],
+            members,
             actor=StoryActor.OWNER,
             score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
@@ -176,9 +174,9 @@ class _World:
         )
 
 
-async def _world(mode: SightMode) -> _World:
+async def _world(mode: SightMode, *, own_home: RecordHome | None = None) -> _World:
     world = _World(mode)
-    await world.seed()
+    await world.seed(own_home=own_home)
     return world
 
 
@@ -306,7 +304,7 @@ async def test_a_start_holding_an_episode_the_work_does_not_see_writes_nothing(
     field for field, the one naming an episode never written gives."""
     seen = await _world(SightMode.WITHHOLD)
     unwritten = await _world(SightMode.WITHHOLD)
-    held = episode("a-unseen").model_copy(update={"home": home})
+    held = rescored(episode("a-unseen"), home=home)
     await seen.memory.write_atomic(
         [MemoryWrite(record=held, mode=MemoryWriteMode.INSERT_IF_ABSENT)]
     )
@@ -337,7 +335,7 @@ async def test_the_owners_work_still_refuses_a_start_holding_a_shared_episode(
 ) -> None:
     """§4:7: one it sees, of another home than its own, is refused as such, as today."""
     world = await _world(SightMode.WITHHOLD)
-    shared = episode("a-shared").model_copy(update={"home": RecordHome.shared()})
+    shared = rescored(episode("a-shared"), home=RecordHome.shared())
     await world.memory.write_atomic(
         [MemoryWrite(record=shared, mode=MemoryWriteMode.INSERT_IF_ABSENT)]
     )
@@ -386,13 +384,12 @@ async def test_the_hub_check_naming_the_owners_story_says_what_one_never_written
     assert reasons[0] == reasons[1] == "the story named is not there"
 
 
-@_UNTIL_MEMORY_MOVES
 async def test_a_start_by_an_unidentified_senders_work_lands_in_its_works_home_whole() -> None:
     """ADR-0388 §3:1, §3:2: the story it creates is in the home its score derives (ADR-0417
     §9:2) and not its own (§7:4), and its first notes are written with it in the one
     create, so the start is done whole; the work then sees nothing of it, and a later
     note naming it is told what a note naming a story never written is told (§8:2)."""
-    world = await _world(SightMode.WITHHOLD)
+    world = await _world(SightMode.WITHHOLD, own_home=RecordHome.shared())
     with work_of(_UNIDENTIFIED):
         result = await world.calls.run(
             _call(START_STORY, {NOTES_ARGUMENT: ["A trip."]}, decision="d")

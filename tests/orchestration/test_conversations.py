@@ -701,3 +701,25 @@ async def test_reclaim_is_switched_off_when_retention_is_unset() -> None:
 
     assert await wiring.stage.reclaim() == 0
     assert await wiring.conversations.get(conversation) is not None
+
+
+async def test_forgetting_a_conversation_marks_its_captures_in_flight_in_both_homes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0431 §2:5: the act reaches each episode on the place in every home the owner's
+    sight sees, so the captures in flight from the conversation are marked for the owner's
+    domain and for the shared things alike, before the place is walked (ADR-0293 §2:6)."""
+    wiring = Wiring()
+    marked: list[tuple[str, RecordHome]] = []
+    monkeypatch.setattr(
+        wiring.stage.activation_writer,
+        "forgetting_conversation",
+        lambda conversation_id, home: marked.append((conversation_id, home)),
+    )
+
+    await wiring.forget("conversation-1")
+
+    assert marked == [
+        ("conversation-1", RecordHome.owners()),
+        ("conversation-1", RecordHome.shared()),
+    ]

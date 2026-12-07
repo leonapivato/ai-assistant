@@ -54,6 +54,7 @@ from ai_assistant.core.types import (
     WholeTextReply,
     names_not_given,
     names_person,
+    said_score,
     stamped_support,
     support_holder,
 )
@@ -72,7 +73,7 @@ from ai_assistant.testing.memories import (
     support_with_origin,
 )
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, line_input
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, messages_level, messages_say
 
 _OWNER: Final = SupportHolder.person(OWNER_PERSON_ID)
 _CHANNEL: Final = ChannelIdentity(channel_type="telegram", instance_id="line")
@@ -85,8 +86,9 @@ def _episode(
     if parties is None:
         parties, messages = line_input(messages) if messages else (OWNERS_WORDS, ())
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:held",
         content="",
         occurred_at=AT,
@@ -103,16 +105,13 @@ def _episode(
                 reply=WholeTextReply(),
                 parties=parties,
                 messages=messages,
-                say=messages_say(messages),
-                level=messages_level(messages),
+                score=said_score(messages_say(messages), messages_level(messages)),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(AT),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -121,8 +120,7 @@ def _forward(account: int | None) -> RecordedInputMessage:
         text="Ana works at Santa Maria.",
         sent_at=AT,
         forwarded_from=ClaimedAuthor(name="Marta", account_id=account),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -181,7 +179,11 @@ def test_a_forward_is_held_by_its_claimed_sender_and_otherwise_unknown() -> None
     # ADR-0351 §7:1: the input as a whole is held by its one party, and by unknown where
     # it carries several, as a note beside a forward does.
     beside = _episode(
-        RecordedInputMessage(text="Who is she?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING),
+        RecordedInputMessage(
+            text="Who is she?",
+            sent_at=AT,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+        ),
         _forward(4242),
     )
     assert support_holder(_outside(None), beside) == SupportHolder.unknown()
@@ -328,14 +330,13 @@ def test_a_memory_carries_one_label_per_wording_and_no_retired_field() -> None:
 def test_a_name_must_be_given_by_a_part_the_owner_aside() -> None:
     """§9:3, §9:4: each name occurs in a part's text; the owner's identifier needs none."""
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:held",
         content="My sister Ana moved to Lisbon.",
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     named = memory(
         "m", "Ana is the user's sister", subjects=("Ana", "Bob"), involved=(OWNER_PERSON_ID,)
@@ -353,15 +354,14 @@ def test_the_person_filter_reads_subjects_and_involved_exactly() -> None:
     assert not names_person(held, "ana")
     assert names_person(held, None)
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="e",
         content="Ana",
         occurred_at=AT,
         about_person="Ana",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     assert not names_person(episode, "Ana")
 
@@ -446,14 +446,13 @@ def test_label_bounds_are_positive_and_the_distance_a_cosine_one() -> None:
 def test_a_remember_call_gives_no_name() -> None:
     """§9:3: which call a remember call is lives on its effect record, so none is read."""
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:held",
         content="",
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     named = memory("m", "Ada likes tea", remembered_support(), subjects=("Ada",))
     assert names_not_given(named, {episode.id: episode}) == ("Ada",)

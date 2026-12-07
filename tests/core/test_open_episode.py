@@ -45,11 +45,13 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -65,8 +67,7 @@ def _trigger(*, channel: ChannelIdentity | None = None) -> RecordedChannelTrigge
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=OWNERS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -78,8 +79,7 @@ def _speech(transcript: str | None) -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -110,6 +110,7 @@ def _understanding(version: int) -> ActivationUnderstanding:
         recorded_at=_NOW,
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=f"reading {version}",
+        score=reach_score(None),
     )
 
 
@@ -144,16 +145,15 @@ def _episode(
     placement: Placement = _OWNER_ONLY,
 ) -> EpisodicMemory:
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:activation",
         content=content,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
         outcome=outcome,
         processing_record=record,
-        placement=placement,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -227,17 +227,21 @@ def test_an_open_episode_carries_no_content() -> None:
         _episode(_open(), content="what is on today?")
 
 
-@pytest.mark.parametrize(
-    "placement",
-    [
-        Placement(),
-        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_NOW),
-        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.PROPOSED, set_at=_NOW),
-    ],
-)
-def test_an_open_episode_is_placed_owner_only_by_derivation(placement: Placement) -> None:
+def test_an_open_episode_is_placed_owner_only_by_derivation() -> None:
     with pytest.raises(ValidationError, match="narrower than anyone, set by derivation"):
-        _episode(_open(), placement=placement)
+        _episode(_open(), placement=Placement())
+
+
+@pytest.mark.parametrize("setter", [PlacementSetter.OWNER_ACT, PlacementSetter.PROPOSED])
+def test_an_open_episodes_narrowing_by_another_setter_derives_as_by_derivation(
+    setter: PlacementSetter,
+) -> None:
+    """From ADR-0417's format step the placement is derived from the stored score, and a
+    setter ``OWNER_ACT`` or ``PROPOSED`` and its instant come back ``DERIVED`` with none
+    (§9's note), so such an open episode is placed owner-only by derivation."""
+    placement = Placement(reach=PeopleSet.owner(), set_by=setter, set_at=_NOW)
+    episode = _episode(_open(), placement=placement)
+    assert episode.placement == Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
 
 
 def test_a_frozen_episode_carries_its_content_and_any_placement() -> None:
@@ -389,14 +393,13 @@ def test_another_activations_record_does_not_extend() -> None:
 
 def test_an_episode_without_a_processing_record_neither_extends_nor_is_extended() -> None:
     bare = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:activation",
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     assert not episode_extends(bare, _episode(_open()))
     assert not episode_extends(_episode(_open()), bare)

@@ -75,7 +75,7 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -89,7 +89,7 @@ LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="chat-1")
 
 
 def _scored(record: EpisodicMemory, score: float | None) -> EpisodicMemory:
-    return record.model_copy(update={"score": score})
+    return record.model_copy(update={"relevance": score})
 
 
 class _Memory:
@@ -788,7 +788,7 @@ async def test_a_whole_channel_of_the_largest_page_is_read_whole() -> None:
 def _owners_only(record: EpisodicMemory) -> EpisodicMemory:
     from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
 
-    return record.model_copy(update={"placement": OWNERS_SCORE})
+    return rescored(record, placement=OWNERS_SCORE)
 
 
 async def test_a_search_s_pages_are_cut_from_the_episodes_kept() -> None:

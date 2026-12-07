@@ -15,13 +15,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ai_assistant.core.errors import CrossHomeWriteError, UnresolvedEvidenceError
-from ai_assistant.core.types import ConfirmationPart, EpisodicMemory, Memory, part_episode
+from ai_assistant.core.types import (
+    ConfirmationPart,
+    EpisodicMemory,
+    Memory,
+    RecordHome,
+    part_episode,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from collections.abc import Set as AbstractSet
 
-    from ai_assistant.core.types import MemoryRecord, RecordHome, SupportPart
+    from ai_assistant.core.types import MemoryRecord, SupportPart
 
 
 def episode_address(activation_id: str) -> str:
@@ -97,13 +103,43 @@ def named_records(record: MemoryRecord) -> frozenset[str]:
     return frozenset(names)
 
 
+def home_moves_to_the_owner(stored: MemoryRecord, record: MemoryRecord) -> bool:
+    """Whether ``record`` over ``stored`` is the one move a derived home makes (ADR-0431 §2:3).
+
+    For the length of the build a record's home is derived from its score (ADR-0417 §9),
+    and an episode is written again as its work goes on, its score only gaining stamps.
+    Where a later write of an episode gives a score holding the owner's stamp and the
+    stored one did not, its derived home moves from the shared things to the owner's
+    domain, and the store accepts it; no other write moves a derived home.
+
+    Args:
+        stored: The record stored under the id.
+        record: The record the write would store.
+
+    Returns:
+        Whether both are episodes, the stored one of the shared things and the written one
+        of the owner's domain.
+    """
+    return (
+        isinstance(stored, EpisodicMemory)
+        and isinstance(record, EpisodicMemory)
+        and stored.home == RecordHome.shared()
+        and record.home == RecordHome.owners()
+    )
+
+
 def refuse_home_change(stored: MemoryRecord, record: MemoryRecord) -> None:
     """Refuse a write of ``record`` over ``stored`` that changes its home (ADR-0383 §4:6).
 
+    Read on derived homes (ADR-0431 §2:4): an episode's write that moves its derived home
+    from the shared things to the owner's domain is the one write accepted
+    (:func:`home_moves_to_the_owner`, ADR-0431 §2:3); every other change is refused, any
+    record but an episode, and an episode toward the shared things.
+
     Raises:
-        CrossHomeWriteError: The two homes differ.
+        CrossHomeWriteError: The two homes differ, other than by that one move.
     """
-    if stored.home != record.home:
+    if stored.home != record.home and not home_moves_to_the_owner(stored, record):
         msg = (
             f"cannot write {record.id!r} with a {record.home.kind} home: the record stored "
             f"under that id is of another home, and no write changes a record's home "

@@ -51,7 +51,7 @@ from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.models.fastembed_embedder import FastEmbedEmbedder
 from ai_assistant.testing import FakeTraceSink
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -191,14 +191,16 @@ def _records() -> list[MemoryRecord]:
     facts: list[MemoryRecord] = [memory(key, text) for key, text in FACTS.items()]
     episodes: list[MemoryRecord] = [
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
             id=key,
             content=text,
             occurred_at=_AT,
             provenance=observed,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
         )
         for key, text in EPISODES.items()
     ]
@@ -212,7 +214,7 @@ async def _scores(store: SqliteMemoryStore, cue: str) -> dict[str, float]:
         limit=len(FACTS) + len(EPISODES),
         kinds=(MemoryKind.EPISODIC, MemoryKind.MEMORY),
     )
-    return {record.id: record.score for record in found.records if record.score is not None}
+    return {record.id: record.relevance for record in found.records if record.relevance is not None}
 
 
 async def measure(embedder: Embedder) -> Measurement:

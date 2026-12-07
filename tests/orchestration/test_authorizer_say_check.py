@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
@@ -254,7 +255,12 @@ def _messages(
     return _sends(
         RoundToAuthorize(
             activation_id="act-1",
-            round=PlanningRound(id="round:1", recorded_at=_AT, calls=(call,) if text else ()),
+            round=PlanningRound(
+                id="round:1",
+                recorded_at=_AT,
+                calls=(call,) if text else (),
+                score=reach_score(None),
+            ),
             working=WorkingRecord(),
             input_place=input_place,
             input_places=(input_place,),
@@ -456,6 +462,7 @@ async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None
                 id="round:1",
                 recorded_at=_AT,
                 calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={}),),
+                score=reach_score(None),
             ),
             working=WorkingRecord(),
             calls=(

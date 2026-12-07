@@ -14,7 +14,7 @@ first support, at that support's ``added_at``, by its writer.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final, assert_never
+from typing import TYPE_CHECKING, Final, assert_never, cast
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -41,9 +41,10 @@ from ai_assistant.core.types import (
     SupportDirection,
     SupportOrigin,
 )
+from ai_assistant.testing.scores import message_score
 
 if TYPE_CHECKING:
-    from ai_assistant.core.types import FrozenJson
+    from ai_assistant.core.types import FrozenJson, LevelField, SayField
 
 __all__ = [
     "AT",
@@ -495,10 +496,11 @@ def memory(
         **envelope: Any other field of the memory (``validity``, ``placement``,
             ``topics``, ``about_person``, ``expires_at``, ``operations``, ``home``...).
             An ``operations`` given here replaces the single create; the home is the
-            owner's domain unless one is given, and the score anyone with no setter, as
-            a test's record most often is (ADR-0393 §4:2 makes it required, and this
-            builder states it); the say the owner's and the level lowering nothing,
-            each required too (ADR-0395 §4:1), unless one is given.
+            owner's domain unless one is given, the placement anyone with no setter, the
+            say the owner's and the level lowering nothing, each unless one is given;
+            unless a ``score`` is given, the three convert by ADR-0417 §9:3, and where
+            a home is given the score is :func:`~ai_assistant.testing.scores.message_score`'s
+            for the four, so the memory derives that home.
 
     Returns:
         The memory.
@@ -513,15 +515,30 @@ def memory(
     )
     fields: dict[str, object] = {
         "id": record_id,
-        "home": RecordHome.owners(),
-        "placement": Placement(),
-        "say": Say.owner(),
-        "level": LOWERS_NOTHING,
         "content": content,
         "supports": held,
         "operations": (create,),
     }
     fields.update(envelope)
+    if "score" not in fields and "home" in fields:
+        # A home given is the home the memory derives, not dropped (ADR-0417 §9:3's note):
+        # the score :func:`~ai_assistant.testing.scores.message_score` gives the four
+        # built fields, each the default where not given.
+        fields["score"] = message_score(
+            home=cast("RecordHome", fields.pop("home")),
+            placement=cast("Placement", fields.pop("placement", Placement())),
+            say=cast("SayField", fields.pop("say", Say.owner())),
+            level=cast("LevelField", fields.pop("level", LOWERS_NOTHING)),
+        )
+    elif "score" not in fields:
+        # Otherwise the say, the level and the placement, each the default where not
+        # given, convert by §9:3 as the record type converts them.
+        fields = {
+            "placement": Placement(),
+            "say": Say.owner(),
+            "level": LOWERS_NOTHING,
+            **fields,
+        }
     return Memory.model_validate(fields)
 
 

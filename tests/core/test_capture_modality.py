@@ -43,8 +43,8 @@ from ai_assistant.core.types import (
     Modality,
     Placement,
     Provenance,
-    RecordHome,
     Say,
+    converted_score,
 )
 
 _WHEN = datetime(2026, 6, 1, tzinfo=UTC)
@@ -58,14 +58,14 @@ def _provenance() -> Provenance:
     return Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN)
 
 
-#: The envelope a case does not state: the score, and ADR-0395 §4:1's say and level.
-_ENVELOPE: dict[str, Any] = {"placement": Placement(), "say": Say.owner(), "level": LOWERS_NOTHING}
+#: The envelope a case does not state: the score (ADR-0417 §6's row), the owner's say
+#: lowering nothing, anyone's to see.
+_ENVELOPE: dict[str, Any] = {"score": converted_score(Say.owner(), LOWERS_NOTHING, Placement())}
 
 
 def _episode(**overrides: Any) -> EpisodicMemory:
     """An episode with no capture stated unless a case states one."""
     return EpisodicMemory(
-        home=RecordHome.owners(),
         id="e1",
         content="The user asked: where did we land on the flights?",
         provenance=_provenance(),

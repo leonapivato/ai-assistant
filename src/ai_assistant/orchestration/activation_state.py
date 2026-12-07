@@ -48,6 +48,8 @@ from ai_assistant.core.types import (
     home_score,
     labels_floor,
     people_meet,
+    reach_score,
+    said_score,
     said_taken_together,
     score_of,
     sender_said,
@@ -743,7 +745,7 @@ class ActivationState:
         """
         if self.records_mark:
             planning_round = planning_round.model_copy(
-                update={"shown": self._planning_shown(planning_round.id)}
+                update={"score": reach_score(self._planning_shown(planning_round.id))}
             )
         self.rounds = (*self.rounds, planning_round)
         self.labels = (*self.labels, *labels)
@@ -759,7 +761,7 @@ class ActivationState:
         §3:2), and only once ADR-0393 §4:4 has ended; while it holds, none is kept.
         """
         if not self.records_mark and digest.shown is not None:
-            digest = digest.model_copy(update={"shown": None})
+            digest = digest.model_copy(update={"score": reach_score(None)})
         self.digests = (*self.digests, digest)
         self.labels = (*self.labels, *labels)
 
@@ -842,7 +844,7 @@ class ActivationState:
             # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
             # shown, the meet of the people of every block its model was handed.
             understanding = understanding.model_copy(
-                update={"shown": self._understanding_shown(understanding.version)}
+                update={"score": reach_score(self._understanding_shown(understanding.version))}
             )
         history = (*self.understanding, understanding)
         if len(history) > limit:
@@ -909,9 +911,8 @@ class ActivationState:
             taken_over_by=self.taken_over_by if reason is ProcessingReason.STOPPED else None,
             call_records=self.call_records,
             facts=self.started_facts,
-            floor=self.floor,
-            # ADR-0394 §3:3: the mark at freezing, once ADR-0393 §4:4 has ended.
-            mark=self.frozen_mark,
+            # ADR-0417 §6's row: the floor is derived from the inputs' scores, and the mark
+            # at freezing is taken into the episode's score, not held here.
             rerun=self.rerun,
         )
 
@@ -1516,10 +1517,8 @@ class ActivationState:
             stories_position=self.stories_position,
             call_records=self.call_records,
             facts=self.started_facts,
-            floor=self.floor,
-            # ADR-0394 §3:3: the mark as it stands after each run that follows the cut, once
-            # ADR-0393 §4:4 has ended.
-            mark=self.written_mark,
+            # ADR-0417 §6's row: the floor is derived from the inputs' scores, and the mark
+            # as it stands is taken into the episode's score, not held here.
             rerun=self.rerun,
         )
 
@@ -1834,9 +1833,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
                 (*senders, *(one.sender for one in recorded if one.sender is not None))
             ),
             message_devices=tuple(message_devices),
-            labels=tuple(labels),
-            say=arrived[0],
-            level=arrived[1],
+            score=said_score(arrived[0], arrived[1], labels),
         ),
         activation_id=activation_id,
         started_at=started_at,

@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     Sureness,
     ToolDefinition,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.orchestration.approval_calls import CardFacts
 from ai_assistant.orchestration.engine import approval_card_facts, episode_card_facts
@@ -413,8 +414,7 @@ def _trigger() -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=OWNERS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 

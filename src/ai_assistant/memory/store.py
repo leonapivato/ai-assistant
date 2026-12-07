@@ -184,14 +184,17 @@ def _refuse_home(record: MemoryRecord) -> None:
             not allow the record's home, or
             :func:`~ai_assistant.core.types.people_set_may_be_written` one of its sets.
     """
+    # Its scores are judged first, so a score no write may store, one naming two persons
+    # among them, is refused as such before anything reads a value derived from it
+    # (ADR-0417 §10:1): its home is not derived from such a score (§9's note).
+    if not said_may_be_written(record):
+        msg = "a record carries a say or a level no write may carry (ADR-0395 §2:5, §3:3)"
+        raise MemoryStoreError(msg)
     if not home_may_be_written(record.home):
         msg = f"a {record.home.kind} home is one no write may carry (ADR-0383 §2:3)"
         raise MemoryStoreError(msg)
     if not all(people_set_may_be_written(one) for one in record_people_sets(record)):
         msg = "a record names a set of people no write may carry (ADR-0393 §2:3)"
-        raise MemoryStoreError(msg)
-    if not said_may_be_written(record):
-        msg = "a record carries a say or a level no write may carry (ADR-0395 §2:5, §3:3)"
         raise MemoryStoreError(msg)
 
 
@@ -761,7 +764,7 @@ class InMemoryMemoryStore:
 
         now = self._now_utc()  # one reading for the whole search, not one per record
         scored = [
-            record.model_copy(update={"score": score}, deep=True)
+            record.model_copy(update={"relevance": score}, deep=True)
             for record in self._records.values()
             # An open episode never enters the ranking (ADR-0286 §6:1).
             if self._is_readable(record, now)
@@ -772,7 +775,7 @@ class InMemoryMemoryStore:
             and names_person(record, person, as_subject=as_subject)
             and (score := _relevance(query_terms, record.content)) > 0.0
         ]
-        scored.sort(key=lambda record: record.score or 0.0, reverse=True)
+        scored.sort(key=lambda record: record.relevance or 0.0, reverse=True)
         found = MemorySearchResult(records=tuple(scored[:limit]))
         self._counted("search", found.records)
         return found
@@ -889,7 +892,7 @@ class InMemoryMemoryStore:
         found = ChannelEpisodePage(
             entries=tuple(
                 ChannelEpisode(
-                    number=key, record=record.model_copy(deep=True, update={"score": None})
+                    number=key, record=record.model_copy(deep=True, update={"relevance": None})
                 )
                 for key, record in page
                 if isinstance(record, EpisodicMemory)
@@ -944,7 +947,7 @@ class InMemoryMemoryStore:
             if isinstance(record, EpisodicMemory) and is_open(record) and self._holds(record):
                 found.append(
                     ChannelEpisode(
-                        number=key, record=record.model_copy(deep=True, update={"score": None})
+                        number=key, record=record.model_copy(deep=True, update={"relevance": None})
                     )
                 )
                 if len(found) == limit:
@@ -1012,7 +1015,7 @@ class InMemoryMemoryStore:
         self._counted("list_beliefs", page)
         # ``score`` is cleared rather than left as stored: a record re-added after a
         # search carries that query's relevance, which means nothing here.
-        return [record.model_copy(update={"score": None}, deep=True) for record in page]
+        return [record.model_copy(update={"relevance": None}, deep=True) for record in page]
 
     async def delete(self, record_id: str) -> bool:
         """Delete one record, returning whether it existed.

@@ -67,6 +67,7 @@ from ai_assistant.core.types import (
     Say,
     Sureness,
     converted_viewers,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer, place_acts
 from ai_assistant.orchestration.approvals import AskedFrom
@@ -123,7 +124,7 @@ def _text(
     call = ProposedCall(call_id="t1", name="send_text", arguments={"words": _WORDS})
     given = RoundToAuthorize(
         activation_id="act-1",
-        round=PlanningRound(id="round:1", recorded_at=_AT, calls=(call,)),
+        round=PlanningRound(id="round:1", recorded_at=_AT, calls=(call,), score=reach_score(None)),
         working=WorkingRecord(),
         input_place=input_place,
         input_places=(input_place,),

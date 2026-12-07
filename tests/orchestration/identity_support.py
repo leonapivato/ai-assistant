@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     WholeTextReply,
     canonical_senders,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -172,6 +173,5 @@ def owners_trigger(
         senders=canonical_senders(
             (*senders, *(one.sender for one in recorded if one.sender is not None))
         ),
-        say=messages_say(recorded),
-        level=messages_level(recorded),
+        score=said_score(messages_say(recorded), messages_level(recorded)),
     )

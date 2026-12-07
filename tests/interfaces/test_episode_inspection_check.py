@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     ProposedCall,
     RecordedCall,
     Sureness,
+    reach_score,
 )
 from ai_assistant.interfaces import episode_inspection
 
@@ -49,6 +50,7 @@ def _rendered(check: CallCheck | None) -> list[str]:
             id="r1",
             recorded_at=_AT,
             calls=(ProposedCall(call_id="c1", name="send_email", arguments={}),),
+            score=reach_score(None),
         ),
     )
     entry = RecordedCall(

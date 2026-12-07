@@ -21,6 +21,7 @@ from ai_assistant.core.types import (
     ApprovalRequest,
     FramedMemory,
     InputPart,
+    Memory,
     ObservationFinding,
     ObservationRecord,
     ObservationState,
@@ -31,7 +32,7 @@ from ai_assistant.core.types import (
     TaskSpawn,
     converted_score,
     plan_record_said,
-    stored_said,
+    stored_record_judged,
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
@@ -105,14 +106,19 @@ def test_plan_record_said_gives_the_record_each_finding_and_each_framed_memory()
     held = plan_record_said(record)
 
     assert held == (record, finding, framed[0].memory, framed[1].memory)
-    assert [stored_said(one) for one in held[2:]] == [
+    # A framed memory stores its score from ADR-0417's format step (§9:1), judged as a
+    # write judges a scored record's, and derives its say and level (§9:2).
+    for one in held[2:]:
+        stored_record_judged(one)
+    assert [(one.say, one.level) for one in held[2:] if isinstance(one, Memory)] == [
         (Say.a_stranger(), Sureness.NONE),
         (Say.a_stranger(), Sureness.NONE),
     ]
 
 
 def test_a_framed_memory_naming_another_person_is_refused_by_its_judgment() -> None:
-    """§2:5: ``stored_said`` refuses a framed memory's say naming anyone but the owner."""
+    """§2:5: ``stored_record_judged`` refuses a framed memory's say naming anyone but the
+    owner."""
     framed = FramedMemory(
         memory=memory("observed:1", "Ada.", say=Say(people=("person:bob",)), level=LOWERS_NOTHING)
     )
@@ -125,8 +131,10 @@ def test_a_framed_memory_naming_another_person_is_refused_by_its_judgment() -> N
         score=OWNERS_STAMPS,
     )
     (_, _, held) = plan_record_said(_observation(findings=(finding,)))
-    with pytest.raises(ValueError, match="no write may carry"):
-        stored_said(held)
+    # From ADR-0417's format step the framed memory stores its score (§9:1), refused by
+    # the judgment of a scored record's (§10:2).
+    with pytest.raises(ValueError, match="may not be stored"):
+        stored_record_judged(held)
 
 
 def test_the_plan_export_carries_the_fields_and_round_trips_them() -> None:

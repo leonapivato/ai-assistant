@@ -866,9 +866,9 @@ async def test_seeding_over_a_held_id_replaces_its_placement_rather_than_inherit
 
     lifted = await engine.unguard("rec-1")
 
-    assert lifted is not None
-    assert lifted.reach == PeopleSet.anyone()
-    assert lifted.set_by is PlacementSetter.OWNER_ACT
+    # ADR-0431 §4:1: an unguard on the default placement writes nothing and answers the
+    # standing placement, so the fresh belief answers ``Placement()``, not the narrowing.
+    assert lifted == Placement()
 
 
 async def test_two_first_reads_of_a_held_conversation_join_the_chat_space_once() -> None:

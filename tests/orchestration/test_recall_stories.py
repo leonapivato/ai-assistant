@@ -40,7 +40,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.recall import Recalled, RecallStage
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import MemoryRecord, StoryHeader, StoryMember
@@ -145,14 +145,13 @@ async def test_only_an_episode_at_its_activations_address_is_looked_up() -> None
     at_address = episode("a-1", text=TEXT)
     elsewhere = episode("a-2", text=TEXT).model_copy(update={"id": "imported-a-2"})
     unrecorded = EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=address("a-3"),
         content=TEXT,
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        placement=Placement(),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     memory = await _memory(at_address, elsewhere, unrecorded)
 

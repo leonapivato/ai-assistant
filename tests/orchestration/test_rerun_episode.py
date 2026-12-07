@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     level_field_of,
+    reach_score,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.activation_writer import ActivationWriter, OpenEpisodes
@@ -198,6 +199,7 @@ def _version(version: int, meaning: str) -> ActivationUnderstanding:
         recorded_at=AT,
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=meaning,
+        score=reach_score(None),
     )
 
 
@@ -392,7 +394,8 @@ async def test_the_write_ending_the_window_meets_the_first_pass_s_mark_in() -> N
 
     admitted, recalled, ending, _ = work.store.written
     assert admitted.placement.reach == recalled.placement.reach == OWNER
-    assert ending.placement.reach == frozen.placement.reach == NO_ONE
+    # ADR-0417 §9's note: the owner's reach of no one comes back the owner alone.
+    assert ending.placement.reach == frozen.placement.reach == OWNER
 
 
 async def test_no_mark_is_met_in_while_the_mark_is_not_recorded() -> None:

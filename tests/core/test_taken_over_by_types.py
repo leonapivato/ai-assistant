@@ -36,11 +36,12 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _NOW = datetime(2026, 10, 26, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -62,8 +63,7 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     }
     values.update(fields)
@@ -105,15 +105,14 @@ def _frozen(
 
 def _episode(record: EpisodeProcessingRecord) -> EpisodicMemory:
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=_OWNER_ONLY, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=f"activation:{_OWN}",
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
         processing_record=record,
-        placement=_OWNER_ONLY,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

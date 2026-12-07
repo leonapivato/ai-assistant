@@ -43,6 +43,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
@@ -397,6 +398,7 @@ async def test_a_call_under_a_ticket_writes_no_event() -> None:
                 calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={}),),
                 notes="seen",
                 notes_marked=True,
+                score=reach_score(None),
             ),
             working=WorkingRecord(),
             calls=(

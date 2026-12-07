@@ -49,7 +49,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 #: Understanding's shipped template, as the composition root hands it the stage.
 _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
@@ -85,15 +85,14 @@ def _fact(
 
 def _episode(episode_id: str, at: datetime = EARLIER) -> EpisodicMemory:
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=episode_id,
         content="The user asked to book the dentist.",
         occurred_at=at,
         outcome="Booked for Friday.",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

@@ -18,6 +18,8 @@ from structlog.testing import capture_logs
 from test_planning import _call, _inputs, _stage
 
 from ai_assistant.core.types import (
+    EpisodicMemory,
+    Memory,
     PeopleSet,
     Placement,
     PlacementSetter,
@@ -41,6 +43,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.orchestration.task_scheduler import StillLive, TaskListing
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import NO_ONES_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.planning import PlannedRound
@@ -53,6 +56,14 @@ NO_ONE: Final = PeopleSet.no_one()
 NO_ONES: Final = Placement(
     reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_at=OWNERS_SCORE.set_at
 )
+
+
+def _no_ones[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` below every cut: ADR-0417 §9's note converts a person's reach of no one
+    to that person alone, so a record of no one is stamped :data:`NO_ONES_STAMPS`."""
+    copied: object = record.model_copy(update={"score": NO_ONES_STAMPS})
+    return copied  # type: ignore[return-value]  # a copy of ``record``, of its own type
+
 
 #: A work with no sender, its cut and its floor the owner's.
 NO_SENDER: Final = Keeping(bound=OWNER, against="cut", fetch_floor=OWNER)
@@ -102,7 +113,7 @@ async def test_a_memory_search_keeps_what_is_not_below_the_floor() -> None:
 
     records = (
         memory("m-1", "Eats no meat.", placement=OWNERS_SCORE),
-        memory("m-2", "The door code is 4512.", placement=NO_ONES),
+        _no_ones(memory("m-2", "The door code is 4512.")),
     )
     text, planned = await _report("search_memories", records=records)
     assert "Eats no meat." in text
@@ -114,7 +125,7 @@ async def test_a_memory_search_keeps_what_is_not_below_the_floor() -> None:
 
 
 async def test_a_work_with_a_sender_is_never_bounded_by_its_floor() -> None:
-    records = (memory("m-2", "The door code is 4512.", placement=NO_ONES),)
+    records = (_no_ones(memory("m-2", "The door code is 4512.")),)
     text, _ = await _report("search_memories", keeping=SENDER, records=records)
     assert "4512" in text
 
@@ -224,7 +235,7 @@ async def test_an_episode_search_keeps_its_episodes_and_matters_above_the_floor(
                     ),
                 ),
             ),
-            EpisodeShown(record=episode("a-2", placement=NO_ONES)),
+            EpisodeShown(record=_no_ones(episode("a-2"))),
         ),
     )
     text, planned = await _report("search_episodes", episodes=found)
@@ -282,7 +293,7 @@ async def test_an_episode_read_below_the_floor_shows_nothing() -> None:
     from ai_assistant.core.episode_encoding import project_episode  # noqa: PLC0415
     from ai_assistant.core.types import LabelKind  # noqa: PLC0415
 
-    record = episode("a-1", placement=NO_ONES)
+    record = _no_ones(episode("a-1"))
     read = EpisodeRead(
         episode_id=record.id,
         record=record,
@@ -328,7 +339,7 @@ async def test_a_raw_result_below_the_floor_shows_nothing() -> None:
 
 
 async def test_what_the_floor_kept_back_is_its_own_event_against_the_floor() -> None:
-    records = (memory("m-2", "The door code is 4512.", placement=NO_ONES),)
+    records = (_no_ones(memory("m-2", "The door code is 4512.")),)
     with capture_logs() as logs:
         await _report("search_memories", records=records)
     events = [one for one in logs if one["event"] == RUN_DECIDED]

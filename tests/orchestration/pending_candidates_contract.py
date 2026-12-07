@@ -48,6 +48,8 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.authorizer import values_digest
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
@@ -56,7 +58,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -115,7 +117,12 @@ async def hold_episode(
         for index, fact in enumerate(facts, start=1)
     )
     at = PENDING_AT - age
-    await _hold(subject, activation, at, PlanningRound(id=round_id, recorded_at=at, calls=calls))
+    await _hold(
+        subject,
+        activation,
+        at,
+        PlanningRound(id=round_id, recorded_at=at, calls=calls, score=reach_score(None)),
+    )
     for index, fact in enumerate(facts, start=1):
         filled = {**_arguments(fact), "episode": episode, "rests_on_outside_content": False}
         effect = ActivationEffect(
@@ -159,8 +166,7 @@ async def _hold(
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -171,16 +177,18 @@ async def _hold(
     )
     await subject.memory.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=episode,
             content="",
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=at),
             occurred_at=at,
             outcome="Noted.",
             processing_record=record,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
     return episode

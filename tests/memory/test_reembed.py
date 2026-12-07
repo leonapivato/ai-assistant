@@ -38,7 +38,6 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
-    OWNER_PERSON_ID,
     Attestation,
     BeliefBand,
     EpisodicMemory,
@@ -49,10 +48,12 @@ from ai_assistant.core.types import (
     Placement,
     Provenance,
     RecordHome,
+    Score,
     Sight,
     SightMode,
     SituationLabel,
     Validity,
+    derived_home,
 )
 from ai_assistant.memory import SqliteMemoryStore
 from ai_assistant.memory import reembed as reembed_module
@@ -66,7 +67,7 @@ from ai_assistant.memory.reembed import (
 from ai_assistant.models import HashingEmbedder
 from ai_assistant.testing import FakeTraceSink
 from ai_assistant.testing.memories import memory, memory_in_band
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -82,7 +83,7 @@ _WHEN = datetime(2026, 1, 1, tzinfo=UTC)
 #: none of them. A module-level literal, never caller data.
 _ALL_COLUMNS = (
     "SELECT rowid, id, kind, data, expires_at, valid_until, valid_from, about_person, band, "
-    "home_kind, home_id FROM records"
+    "score FROM records"
 )
 
 #: The two embedding spaces every case migrates between. Different widths, so the
@@ -267,20 +268,23 @@ async def test_every_home_survives_a_re_embed_and_still_bounds_a_read(tmp_path: 
     A rebuild that left the columns ``NULL`` would withhold every record from every
     sight while every record round-tripped intact, so each home is seeded, compared
     before and after, and read back through stores bound to sights that see one each.
+    From ADR-0417's format step the column is the score a home is derived from (§9:2).
     """
     store = tmp_path / "memory.db"
     records = [
         _record("owners", "the owner's own"),
-        _record("shared", "the hub's shared").model_copy(update={"home": RecordHome.shared()}),
+        rescored(_record("shared", "the hub's shared"), home=RecordHome.shared()),
     ]
     await _seed(store, records)
-    before = _read(store, "SELECT id, home_kind, home_id FROM records ORDER BY rowid")
+    before = _read(store, "SELECT id, score FROM records ORDER BY rowid")
 
     target = HashingEmbedder(dimensions=_NEW)
     await Reembedder(store=store, embedder=target).run()
 
-    after = _read(store, "SELECT id, home_kind, home_id FROM records ORDER BY rowid")
-    assert after == before == [("owners", "person", OWNER_PERSON_ID), ("shared", "shared", None)]
+    after = _read(store, "SELECT id, score FROM records ORDER BY rowid")
+    assert after == before
+    homes = [(one, derived_home(Score.model_validate_json(str(score)))) for one, score in after]
+    assert homes == [("owners", RecordHome.owners()), ("shared", RecordHome.shared())]
     opened = SqliteMemoryStore(
         traces_sink=FakeTraceSink(), path=store, embedder=target, sight_mode=SightMode.WITHHOLD
     )
@@ -438,8 +442,9 @@ async def test_the_instant_column_survives_a_re_embed(tmp_path: Path) -> None:
     store = tmp_path / "memory.db"
     when = _WHEN + timedelta(days=60)
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="captured",
         content="espresso renovation",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
@@ -447,8 +452,6 @@ async def test_the_instant_column_survives_a_re_embed(tmp_path: Path) -> None:
         participants=("Alex",),
         topics=("renovation",),
         about_person="Alex",
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     await _seed(store, [episode, _record("other", "espresso")])
 

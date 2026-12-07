@@ -38,10 +38,12 @@ from ai_assistant.core.types import (
     RecordHome,
     UnderstandingProducer,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import line_input
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, messages_level, messages_say
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -85,15 +87,17 @@ def _episode() -> EpisodicMemory:
     parties, messages = line_input(
         (
             RecordedInputMessage(
-                text="Is this right?", sent_at=_AT, position=1, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="Is this right?",
+                sent_at=_AT,
+                position=1,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             RecordedInputMessage(
                 text="Ana moved to Porto.",
                 sent_at=_AT,
                 position=2,
                 forwarded_from=ClaimedAuthor(name="Sam", account_id=77),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
     )
@@ -109,8 +113,7 @@ def _episode() -> EpisodicMemory:
             reply=WholeTextReply(),
             parties=parties,
             messages=messages,
-            say=messages_say(messages),
-            level=messages_level(messages),
+            score=said_score(messages_say(messages), messages_level(messages)),
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -121,6 +124,7 @@ def _episode() -> EpisodicMemory:
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="The user asks whether Ana moved to Porto.",
                 relayed=True,
+                score=reach_score(None),
             ),
         ),
         stages=ended_pass(_AT),
@@ -130,21 +134,19 @@ def _episode() -> EpisodicMemory:
                 channel=_LINE,
                 messages=messages[:1],
                 relayed=True,
-                say=messages_say(messages[:1]),
-                level=messages_level(messages[:1]),
+                score=said_score(messages_say(messages[:1]), messages_level(messages[:1])),
             ),
         ),
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:act-line",
         content="Is this right?",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

@@ -31,7 +31,7 @@ person was established for keep anyone's voice, alone and at none.
   every kind, so no reading gives a person's voice to one; no build records a forward on
   either kind. A message that adds no one keeps its say (:func:`at_normal`).
 - **An input** (ADR-0409 §5:3) that records messages holds them **folded again** by
-  ADR-0407 §5:2 (:func:`refold_inputs`, through
+  ADR-0407 §5:2 (``refold_inputs``, which left with the memory store's older steps, through
   :func:`~ai_assistant.core.types.said_taken_together`), so a person's message beside a
   forward is that person at normal with anyone's voice. One that records none, a task's
   occurrence, an approval's input and the hub chat's trigger among them, names its people
@@ -83,7 +83,6 @@ _log = structlog.get_logger(__name__)
 __all__ = [
     "ANYONES",
     "HOMES_LEVEL",
-    "Refolded",
     "Said",
     "VoicesCounts",
     "at_normal",
@@ -94,7 +93,6 @@ __all__ = [
     "message_voices",
     "read_said",
     "record_voices",
-    "refold_inputs",
     "said_json",
     "said_text",
 ]
@@ -263,7 +261,7 @@ def episode_said(record: EpisodicMemory, home: Said) -> Said:
 
     Args:
         record: The episode, its inputs already given their voices by
-            :func:`refold_inputs`.
+            ``refold_inputs``.
         home: Its home's people at normal (:func:`homes_said`).
 
     Returns:
@@ -336,143 +334,6 @@ def said_json(said: Said) -> tuple[Any, Any]:
 def said_text(said: Said) -> tuple[str, str]:
     """A say and a level as their columns hold them: each its JSON text."""
     return _SAY.dump_json(said[0]).decode(), _LEVEL.dump_json(said[1]).decode()
-
-
-@dataclass(frozen=True, slots=True)
-class Refolded:
-    """What :func:`refold_inputs` gave a stored episode's inputs and messages.
-
-    Attributes:
-        inputs: Each input's say and level before and after, its trigger's first.
-        messages: Each message's say and level before and after, input by input.
-    """
-
-    inputs: tuple[tuple[Said, Said], ...] = ()
-    messages: tuple[tuple[Said, Said], ...] = ()
-
-
-def refold_inputs(stored: dict[str, Any]) -> Refolded | None:
-    """Give each stored input and message its voices, in place (ADR-0409 §5:2, §5:3).
-
-    Runs on the record exactly as stored, before anything validates it: a build before
-    this one folded an input's messages by the lowest of every message's level, so a
-    person's message beside a forward is stored at ``none``, which
-    :class:`~ai_assistant.core.types.RecordedChannelTrigger` and
-    :class:`~ai_assistant.core.types.JoinedInput` now refuse. Each message is given its
-    voices by :func:`message_voices`; then each input that records messages takes their
-    says together and the lowest of the levels of those naming a person, as ADR-0407 §5:2
-    folds them (:func:`~ai_assistant.core.types.said_taken_together`). A source's report
-    that records none is anyone's, and any other input that records none names its people
-    at normal (:func:`at_normal`).
-
-    Args:
-        stored: The record as stored, decoded from its JSON blob.
-
-    Returns:
-        Each input's and each message's say and level before and after; empty for a
-        record with no processing record. ``None``, with nothing changed, where an input
-        or a message is not of the shape any build wrote, or holds a say, a level or a
-        party that does not read as one: that row is left for the decoder to refuse as
-        before.
-    """
-    processing = stored.get("processing_record")
-    if processing is None:
-        return Refolded()
-    inputs = _stored_inputs(processing)
-    if inputs is None:
-        return None
-    folded: list[tuple[Said, Said]] = []
-    messages: list[tuple[dict[str, Any], Said, Said]] = []
-    for one, held in inputs:
-        before = read_said(one.get("say"), one.get("level"), column=False)
-        channel_type = _channel_type(one)
-        given = _messages_given(held, channel_type=channel_type)
-        if before is None or given is None:
-            return None
-        messages.extend(given)
-        voices = [after for _, _, after in given]
-        folded.append((before, _input_given(before, voices, channel_type=channel_type)))
-    for message, said, after in messages:
-        if after != said:
-            message["say"], message["level"] = said_json(after)
-    for (one, _), (before, after) in zip(inputs, folded, strict=True):
-        if after != before:
-            one["say"], one["level"] = said_json(after)
-    return Refolded(
-        inputs=tuple(folded),
-        messages=tuple((said, after) for _, said, after in messages),
-    )
-
-
-def _input_given(before: Said, voices: list[Said], *, channel_type: str | None) -> Said:
-    """An input's say and level as ADR-0409 §5:3 gives them.
-
-    Its messages' folded, where it records any. A source's report, an informational
-    event's input, which records none and always arrives as anyone's at none, is anyone's
-    (ADR-0395's upgrade gave one a person's say); any other input that records none names
-    its people at normal, with anyone's voice where it holds one (:func:`at_normal`).
-    """
-    if voices:
-        return said_taken_together(voices)
-    if channel_type == _A_SOURCES_REPORT:
-        return ANYONES
-    return at_normal(before)
-
-
-def _messages_given(
-    messages: list[dict[str, Any]], *, channel_type: str | None
-) -> list[tuple[dict[str, Any], Said, Said]] | None:
-    """Each stored message beside its say and level as stored and as the step gives them.
-
-    ``None`` where one holds a say, a level or a party that does not read as one.
-    """
-    given: list[tuple[dict[str, Any], Said, Said]] = []
-    for message in messages:
-        said = read_said(message.get("say"), message.get("level"), column=False)
-        after = None if said is None else message_voices(message, said, channel_type=channel_type)
-        if said is None or after is None:
-            return None
-        given.append((message, said, after))
-    return given
-
-
-def _channel_type(one: dict[str, Any]) -> str | None:
-    """A stored input's channel type: a joined input's channel, a trigger's target's.
-
-    ``None`` where neither holds one as text, as no build wrote: nothing else of the
-    caller's own is hashed or compared, and the decoder refuses that row as before.
-    """
-    for name in ("channel", "target"):
-        held = one.get(name)
-        if isinstance(held, dict) and "channel_type" in held:
-            kind = held["channel_type"]
-            return kind if type(kind) is str else None
-    return None
-
-
-def _stored_inputs(
-    processing: object,
-) -> list[tuple[dict[str, Any], list[dict[str, Any]]]] | None:
-    """A stored processing record's inputs, its trigger's first, each beside its messages.
-
-    ``None`` where they are not of the shape a build wrote them in: a trigger that is not
-    a JSON object, joined inputs that are not a list of them, or messages that are not a
-    list of them. An input that records no messages is read beside an empty list.
-    """
-    if not isinstance(processing, dict) or not isinstance(processing.get("trigger"), dict):
-        return None
-    joined = processing.get("joined", [])
-    if not isinstance(joined, list):
-        return None
-    held: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
-    for one in (processing["trigger"], *joined):
-        if not isinstance(one, dict):
-            return None
-        messages = one.get("messages", [])
-        if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
-            return None
-        held.append((one, messages))
-    return held
 
 
 def log_voices(counts: VoicesCounts, *, store: str) -> None:

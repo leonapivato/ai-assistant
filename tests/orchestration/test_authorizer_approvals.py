@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.approvals import ALREADY_ON_A_CARD, REQUEST_APPROVAL
 from ai_assistant.orchestration.authorizer import (
@@ -160,7 +161,10 @@ class _Hub:
 
     async def authorize(self, *calls: CallToAuthorize, **round_: Any) -> RoundAuthorization:
         planning_round = PlanningRound(
-            id="round:1", recorded_at=self.at, calls=tuple(one.call for one in calls)
+            id="round:1",
+            recorded_at=self.at,
+            calls=tuple(one.call for one in calls),
+            score=reach_score(None),
         )
         return await self.stage.authorize(
             RoundToAuthorize(
@@ -379,6 +383,7 @@ def _ticket_round(
         id="round:1",
         recorded_at=hub.at,
         calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={"label": "A1"}),),
+        score=reach_score(None),
     )
     return RoundToAuthorize(
         activation_id=_ACTIVATION,
@@ -424,7 +429,9 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
     decided = await hub.stage.authorize(
         RoundToAuthorize(
             activation_id=_ACTIVATION,
-            round=PlanningRound(id="round:1", recorded_at=_AT, calls=(call.call,)),
+            round=PlanningRound(
+                id="round:1", recorded_at=_AT, calls=(call.call,), score=reach_score(None)
+            ),
             working=WorkingRecord(),
             calls=(call,),
             input_place="conversation:c-1",
@@ -502,7 +509,9 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
     decided = await hub.stage.authorize(
         RoundToAuthorize(
             activation_id=_ACTIVATION,
-            round=PlanningRound(id="round:1", recorded_at=_AT, calls=(call.call,)),
+            round=PlanningRound(
+                id="round:1", recorded_at=_AT, calls=(call.call,), score=reach_score(None)
+            ),
             working=WorkingRecord(),
             calls=(call,),
             input_place="conversation:c-1",

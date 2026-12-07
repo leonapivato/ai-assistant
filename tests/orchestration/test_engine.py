@@ -65,6 +65,7 @@ from ai_assistant.core.types import (
     Validity,
     belief_summary,
     belief_view,
+    reach_score,
     secret_value,
 )
 from ai_assistant.orchestration import (
@@ -111,7 +112,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -1430,15 +1431,14 @@ def _episode_record(
 ) -> EpisodicMemory:
     """One captured episode, optionally with a retention deadline already passed."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=episode_id,
         content=content,
         occurred_at=AT,
         expires_at=expires_at,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -1640,7 +1640,13 @@ async def test_two_supports_in_one_episode_ask_for_it_once_and_each_shows_its_pa
     held = held.model_copy(
         update={
             "processing_record": held.processing_record.model_copy(
-                update={"rounds": (PlanningRound(id="r-1", recorded_at=AT, text="Metric it is."),)}
+                update={
+                    "rounds": (
+                        PlanningRound(
+                            id="r-1", recorded_at=AT, text="Metric it is.", score=reach_score(None)
+                        ),
+                    )
+                }
             )
         }
     )
@@ -1734,15 +1740,17 @@ async def test_the_batch_shows_gone_where_the_singles_would() -> None:
     )
     await harness.memory.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id="ep-future",
             content="not yet",
             occurred_at=AT,
             validity=Validity(valid_from=AT + timedelta(days=1)),
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
     await harness.memory.add(

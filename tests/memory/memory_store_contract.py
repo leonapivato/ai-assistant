@@ -115,7 +115,9 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedTextInput,
     RecordHome,
+    RecordHomeKind,
     Say,
+    Score,
     ShownRecord,
     ShownRecordKind,
     ShownText,
@@ -124,6 +126,7 @@ from ai_assistant.core.types import (
     SituationLabel,
     StageEntry,
     StageOutcome,
+    Stamp,
     StoryMember,
     StoryMemberKind,
     SupportHolder,
@@ -134,14 +137,25 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     UnderstandingReferent,
     Validity,
+    Viewers,
     WalkPosition,
     WholeTextReply,
     band_of,
+    converted_score,
+    reach_score,
     record_transaction_time,
+    said_score,
+    scores_together,
 )
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
+)
+from ai_assistant.testing.scores import (
+    NO_ONES_STAMPS,
+    OWNERS_STAMPS,
+    message_score,
+    rescored,
 )
 
 # Far in the past: expired (or window-closed) under any clock at or after 2000 —
@@ -161,8 +175,44 @@ _REVISED = datetime(2026, 1, 1, tzinfo=UTC)
 #: of them.
 _ANY = "coffee"
 
-#: A record's home as the shared things, as a model update (ADR-0383 §2:1).
-_SHARED: Final = {"home": RecordHome.shared()}
+
+def _shared[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` as a record of the shared things (ADR-0383 §2:1), its score so derived.
+
+    The shared things derive from a score the owner does not speak in (ADR-0417 §9's
+    derivations), so the copy's say is a stranger's at ``none`` (§9's note).
+    """
+    return rescored(record, home=RecordHome.shared())
+
+
+def _viewed_by(reach: PeopleSet) -> Score:
+    """The owner's score at normal, its viewers naming the owner and what ``reach`` names.
+
+    A score no write may carry (ADR-0417 §10): a group among a stamp's viewers is held by
+    a stamp built round its validation (§3:7), and another person among them is refused
+    by ``stamp_may_be_stored`` (§10:2).
+    """
+    viewers = Viewers.named((OWNER_PERSON_ID, *reach.people, *reach.groups))
+    stamp = Stamp.model_construct(
+        speaker=OWNER_PERSON_ID, viewers=viewers, sureness=Sureness.NORMAL
+    )
+    return Score.model_construct(stamps=(stamp,))
+
+
+def _holding(home: RecordHome) -> dict[str, object]:
+    """A copy's update giving a record a score that stands for ``home``, no write's.
+
+    No score derives a group's domain or another person's while one person is admitted
+    (ADR-0417 §9's derivations): another person's domain is that person's own stamp,
+    which §10:2 refuses, and a group's is the owner's stamp naming the group among its
+    viewers, which only a stamp built round its validation holds (§3:7).
+    """
+    assert home.id is not None
+    if home.kind is RecordHomeKind.GROUP:
+        return {"score": _viewed_by(PeopleSet.named(groups=(home.id,)))}
+    stamp = Stamp(speaker=home.id, viewers=Viewers.named((home.id,)), sureness=Sureness.NORMAL)
+    return {"score": Score.of(stamp)}
+
 
 #: The owner's sights, one for each domain an owner's act may name and one for none
 #: (ADR-0385 §3:3), by name.
@@ -340,14 +390,13 @@ def _episode(
 ) -> MemoryRecord:
     """An episode at ``occurred_at``, carrying no participant, topic or subject."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         provenance=_provenance(source=source, last_updated=last_updated),
         occurred_at=occurred_at,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -418,14 +467,13 @@ def _episodic(record_id: str, content: str) -> EpisodicMemory:
     ``MemoryBase`` (ADR-0221 §5).
     """
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         provenance=_provenance(),
         occurred_at=_REVISED,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -514,7 +562,7 @@ async def _score_for(store: MemoryStore, query: str, record_id: str) -> float:
     """How relevant ``store`` finds ``record_id`` to ``query``; ``0.0`` if unmatched."""
     for record in (await store.search(query)).records:
         if record.id == record_id:
-            return record.score or 0.0
+            return record.relevance or 0.0
     return 0.0
 
 
@@ -1012,8 +1060,9 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
 def _activation_episode(record_id: str, *, completed: bool = True) -> EpisodicMemory:
     channel = ChannelIdentity(channel_type="informational_event", instance_id="source")
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=_ANY,
         provenance=_provenance(),
@@ -1029,16 +1078,13 @@ def _activation_episode(record_id: str, *, completed: bool = True) -> EpisodicMe
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=ProcessingStatus.COMPLETED if completed else ProcessingStatus.FAILED,
             reason=ProcessingReason.RETURNED if completed else ProcessingReason.PROCESSING_FAILED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_OCCURRED),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -1110,14 +1156,18 @@ def _open_episode(
     so its channel may be absent until a later write carries it (§2).
     """
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=_ADMITTED_PLACEMENT,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=record_id,
         content="",
         provenance=_provenance(last_updated=last_updated),
         occurred_at=_OCCURRED,
         expires_at=expires_at,
         validity=validity or Validity(),
-        placement=_ADMITTED_PLACEMENT,
         processing_record=EpisodeProcessingRecord(
             activation_id="activation",
             started_at=_OCCURRED,
@@ -1128,12 +1178,9 @@ def _open_episode(
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -1149,23 +1196,34 @@ def _stage_entry(at: datetime) -> StageEntry:
 
 
 def _revised(
-    episode: EpisodicMemory, *, processing: dict[str, object], **fields: object
+    episode: EpisodicMemory,
+    *,
+    processing: dict[str, object],
+    placement: Placement | None = None,
+    **fields: object,
 ) -> EpisodicMemory:
     """``episode`` with ``processing``'s fields on its processing record, validated.
 
     Built through the models' validators rather than ``model_copy``, so a fixture
-    cannot be a state no writer could store.
+    cannot be a state no writer could store. A ``placement`` given is the revision's
+    score's (ADR-0417 §9:2), the say and level as the episode derives them.
     """
     record = episode.processing_record
     assert record is not None
     revised = EpisodeProcessingRecord.model_validate({**dict(record), **processing})
-    return EpisodicMemory.model_validate(
+    written = EpisodicMemory.model_validate(
         {**dict(episode), "processing_record": revised, "revision": 0, **fields}
     )
+    return written if placement is None else rescored(written, placement=placement)
+
+
+def _run_score(shown: PeopleSet | Score | None) -> Score:
+    """A run's score: ``shown`` where it is one, and the score its reach converts to else."""
+    return shown if isinstance(shown, Score) else reach_score(shown)
 
 
 def _with_runs(
-    episode: EpisodicMemory, *, shown: dict[str, PeopleSet], rerun: bool = False
+    episode: EpisodicMemory, *, shown: dict[str, PeopleSet | Score], rerun: bool = False
 ) -> EpisodicMemory:
     """``episode`` holding one understanding version, round and digest (ADR-0394 §3:2).
 
@@ -1183,12 +1241,15 @@ def _with_runs(
                 recorded_at=_OCCURRED,
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="book the dentist",
-                shown=shown.get("understanding"),
+                score=_run_score(shown.get("understanding")),
             ),
         ),
         "rounds": (
             PlanningRound(
-                id="r1", recorded_at=_OCCURRED, notes="looking", shown=shown.get("round")
+                id="r1",
+                recorded_at=_OCCURRED,
+                notes="looking",
+                score=_run_score(shown.get("round")),
             ),
         ),
         "digests": (
@@ -1196,7 +1257,7 @@ def _with_runs(
                 question="What is free?",
                 outcome=DigestOutcome.ANSWERED,
                 recorded_at=_OCCURRED,
-                shown=shown.get("digest"),
+                score=_run_score(shown.get("digest")),
             ),
         ),
         "recall": recall,
@@ -1280,7 +1341,7 @@ _THEIRS: Final = "activation:act-theirs"
 async def _two_homes(store: MemoryStore) -> None:
     """Store :data:`_OURS`, the owner's, and :data:`_THEIRS`, the shared things'."""
     await store.add(_episode(_OURS, "distinctive, ours"))
-    await store.add(_episode(_THEIRS, "distinctive, theirs").model_copy(update=_SHARED))
+    await store.add(_shared(_episode(_THEIRS, "distinctive, theirs")))
 
 
 def _naming_episode(pointer: str, episode: str) -> Memory:
@@ -1369,12 +1430,13 @@ def _joined_from(episode: str) -> EpisodicMemory:
         channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
         messages=(
             RecordedInputMessage(
-                text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and for four",
+                sent_at=_OCCURRED,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from=episode.removeprefix("activation:"),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     record = merged.processing_record.model_copy(update={"joined": (joined,)})
     return merged.model_copy(update={"processing_record": record})
@@ -1420,12 +1482,13 @@ def _taken_over(opened: EpisodicMemory, lineage: str, episode: str) -> EpisodicM
         channel=_CONVERSATION_A,
         messages=(
             RecordedInputMessage(
-                text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and for four",
+                sent_at=_OCCURRED,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from=activation,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     return _revised(opened, processing={"joined": (joined,)})
 
@@ -1545,9 +1608,8 @@ class MemoryStoreContract:
         episodes. The unbound store holds both with that score.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
-        anyone = {"placement": Placement()}
-        episode = _on_channel("activation:ep-anyone").model_copy(update=anyone)
-        memory = _semantic("m-anyone", "coffee anyone").model_copy(update=anyone)
+        episode = rescored(_on_channel("activation:ep-anyone"), placement=Placement())
+        memory = rescored(_semantic("m-anyone", "coffee anyone"), placement=Placement())
         for record in (episode, memory):
             await store.add(record)
         held = await store.get_many([episode.id, memory.id])
@@ -1631,7 +1693,7 @@ class MemoryStoreContract:
                 )
             ]
         )
-        await bound.add(_semantic("m-new-shared", "coffee new").model_copy(update=_SHARED))
+        await bound.add(_shared(_semantic("m-new-shared", "coffee new")))
         assert await bound.get("m-new-shared") is not None
         assert await bound.delete("m-shared-1") is True
 
@@ -2106,13 +2168,18 @@ class MemoryStoreContract:
         narrowed = Placement(
             reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_NARROWED_AT
         )
-        stamped = _preference("stamped", "prefers concise replies")
-        await store.add(stamped.model_copy(update={"placement": narrowed}))
+        #
+        # From ADR-0417's format step the record stores its score and derives its
+        # placement, whose instant does not come back through the conversion (§9's
+        # note): the score is pinned as written, and the reach and setter it derives.
+        stamped = rescored(_preference("stamped", "prefers concise replies"), placement=narrowed)
+        await store.add(stamped)
         await store.add(_preference("unstamped", "prefers a written summary"))
 
         got = await store.get("stamped")
         assert got is not None
-        assert got.placement == narrowed
+        assert got.score == stamped.score
+        assert got.placement == narrowed.model_copy(update={"set_at": None})
         plain = await store.get("unstamped")
         assert plain is not None
         assert plain.placement == Placement()
@@ -2229,6 +2296,7 @@ class MemoryStoreContract:
             # ADR-0353 §9:3: an unclear point, with its readings.
             unclear=(UnclearPoint(gap="which one", readings=("the first", "the second")),),
             grounding_dropped=1,
+            score=reach_score(None),
         )
         record = understood.processing_record.model_copy(
             update={
@@ -2276,6 +2344,7 @@ class MemoryStoreContract:
             producer=UnderstandingProducer.INTERPRETATION,
             meaning="the canoe is booked for the camping trip",
             story_links=links,
+            score=reach_score(None),
         )
         entries = (
             StageEntry(
@@ -2319,6 +2388,7 @@ class MemoryStoreContract:
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="make both bookings Sunday",
                 continues=continues,
+                score=reach_score(None),
             )
             for number, continues in ((1, ()), (2, ("act-web", "act-line")))
         )
@@ -2328,12 +2398,13 @@ class MemoryStoreContract:
                 channel=channel,
                 messages=(
                     RecordedInputMessage(
-                        text=text, sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        text=text,
+                        sent_at=_OCCURRED,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
                 ),
                 taken_over_from=taken,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             )
             for channel, text, taken in (
                 (place, "and for four", None),
@@ -2731,7 +2802,7 @@ class MemoryStoreContract:
         found = await store.search("coffee", limit=10)
 
         assert "match" in {record.id for record in found.records}
-        ranked = [record.score for record in found.records]
+        ranked = [record.relevance for record in found.records]
         assert all(score is not None for score in ranked)
         scores = [score for score in ranked if score is not None]
         assert all(0.0 <= score <= 1.0 for score in scores)
@@ -3815,7 +3886,7 @@ class MemoryStoreContract:
         found = (await store.search("coffee", bands=[BeliefBand.ASSERTED])).records
 
         assert [r.id for r in found] == ["a"]
-        assert all(record.score is not None for record in found)
+        assert all(record.relevance is not None for record in found)
 
     async def test_a_band_scoped_search_returns_detached_snapshots(
         self, store: MemoryStore
@@ -4097,13 +4168,13 @@ class MemoryStoreContract:
         await store.add(_semantic("scored", "coffee"))
         ranked = [r for r in (await store.search("coffee")).records if r.id == "scored"]
         assert ranked
-        assert ranked[0].score is not None  # the store populated one
+        assert ranked[0].relevance is not None  # the store populated one
         await store.add(ranked[0])  # re-add the *scored* copy
 
         listed = await store.list_beliefs()
 
         assert [r.id for r in listed] == ["scored"]
-        assert listed[0].score is None
+        assert listed[0].relevance is None
 
     async def test_list_beliefs_judges_every_record_against_one_clock_reading(
         self, store_factory: StoreFactory
@@ -4961,7 +5032,7 @@ class MemoryStoreContract:
         gives it back on every read that gives back the record, over the same reads as
         the revision's clause. The shared things are used, so a store that dropped the
         home and read back the owner's would fail."""
-        await store.add(_semantic("t", "distinctive coffee content").model_copy(update=_SHARED))
+        await store.add(_shared(_semantic("t", "distinctive coffee content")))
 
         found = await _read_one(store, read, "t")
 
@@ -4971,7 +5042,7 @@ class MemoryStoreContract:
     async def test_an_episode_keeps_its_home_across_its_writes(self, store: MemoryStore) -> None:
         """ADR-0383 §2:2, §4:6: an episode's home is kept as written, through a rewrite
         that leaves it as it was, and given back by the episode reads."""
-        episode = _episode("e", "distinctive episode").model_copy(update=_SHARED)
+        episode = _shared(_episode("e", "distinctive episode"))
         await store.add(episode)
         held = await store.get("e")
         assert held is not None
@@ -5002,7 +5073,7 @@ class MemoryStoreContract:
         """ADR-0383 §2:3, §4:7: a group's domain or another person's is refused, with
         nothing written."""
         with pytest.raises(MemoryStoreError):
-            await store.add(_semantic("t", "distinctive").model_copy(update={"home": home}))
+            await store.add(_semantic("t", "distinctive").model_copy(update=_holding(home)))
 
         assert await store.export() == []
 
@@ -5022,9 +5093,9 @@ class MemoryStoreContract:
         assert held is not None
         before = await store.export()
         refused = (
-            held.model_copy(update={"home": home, "content": "distinctive, rewritten"})
+            held.model_copy(update={**_holding(home), "content": "distinctive, rewritten"})
             if mode is MemoryWriteMode.IF_UNCHANGED
-            else _semantic("new", "distinctive, new").model_copy(update={"home": home})
+            else _semantic("new", "distinctive, new").model_copy(update=_holding(home))
         )
 
         with pytest.raises(MemoryStoreError):
@@ -5055,10 +5126,9 @@ class MemoryStoreContract:
     ) -> None:
         """ADR-0393 §2:3: a score naming a group or another person is refused, with nothing
         written, an episode's and a memory's alike."""
-        score = Placement(reach=reach, set_by=PlacementSetter.DERIVED, set_at=_REVISED)
         for record in (_semantic("t", "distinctive"), _episode("e", "distinctive episode")):
             with pytest.raises(MemoryStoreError):
-                await store.add(record.model_copy(update={"placement": score}))
+                await store.add(record.model_copy(update={"score": _viewed_by(reach)}))
 
         assert await store.export() == []
 
@@ -5072,15 +5142,11 @@ class MemoryStoreContract:
         held = await store.get("held")
         assert held is not None
         before = await store.export()
-        score = Placement(
-            reach=PeopleSet.named(people=("person:sam",)),
-            set_by=PlacementSetter.OWNER_ACT,
-            set_at=_REVISED,
-        )
+        score = _viewed_by(PeopleSet.named(people=("person:sam",)))
         refused = (
-            held.model_copy(update={"placement": score, "content": "distinctive, rewritten"})
+            held.model_copy(update={"score": score, "content": "distinctive, rewritten"})
             if mode is MemoryWriteMode.IF_UNCHANGED
-            else _semantic("new", "distinctive, new").model_copy(update={"placement": score})
+            else _semantic("new", "distinctive, new").model_copy(update={"score": score})
         )
 
         with pytest.raises(MemoryStoreError):
@@ -5102,44 +5168,78 @@ class MemoryStoreContract:
     async def test_each_score_a_write_may_carry_is_written_and_read_back(
         self, store: MemoryStore
     ) -> None:
-        """ADR-0393 §2:3, §4:1: anyone, the owner and no one, each kept as written."""
+        """ADR-0393 §2:3, §4:1: anyone, the owner and no one, each kept as written.
+
+        From ADR-0417's format step a record stores its score, so the score is what is
+        kept as written, and the reach it derives is each of the three (§9's derivations).
+        A person's reach of no one converts to that person alone (§9's note), so the record
+        seen by no one is stamped by Unknown with viewers naming no one.
+        """
         scores = {
-            "anyone": Placement(),
-            "owner": Placement(
-                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_REVISED
-            ),
-            "no-one": Placement(
-                reach=PeopleSet.no_one(), set_by=PlacementSetter.OWNER_ACT, set_at=_REVISED
-            ),
+            "anyone": converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
+            "owner": OWNERS_STAMPS,
+            "no-one": NO_ONES_STAMPS,
         }
         for key, score in scores.items():
-            await store.add(
-                _semantic(key, f"distinctive, {key}").model_copy(update={"placement": score})
-            )
+            record = _semantic(key, f"distinctive, {key}").model_copy(update={"score": score})
+            await store.add(record)
 
-        held = {record.id: record.placement for record in await store.export()}
-        assert held == scores
+        held = await store.export()
+        assert {record.id: record.score for record in held} == scores
+        assert {record.id: record.placement.reach for record in held} == {
+            "anyone": PeopleSet.anyone(),
+            "owner": PeopleSet.owner(),
+            "no-one": PeopleSet.no_one(),
+        }
 
     # --- ADR-0395 §2:5, §3:5, §4:1: every say and level is one a write may carry -------
 
     @pytest.mark.parametrize(
-        ("say", "level"),
+        "score",
         [
-            (Say(people=("person:sam",)), LOWERS_NOTHING),
-            (Say(people=(OWNER_PERSON_ID, "person:sam")), Sureness.WEAK),
-            ({"people": [OWNER_PERSON_ID], "stranger": False}, LOWERS_NOTHING),
-            (Say.owner(), "weak"),
+            Score.of(
+                Stamp(
+                    speaker="person:sam",
+                    viewers=Viewers.named(("person:sam",)),
+                    sureness=Sureness.NORMAL,
+                )
+            ),
+            Score.of(
+                Stamp(
+                    speaker=OWNER_PERSON_ID,
+                    viewers=Viewers.named((OWNER_PERSON_ID,)),
+                    sureness=Sureness.WEAK,
+                ),
+                Stamp(
+                    speaker="person:sam",
+                    viewers=Viewers.named(("person:sam",)),
+                    sureness=Sureness.WEAK,
+                ),
+            ),
+            {"stamps": [{"speaker": OWNER_PERSON_ID, "viewers": {"kind": "anyone"}}]},
+            Score.model_construct(
+                stamps=(
+                    Stamp.model_construct(
+                        speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness="weak"
+                    ),
+                )
+            ),
         ],
         ids=["another-person", "the-owner-and-another", "a-mapping", "text-for-a-level"],
     )
     async def test_a_say_or_a_level_no_write_may_carry_is_refused(
-        self, store: MemoryStore, say: object, level: object
+        self, store: MemoryStore, score: object
     ) -> None:
         """ADR-0395 §2:5: a say naming anyone but the owner, or a field built round its
         type's validation, is refused by ``add`` and by a batch, with nothing written, an
-        episode's and a memory's alike."""
+        episode's and a memory's alike.
+
+        From ADR-0417's format step the say and the level are derived from the stored
+        score (§9:2), so what is refused is a score whose speakers name another person
+        (§10:2), or one built round its type's validation.
+        """
         for record in (_semantic("t", "distinctive"), _episode("e", "distinctive episode")):
-            refused = record.model_construct(**{**dict(record), "say": say, "level": level})
+            refused = record.model_construct(**{**dict(record), "score": score})
             with pytest.raises(MemoryStoreError):
                 await store.add(refused)
             with pytest.raises(MemoryStoreError):
@@ -5164,12 +5264,12 @@ class MemoryStoreContract:
     ) -> None:
         """ADR-0395 §3:5: a write over a stored record that takes anyone out of its say or
         raises its level is refused, by ``add`` and by a batch, and the record stands."""
-        stored = _semantic("t", "distinctive").model_copy(update={"say": held[0], "level": held[1]})
+        stored = rescored(_semantic("t", "distinctive"), say=held[0], level=held[1])
         await store.add(stored)
         current = await store.get("t")
         assert current is not None
         before = await store.export()
-        lowered = current.model_copy(update={"say": written[0], "level": written[1]})
+        lowered = rescored(current, say=written[0], level=written[1])
 
         with pytest.raises(MemoryStoreError):
             await store.add(lowered)
@@ -5191,19 +5291,17 @@ class MemoryStoreContract:
     ) -> None:
         """ADR-0395 §3:5: a fold's result, the says taken together and the lower level."""
         await store.add(
-            _semantic("t", "distinctive").model_copy(
-                update={"say": Say.owner(), "level": Sureness.NORMAL}
-            )
+            rescored(_semantic("t", "distinctive"), say=Say.owner(), level=Sureness.NORMAL)
         )
         current = await store.get("t")
         assert current is not None
-        await store.add(
-            current.model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
-        )
+        # A person at ``none`` comes back a stranger (ADR-0417 §9's note), so the lower
+        # level the fold keeps is ``weak``.
+        await store.add(rescored(current, say=Say.owner_with_a_stranger(), level=Sureness.WEAK))
 
         read = await store.get("t")
         assert read is not None
-        assert (read.say, read.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        assert (read.say, read.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
 
     # --- ADR-0394 §3:2, §4:6: each run's shown, and the re-run --------------------------
 
@@ -5217,8 +5315,12 @@ class MemoryStoreContract:
         self, store: MemoryStore, run: str, shown: PeopleSet
     ) -> None:
         """ADR-0393 §2:3 over ADR-0394 §3:2: a run's shown naming a group or another person
-        is refused with nothing written, by ``add`` and by a batch, as a score is."""
-        refused = _with_runs(_open_episode("e"), shown={run: shown})
+        is refused with nothing written, by ``add`` and by a batch, as a score is.
+
+        From ADR-0417's format step a run stores its score and derives its shown (§9:2),
+        so the run is scored with viewers naming them (:func:`_viewed_by`).
+        """
+        refused = _with_runs(_open_episode("e"), shown={run: _viewed_by(shown)})
 
         with pytest.raises(MemoryStoreError):
             await store.add(refused)
@@ -5271,9 +5373,7 @@ class MemoryStoreContract:
         await store.write_atomic(
             [
                 MemoryWrite(record=_semantic("a", "distinctive, the owner's")),
-                MemoryWrite(
-                    record=_semantic("b", "distinctive, shared").model_copy(update=_SHARED)
-                ),
+                MemoryWrite(record=_shared(_semantic("b", "distinctive, shared"))),
             ]
         )
 
@@ -5283,23 +5383,33 @@ class MemoryStoreContract:
     # --- ADR-0383 §4:6, §4:7: a write stays in its home ---------------------------------
 
     @pytest.mark.parametrize("door", ["add", "upsert", "if_unchanged"])
-    @pytest.mark.parametrize("held_home", ["owners", "shared"])
-    @pytest.mark.parametrize("kind", ["episode", "memory"])
+    @pytest.mark.parametrize(
+        ("kind", "held_home"),
+        [("episode", "owners"), ("memory", "owners"), ("memory", "shared")],
+    )
     async def test_a_write_changing_a_stored_records_home_is_refused(
         self, store: MemoryStore, kind: str, held_home: str, door: str
     ) -> None:
         """ADR-0383 §4:6: no write changes a record's home, on ``add`` and every batch
         mode that lands on a stored record, the batch refused whole and nothing written;
-        the same write keeping the home lands."""
+        the same write keeping the home lands.
+
+        From ADR-0417's format step the home is derived from the score, the owner's
+        domain where the owner speaks (§9's derivations), so a move out of it takes the
+        owner out of the record's say and may be refused as that (ADR-0395 §3:5) before
+        its home is judged: refused all the same, as a store error. Read on derived homes
+        (ADR-0431 §2:4): an episode toward the shared things, and a memory either way. An
+        episode toward the owner's domain is the one move accepted, the test below."""
         home = RecordHome.owners() if held_home == "owners" else RecordHome.shared()
         other = RecordHome.shared() if held_home == "owners" else RecordHome.owners()
         base = _episode("t") if kind == "episode" else _semantic("t", "distinctive, held")
-        held = base.model_copy(update={"home": home})
+        held = rescored(base, home=home)
         await store.add(held)
         before = await store.export()
 
-        moved = held.model_copy(update={"home": other, "content": "distinctive, moved"})
-        with pytest.raises(CrossHomeWriteError):
+        moved = rescored(held, home=other).model_copy(update={"content": "distinctive, moved"})
+        refusal = CrossHomeWriteError if held_home == "shared" else MemoryStoreError
+        with pytest.raises(refusal):
             await _replace(store, moved, door, companion=door != "add")
         assert await store.export() == before
 
@@ -5307,6 +5417,31 @@ class MemoryStoreContract:
         kept = await store.get("t")
         assert kept is not None
         assert (kept.home, kept.content) == (home, "distinctive, kept")
+
+    @pytest.mark.parametrize("door", ["add", "upsert", "if_unchanged"])
+    async def test_an_episodes_write_moving_it_from_the_shared_things_to_the_owners_lands(
+        self, store: MemoryStore, door: str
+    ) -> None:
+        """ADR-0431 §2:3: the one move a derived home makes, for the length of the build.
+
+        A later write of an episode whose score holds the owner's stamp, the stored one's
+        not, is accepted on ``add`` and every batch mode that lands on a stored record,
+        and the episode's derived home moves from the shared things to the owner's domain.
+        """
+        held = rescored(_episode("t"), home=RecordHome.shared())
+        await store.add(held)
+        assert held.home == RecordHome.shared()
+
+        moved = scores_together(held.score, OWNERS_STAMPS)
+        await _replace(
+            store,
+            held.model_copy(update={"score": moved, "content": "distinctive, moved"}),
+            door,
+        )
+
+        landed = await store.get("t")
+        assert landed is not None
+        assert (landed.home, landed.content) == (RecordHome.owners(), "distinctive, moved")
 
     @pytest.mark.parametrize("door", ["add", "upsert", "insert_if_absent"])
     @pytest.mark.parametrize("pointer", ["support", "confirmation", "track_record", "label"])
@@ -5334,7 +5469,7 @@ class MemoryStoreContract:
         """ADR-0383 §4:7: a memory succeeded by, or replacing, a memory of another home is
         refused with nothing written; naming one of its own home lands."""
         await store.add(_semantic("ours", "distinctive, ours"))
-        await store.add(_semantic("theirs", "distinctive, theirs").model_copy(update=_SHARED))
+        await store.add(_shared(_semantic("theirs", "distinctive, theirs")))
         before = await store.export()
 
         with pytest.raises(CrossHomeWriteError):
@@ -5396,12 +5531,13 @@ class MemoryStoreContract:
                 channel=place,
                 messages=(
                     RecordedInputMessage(
-                        text="and for four", sent_at=_OCCURRED, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        text="and for four",
+                        sent_at=_OCCURRED,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
                 ),
                 taken_over_from=taken,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             )
             assert merged.processing_record is not None
             record = merged.processing_record.model_copy(update={"joined": (joined,)})
@@ -5426,7 +5562,7 @@ class MemoryStoreContract:
         with pytest.raises(CrossHomeWriteError):
             await store.write_atomic(
                 [
-                    MemoryWrite(record=episode.model_copy(update=_SHARED)),
+                    MemoryWrite(record=_shared(episode)),
                     MemoryWrite(record=naming),
                 ]
             )
@@ -5440,9 +5576,7 @@ class MemoryStoreContract:
     ) -> None:
         """ADR-0383 §4:7 judges a name of a record the store holds; whether a support's
         episode is held is the writer's check (ADR-0328 §4:7), so the store writes it."""
-        await store.add(
-            memory("m", "distinctive, naming", said_support(_THEIRS)).model_copy(update=_SHARED)
-        )
+        await store.add(_shared(memory("m", "distinctive, naming", said_support(_THEIRS))))
 
         assert await store.get("m") is not None
 
@@ -6961,17 +7095,17 @@ class MemoryStoreContract:
         Cleared because the read ranks nothing, as ``list_beliefs`` clears it; the
         stored record keeps what it was given.
         """
-        stored = _on_channel("a").model_copy(update={"score": 0.5})
+        stored = _on_channel("a").model_copy(update={"relevance": 0.5})
         await store.add(stored)
 
         (entry,) = (await store.channel_episodes(_CHANNEL_A, limit=1)).entries
 
         assert entry.record.revision > 0
-        assert entry.record.score is None
-        assert _unstamped(entry.record) == stored.model_copy(update={"score": None})
+        assert entry.record.relevance is None
+        assert _unstamped(entry.record) == stored.model_copy(update={"relevance": None})
         kept = await store.get("a")
         assert kept is not None
-        assert kept.score == 0.5
+        assert kept.relevance == 0.5
 
     @pytest.mark.parametrize("limit", [0, 1001, -1, True, 1.0, "1", None])
     async def test_channel_reads_refuse_a_limit_outside_their_bounds(
@@ -7154,7 +7288,7 @@ class MemoryStoreContract:
         }
         await store.add(_on_channel("frozen"))
         for record in seeded.values():
-            await store.add(record.model_copy(update={"score": 0.5}))
+            await store.add(record.model_copy(update={"relevance": 0.5}))
             await store.add(_semantic(f"belief-{record.id}", "alpha"))
 
         everything = await store.open_episodes(limit=1000)
@@ -7164,7 +7298,7 @@ class MemoryStoreContract:
         assert numbers == sorted(numbers)
         for entry in everything:
             assert entry.record.revision > 0
-            assert entry.record.score is None
+            assert entry.record.relevance is None
             assert _unstamped(entry.record) == seeded[entry.record.id]
         first = await store.open_episodes(limit=2)
         assert [entry.record.id for entry in first] == ["on-a", "on-none"]
@@ -7281,6 +7415,7 @@ class MemoryStoreContract:
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="the user pasted an email about the booking",
                 relayed=relayed,
+                score=reach_score(None),
             )
 
         marked = _revised(
@@ -7386,8 +7521,11 @@ class MemoryStoreContract:
             ),
             notes="the user asked for tonight",
             notes_marked=True,
+            score=reach_score(None),
         )
-        second = PlanningRound(id="round:2", follows="round:1", recorded_at=_OCCURRED)
+        second = PlanningRound(
+            id="round:2", follows="round:1", recorded_at=_OCCURRED, score=reach_score(None)
+        )
         label = PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result:round:1:c1")
         once = _revised(opened, processing={"rounds": (first,)})
         twice = _revised(once, processing={"rounds": (first, second), "labels": (label,)})
@@ -7415,12 +7553,14 @@ class MemoryStoreContract:
             outcome=DigestOutcome.ANSWERED,
             evidence=(EvidenceItem(text="the lower loop closes on the 15th", source="R1"),),
             recorded_at=_OCCURRED,
+            score=reach_score(None),
         )
         failed = ActivationDigest(
             result="R2",
             question="is it open on weekends",
             outcome=DigestOutcome.FAILED,
             recorded_at=_OCCURRED,
+            score=reach_score(None),
         )
         label = PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result:1")
         once = _revised(opened, processing={"digests": (answered,), "labels": (label,)})
@@ -7561,6 +7701,7 @@ class MemoryStoreContract:
                 ProposedCall(call_id="c1", name="search_memory", arguments={"query": "q"}),
                 ProposedCall(call_id="c2", name="text", arguments={"words": "Booked."}),
             ),
+            score=reach_score(None),
         )
         rounded = _revised(opened, processing={"rounds": (planned,)})
         await _replace(store, rounded, door)
@@ -7621,6 +7762,7 @@ class MemoryStoreContract:
                 ProposedCall(call_id="c1", name="search_memory", arguments={"query": "q"}),
                 ProposedCall(call_id="c2", name="read_story", arguments={"story": "S1"}),
             ),
+            score=reach_score(None),
         )
         rounded = _revised(opened, processing={"rounds": (planned,)})
         await _replace(store, rounded, door)
@@ -7681,14 +7823,13 @@ class MemoryStoreContract:
         """
         frozen = _on_channel("episode").model_copy(update={"outcome": "the reply"})
         await store.add(frozen)
-        placed = frozen.model_copy(
-            update={
-                "placement": Placement(
-                    reach=PeopleSet.owner(),
-                    set_by=PlacementSetter.OWNER_ACT,
-                    set_at=_NARROWED_AT,
-                )
-            }
+        placed = rescored(
+            frozen,
+            placement=Placement(
+                reach=PeopleSet.owner(),
+                set_by=PlacementSetter.OWNER_ACT,
+                set_at=_NARROWED_AT,
+            ),
         )
         await _replace(store, placed, door)
         assert _unstamped_or_none(await store.get("episode")) == placed
@@ -7719,19 +7860,17 @@ def _sight_history() -> list[MemoryRecord]:
     """
     return [
         _semantic("m-owner-1", "coffee alpha", subjects=("Leo",)),
-        _semantic("m-shared-1", "coffee beta", subjects=("Leo",)).model_copy(update=_SHARED),
+        _shared(_semantic("m-shared-1", "coffee beta", subjects=("Leo",))),
         _on_channel("activation:ep-owner-1"),
-        _on_channel("activation:ep-shared-1").model_copy(update=_SHARED),
+        _shared(_on_channel("activation:ep-shared-1")),
         _semantic("m-owner-2", "coffee gamma", last_updated=_RESTAMPED),
         _on_channel("activation:ep-owner-2"),
-        _on_channel("activation:ep-shared-2", channel=_CHANNEL_B).model_copy(update=_SHARED),
-        _semantic("m-shared-expired", "coffee expired", expires_at=_LONG_AGO).model_copy(
-            update=_SHARED
-        ),
+        _shared(_on_channel("activation:ep-shared-2", channel=_CHANNEL_B)),
+        _shared(_semantic("m-shared-expired", "coffee expired", expires_at=_LONG_AGO)),
         _semantic("m-owner-expired", "coffee expired", expires_at=_LONG_AGO),
         _open_episode(_OWN_EPISODE),
-        _open_episode("activation:open-shared", channel=_CHANNEL_B).model_copy(update=_SHARED),
-        _semantic("m-shared-2", "coffee delta").model_copy(update=_SHARED),
+        _shared(_open_episode("activation:open-shared", channel=_CHANNEL_B)),
+        _shared(_semantic("m-shared-2", "coffee delta")),
         _on_channel("activation:ep-owner-3"),
     ]
 

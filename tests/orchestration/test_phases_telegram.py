@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     converted_viewers,
     parties_are_outside,
     parties_are_persons_own,
+    said_score,
 )
 from ai_assistant.orchestration.chat import COULDNT_FINISH
 from ai_assistant.orchestration.telegram import (
@@ -183,8 +184,7 @@ async def test_a_message_in_is_answered_in_the_chat_through_the_phases() -> None
             party=OWNERS_WORDS[0],
             sender=owner,
             # ADR-0395 §3's first row: the owner's say at the sender's level.
-            say=OWNERS_SAY,
-            level=Sureness.NORMAL,
+            score=said_score(OWNERS_SAY, Sureness.NORMAL),
         ),
     )
     assert (trigger.say, trigger.level) == (OWNERS_SAY, Sureness.NORMAL)
@@ -225,6 +225,8 @@ async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level
 
     expected = PeopleSet.anyone() if level == "anyone" else PeopleSet.owner()
     record = processing(episode)
+    # ADR-0431 §3:1, §3:2: an input's labels come back as their one reach, anyone
+    # included, and the record's floor is derived from them, never none.
     assert record.trigger.labels == (expected,)
     assert record.floor == expected
 
@@ -362,7 +364,8 @@ async def test_an_input_whose_label_cannot_be_fixed_is_not_admitted_and_is_taken
     assert set(await line.intake.recorded([1])) == {1}
     (held,) = (await line.intake.export()).labels
     assert held.label == PeopleSet.anyone()
-    assert processing(episode).trigger.labels == (held.label,)
+    # ADR-0431 §3:1, §3:2: an input's labels come back as their one reach, anyone included.
+    assert processing(episode).trigger.labels == (PeopleSet.anyone(),)
     assert len(await frozen(harness)) == 1, "the attempt that failed admitted nothing"
 
 

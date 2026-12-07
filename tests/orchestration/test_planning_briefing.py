@@ -69,6 +69,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.approvals import RUN_APPROVED_TOOL, Ticket
 from ai_assistant.orchestration.matters import EntryInput, InProgressEntry
@@ -104,6 +106,7 @@ from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import (
     OWNERS_STAMPS,
+    message_score,
     messages_level,
     messages_say,
     placed_home_stamps,
@@ -158,29 +161,40 @@ def _trigger(
         messages=(
             (
                 RecordedInputMessage(
-                    text=text, sent_at=at, party=parties[0], say=OWNERS_SAY, level=LOWERS_NOTHING
+                    text=text,
+                    sent_at=at,
+                    party=parties[0],
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             )
             if parties and len(parties) == 1
             else ()
         ),
-        say=messages_say(
-            (
-                RecordedInputMessage(
-                    text=text, sent_at=at, party=parties[0], say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-            if parties and len(parties) == 1
-            else ()
-        ),
-        level=messages_level(
-            (
-                RecordedInputMessage(
-                    text=text, sent_at=at, party=parties[0], say=OWNERS_SAY, level=LOWERS_NOTHING
-                ),
-            )
-            if parties and len(parties) == 1
-            else ()
+        score=said_score(
+            messages_say(
+                (
+                    RecordedInputMessage(
+                        text=text,
+                        sent_at=at,
+                        party=parties[0],
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                    ),
+                )
+                if parties and len(parties) == 1
+                else ()
+            ),
+            messages_level(
+                (
+                    RecordedInputMessage(
+                        text=text,
+                        sent_at=at,
+                        party=parties[0],
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                    ),
+                )
+                if parties and len(parties) == 1
+                else ()
+            ),
         ),
     )
 
@@ -194,6 +208,7 @@ def _understood(
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=meaning,
         relayed=relayed,
+        score=reach_score(None),
     )
 
 
@@ -257,16 +272,15 @@ def _episode(  # noqa: PLR0913 — one knob per part a short view shows
         joined=joined,
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=f"activation:{activation}",
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=at),
         occurred_at=at,
         outcome=None,
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -274,7 +288,12 @@ def _round(
     round_id: str, *calls: ProposedCall, notes: str | None = None, follows: str | None = None
 ) -> PlanningRound:
     return PlanningRound(
-        id=round_id, follows=follows, recorded_at=NOW - timedelta(hours=2), calls=calls, notes=notes
+        id=round_id,
+        follows=follows,
+        recorded_at=NOW - timedelta(hours=2),
+        calls=calls,
+        notes=notes,
+        score=reach_score(None),
     )
 
 
@@ -508,12 +527,10 @@ async def test_a_short_view_shows_an_input_taken_in_where_it_was_taken() -> None
                 text="make it 3",
                 sent_at=NOW - timedelta(hours=2),
                 party=LEO,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     record = _booking_episode(joined=(joined,))
 
@@ -533,6 +550,7 @@ async def test_an_input_taken_in_between_rounds_is_shown_between_them() -> None:
         recorded_at=at,
         calls=(_call("c2", "book_table", restaurant="Luigi's"),),
         notes="booking it",
+        score=reach_score(None),
     )
     second = PlanningRound(
         id="r2",
@@ -540,6 +558,7 @@ async def test_an_input_taken_in_between_rounds_is_shown_between_them() -> None:
         recorded_at=at + timedelta(minutes=2),
         calls=(_call("c3", "text", to="Leo", words="Booked for three."),),
         notes="made it three",
+        score=reach_score(None),
     )
     sent = RecordedDelivery(words="Booked for three.", went=CHAT, status=DeliveryStatus.SENT)
     joined = JoinedInput(
@@ -550,12 +569,10 @@ async def test_an_input_taken_in_between_rounds_is_shown_between_them() -> None:
                 text="make it 3",
                 sent_at=at + timedelta(minutes=1),
                 party=LEO,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     record = _episode(
         "joined",

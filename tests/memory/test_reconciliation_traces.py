@@ -62,7 +62,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import derived_from, memory, remembered_support, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -107,14 +107,16 @@ async def _plant_episode(store: MemoryStore) -> None:
     """
     await store.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=_EPISODE,
             content="the exchange the proposals cite",
             occurred_at=_WHEN,
             provenance=_prov(),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
 

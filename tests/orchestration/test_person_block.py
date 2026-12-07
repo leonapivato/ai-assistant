@@ -54,7 +54,7 @@ from ai_assistant.testing.memories import (
     remembered_support,
     said_support,
 )
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -821,7 +821,7 @@ async def test_a_pin_on_a_memory_of_another_home_is_refused_and_writes_nothing()
     refused as one not held is, and the same-home memory beside it is pinned."""
     world = _World()
     await world.held(
-        _fact("m:shared", "The hub's wifi is downstairs.", home=RecordHome.shared()),
+        rescored(_fact("m:shared", "The hub's wifi is downstairs."), home=RecordHome.shared()),
         _fact("m:diet", "Eats no meat."),
     )
 

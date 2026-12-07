@@ -26,6 +26,7 @@ from ai_assistant.core.types import (
     Memory,
     ObservationState,
     Say,
+    Score,
     Sureness,
 )
 from ai_assistant.planning import SqlitePlanStore
@@ -82,7 +83,10 @@ async def test_a_framed_memory_is_stored_and_read_back_as_written(
     tmp_path: Path, framed: Memory
 ) -> None:
     """Its say and level are in the stored blob and read back exactly, whatever the last
-    row would give a memory with its marks: a later attempt starts from them (#3838)."""
+    row would give a memory with its marks: a later attempt starts from them (#3838).
+
+    From ADR-0417's format step the memory stores its score, from which its say and level
+    are derived (§9:1, §9:2): the score is in the blob, and neither built field."""
     blob, read = await _written(tmp_path / "plans.db", framed)
 
     (stored,) = [
@@ -90,6 +94,8 @@ async def test_a_framed_memory_is_stored_and_read_back_as_written(
         for finding in json.loads(blob)["findings"]
         for one in finding.get("framed", ())
     ]
-    assert Say.model_validate(stored["say"]) == framed.say
-    assert stored["level"] == framed.level.value
+    assert Score.model_validate(stored["score"]) == framed.score
+    assert "say" not in stored
+    assert "level" not in stored
+    assert (read.say, read.level) == (framed.say, framed.level)
     assert read == framed

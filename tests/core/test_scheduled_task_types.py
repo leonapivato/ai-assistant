@@ -38,6 +38,7 @@ from ai_assistant.core.types import (
     TaskSpawn,
     TaskWriteAnswer,
     label_prefix,
+    reach_score,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_SAY
@@ -356,13 +357,17 @@ def test_a_scheduled_task_and_a_place_are_labelled_t_and_l() -> None:
 
 def test_a_round_names_the_place_its_message_goes_into_and_validates_without_it() -> None:
     """§12:8: a place for a round carrying a message; a round written before still reads."""
-    placed = PlanningRound(id="r1", recorded_at=_AT, text="Time to call Mom.", place=_LINE)
-    before = PlanningRound.model_validate({"id": "r2", "recorded_at": _AT, "text": "Hi."})
+    placed = PlanningRound(
+        id="r1", recorded_at=_AT, text="Time to call Mom.", place=_LINE, score=reach_score(None)
+    )
+    before = PlanningRound.model_validate(
+        {"id": "r2", "recorded_at": _AT, "text": "Hi.", "score": reach_score(None)}
+    )
 
     assert PlanningRound.model_validate_json(placed.model_dump_json()) == placed
     assert before.place is None
     with pytest.raises(ValidationError, match="names the place"):
-        PlanningRound(id="r3", recorded_at=_AT, place=_LINE)
+        PlanningRound(id="r3", recorded_at=_AT, place=_LINE, score=reach_score(None))
 
 
 # --- the export (§12:3) -----------------------------------------------------------------

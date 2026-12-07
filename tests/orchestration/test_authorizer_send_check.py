@@ -44,6 +44,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer, place_acts
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
@@ -191,7 +192,9 @@ def _messages(
     return _sends(
         RoundToAuthorize(
             activation_id="act-1",
-            round=PlanningRound(id="round:1", recorded_at=_AT, calls=(text,)),
+            round=PlanningRound(
+                id="round:1", recorded_at=_AT, calls=(text,), score=reach_score(None)
+            ),
             working=WorkingRecord(),
             input_place=place,
             message=RoundMessage(_WORDS, place, audience=audience) if own else None,
@@ -651,6 +654,7 @@ async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToA
                 id="round:1",
                 recorded_at=_AT,
                 calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={}),),
+                score=reach_score(None),
             ),
             working=WorkingRecord(),
             calls=(running,),

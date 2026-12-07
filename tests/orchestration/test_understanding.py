@@ -51,6 +51,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.disclosure import (
     BoundedAudienceSupply,
@@ -77,7 +79,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import remembered_support
 from ai_assistant.testing.parties import OWNER_SENDER, UNIDENTIFIED_WORDS, line_input
-from ai_assistant.testing.scores import messages_level, messages_say
+from ai_assistant.testing.scores import message_score, messages_level, messages_say
 
 #: Understanding's shipped template, as the composition root hands it the stage.
 _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
@@ -120,13 +122,17 @@ def _episode(  # noqa: PLR0913 — one knob per projected field a case varies
     """
     event = channel.channel_type == "informational_event"
     record = EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement() if placement is None else placement,
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=episode_id,
         content="",
         occurred_at=at,
         outcome=outcome,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
-        placement=Placement() if placement is None else placement,
         processing_record=EpisodeProcessingRecord(
             activation_id="4f1d7c0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
             started_at=at,
@@ -140,8 +146,7 @@ def _episode(  # noqa: PLR0913 — one knob per projected field a case varies
                 parties=declared_input(channel, senders=(OWNER_SENDER,))[0]
                 if parties is None
                 else parties,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=ProcessingStatus.COMPLETED if completed else ProcessingStatus.FAILED,
             reason=ProcessingReason.RETURNED if completed else ProcessingReason.PROCESSING_FAILED,
@@ -149,8 +154,6 @@ def _episode(  # noqa: PLR0913 — one knob per projected field a case varies
             understanding_omitted=None if understanding else UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(at),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     return record.model_copy(update={"content": episode_content(record)})
 
@@ -504,6 +507,7 @@ async def test_the_same_exchange_in_both_windows_is_rendered_once_under_its_h_la
                 recorded_at=AT,
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="They asked about campsites.",
+                score=reach_score(None),
             ),
         ),
     )
@@ -554,6 +558,7 @@ async def test_a_supplied_item_naming_a_windowed_episode_carries_its_annotations
                 recorded_at=AT,
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="A campsite filled up.",
+                score=reach_score(None),
             ),
         ),
     )
@@ -617,6 +622,7 @@ def _exchange(links: dict[int, str]) -> tuple[EpisodicMemory, TranscriptWindow]:
                 recorded_at=AT,
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="They asked about campsites.",
+                score=reach_score(None),
             ),
         ),
     )
@@ -710,6 +716,7 @@ async def test_an_episode_is_projected_explicitly_and_never_serialized() -> None
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="A park closed.",
         unclear=(UnclearPoint(gap="For how long.", readings=("A week.",)),),
+        score=reach_score(None),
     )
     record = _episode(
         "ep-SENTINEL-ID",
@@ -913,11 +920,13 @@ async def test_a_line_input_taking_in_a_forward_is_attributed_message_by_message
                 sent_at=AT,
                 position=1,
                 forwarded_from=forward,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             RecordedInputMessage(
-                text="Real?", sent_at=AT, position=2, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="Real?",
+                sent_at=AT,
+                position=2,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         )
     )
@@ -929,8 +938,7 @@ async def test_a_line_input_taking_in_a_forward_is_attributed_message_by_message
         reply=WholeTextReply(),
         parties=parties,
         messages=messages,
-        say=messages_say(messages),
-        level=messages_level(messages),
+        score=said_score(messages_say(messages), messages_level(messages)),
     )
     window = TranscriptWindow(
         _LINE,

@@ -52,6 +52,8 @@ from ai_assistant.core.types import (
     parties_are_assistants,
     parties_are_outside,
     parties_are_persons_own,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing.parties import (
     ASSISTANTS_WORDS,
@@ -59,7 +61,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=1)
@@ -80,8 +82,7 @@ def _trigger(
             context=ChannelContext(),
             reply=None,
             parties=parties,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         )
     return RecordedChannelTrigger(
         target=_CONVERSATION,
@@ -90,8 +91,7 @@ def _trigger(
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=parties,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -108,8 +108,7 @@ def _scheduled() -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=None,
         parties=ASSISTANTS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -120,6 +119,7 @@ def _understanding(meaning: str, *, version: int = 1, **fields: object) -> Activ
             "recorded_at": _NOW,
             "producer": UnderstandingProducer.INTERPRETATION,
             "meaning": meaning,
+            "score": reach_score(None),
             **fields,
         }
     )
@@ -157,8 +157,9 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a test var
         stages=stages,
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="episode",
         content="the search text, never shown as the episode",
         provenance=provenance
@@ -166,23 +167,20 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a test var
         occurred_at=_NOW,
         outcome=outcome,
         processing_record=processing,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
 def _recordless(content: str = "The user asked: what is on today?") -> EpisodicMemory:
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="harness-row",
         content=content,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
         outcome="Two meetings and a dentist appointment.",
         capture=Capture(modality=Modality.SPEECH),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -315,8 +313,7 @@ def test_a_users_transcript_is_their_words() -> None:
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     record = _episode(trigger, understanding=(_understanding("a call to make"),))
     assert episode_content(record) == "a call to make\ncall mum"
@@ -331,8 +328,7 @@ def test_speech_with_no_words_adds_none(transcript: str | None) -> None:
         context=ChannelContext(),
         reply=SpokenReply(plays=(SpokenAudioFormat.WEBM_OPUS,)),
         parties=OWNERS_WORDS,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     record = _episode(
         trigger, status=ProcessingStatus.FAILED, reason=ProcessingReason.TRANSCRIPTION_FAILED
