@@ -3629,14 +3629,6 @@ _ROW_SPEAKER_ARGUMENT = typer.Argument(
     callback=_present_id,
     help="Whom the row is for: 'me', or a person's or an entity's identifier.",
 )
-_ROW_THRESHOLD_OPTION = typer.Option(
-    None,
-    "--threshold",
-    help=(
-        "Then set the row at this threshold: how sure I must be of them, at least. "
-        "Without it the row takes the kind's default row's threshold, or weak."
-    ),
-)
 
 
 def _kind(capability: str, name: str) -> CallKind:
@@ -3684,31 +3676,24 @@ def permissions_list() -> None:
 @permissions_app.command(
     "add",
     help=(
-        "Add a row for someone on a kind: at the kind's default threshold, or at "
-        "--threshold, which sets the row in the same command. Adding one that stands "
-        "changes nothing but its threshold."
+        "Add a row for someone on a kind. It is made at the threshold of the kind's "
+        "default row, or at weak where the kind has none, so it may let them do more "
+        "than you mean until you set it: 'assistant permissions set' sets a row's "
+        "threshold. Where a row for them stands, nothing changes."
     ),
 )
 def permissions_add(
     capability: str = _ROW_CAPABILITY_ARGUMENT,
     kind: str = _ROW_KIND_ARGUMENT,
     speaker: str = _ROW_SPEAKER_ARGUMENT,
-    threshold: _Threshold | None = _ROW_THRESHOLD_OPTION,
 ) -> None:
-    """Add a row, and set its threshold where one is given (ADR-0415 §10's one command)."""
+    """Add a row, at the kind's default threshold or weak (ADR-0418 §2)."""
     named = _kind(capability, kind)
     who = _speaker(speaker)
 
     async def write(engine: AssistantEngine) -> int:
         added = await engine.add_row(kind=named, speaker=who)
-        if not table_inspection.render_change(console, added):
-            return _EXIT_ERROR
-        if threshold is None:
-            return _EXIT_OK
-        set_at = await engine.set_row_threshold(
-            kind=named, speaker=who, threshold=Sureness(threshold.value)
-        )
-        return _EXIT_OK if table_inspection.render_change(console, set_at) else _EXIT_ERROR
+        return _EXIT_OK if table_inspection.render_change(console, added) else _EXIT_ERROR
 
     raise typer.Exit(asyncio.run(_permissions(write)))
 
