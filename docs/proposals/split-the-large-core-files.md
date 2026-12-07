@@ -207,7 +207,7 @@ Nothing in the repository was changed.
   `Sight` is in `standing`. `ToolCall` is in `permissions`, because it carries
   the decision made on it.
 
-Three things the script had to do to keep the module the same, each of which
+Four things the script had to do to keep the module the same, each of which
 the real split would do too:
 
 - **Every moved class, function and method keeps the front door's module
@@ -215,11 +215,26 @@ the real split would do too:
   walks functions by it.
 - **The front door keeps the original file's own imports**, because a moved
   type's annotations are looked up under that module name.
+- **Each front door lists every name it exports**, for strict `mypy`.
 - **The loop that completes unfinished models moves to the end of the front
   door.** One model that was left unfinished at import before
   (`PlanExport`) is finished after.
 
-Not run on the copy: `mypy`, `ruff` and `lint-imports`.
+The static checks, run on the same copy:
+
+- **`mypy` is clean**, once the front doors list what they export. Without
+  that list strict `mypy` refuses every import of a moved name from the front
+  door, 14,824 errors in all. So each front door carries an `__all__` naming
+  every moved name, private ones included, since tests and other modules
+  import some of those.
+- **`lint-imports` keeps all 21 contracts**, the same as unsplit.
+- **`ruff` needs a tidy the script does not do.** Straight out of the script
+  it reports 3,921 findings, nearly all unused imports, because every piece
+  gets a copy of the original import block. Its own automatic fix clears the
+  new files down to 47 findings of three small kinds. The other 269 are the
+  original imports the front doors keep; the real split marks the ones
+  `core/types.py` needs and drops the ones `core/protocols.py` does not.
+  Both modules still compare identical after the fix.
 
 ### The files `core/protocols.py` becomes
 
@@ -326,8 +341,6 @@ can read whole, and review rounds that are handed less.
   obvious candidates.
 - **Whether `identity` earns a file.** At 17 names it is small; it exists
   because `standing` is written in its identifiers.
-- **What the static checks say.** `mypy`, `ruff` and `lint-imports` were not
-  run on the copy.
 - **The very large classes**: `Engine`, `PhasePath`, `_Request`, `Gateway`,
   `Settings` and the `AssistantEngine` Protocol. Each wants its own look at
   what it could be divided into. `AssistantEngine` is also the wire's surface,
