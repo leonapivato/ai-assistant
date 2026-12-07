@@ -15378,7 +15378,19 @@ class ScheduledDue(BaseModel):
 class PlanExport(BaseModel):
     """A portable snapshot of planning state (see ADR-0014 §5, ADR-0004 §6).
 
-    **``schema_version`` is 35 because a request's call may carry its place, and a
+    **``schema_version`` is 36 because every record it carries stores its stamps**
+    (ADR-0417 §6, §9:1, §9:2): ``score`` on every ``ActivationEffect``,
+    ``ObservationRecord``, ``ObservationFinding``, ``ScheduledTask`` and
+    ``ApprovalRequest``, required with no default, and none of the built fields: no
+    ``home`` or ``placement`` on an effect record; no ``home``, ``placement``, ``say`` or
+    ``level`` on an observation record; no ``supply`` on a finding; no ``placement``,
+    ``mark``, ``say`` or ``level`` on a task or a request, each derived on read and never
+    serialized. No member is added, since they ride inside the records, but a reader of 35
+    refuses a score as extra and a record without its built fields as incomplete, so the
+    label moves. The closure rule is extended by nothing: a score names people, entities
+    and groups, none of which is a record the document carries.
+
+    **It was 35 because a request's call may carry its place, and a
     message's effect record a ticket** (ADR-0408 §6:1, §6:7, §7:3): ``place`` on a
     ``RequestedCall`` of ``send_text``, left out of a dump where it is unset, and
     ``ticket`` on an ``ActivationEffect`` that is a message sent under one. No member is
@@ -15542,12 +15554,12 @@ class PlanExport(BaseModel):
     # Its approval requests hold the person's call arguments (ADR-0145 §8).
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    schema_version: Literal[35] = Field(
-        default=35,
+    schema_version: Literal[36] = Field(
+        default=36,
         description=(
-            "Shape of this export, pinned to exactly 35 (ADR-0039 §10, ADR-0408 §7:3): an "
+            "Shape of this export, pinned to exactly 36 (ADR-0039 §10, ADR-0417 §6): an "
             "export outlives the code that wrote it, so the label must be a fact about "
-            "the document rather than a producer's unchecked claim. ``Literal[35]`` "
+            "the document rather than a producer's unchecked claim. ``Literal[36]`` "
             "refuses every other value — a document of any earlier shape does not "
             "validate against this contract at all — so the advertised version cannot "
             "be mislabelled."

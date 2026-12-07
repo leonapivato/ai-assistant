@@ -280,28 +280,28 @@ def test_a_scalar_output_with_a_lone_surrogate_is_rejected() -> None:
 
 def test_export_is_versioned_and_defaults_to_empty() -> None:
     export = PlanExport(exported_at=_WHEN)
-    assert export.schema_version == 35
+    assert export.schema_version == 36
     assert export.activation_effects == ()
     assert export.observations == ()
     assert export.scheduled_tasks == ()
     assert export.approval_requests == ()
 
 
-def test_export_pins_the_schema_version_to_exactly_thirty_five() -> None:
+def test_export_pins_the_schema_version_to_exactly_thirty_six() -> None:
     """The label is a fact about the document, not a producer's claim (ADR-0039 §10).
 
-    ``Literal[35]`` refuses an explicit ``34`` — a document whose requests record no place
-    and whose messages carry no ticket (ADR-0408 §7:3) — and any other value, so the
-    advertised version cannot be mislabelled. The positive default is what a producer
-    gets for free; only the rejections pin it.
+    ``Literal[36]`` refuses an explicit ``35`` (a document whose records carry their
+    built fields and no score, ADR-0417 §6) and any other value, so the advertised
+    version cannot be mislabelled. The positive default is what a producer gets for free;
+    only the rejections pin it.
 
-    **The neighbour on each side is asserted and not only the far ones**: ``34`` is
-    the shape this contract had one decision ago and ``36`` is the shape nobody has
+    **The neighbour on each side is asserted and not only the far ones**: ``35`` is
+    the shape this contract had one decision ago and ``37`` is the shape nobody has
     decided, and a ``Literal`` that admitted either would be a document announcing a
     shape it does not have.
     """
-    assert PlanExport(exported_at=_WHEN, schema_version=35).schema_version == 35
-    for stale in (*range(1, 35), 36):
+    assert PlanExport(exported_at=_WHEN, schema_version=36).schema_version == 36
+    for stale in (*range(1, 36), 37):
         with pytest.raises(ValidationError):
             PlanExport(exported_at=_WHEN, schema_version=stale)
 

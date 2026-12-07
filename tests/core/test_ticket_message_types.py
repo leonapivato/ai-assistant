@@ -4,7 +4,7 @@ A requested ``send_text`` records the place it goes into beside its values, left
 dump where unset so every request stored before it reads as it was; no call of another
 capability carries one; and two requested texts are the same only into the same place. A
 message's effect record may carry the ticket it is sent under, and still no question
-part and no request. ``PlanExport`` carries both at its label 35.
+part and no request. ``PlanExport`` carries both, at its label 36 since ADR-0417 §6.
 """
 
 from __future__ import annotations
@@ -170,5 +170,5 @@ def test_the_export_carries_a_requested_text_and_a_texts_record_at_35() -> None:
         exported_at=_AT, activation_effects=(_message(),), approval_requests=(request,)
     )
 
-    assert export.schema_version == 35
+    assert export.schema_version == 36
     assert PlanExport.model_validate_json(export.model_dump_json()) == export

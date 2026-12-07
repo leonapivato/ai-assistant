@@ -1,0 +1,77 @@
+"""ADR-0417 §6, ADR-0039 §10: which export labels the format step moves.
+
+An export's ``schema_version`` is a fact about the document, pinned so that a document
+of an earlier shape does not validate. The format step changes the shape of the records
+inside the exports of the stores it moves, so each export that carries such a record and
+has a label moves it by one; the test that decides each is whether a document the base
+build ``0fbb79a5e`` wrote still validates against the type as it stands. Each base
+document is the one kept beside that store's upgrade test, written by the base's own
+store.
+
+``PlanExport`` is the one labelled export among the stores done: the base's document
+does not validate, so its label moved from 35 to 36. ``StoryExport``,
+``PersonModelExport`` and ``TelegramIntakeExport`` carry records whose shape moved too,
+and a base document does not validate against any of them, but none carries a label to
+move. ``DomainExport`` has no label of its own; its ``plans`` carries ``PlanExport``'s.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from ai_assistant.core.types import (
+    DomainExport,
+    PersonModelExport,
+    PlanExport,
+    StoryExport,
+    TelegramIntakeExport,
+)
+
+_TESTS = Path(__file__).resolve().parent.parent
+
+
+def _base_document(relative: str) -> Any:
+    """The export a store at the base ``0fbb79a5e`` wrote, as JSON."""
+    path = _TESTS / relative
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_the_plan_export_moved_its_label_by_one() -> None:
+    """A base plan export is 35 and does not validate at 36, nor with its label moved."""
+    base = _base_document("planning/legacy/plans-before-adr-0417.json")
+
+    assert base["schema_version"] == 35
+    assert PlanExport.model_fields["schema_version"].default == 36
+    with pytest.raises(ValidationError):
+        PlanExport.model_validate(base)
+    with pytest.raises(ValidationError):
+        PlanExport.model_validate({**base, "schema_version": 36})
+
+
+@pytest.mark.parametrize(
+    ("export_type", "relative", "key"),
+    [
+        (StoryExport, "memory/legacy/stories-before-adr-0417.json", "export"),
+        (PersonModelExport, "memory/legacy/person-model-before-adr-0417.json", "export"),
+        (TelegramIntakeExport, "memory/legacy/telegram-intake-before-adr-0417.json", "export"),
+    ],
+)
+def test_an_unlabelled_export_s_base_document_no_longer_validates(
+    export_type: type[BaseModel], relative: str, key: str
+) -> None:
+    """The shape moved, but the export carries no label to move."""
+    base = _base_document(relative)[key]
+
+    assert "schema_version" not in export_type.model_fields
+    with pytest.raises(ValidationError):
+        export_type.model_validate(base)
+
+
+def test_the_domain_export_has_no_label_of_its_own() -> None:
+    """Its plans carry ``PlanExport``'s label, which is the one that moved."""
+    assert "schema_version" not in DomainExport.model_fields
