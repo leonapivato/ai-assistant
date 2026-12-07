@@ -82,6 +82,11 @@ viewers, stands, and §2:2 completes it: no audience, set or declared, decides i
 > **Normative.** A chat whose connection has no record, or whose record names no one person, a
 > group among them, or cannot be read, or whose place names no connection, is no person's own.
 
+> **Normative.** Where a chat's connection has no record, or its record cannot be read, its store
+> failing or none being wired, or the chat's place names no connection, the sorting of a
+> `send_text` call into the chat cannot read whose own its target is: a call into it that is no reply is a broken call
+> (ADR-0423 §3:2), not done, and is never sorted by the chat's audience in its place.
+
 **Reading it on `main`.** A place's connection is `place_connection` in
 `orchestration/permission_check.py`: `conversation` (`OWN_CHAT_CONNECTION`) for every hub chat
 conversation, and the place string itself for the line's chat. Its record is read by
@@ -93,9 +98,20 @@ it (ADR-0381 §4:2, `_place_recorded` in `orchestration/engine.py`), and the sto
 identifier but the owner's (ADR-0381 §3:3). So §3:2 names the owner for every chat, as ADR-0425 §2:2
 has it, and as the audience did; a chat is already shown stamped with the person its record names
 (ADR-0424 §2:4, ADR-0420 §10:2). The two readings part only where `set_place_audience` sets a
-chat's audience (§4) or where a record is missing or cannot be read, which §3:3 reads as no
-person's own, failing closed as ADR-0425 §3:3's last limb did: a fault costs a text ADR-0411 §2:3's
-line, and never lets one through.
+chat's audience (§4), and where a record is missing or cannot be read.
+
+**A fault stops the call.** §3:4 is this decision's own, on its first review. Read as no person's
+own and nothing more, a record that cannot be read would sort a text into the owner's chat by its
+audience, `to_household`, and where the owner has set `to_self`'s rows stricter than
+`to_household`'s (ADR-0418 §9) the fault would let through what the read would have asked about.
+A missing record is the same fault: a chat the hub holds has its record written before the hub
+first acts through it (ADR-0381 §4:1, §4:2), so one lacks it only where that write failed
+(`_place_recorded` logs it and the input goes on). So either stops the call, as ADR-0423 §3:2 stops
+any call whose sorting cannot read its target, and as ADR-0381 §5:2 stops a call whose yes a thing
+with no record would have to give. The chat is still no person's own (§3:3): under ADR-0397's check
+as built, before R, that alone applies, and it only takes ADR-0411 §2:3's line away. A record that
+names no one person, a group's, is no fault, and a text into such a chat is sorted by its audience
+as any chat no person holds is.
 
 **Why the record.** ADR-0422 §12's item "Places" already places a place's holder there: "Whose each
 connection is lives in `ThingRecordStore` (ADR-0381), which the hub writes as the owner at every
@@ -124,7 +140,7 @@ and `to_contact` at normal.
 | A chat whose audience is the owner, every chat on `main` | `to_self`, anyone | The same |
 | A chat whose audience is set to the owner and a group of entities | No person's own: `to_household`, anyone | `to_self`, anyone: the same outcome at the starting rows |
 | A chat whose audience is set to anyone, or to name someone outside the household | No person's own: `to_contact`, normal | `to_self`, anyone |
-| A chat whose connection's record is missing or cannot be read | `to_self`: the owner's own, read through its audience | No person's own: sorted by its audience, `to_household` |
+| A chat whose connection has no record, or whose record cannot be read | `to_self`: the owner's own, read through its audience | Not done: a broken call (§3:4) |
 
 In every row the check on the way out reads the chat's audience as before (§4:2): a text into a
 chat set to anyone is still short wherever the work's privacy is not anyone. **The cost**, in one
@@ -143,8 +159,8 @@ anyone's voice wherever the privacy check passes.
 | Clause | Becomes | By |
 | --- | --- | --- |
 | ADR-0425 §3:2's *and the hub reads that as the one person the chat's audience names, with no other person and no group (`_the_one_person` in `orchestration/place_acts.py`), an entity it names, a carrier or a provider, being no person, as ADR-0420 §3:6 reads a target's audience* | Read from the connection's record | §3:2 |
-| ADR-0425 §3:3, whole | A chat whose record names no one person, or none or unreadable, is no person's own; its audience decides nothing | §2:2, §3:3 |
-| ADR-0425 §3's notes: "Reading it on `main`"'s last sentence, *Reading the fact through the audience is a way of reading it while the two coincide, not the reason for it (§2:1)*; "When the two can differ", whole; and "Unreadable", whole | The record is read, not the audience; a chat whose audience is set wider stays its holder's own; a record missing or unreadable reads the chat as no person's own | §3, §4:1 |
+| ADR-0425 §3:3, whole | A chat whose record names no one person, or is missing or unreadable, is no person's own, and a text into it that is no reply, where the record is missing or unreadable, is a broken call; its audience decides nothing | §2:2, §3:3, §3:4 |
+| ADR-0425 §3's notes: "Reading it on `main`"'s last sentence, *Reading the fact through the audience is a way of reading it while the two coincide, not the reason for it (§2:1)*; "When the two can differ", whole; and "Unreadable", whole | The record is read, not the audience; a chat whose audience is set wider stays its holder's own; a record missing or unreadable reads the chat as no person's own, and a text into it as §3:4 has it | §3, §4:1 |
 | ADR-0425 §4's table's last row, and its note "What stays as it is"'s *A chat whose audience names more than one person, a group or anyone is no person's own (§3:3), so ADR-0418 §4:8 sorts a text into it by its audience, as before, and this decision makes no such chat any person's own* | Replaced by §4's table | §4:1 |
 | ADR-0425 §5's row on ADR-0411 §2:2's second sentence, *the audience alone is read, then*, and its note "ADR-0411's alternative, read."'s *read through its audience only while the two coincide (§3:2)* | The connection's record is read | §3:2 |
 | ADR-0425 §6:1's *and names the one person a place's audience names, as `_the_one_person` reads it, an entity it names being no person and a place whose audience cannot be read being no person's own* | `whose_own` reads no audience | §6:1 |
@@ -154,11 +170,11 @@ anyone's voice wherever the privacy check passes.
 | ADR-0425's alternatives: "Store whose a place is now"'s *a chat a later command widens is read under §3:3 until the record (§7)*; "Read whose a chat is from its connection's thing record", not taken; "Rule whose a chat of several people is", not asked | The first limb goes; the second is taken; the third is ruled | §3:2, §2 |
 | ADR-0411 §2:2's first sentence's *where its audience (ADR-0393 §3:2) names that person and no other person and no group*, as ADR-0425 left it to read, with its second sentence's reading of the audience | A place is a person's own where that person holds it, read from its connection's record | §2, §3 |
 | ADR-0411 §1:2's *A bar for a place whose audience or start level holds more than one person*, §8's last row and §11's first item as far as the same, for a place a person holds; and its Consequences' *Only that person can perceive it.* | Its bar is a person's own place's, whoever its audience names; others may perceive it | §4:1 |
-| ADR-0381 §5:3's *A record ... never changes the check's outcome (ADR-0379 §2) and never lets a call through* and §6:4's *not the check's outcome*, for the record of a chat's connection read as whose own it is | That record decides whether ADR-0411 §2:3's line covers a text and whether ADR-0418 §4:8 sorts it `to_self`; a missing or unreadable record still only takes the line away | §3:2, §3:3 |
+| ADR-0381 §5:3's *A record ... never changes the check's outcome (ADR-0379 §2) and never lets a call through* and §6:4's *not the check's outcome*, for the record of a chat's connection read as whose own it is | That record decides whether ADR-0411 §2:3's line covers a text and whether ADR-0418 §4:8 sorts it `to_self`; a missing record or one that cannot be read reads the chat as no person's own and makes a text into it that is no reply a broken call | §3:2 to §3:4 |
 
-Read through and standing: ADR-0381 §2:1, §3:3, §4:1 to §4:3, §5:1 and §6:1 to §6:3; ADR-0393
+Read through and standing: ADR-0381 §2:1, §3:3, §4:1 to §4:3, §5:1, §5:2 and §6:1 to §6:3; ADR-0393
 §3:2; ADR-0396 §3:1; ADR-0411 §2:1, §2:3 to §2:5 and §3; ADR-0418 §3's table and §4:8, as ADR-0423
-left it; ADR-0420 §3, §4, §8:1 to §8:3 and §10:2; ADR-0422 §1:2, §1:3, §9:12, §9:13 and §12's item
+left it; ADR-0423 §3:2; ADR-0420 §3, §4, §8:1 to §8:3 and §10:2; ADR-0422 §1:2, §1:3, §9:12, §9:13 and §12's item
 "Places"; ADR-0424 §2:2, §2:4 and §3; and ADR-0425 §2, §3:1, §4:1 to §4:3, §6:2, §6:3 and §7:1.
 
 ### 6. What building it would need
@@ -166,9 +182,10 @@ left it; ADR-0420 §3, §4, §8:1 to §8:3 and §10:2; ADR-0422 §1:2, §1:3, §
 > **Normative.** PA builds §3 with ADR-0424 §3 and ADR-0425: `whose_own` reads no start level, no
 > starting viewers and no audience; it names the person the record of the place's connection names
 > (`place_connection`, then `ThingRecordStore.whose` under `ThingKind.CONNECTION`), where that
-> record names one person, and reads the place as no person's own where it names no one person,
-> where there is none, where it cannot be read or no store is wired, and where the place names no
-> connection.
+> record names one person, and reads the place as no person's own where it names no one person;
+> and it tells apart from both a place whose connection has no record, a record it cannot read, no
+> store being wired among them, and a place that names no connection, which the sorting reads as
+> §3:4 has it.
 
 > **Normative.** Lane R builds ADR-0418 §4:8 and reads a person's own place through `whose_own`;
 > nothing of R changes.
@@ -178,8 +195,10 @@ left it; ADR-0420 §3, §4, §8:1 to §8:3 and §10:2; ADR-0422 §1:2, §1:3, §
 thing records the engine already holds. Its readers stay as ADR-0425 §6's note lists them:
 `PhasePath._places_owned` in `orchestration/phase_path.py`, for the check (`RoundToAuthorize.own_places`)
 and for what a work is offered. No Protocol member, type or field is added: `ThingRecordStore.whose`
-and `ThingKey` exist. PA's tests hold the rows of §4's table, the case of no record and the case of
-a record that cannot be read.
+and `ThingKey` exist. `whose_own` gains a third answer, a holder it cannot read, beside a person and none;
+that is `orchestration/`'s own signature. PA's tests hold the rows of §4's table, and a record missing
+and one that cannot be read, each with `to_self`'s rows set stricter than `to_household`'s, the
+text not done.
 
 ### 7. What this decision leaves to others
 
@@ -207,9 +226,9 @@ The owner's words are verbatim, as the coordinator's brief for this decision giv
 
 **The coordinator's wording:** the question, "A chat of yours that you later open to other people or
 a group: does it still count as your own place? My pick: no for unasked writes; it stays yours to
-manage." The owner's answer went against the coordinator's pick. The owner's yes of 2026-12-02 to
-ADR-0411, which spoke of "a place whose audience is that person alone" (ADR-0411 §12), is widened
-by this later answer for a place a person holds, and is not otherwise re-read.
+manage." The owner's answer went against the coordinator's pick. What ADR-0411 built on the owner's yes
+of 2026-12-02, a rule for "a place whose audience is that person alone" (ADR-0411 §12), this later
+answer widens for a place a person holds; the yes itself is not re-read.
 
 **The coordinator's, not the owner's:** §2:1 and §2:2 as worded; the person with power over a place
 read as whoever holds it, and, until a place can be handed over or shared, as the person its
@@ -220,10 +239,11 @@ owed later (§3:2, §3:3, §7); the consequences, authority alone, ADR-0418 §4:
 and ADR-0411 §2:4 and §2:5 standing (§4); and which lane builds what (§6).
 
 **This decision's own:** the reading of the record on `main` and of `place_connection` (§3's note);
-a chat with no record, or whose place names no connection, or with no store wired, being no
-person's own (§3:3, §6:1); the partial supersession of ADR-0381 §5:3 and §6:4 for this one read,
-which follows from reading the record (§5); the case table and its cost sentence (§4); and every
-wording.
+a chat with no record, or whose place names no connection, being no person's own (§3:3, §6:1); a
+record missing or that cannot be read, no store wired among them, or a place that names no
+connection, making a text that is no reply a broken call rather than one sorted by its audience
+(§3:4), on this decision's first review; the partial supersession of ADR-0381 §5:3 and §6:4 for this one read, which follows from reading the record (§5); the case table and its cost sentence
+(§4); and every wording.
 
 ## Consequences
 
@@ -234,8 +254,9 @@ wording.
   command sets the audience.
 - The check on the way out is untouched: who will see a text into a widened chat is still checked
   against the work's privacy.
-- A chat whose record is missing or cannot be read loses ADR-0411 §2:3's line where the audience
-  reading kept it; on `main` every chat has the owner's record.
+- A text that is no reply into a chat whose record is missing or cannot be read is not done, where
+  the audience reading would have sent it; on `main` every chat has the owner's record, and the
+  store is wired on every hub.
 - Authority-wise, a page's words can now steer a text unasked into a chat others read; at the
   starting rows that was `to_contact`'s normal, which a work holding anyone's voice fell short of.
 - Nothing changes on `main` until PA lands.
