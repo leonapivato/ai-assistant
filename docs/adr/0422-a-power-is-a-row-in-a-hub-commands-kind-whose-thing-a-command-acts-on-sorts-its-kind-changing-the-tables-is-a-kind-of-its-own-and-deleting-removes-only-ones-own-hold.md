@@ -1,6 +1,6 @@
 # 422. A power is a row in a hub command's kind, whose thing a command acts on sorts its kind, changing the tables is a kind of its own, and deleting removes only one's own hold
 
-- Status: Partially superseded by ADR-0426 (§3:2 and §8:3: no command has a catch-all kind; §7:7 and §7:8: no row lapses; §9:1, §9:3, §9:4, §9:6 and §9:8 to §9:10: no deleting for now, anyone who may see a record removing themselves as a viewer of it, a remover who is a speaker staying a holder; §11's rows on ADR-0367 §7:4, ADR-0414 and ADR-0417, as ADR-0426 §6 gives)
+- Status: Partially superseded by ADR-0426 (§3:2 and §8:3: no command has a catch-all kind; §7:7 and §7:8: no row lapses; §9:1, §9:3, §9:4, §9:6 and §9:8 to §9:10: no deleting for now, anyone who may see a record removing themselves as a viewer of it, a remover who is a speaker staying a holder; and §11's rows that re-read three earlier decisions for a lapse or for a withdrawn speaker, as the dated note below names them)
 - Date: 2026-12-06
 - Scope: the owner's powers design, settled in a design walk with the coordinator on 2026-12-06,
   the mirror for hub commands of ADR-0415's permissions for tool calls. It states its status and
