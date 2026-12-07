@@ -58,6 +58,7 @@ from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
+from ai_assistant.testing.scores import STRANGERS_STAMPS, message_score, stored_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping, Sequence
@@ -143,10 +144,17 @@ class _World:
     def alter(self, table: str, where: str, args: Sequence[object], home: Any) -> None:
         """Set the home columns of the rows ``where`` names, outside the store (§5:3)."""
         kind, home_id = home
-        self.chat._conn.execute(
-            f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {where}",  # noqa: S608 — the case's own names
-            (kind, home_id, *args),
-        )
+        if table == "messages":
+            # ADR-0417 §9:2: a message keeps a score and no home; the home is derived.
+            self.chat._conn.execute(
+                f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
+                (stored_home_stamps(kind, home_id), *args),
+            )
+        else:
+            self.chat._conn.execute(
+                f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {where}",  # noqa: S608 — the case's own names
+                (kind, home_id, *args),
+            )
         self.chat._conn.commit()
 
 
@@ -188,17 +196,19 @@ async def _seed(world: _World) -> None:
     engine = world.engine
     await engine.set_my_devices([_PHONE, _WATCH])
     assert (await engine.start_conversation()).id == _OWN
-    await world.chat.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
+    await world.chat.start(score=STRANGERS_STAMPS)
     for n in range(1, _OWN_MESSAGES + 1):
         await engine.write_message(_OWN, message=_said(f"m-own-{n}", f"own {n}"))
     await world.chat.append_message(
         _SHARED,
         _said("m-shared", "the hall light").as_new_message(
-            home=RecordHome.shared(),
+            score=message_score(
+                home=RecordHome.shared(),
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             came_through="phone",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         ),
     )
     assert (await engine.start_conversation()).id == _GONE

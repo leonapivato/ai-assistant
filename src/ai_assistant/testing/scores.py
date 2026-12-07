@@ -37,13 +37,21 @@ from ai_assistant.core.types import (
     Sureness,
     Viewers,
     converted_score,
+    derived_home,
     said_taken_together,
+    scores_together,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from ai_assistant.core.types import LevelField, RecordedInputMessage, SayField
+    from ai_assistant.core.types import (
+        LevelField,
+        NewMessage,
+        RecordedInputMessage,
+        SayField,
+        TranscriptMessage,
+    )
 
 __all__ = [
     "NO_ONES_STAMPS",
@@ -53,9 +61,11 @@ __all__ = [
     "OWNERS_STAMPS",
     "STRANGERS_STAMPS",
     "home_stamps",
+    "message_score",
     "messages_level",
     "messages_say",
     "placed_home_stamps",
+    "rescored",
     "stored_home_stamps",
 ]
 
@@ -146,6 +156,74 @@ def placed_home_stamps(home: RecordHome, placement: Placement) -> Score:
         return converted_score(Say.a_stranger(), Sureness.NONE, placement)
     msg = f"no score derives a {home.kind} home while one person is admitted"
     raise ValueError(msg)
+
+
+def message_score(
+    *, home: RecordHome, placement: Placement, say: SayField, level: LevelField
+) -> Score:
+    """A message's score for a test that gave it a home, a placement, a say and a level.
+
+    For a test that wrote a message before the format step: §9:3's conversion of the say,
+    the level and the placement (ADR-0417 §9), where its derived home is ``home``; for the
+    owner's domain where it is not, the owner's stamp at normal taken in beside it, so the
+    message lands where the test wrote it, its derived say then naming the owner; and for
+    the shared things where it is not, a stranger's at none with the placement's reach, as
+    §9's conversion reads one, since no score the owner speaks in derives them.
+
+    Args:
+        home: The home the test gave.
+        placement: The placement the test gave.
+        say: The say the test gave.
+        level: The level the test gave.
+
+    Returns:
+        The score.
+
+    Raises:
+        ValueError: For another home, which no score derives while one person is admitted.
+    """
+    score = converted_score(say, level, placement)
+    if derived_home(score) == home:
+        return score
+    if home == RecordHome.owners():
+        return scores_together(score, converted_score(Say.owner(), Sureness.NORMAL, placement))
+    if home == RecordHome.shared():
+        return converted_score(Say.a_stranger(), Sureness.NONE, placement)
+    msg = f"no score with this say derives a {home.kind} home (ADR-0417 §9)"
+    raise ValueError(msg)
+
+
+def rescored[M: (NewMessage, TranscriptMessage)](
+    message: M,
+    *,
+    home: RecordHome | None = None,
+    placement: Placement | None = None,
+    say: SayField | None = None,
+    level: LevelField | None = None,
+) -> M:
+    """``message`` with the built fields named changed, the others as it derives them.
+
+    For a test that copied a message with a home, a placement, a say or a level of its own
+    before the format step: its new score is :func:`message_score`'s for the four, each
+    taken from ``message`` where not named (ADR-0417 §9:2).
+
+    Args:
+        message: The message.
+        home: Its new home, or ``None`` to keep the one it derives.
+        placement: Its new placement, or ``None`` to keep the one it derives.
+        say: Its new say, or ``None`` to keep the one it derives.
+        level: Its new level, or ``None`` to keep the one it derives.
+
+    Returns:
+        The copy.
+    """
+    score = message_score(
+        home=message.home if home is None else home,
+        placement=message.placement if placement is None else placement,
+        say=message.say if say is None else say,
+        level=message.level if level is None else level,
+    )
+    return message.model_copy(update={"score": score})
 
 
 def stored_home_stamps(kind: object, home_id: object) -> str:

@@ -16237,7 +16237,7 @@ def _check_message_claim(author: MessageAuthor, effect_id: str | None) -> None:
         raise ValueError(msg)
 
 
-class NewMessage(BaseModel):
+class NewMessage(DerivesHome, DerivesPlacement, DerivesSaid):
     """A message to be written into a conversation's transcript (ADR-0293 §4, §6).
 
     What a write carries: every property of ADR-0293 §5:2's table and nothing the store
@@ -16262,56 +16262,21 @@ class NewMessage(BaseModel):
     (:meth:`UserMessage.as_new_message`); built without it, the device it is written
     from.
 
-    ``home`` (ADR-0386 §4:2) is the domain the message lands in, a required field, so the
-    write that hands it to ``ConversationStore.append_message`` carries it and that
-    member gains no argument. Code sets it by ADR-0383 §4, never a model (§4:6): the
-    home of whoever a device's connection belongs to for a user's message (§4:3), and
-    the home whom the writing work is for gives for the assistant's (§4:1). It is the
-    message's own, not its conversation's.
-
-    ``placement`` (ADR-0393 §4:2) is the message's score, a required field, so the write
-    carries it and ``append_message`` gains no argument. Code sets it, never a model
-    (§4:3, §5:1): for a user's message, its audience label, fixed once at the hub chat's
-    transcript write as its place's start level then; for the assistant's, its home's
-    people while §4:4 holds. Every later reader reads the stored score, never the place's
-    level as it stands.
-
-    ``say`` and ``level`` (ADR-0395 §3, §4:1) are whose say the message was written under
-    and how sure the hub is of who it comes from, each a required field with no default,
-    so the write carries both and ``append_message`` gains no argument. Code sets them
-    when the message is written or arrives, never a model (§3:1): for a user's message,
-    its sender's, as the transcript write finds the sender (:func:`message_said`); for the
-    assistant's, the writing work's when written (§5:6), or, for text the code ships, adds
-    no one and lowers nothing. The store records them as handed.
+    ``score`` (ADR-0417 §6's row) is the message's one score, a required field with no
+    default, so the write that hands it to ``ConversationStore.append_message`` carries it
+    and that member gains no argument. Code sets it, never a model: for a user's message,
+    its sender's stamp with the viewers its audience label gives, fixed once at the hub
+    chat's transcript write; for the assistant's, the writing work's (ADR-0414 §2:6,
+    §5:1). **Its home, placement, say and level are derived from it** (ADR-0417 §9:2,
+    :class:`DerivesHome`, :class:`DerivesPlacement`, :class:`DerivesSaid`), never stored
+    or sent: the home is the domain the message lands in (ADR-0386 §4:2), the message's
+    own and not its conversation's. Built with a say, a level and a placement and no
+    score, it takes §9:3's conversion of them, a home given beside them dropped.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     author: MessageAuthor
-    home: RecordHome = Field(
-        description=(
-            "The domain the message lands in (ADR-0383 §2:2, §3; ADR-0386 §4:2), set by "
-            "code (§4). Required, so no write can leave it out (§5:4)."
-        ),
-    )
-    placement: Placement = Field(
-        description=(
-            "The message's score (ADR-0217 §1, ADR-0393 §4:1), set by code (§4:3, §5:1). "
-            "Required, with no default, so no write can leave it out (§4:2)."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say the message was written under (ADR-0395 §3, §4:1), set by code when "
-            "it is written or arrives (§3:1). Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who the message comes from (ADR-0395 §3, §4:1), set as "
-            "its say is. Required, with no default."
-        ),
-    )
     text: NonBlankEncodableText = Field(max_length=TRANSCRIPT_MESSAGE_MAX_CHARS)
     replies_to: int | None = Field(
         default=None,
@@ -16380,7 +16345,7 @@ class NewMessage(BaseModel):
         return self
 
 
-class TranscriptMessage(BaseModel):
+class TranscriptMessage(DerivesHome, DerivesPlacement, DerivesSaid):
     """One entry of a conversation's transcript (ADR-0293 §5:1, §5:2).
 
     Exactly the properties §5:2's table lists, beside what places the message: the
@@ -16405,23 +16370,14 @@ class TranscriptMessage(BaseModel):
     a message that came through its own device is carried exactly as it was before the
     field, and one the size bound admitted then is one every read can still return.
 
-    **Every entry carries its home** (ADR-0383 §3, ADR-0386 §4:2): the domain the
-    message landed in, the one the :class:`NewMessage` it was written from carried. It
-    is the message's own and need not be its conversation's; no write changes it
-    (ADR-0383 §4:6). A deleted message's marker (:class:`DeletedMessage`) carries
-    nothing of the message (ADR-0293 §5:12), its home included.
-
-    **Every entry carries its score** (ADR-0393 §4:2, §5:1): the one the
-    :class:`NewMessage` it was written from carried, which for a user's message is its
-    audience label as the transcript write fixed it, met with the score of the standing
-    message it replies to, where it replies to one (ADR-0390 §5:5). Every later reader
-    reads this, never the place's start level as it stands. A marker carries none, as it
-    carries no home.
-
-    **Every entry carries its say and its level** (ADR-0395 §3, §4:1): the ones the
-    :class:`NewMessage` it was written from carried, fixed when it was written (§3:1). A
-    user's message carries the say and level the input that takes it in records for it
-    (:func:`message_said`), one decision made once. A marker carries neither.
+    **Every entry carries its score** (ADR-0417 §6's row): the one the :class:`NewMessage`
+    it was written from carried, taken together, where it replies to a standing message,
+    with that message's privacy (ADR-0390 §5:5, :func:`privacy_score`). **Its home,
+    placement, say and level are derived from it** (§9:2), never stored or sent: the home
+    is the domain the message landed in (ADR-0383 §3, ADR-0386 §4:2), the message's own
+    and not its conversation's, and no write changes it (ADR-0383 §4:6). A deleted
+    message's marker (:class:`DeletedMessage`) carries nothing of the message (ADR-0293
+    §5:12), its score included.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -16430,30 +16386,6 @@ class TranscriptMessage(BaseModel):
     position: int = Field(strict=True, ge=1, lt=_CHAT_INT_BOUND)
     written_at: UtcInstant
     author: MessageAuthor
-    home: RecordHome = Field(
-        description=(
-            "The domain the message landed in (ADR-0383 §2:2, §3; ADR-0386 §4:2), set by "
-            "code when it was written (§4) and never changed (§4:6)."
-        ),
-    )
-    placement: Placement = Field(
-        description=(
-            "The message's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it was "
-            "written (§4:3, §5:1). Required, with no default (§4:2)."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say the message was written under (ADR-0395 §3, §4:1), set by code when "
-            "it was written or arrived and never changed (§3:1). Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who the message comes from (ADR-0395 §3, §4:1), set as "
-            "its say is. Required, with no default."
-        ),
-    )
     text: NonBlankEncodableText = Field(max_length=TRANSCRIPT_MESSAGE_MAX_CHARS)
     replies_to: int | None = Field(default=None, strict=True, ge=1, lt=_CHAT_INT_BOUND)
     options: tuple[_OptionText, ...] = Field(default=(), max_length=MESSAGE_OPTIONS_MAX)
@@ -16750,28 +16682,18 @@ class UserMessage(BaseModel):
     def as_new_message(
         self,
         *,
-        home: RecordHome,
-        placement: Placement,
-        say: SayField,
-        level: LevelField,
+        score: Score,
         came_through: str | None = None,
     ) -> NewMessage:
         """The message as the conversation store writes it: the user's, from its device.
 
-        It cannot say its own home either: the caller sets it, by ADR-0383 §4:3, from
-        whoever the connection it came by belongs to; nor its score, which the caller
-        fixes from its audience label (ADR-0393 §5:1); nor its say and level, which the
-        caller sets from its sender as it arrives (ADR-0395 §3:1, :func:`message_said`).
+        It cannot say its own score either: the caller sets it from its sender as it
+        arrives and the audience label the transcript write fixes (ADR-0417 §6's row,
+        ADR-0414 §2:6), and its home, placement, say and level are derived from it (§9:2).
 
         Args:
-            home: The domain it lands in (ADR-0386 §4:2), set by code and never by the
-                request. Required, with no default.
-            placement: Its score, its audience label as the transcript write fixes it
-                (ADR-0393 §5:1), set by code and never by the request. Required, with no
+            score: Its score, set by code and never by the request. Required, with no
                 default.
-            say: Its say, its sender's as code finds the sender (ADR-0395 §3), never the
-                request's. Required, with no default.
-            level: Its level, set as its say is. Required, with no default.
             came_through: The device it came through: the connecting device of the
                 request that wrote it, which the engine takes from the requesting device
                 (ADR-0378 §4:2); ``None`` for the device it is written from.
@@ -16781,10 +16703,7 @@ class UserMessage(BaseModel):
         """
         return NewMessage(
             author=MessageAuthor.USER,
-            home=home,
-            placement=placement,
-            say=say,
-            level=level,
+            score=score,
             text=self.text,
             replies_to=self.replies_to,
             device_id=self.device_id,
@@ -17199,9 +17118,10 @@ class ConversationExport(BaseModel):
     with, for the assistant's, the effect record it was claimed under (ADR-0350 §12:9),
     which no device is shown and the export carries with its message.
 
-    ``schema_version`` is 10 because each message gains its say and its level (ADR-0395
-    §4:1; ADR-0039 §10); it was 9 when each conversation and each message gained its score
-    (ADR-0393 §4:2), 8 when each gained its home (ADR-0386 §4:1,
+    ``schema_version`` is 11 because each message carries one score in place of its home,
+    score, say and level (ADR-0417 §6, §9:1; ADR-0039 §10); it was 10 when each message
+    gained its say and its level (ADR-0395 §4:1), 9 when each conversation and each
+    message gained its score (ADR-0393 §4:2), 8 when each gained its home (ADR-0386 §4:1,
     §4:2), 7 when each message gained that id
     (ADR-0350 §12:9, ADR-0014 §5), 6 when the document gained the transcripts (ADR-0293
     §5), 5 when the :class:`Conversation` it carries lost its observation watermark
@@ -17212,11 +17132,11 @@ class ConversationExport(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[10] = Field(
-        default=10,
+    schema_version: Literal[11] = Field(
+        default=11,
         description=(
-            "Shape of this export, pinned to exactly 10 (ADR-0039 §10, ADR-0014 §5, "
-            "ADR-0395 §4:1): an export outlives the code that wrote it, so the label "
+            "Shape of this export, pinned to exactly 11 (ADR-0039 §10, ADR-0014 §5, "
+            "ADR-0417 §6): an export outlives the code that wrote it, so the label "
             "must be a fact about the document rather than a producer's unchecked claim."
         ),
     )

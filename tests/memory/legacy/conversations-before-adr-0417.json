@@ -1,0 +1,337 @@
+{
+  "changes": {
+    "changes": [
+      {
+        "conversation_id": null,
+        "devices": [
+          {
+            "access": "read_write",
+            "device_id": "phone"
+          }
+        ],
+        "kind": "devices_changed",
+        "seq": 1
+      },
+      {
+        "conversation_id": "c-1",
+        "devices": [
+          {
+            "access": "read_write",
+            "device_id": "phone"
+          }
+        ],
+        "kind": "conversation_started",
+        "seq": 2
+      },
+      {
+        "conversation_id": "c-1",
+        "devices": [
+          {
+            "access": "read",
+            "device_id": "laptop"
+          },
+          {
+            "access": "read_write",
+            "device_id": "phone"
+          }
+        ],
+        "kind": "devices_changed",
+        "seq": 3
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "user",
+          "conversation_id": "c-1",
+          "cut_off": false,
+          "device_id": "phone",
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "normal",
+          "message_id": "phone-1",
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-12-06T09:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 1,
+          "replies_to": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "When is the dentist?",
+          "written_at": "2026-12-06T09:01:00Z"
+        },
+        "seq": 4
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "assistant",
+          "conversation_id": "c-1",
+          "cut_off": false,
+          "device_id": null,
+          "home": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "lowers_nothing",
+          "message_id": null,
+          "options": [
+            "Thanks",
+            "Move it"
+          ],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            },
+            "set_at": "2026-12-06T09:00:00Z",
+            "set_by": "derived"
+          },
+          "position": 2,
+          "replies_to": 1,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "text": "Thursday at nine.",
+          "written_at": "2026-12-06T09:01:00Z"
+        },
+        "seq": 5
+      },
+      {
+        "kind": "message_deleted",
+        "marker": {
+          "conversation_id": "c-1",
+          "deleted": true,
+          "position": 3
+        },
+        "seq": 7
+      },
+      {
+        "conversation_id": "c-2",
+        "devices": [
+          {
+            "access": "read_write",
+            "device_id": "phone"
+          }
+        ],
+        "kind": "conversation_started",
+        "seq": 8
+      },
+      {
+        "kind": "message_added",
+        "message": {
+          "author": "user",
+          "conversation_id": "c-2",
+          "cut_off": false,
+          "device_id": "phone",
+          "home": {
+            "id": null,
+            "kind": "shared"
+          },
+          "level": "none",
+          "message_id": "phone-2",
+          "options": [],
+          "placement": {
+            "reach": {
+              "groups": [],
+              "kind": "anyone",
+              "people": []
+            },
+            "set_at": null,
+            "set_by": null
+          },
+          "position": 1,
+          "replies_to": null,
+          "say": {
+            "people": [],
+            "stranger": true
+          },
+          "text": "Hello?",
+          "written_at": "2026-12-06T09:01:00Z"
+        },
+        "seq": 9
+      },
+      {
+        "conversation_id": "c-3",
+        "kind": "conversation_deleted",
+        "seq": 11
+      }
+    ],
+    "next_after": 11
+  },
+  "export": {
+    "conversations": [
+      {
+        "deleted_at": null,
+        "home": {
+          "id": null,
+          "kind": "shared"
+        },
+        "id": "c-2",
+        "last_active_at": "2026-12-06T09:01:00Z",
+        "last_turn_at": null,
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "anyone",
+            "people": []
+          },
+          "set_at": null,
+          "set_by": null
+        },
+        "started_at": "2026-12-06T09:01:00Z"
+      },
+      {
+        "deleted_at": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "id": "c-1",
+        "last_active_at": "2026-12-06T09:00:00Z",
+        "last_turn_at": "2026-12-06T09:01:00Z",
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-12-06T09:00:00Z",
+          "set_by": "derived"
+        },
+        "started_at": "2026-12-06T09:00:00Z"
+      }
+    ],
+    "exported_at": "2026-12-06T09:01:00Z",
+    "messages": [
+      {
+        "author": "user",
+        "conversation_id": "c-2",
+        "cut_off": false,
+        "device_id": "phone",
+        "effect_id": null,
+        "home": {
+          "id": null,
+          "kind": "shared"
+        },
+        "level": "none",
+        "message_id": "phone-2",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "anyone",
+            "people": []
+          },
+          "set_at": null,
+          "set_by": null
+        },
+        "position": 1,
+        "replies_to": null,
+        "say": {
+          "people": [],
+          "stranger": true
+        },
+        "text": "Hello?",
+        "written_at": "2026-12-06T09:01:00Z"
+      },
+      {
+        "author": "user",
+        "conversation_id": "c-1",
+        "cut_off": false,
+        "device_id": "phone",
+        "effect_id": null,
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "normal",
+        "message_id": "phone-1",
+        "options": [],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-12-06T09:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 1,
+        "replies_to": null,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "When is the dentist?",
+        "written_at": "2026-12-06T09:01:00Z"
+      },
+      {
+        "author": "assistant",
+        "conversation_id": "c-1",
+        "cut_off": false,
+        "device_id": null,
+        "effect_id": "effect-1",
+        "home": {
+          "id": "person:owner",
+          "kind": "person"
+        },
+        "level": "lowers_nothing",
+        "message_id": null,
+        "options": [
+          "Thanks",
+          "Move it"
+        ],
+        "placement": {
+          "reach": {
+            "groups": [],
+            "kind": "named",
+            "people": [
+              "person:owner"
+            ]
+          },
+          "set_at": "2026-12-06T09:00:00Z",
+          "set_by": "derived"
+        },
+        "position": 2,
+        "replies_to": 1,
+        "say": {
+          "people": [
+            "person:owner"
+          ],
+          "stranger": false
+        },
+        "text": "Thursday at nine.",
+        "written_at": "2026-12-06T09:01:00Z"
+      }
+    ],
+    "schema_version": 10
+  },
+  "written_by": "0fbb79a5e"
+}

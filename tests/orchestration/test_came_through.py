@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     TranscriptPage,
     Unknown,
     UserMessage,
+    converted_score,
     home_score,
 )
 from ai_assistant.orchestration.conversations import (
@@ -318,10 +319,7 @@ def test_a_message_through_its_own_device_dumps_as_before_the_field() -> None:
     said = NewMessage(
         author=MessageAuthor.ASSISTANT,
         text="hello",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert said.came_through is None
     assert "came_through" not in said.model_dump()
@@ -339,7 +337,6 @@ def test_a_message_admitted_at_the_bound_before_the_field_is_still_read_back() -
                 _CONVERSATION,
                 UserMessage(device_id=_LONG_DEVICE, message_id="m", text="x" * middle),
                 max_bytes=_LIMIT,
-                home=RecordHome.owners(),
             )
             low = middle
         except OversizedValueError:
@@ -357,5 +354,4 @@ def test_a_message_admitted_at_the_bound_before_the_field_is_still_read_back() -
             UserMessage(device_id=_LONG_DEVICE, message_id="m", text=largest),
             max_bytes=_LIMIT,
             came_through="g" * 128,
-            home=RecordHome.owners(),
         )

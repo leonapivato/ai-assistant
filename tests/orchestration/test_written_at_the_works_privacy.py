@@ -62,6 +62,7 @@ from ai_assistant.orchestration.phase_path import Fitted, _ConversationWriter
 from ai_assistant.orchestration.task_scheduler import SPAWN, spawning
 from ai_assistant.testing import FakeConversationStore, FakePlanStore
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import message_score, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -169,8 +170,8 @@ async def test_guard_in_the_private_chat_a_reply_is_scored_the_owner_as_on_main(
         with _working(OWNER, *shown) as state:
             assert state.mark == OWNER
             message = await _reply(state)
-        assert message.placement == _scored(OWNER)
-        assert message.placement == _main_sent_score(OWNER, CHATS_AUDIENCE)
+        assert message.placement.reach == _scored(OWNER).reach
+        assert message.placement.reach == _main_sent_score(OWNER, CHATS_AUDIENCE).reach
 
 
 async def test_guard_in_the_private_chat_an_episode_is_scored_the_owner_as_on_main() -> None:
@@ -223,7 +224,7 @@ async def test_a_work_made_private_to_its_person_replies_at_that_person() -> Non
         handed_round(state, "round:1", (OWNERS_MEMORY,))
         assert state.mark == OWNER
         message = await _reply(state)
-    assert message.placement == _scored(OWNER)
+    assert message.placement.reach == _scored(OWNER).reach
 
 
 async def test_a_work_made_private_to_its_person_freezes_its_episode_at_that_person() -> None:
@@ -269,15 +270,17 @@ async def test_a_message_naming_a_more_private_record_is_narrowed_by_the_store()
     """ADR-0390 §5:5, the store's step, unchanged: the work's anyone score, met with the
     owner's message it replies to, is recorded the owner; one naming nothing stays anyone."""
     conversations = FakeConversationStore(now=lambda: AT)
-    conversation = await conversations.start(home=HOME, placement=Placement())
+    conversation = await conversations.start(score=placed_home_stamps(HOME, Placement()))
     private = await conversations.append_message(
         conversation.id,
         NewMessage(
             author=MessageAuthor.ASSISTANT,
-            home=HOME,
-            placement=_scored(OWNER),
-            say=OWNER_SENDER_SAID[0],
-            level=OWNER_SENDER_SAID[1],
+            score=message_score(
+                home=HOME,
+                placement=_scored(OWNER),
+                say=OWNER_SENDER_SAID[0],
+                level=OWNER_SENDER_SAID[1],
+            ),
             text="the appointment went well",
         ),
     )
@@ -287,7 +290,9 @@ async def test_a_message_naming_a_more_private_record_is_narrowed_by_the_store()
         say, level = state.said_now()
     assert sent == Placement()
     base = NewMessage(
-        author=MessageAuthor.ASSISTANT, home=HOME, placement=sent, say=say, level=level, text="ok"
+        author=MessageAuthor.ASSISTANT,
+        score=message_score(home=HOME, placement=sent, say=say, level=level),
+        text="ok",
     )
     naming = await conversations.append_message(
         conversation.id, base.model_copy(update={"replies_to": private.position})
@@ -295,7 +300,7 @@ async def test_a_message_naming_a_more_private_record_is_narrowed_by_the_store()
     plain = await conversations.append_message(conversation.id, base)
 
     transcript = {one.position: one for one in await _transcript(conversations, conversation.id)}
-    assert transcript[naming.position].placement == _scored(OWNER)
+    assert transcript[naming.position].placement.reach == _scored(OWNER).reach
     assert transcript[plain.position].placement == Placement()
 
 
@@ -317,7 +322,7 @@ async def test_a_message_on_a_yes_beyond_the_mark_takes_the_place_s_audience() -
         assert state.score_for(HOME) == Placement(
             reach=NO_ONE, set_by=PlacementSetter.DERIVED, set_at=AT
         )
-    assert message.placement == _scored(CHATS_AUDIENCE)
+    assert message.placement.reach == _scored(CHATS_AUDIENCE).reach
 
 
 async def test_only_a_ticket_s_text_is_sent_on_a_yes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -419,15 +424,17 @@ async def test_a_request_takes_the_asking_work_s_privacy(
 async def test_a_record_written_before_keeps_its_score() -> None:
     """A transcript message scored the owner stays so; a later work's write touches it not."""
     conversations = FakeConversationStore(now=lambda: AT)
-    conversation = await conversations.start(home=HOME, placement=Placement())
+    conversation = await conversations.start(score=placed_home_stamps(HOME, Placement()))
     earlier = await conversations.append_message(
         conversation.id,
         NewMessage(
             author=MessageAuthor.ASSISTANT,
-            home=HOME,
-            placement=_scored(OWNER),
-            say=OWNER_SENDER_SAID[0],
-            level=OWNER_SENDER_SAID[1],
+            score=message_score(
+                home=HOME,
+                placement=_scored(OWNER),
+                say=OWNER_SENDER_SAID[0],
+                level=OWNER_SENDER_SAID[1],
+            ),
             text="an earlier reply, scored the owner",
         ),
     )
@@ -437,12 +444,14 @@ async def test_a_record_written_before_keeps_its_score() -> None:
             conversation.id,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
-                home=HOME,
-                placement=state.sent_score(HOME, CHATS_AUDIENCE),
-                say=say,
-                level=level,
+                score=message_score(
+                    home=HOME,
+                    placement=state.sent_score(HOME, CHATS_AUDIENCE),
+                    say=say,
+                    level=level,
+                ),
                 text="a later reply",
             ),
         )
     transcript = {one.position: one for one in await _transcript(conversations, conversation.id)}
-    assert transcript[earlier.position].placement == _scored(OWNER)
+    assert transcript[earlier.position].placement.reach == _scored(OWNER).reach

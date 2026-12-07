@@ -69,6 +69,7 @@ from ai_assistant.core.types import (
     ToolFailure,
     ToolFailureKind,
     TranscriptMessage,
+    converted_score,
 )
 from ai_assistant.orchestration.acting import ActingStage, OwnRecordsByCapability
 from ai_assistant.orchestration.activation_state import active_state
@@ -629,10 +630,7 @@ def _from(author: MessageAuthor, position: int = 1) -> TranscriptMessage:
         text="yes",
         device_id="phone" if user else None,
         message_id=f"m-{position}" if user else None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

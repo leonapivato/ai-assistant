@@ -28,7 +28,6 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedInputMessage,
     RecordedTextInput,
-    RecordHome,
     StorySummaryLine,
     TranscriptMessage,
     WholeTextReply,
@@ -82,10 +81,7 @@ def _transcript(position: int, *, owner: bool) -> TranscriptMessage:
         text="Find a campsite.",
         device_id="phone",
         message_id=f"m-{position}",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE if owner else Placement(),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE if owner else Placement()),
     )
 
 

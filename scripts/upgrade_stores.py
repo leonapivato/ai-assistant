@@ -2485,10 +2485,11 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
     phone = ChatDevice(device_id="phone", access=DeviceAccess.READ_WRITE)
     try:
         await store.set_my_devices((phone,))
-        # ADR-0393 §4:2: each conversation and message carries its score, so a later build
-        # reads one back.
-        score = _scored(moment)
-        conversation = await store.start(home=RecordHome.owners(), placement=score)
+        # ADR-0417 §6's row: each message carries its score, and a conversation the home
+        # and placement its minting score derives (§9:7), so a later build reads them back.
+        placement = _scored(moment)
+        score = converted_score(OWNERS_SAY, Sureness.NORMAL, placement)
+        conversation = await store.start(score=score)
         await store.set_conversation_devices(
             conversation.id, (phone, ChatDevice(device_id="laptop", access=DeviceAccess.READ))
         )
@@ -2499,10 +2500,7 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             conversation.id,
             NewMessage(
                 author=MessageAuthor.USER,
-                home=RecordHome.owners(),
-                placement=score,
-                say=OWNERS_SAY,
-                level=Sureness.NORMAL,
+                score=score,
                 text="When is the dentist?",
                 device_id="phone",
                 message_id="phone-msg-1",
@@ -2512,10 +2510,7 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             conversation.id,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
-                home=RecordHome.owners(),
-                placement=score,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=score,
                 text="Thursday at nine.",
                 replies_to=1,
                 options=("Thanks", "Move it"),
@@ -2525,10 +2520,7 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             conversation.id,
             NewMessage(
                 author=MessageAuthor.USER,
-                home=RecordHome.owners(),
-                placement=score,
-                say=OWNERS_SAY,
-                level=Sureness.NORMAL,
+                score=score,
                 text="Thanks",
                 device_id="phone",
                 message_id="phone-msg-2",
@@ -2536,16 +2528,13 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             ),
         )
         await store.take_in(conversation.id, positions=(1,), activation_id="act-upgrade-1")
-        removed = await store.start(home=RecordHome.owners(), placement=score)
+        removed = await store.start(score=score)
         await store.set_conversation_devices(removed.id, (phone,))
         await store.append_message(
             removed.id,
             NewMessage(
                 author=MessageAuthor.USER,
-                home=RecordHome.owners(),
-                placement=score,
-                say=OWNERS_SAY,
-                level=Sureness.NORMAL,
+                score=score,
                 text="Never mind.",
                 device_id="phone",
                 message_id="phone-msg-3",
@@ -2583,57 +2572,17 @@ async def _read_conversations(directory: Path) -> Records:
         store.close()
 
 
-def _conversations_voices_carry(records: Records) -> Records:
-    """ADR-0409 §5: what the head's step reads back from a conversation store below label 19.
+def _conversations_dropped_carry(records: Records) -> Records:
+    """ADR-0417 §8:3: what the head's upgrade of a shape-1 conversation store reads back.
 
-    Every message the assistant sent is its home's people's at normal (ADR-0407 §11:1),
-    and every user's message the people its say names at normal (ADR-0409 §5:1), a hub
-    chat's being read by its stored say and level alone (§5:2). This module's writer
-    writes every message as the owner's, so each becomes the owner's at normal, wherever
-    the store reads it back: as a message, among a conversation's untaken ones, and inside
-    a change; nothing but a level moves.
-
-    §5:2's user's message recorded at none or naming no person, which the step gives
-    anyone's voice alone at none, is refused rather than restated, and the writer writes
-    none; so is an assistant's message at none. A message with no voices, one before
-    ADR-0395, is left as the base read it.
-
-    Raises:
-        ValueError: On a message that holds either, or a say other than the owner's.
+    Under the owner's ruling recorded on issue #3998 (§8:6), and with no earlier step run
+    (ADR-0428 §4:1), every table is dropped and the store left as first created: no
+    conversation, no message, no device of "my devices", and the change stream empty at
+    its start.
     """
-    carried: Records = {}
-    for key, value in records.items():
-        if key.startswith("message/"):
-            carried[key] = _owners_at_normal(value, key)
-        elif key.startswith("untaken/") and isinstance(value, list):
-            carried[key] = [
-                _owners_at_normal(one, f"{key}[{index}]") for index, one in enumerate(value)
-            ]
-        elif (key == "changes" or key.startswith("changes/")) and isinstance(value, dict):
-            changes = value.get("changes")
-            if not isinstance(changes, list):
-                raise _not_restated(key, "it holds no list of changes")
-            carried[key] = {
-                **value,
-                "changes": [
-                    _conversation_change_voiced(f"{key}[{index}]", one)
-                    for index, one in enumerate(changes)
-                ],
-            }
-        else:
-            carried[key] = value
-    return carried
-
-
-def _conversation_change_voiced(where: str, change: Json) -> Json:
-    """A change as read back, a device's wrapped in ``change``, with its message's voices."""
-    if isinstance(change, dict) and set(change) == {"change"}:
-        return {"change": _conversation_change_voiced(where, change["change"])}
-    if not isinstance(change, dict):
-        raise _not_restated(where, "it is not a record")
-    if change.get("message") is None:
-        return change
-    return {**change, "message": _owners_at_normal(change["message"], f"{where} message")}
+    del records
+    empty_page: Json = {"changes": [], "next_after": 0}
+    return {"my_devices": [], "stamped": [], "changes": empty_page, "changes/phone": empty_page}
 
 
 # --- grants.db ------------------------------------------------------------------------
@@ -3622,14 +3571,9 @@ STORES: Final[tuple[Store, ...]] = (
         ("conversations.db",),
         _write_conversations,
         _read_conversations,
+        shape=2,
+        carries={1: _conversations_dropped_carry},
         label=_record_format_label("conversations.db"),
-        label_carries=(
-            LabelCarry(
-                19,
-                _conversations_voices_carry,
-                "ADR-0409 §5 (conversations 18 to 19, ADR-0409 §6:1)",
-            ),
-        ),
     ),
     Store("grants", ("grants.db",), _write_grants, _read_grants),
     Store("reads", ("reads.db",), _write_reads, _read_reads),

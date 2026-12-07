@@ -3091,7 +3091,13 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``mark``, ``say`` or ``level``, refused alike. No ``PlanStore`` member a frame
 #:     reaches changes its signature (§12's plans row moves the minting inputs alone).
 #:     ``PlanExport``'s own label moves from 35 to 36 for the same records (ADR-0039
-#:     §10), a stored-record version riding this one step, not a second one.
+#:     §10), a stored-record version riding this one step, not a second one. And a
+#:     ``TranscriptMessage`` carries a ``score`` and no ``home``, ``placement``, ``say`` or
+#:     ``level``, on every transcript page, every change adding a message, every snapshot
+#:     a device is given and ``DomainExport.conversations``, refused alike;
+#:     ``ConversationExport``'s own label moves from 10 to 11 for it, riding this step too.
+#:     No engine member a frame reaches changes its signature (``ConversationStore``'s
+#:     minting members are reached by no frame).
 PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long

@@ -41,7 +41,6 @@ from ai_assistant.core.types import (
     RecallOutcome,
     RecallProvenance,
     RecordedInputMessage,
-    RecordHome,
     StoryNote,
     StoryNoteAuthor,
     StorySummaryLine,
@@ -121,11 +120,8 @@ def _message(position: int, text: str, *, owner: bool) -> TranscriptMessage:
         text=text,
         device_id="phone",
         message_id=f"m-{position}",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE if owner else Placement(),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE if owner else Placement()),
         replies_to=None if position == 1 else 1,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     home_score,
+    rule_score,
     score_of,
 )
 from ai_assistant.orchestration.activation_state import EpisodeProgress
@@ -613,7 +614,7 @@ class ActivationWriter:
                     occurred_at=episode.occurred_at,
                     # ADR-0393 §4:4, §4:5: the work changes the conversation, which is
                     # met with the score the work's records carry, its episode's.
-                    placement=episode.placement,
+                    score=rule_score(episode.placement),
                 )
                 is not None
             )
@@ -855,7 +856,7 @@ class OpenEpisodes:
             episode_id=stored.id,
             occurred_at=stored.occurred_at,
             # ADR-0393 §4:4, §4:5: met with the score the work's records carry.
-            placement=stored.placement,
+            score=rule_score(stored.placement),
         )
 
 

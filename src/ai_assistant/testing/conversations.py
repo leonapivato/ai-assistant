@@ -110,6 +110,7 @@ from ai_assistant.core.types import (
     MessageReceipt,
     Placement,
     RecordHome,
+    Score,
     ScoreSightMode,
     SendOutcome,
     SightMode,
@@ -119,10 +120,15 @@ from ai_assistant.core.types import (
     UtcInstant,
     checked_chat_devices,
     checked_score,
+    checked_stamps,
+    derived_home,
+    derived_placement,
     describe_untrusted,
     home_may_be_written,
+    privacy_score,
+    scores_together,
     seen_by_score,
-    stored_said,
+    stored_record_judged,
 )
 from ai_assistant.testing._home_count import count_homes
 from ai_assistant.testing._score_count import (
@@ -320,6 +326,20 @@ def _checked_effect_id(effect_id: object) -> str:
 def _met(held: Placement, score: Placement | None) -> Placement:
     """``held`` met with ``score``, where a changing write's rule gives one (ADR-0393 §4:5)."""
     return held if score is None else Placement.narrowest_of((held, score))
+
+
+def _met_placement(score: object) -> Placement | None:
+    """The placement a changing write's score meets into a conversation, or ``None``.
+
+    The derived placement (ADR-0417 §9:7), checked before anything is read, as the
+    durable store checks it.
+
+    Raises:
+        ValueError: If ``score`` is given and is one no write may store (§10:1).
+    """
+    if score is None:
+        return None
+    return checked_score(derived_placement(checked_stamps(score)))
 
 
 def _checked_home(home: object) -> RecordHome:
@@ -1045,21 +1065,24 @@ class FakeConversationStore:
 
     # --- the contract --------------------------------------------------------
 
-    async def start(self, *, home: RecordHome, placement: Placement) -> Conversation:
-        """Mint an id, insert the record in ``home`` if that id is absent, and return it.
+    async def start(self, *, score: Score) -> Conversation:
+        """Mint an id, insert the record if that id is absent, and return it.
 
         Retries on collision with a freshly minted id and gives up loudly rather
         than returning a conversation whose id names someone else's (ADR-0074 §1).
-        The home and the score are checked before anything is read or minted (ADR-0386
-        §6:2, ADR-0393 §2:3), and the conversation carries both.
+        The score and the home it derives are checked before anything is read or minted
+        (ADR-0417 §10:1, ADR-0386 §6:2), and the conversation carries the home and the
+        placement it derives (§9:7).
 
         Raises:
-            ValueError: If ``home`` or ``placement`` is one no write may carry.
+            ValueError: If ``score`` is one no write may store, or derives a home no write
+                may carry.
             ConversationStoreError: If the retry budget is exhausted, or the id
                 factory produced something that is not a usable identifier.
         """
-        checked = _checked_home(home)
-        score = checked_score(placement)
+        stamps = checked_stamps(score)
+        checked = _checked_home(derived_home(stamps))
+        placement = checked_score(derived_placement(stamps))
         async with self._start_lock, self._resource.held():
             await asyncio.sleep(0)
             for _ in range(_START_RETRY_BUDGET):
@@ -1079,7 +1102,7 @@ class FakeConversationStore:
                         started_at=now,
                         last_active_at=now,
                         home=checked,
-                        placement=score,
+                        placement=placement,
                     )
                 except (ValidationError, TypeError) as exc:
                     msg = f"the id factory minted an unusable id: {describe_untrusted(minted)}"
@@ -1129,23 +1152,24 @@ class FakeConversationStore:
         return conversation
 
     async def mark_active(
-        self, conversation_id: str, *, placement: Placement | None = None
+        self, conversation_id: str, *, score: Score | None = None
     ) -> Conversation:
         """Record that a turn has begun, leaving ``last_turn_at`` alone.
 
-        ``placement``, where given, is met into the conversation (ADR-0393 §4:5).
+        ``score``, where given, has its derived placement met into the conversation
+        (ADR-0393 §4:5, ADR-0417 §9:7).
 
         Raises:
             UnknownConversationError: If the id names nothing or names a stamped
                 conversation.
         """
-        score = None if placement is None else checked_score(placement)
+        met = _met_placement(score)
         async with self._exclusive(conversation_id):
             conversation = self._live(conversation_id)
             marked = conversation.model_copy(
                 update={
                     "last_active_at": self._now(),
-                    "placement": _met(conversation.placement, score),
+                    "placement": _met(conversation.placement, met),
                 }
             )
             self._conversations[conversation_id] = marked
@@ -1157,11 +1181,12 @@ class FakeConversationStore:
         *,
         episode_id: str,
         occurred_at: datetime,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> Conversation | None:
         """Record that a conversational episode landed, under the exclusion (ADR-0283 §6:2).
 
-        ``placement``, where given, is met into the conversation (ADR-0393 §4:5).
+        ``score``, where given, has its derived placement met into the conversation
+        (ADR-0393 §4:5, ADR-0417 §9:7).
 
         **Read and write inside the one exclusion**, which is what makes a ``None``
         here the writer's deletion verification (§7:2): a ``stamp_deleted`` or a
@@ -1175,7 +1200,7 @@ class FakeConversationStore:
                 aware instant.
         """
         _, checked_at = _checked_turn(episode_id, occurred_at)
-        score = None if placement is None else checked_score(placement)
+        met = _met_placement(score)
         async with self._exclusive(conversation_id):
             conversation = self._standing_held(conversation_id)
             if conversation is None:
@@ -1183,7 +1208,7 @@ class FakeConversationStore:
             recorded = conversation.model_copy(
                 update={
                     "last_turn_at": checked_at,
-                    "placement": _met(conversation.placement, score),
+                    "placement": _met(conversation.placement, met),
                 }
             )
             self._conversations[conversation_id] = recorded
@@ -1374,9 +1399,8 @@ class FakeConversationStore:
             UnknownConversationError: If the id names nothing or names a stamped
                 conversation.
         """
+        stored_record_judged(message)
         _checked_home(message.home)
-        checked_score(message.placement)
-        stored_said(message)
         async with self._exclusive(conversation_id):
             self._live(conversation_id)
             held = self._messages[conversation_id]
@@ -1415,13 +1439,13 @@ class FakeConversationStore:
                 conversation_id=conversation_id,
                 position=position,
                 written_at=self._now(),
-                **message.model_dump(exclude={"effect_id", "placement"}),
-                # ADR-0390 §5:5: a reply's score is met with the message it replies to,
-                # where that message stands, as the durable store meets it.
-                placement=(
-                    Placement.narrowest_of((message.placement, replied.placement))
+                **message.model_dump(exclude={"effect_id", "score"}),
+                # ADR-0390 §5:5: a reply's score is narrowed to the privacy of the message
+                # it replies to, where that message stands, as the durable store does.
+                score=(
+                    scores_together(message.score, privacy_score(replied.score))
                     if isinstance(replied, TranscriptMessage)
-                    else message.placement
+                    else message.score
                 ),
             )
             held[position] = recorded

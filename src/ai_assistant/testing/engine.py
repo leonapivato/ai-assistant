@@ -184,6 +184,7 @@ from ai_assistant.orchestration.conversations import (
     fit_changes,
     fit_transcript,
     fitted_message,
+    start_score,
 )
 
 # ADR-0206 §3's placement is **named rather than copied**, exactly as ADR-0087 §7
@@ -2050,8 +2051,7 @@ class FakeAssistantEngine:
             self._joining.append(conversation_id)
             # A conversation a device starts: whoever its connection belongs to, by the
             # one rule the engine reads (ADR-0383 §4:3).
-            home = source_home()
-            await self.chat.start(home=home, placement=home_score(home, at=_AT))
+            await self.chat.start(score=start_score(source_home()))
             self._in_chat.add(conversation_id)
 
     async def start_conversation(self) -> ConversationSummary:
@@ -2118,11 +2118,7 @@ class FakeAssistantEngine:
             "write_message", max_bytes=self._max_payload_bytes, conversation_id=named, message=sent
         )
         through = current_requesting_device().connecting_device_id
-        # A message a device takes in, as the engine homes it (ADR-0383 §4:3).
-        home = source_home()
-        check_message_fits(
-            named, sent, max_bytes=self._max_payload_bytes, home=home, came_through=through
-        )
+        check_message_fits(named, sent, max_bytes=self._max_payload_bytes, came_through=through)
         self.calls.append(("write_message", {"conversation_id": named, "message": sent}))
         await self._joined(named)
         # ADR-0393 §5:1: the label fixed at this write, as the place's start level now,
@@ -2138,12 +2134,9 @@ class FakeAssistantEngine:
         say, level = message_said(sender, None)
         receipt = await self.chat.append_message(
             named,
+            # ADR-0417 §6's row: §9:3's conversion of the three, as the engine scores it.
             sent.as_new_message(
-                home=home,
-                placement=score_of(label, at=_AT),
-                say=say,
-                level=level,
-                came_through=through,
+                score=converted_score(say, level, score_of(label, at=_AT)), came_through=through
             ),
         )
         # The reader is told after the record, as the engine tells it (ADR-0293 §6:1),
@@ -2275,13 +2268,11 @@ class FakeAssistantEngine:
         return NewMessage(
             author=MessageAuthor.ASSISTANT,
             # The fake's activation is the owner's work, as its episode's home says, and
-            # its message is scored for that home's people (ADR-0393 §4:4).
-            home=RecordHome.owners(),
-            placement=home_score(RecordHome.owners(), at=_AT),
-            # A message the work sends takes its say and level (ADR-0395 §5:6): the
-            # fake's work is the owner's, lowering nothing.
-            say=Say.owner(),
-            level=LOWERS_NOTHING,
+            # its message is scored for that home's people (ADR-0393 §4:4) with the
+            # work's say, the owner's (ADR-0395 §5:6), by §9:3's conversion.
+            score=converted_score(
+                Say.owner(), LOWERS_NOTHING, home_score(RecordHome.owners(), at=_AT)
+            ),
             text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
             cut_off=len(text) > TRANSCRIPT_MESSAGE_MAX_CHARS,
         )

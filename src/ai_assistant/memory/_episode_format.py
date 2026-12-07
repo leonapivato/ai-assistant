@@ -399,7 +399,8 @@ SCORED_CONVERSATION_RECORD_FORMAT: Final[int] = 17
 #: refuses a file at 18 (ADR-0326 §5:3).
 SAID_CONVERSATION_RECORD_FORMAT: Final[int] = 18
 
-#: The conversation store's own label, the one this build writes. It advances to 19 for
+#: The conversation store's label for ADR-0401's step, the last before ADR-0417's format
+#: step. It advanced to 19 for
 #: ADR-0401's step (§3:1) under ADR-0407 §11's rule as ADR-0409 §5 replaces it, at the same
 #: label (ADR-0409 §6:1), which changes no shape: every message the assistant sent that a
 #: file at 18 holds is given its home's people's say at normal (ADR-0407 §11:1), and every
@@ -407,10 +408,20 @@ SAID_CONVERSATION_RECORD_FORMAT: Final[int] = 18
 #: recorded at none or names no person (ADR-0409 §5:2); a deleted message's marker, whose
 #: say and level no read gives back, is left as it is. The label moves so the step runs
 #: once and an older build, which serves 12 to 18, refuses a file at 19 (ADR-0326 §5:3).
-CONVERSATION_RECORD_FORMAT: Final[int] = 19
+VOICED_CONVERSATION_RECORD_FORMAT: Final[int] = 19
 
-#: The conversation store's labels a build opens: its own, and each it upgrades from,
-#: in order (ADR-0326 §4:5, §5:1).
+#: The conversation store's own label, the one this build writes. It advances to 20 for
+#: ADR-0417's format step (§8:2): each message carries one score in place of its home,
+#: score, say and level (§6's row, §9:1), as the ``score`` column of its ``messages`` row,
+#: while a conversation keeps its built home and placement (§9:7). A file at any earlier
+#: label, 12 to 19, loses every record and is left as a store first created, with no
+#: earlier step run (§8:3, ADR-0428 §4:1), under the owner's ruling recorded on issue
+#: #3998; the older steps left the tree (ADR-0428 §2:3, §3). An older build, which serves
+#: 12 to 19, refuses a file at 20 (ADR-0326 §5:3).
+CONVERSATION_RECORD_FORMAT: Final[int] = 20
+
+#: The conversation store's labels a build opens: its own, and each earlier one, whose
+#: file the format step drops whole (ADR-0326 §4:5, §5:1; ADR-0428 §4:1).
 CONVERSATION_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
     {
         EPISODE_RECORD_FORMAT,
@@ -420,6 +431,7 @@ CONVERSATION_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         DELETION_HOMES_CONVERSATION_RECORD_FORMAT,
         SCORED_CONVERSATION_RECORD_FORMAT,
         SAID_CONVERSATION_RECORD_FORMAT,
+        VOICED_CONVERSATION_RECORD_FORMAT,
         CONVERSATION_RECORD_FORMAT,
     }
 )

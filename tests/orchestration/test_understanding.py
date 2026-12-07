@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import (
     BoundedAudienceSupply,
@@ -596,10 +597,7 @@ def _message(position: int, text: str, author: MessageAuthor) -> TranscriptMessa
         text=text,
         device_id="phone" if user else None,
         message_id=f"m-{position}" if user else None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

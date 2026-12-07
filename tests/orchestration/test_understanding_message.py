@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import EntryInput, InProgressEntry
@@ -862,10 +863,7 @@ async def test_an_episode_shown_in_the_place_window_renders_once_with_its_unders
                 text="Find a campsite.",
                 device_id="phone",
                 message_id="m-1",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         ),
         input_messages=(),
@@ -893,10 +891,7 @@ def _said(position: int, author: MessageAuthor, text: str) -> TranscriptMessage:
         text=text,
         device_id="phone" if typed else None,
         message_id=f"m-{position}" if typed else None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

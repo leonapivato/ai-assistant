@@ -54,6 +54,7 @@ from ai_assistant.core.types import (
     ToolResult,
     TranscriptMessage,
     TranscriptPage,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.episode_lookups import EpisodeLookUpReads, OlderSource
@@ -211,10 +212,7 @@ def _message(position: int, author: MessageAuthor, text: str) -> TranscriptMessa
         text=text,
         device_id="dev-1" if author is MessageAuthor.USER else None,
         message_id=f"m{position}" if author is MessageAuthor.USER else None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

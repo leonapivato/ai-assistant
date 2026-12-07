@@ -52,12 +52,19 @@ from ai_assistant.core.types import (
     RequestingDevice,
     SightMode,
     UserMessage,
+    converted_score,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeTraceSink
+from ai_assistant.testing.scores import (
+    OWNERS_STAMPS,
+    STRANGERS_STAMPS,
+    message_score,
+    stored_home_stamps,
+)
 
 if TYPE_CHECKING:
     import sqlite3
@@ -135,10 +142,17 @@ class _World:
         """Set the home columns of the rows ``where`` names, outside the store (§5:3)."""
         conn: sqlite3.Connection = self.memory._conn if table == "records" else self.chat._conn
         kind, home_id = home
-        conn.execute(
-            f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {where}",  # noqa: S608 — the case's own names
-            (kind, home_id, *args),
-        )
+        if table == "messages":
+            # ADR-0417 §9:2: a message keeps a score and no home; the home is derived.
+            conn.execute(
+                f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
+                (stored_home_stamps(kind, home_id), *args),
+            )
+        else:
+            conn.execute(
+                f"UPDATE {table} SET home_kind = ?, home_id = ? WHERE {where}",  # noqa: S608 — the case's own names
+                (kind, home_id, *args),
+            )
         conn.commit()
 
 
@@ -181,17 +195,19 @@ async def _seed_the_owners(world: _World) -> None:
     world.ids.append(_OWN)
     assert (await engine.start_conversation()).id == _OWN
     world.ids.append(_SHARED)
-    await world.chat.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
+    await world.chat.start(score=STRANGERS_STAMPS)
     await engine.write_message(_OWN, message=_said("m-1", "hello"))
     await engine.write_message(_OWN, message=_said("m-2", "are you there?", replies_to=1))
     await world.chat.append_message(
         _SHARED,
         _said("m-3", "the hall light").as_new_message(
-            home=RecordHome.shared(),
+            score=message_score(
+                home=RecordHome.shared(),
+                placement=OWNERS_SCORE,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             came_through="phone",
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         ),
     )
     await world.memory.add(_episode(_OWN, "e-1"))
@@ -210,15 +226,12 @@ async def _seed_the_others(
     """
     for one, home in homes:
         world.ids.append(one)
-        await world.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        await world.chat.start(score=OWNERS_STAMPS)
         await world.chat.append_message(
             one,
             _said(f"m-{one}", "theirs").as_new_message(
-                home=RecordHome.owners(),
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 came_through="phone",
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
             ),
         )
         await world.memory.add(_episode(one, f"e-{one}"))

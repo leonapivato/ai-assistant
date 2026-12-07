@@ -42,10 +42,10 @@ from ai_assistant.core.types import (
     DeviceRole,
     MessageAddedChange,
     MessageAuthor,
-    RecordHome,
     RequestingDevice,
     TranscriptMessage,
     UserMessage,
+    converted_score,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine
 from ai_assistant.wire import envelope as env
@@ -499,10 +499,7 @@ class _Flooding(FakeAssistantEngine):
                 written_at=_AT,
                 author=MessageAuthor.ASSISTANT,
                 text="x" * 15_000,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             )
             change = MessageAddedChange(seq=seq, message=message)
             yield ChatStreamChunk(change=DeviceChange(change=change))

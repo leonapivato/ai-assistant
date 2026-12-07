@@ -42,8 +42,9 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import CaptureFacts, admit_channel
 from ai_assistant.orchestration.cut import Block, BlockKind, counted_run, handed_round
 from ai_assistant.orchestration.cut import handed_understanding as handed
-from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore
+from ai_assistant.testing import FakeMemoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.activation_state import ActivationState
@@ -65,9 +66,7 @@ async def _state(
     wiring: Wiring, *, recorded: bool, withheld: bool = False, labels: tuple[PeopleSet, ...]
 ) -> ActivationState:
     """A conversational work in an anyone-level chat, its mark recorded or not."""
-    conversation = await wiring.conversations.start(
-        home=RecordHome.owners(), placement=OWNERS_SCORE
-    )
+    conversation = await wiring.conversations.start(score=OWNERS_STAMPS)
     state = admit_channel(
         ChannelInput(
             target=ChannelIdentity(channel_type="conversation", instance_id=conversation.id),

@@ -34,7 +34,6 @@ from ai_assistant.core.types import (
     PlanningLabel,
     PlanningRound,
     ProposedCall,
-    RecordHome,
     RequestedCall,
     Reversibility,
     RiskLevel,
@@ -83,6 +82,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
     default_prompt,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 from ai_assistant.tools.forecast import FORECAST_READ
 from ai_assistant.tools.send_email import EMAIL
 from ai_assistant.tools.web_search import WEB_SEARCH
@@ -449,17 +449,14 @@ async def test_an_approved_searchs_looking_for_survives_a_restart_and_reaches_it
 async def test_search_connections_finds_an_unshown_conversation_and_labels_it() -> None:
     """§3:7-§3:8: matched against its transcript, read through the store's existing reads."""
     store = FakeConversationStore()
-    plans = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-    other = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    plans = await store.start(score=OWNERS_STAMPS)
+    other = await store.start(score=OWNERS_STAMPS)
     await store.append_message(
         plans.id,
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="the trip to Porto in June",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
     await store.append_message(
@@ -467,10 +464,7 @@ async def test_search_connections_finds_an_unshown_conversation_and_labels_it() 
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="the dentist on Tuesday",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
     search = ConnectionSearch(
@@ -749,7 +743,7 @@ def test_a_recorded_request_for_approval_shows_its_nested_call_under_the_names_n
 async def test_search_connections_matches_what_an_entry_says_it_can_do() -> None:
     """§3:8: matched against what the entry would show, what it can do included."""
     store = FakeConversationStore()
-    quiet = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    quiet = await store.start(score=OWNERS_STAMPS)
     search = ConnectionSearch(
         stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
     )

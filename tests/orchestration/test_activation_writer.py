@@ -35,7 +35,6 @@ from ai_assistant.core.types import (
     Modality,
     NewConversation,
     PeopleSet,
-    Placement,
     PlacementSetter,
     ProcessingReason,
     RecordedChannelTrigger,
@@ -68,12 +67,12 @@ from ai_assistant.testing import (
     FakeStoryStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, MutableMapping, Sequence
 
-    from ai_assistant.core.types import Conversation, EpisodeCaptureReport
+    from ai_assistant.core.types import Conversation, EpisodeCaptureReport, Score
     from ai_assistant.orchestration.activation_state import ActivationState
 
 _AT = datetime(2026, 9, 20, tzinfo=UTC)
@@ -136,7 +135,7 @@ class TurnUnrecordable(FakeConversationStore):
         *,
         episode_id: str,
         occurred_at: datetime,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> Conversation | None:
         raise ConversationStoreError("private provider diagnostics")
 
@@ -185,11 +184,7 @@ class Wiring:
         standalone: bool = False,
     ) -> ActivationState:
         """One admitted text activation, optionally with canonical conversational facts."""
-        conversation = (
-            None
-            if standalone
-            else await self.conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-        )
+        conversation = None if standalone else await self.conversations.start(score=OWNERS_STAMPS)
         state = admit_channel(
             ChannelInput(
                 target=NewConversation()

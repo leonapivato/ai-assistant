@@ -38,12 +38,12 @@ from ai_assistant.core.types import (
     RecalledItem,
     RecallOutcome,
     RecallProvenance,
-    RecordHome,
     Reversibility,
     RiskLevel,
     ToolCost,
     ToolDefinition,
     TranscriptMessage,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.story_links import Candidates, ShortView
@@ -146,10 +146,7 @@ def _message(
         text=text,
         device_id="phone" if author is MessageAuthor.USER else None,
         message_id=f"m-{position}" if author is MessageAuthor.USER else None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

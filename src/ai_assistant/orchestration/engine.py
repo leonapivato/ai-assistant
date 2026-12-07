@@ -5049,7 +5049,6 @@ class Engine:
             named,
             sent,
             max_bytes=self._max_payload_bytes,
-            home=source_home(),
             came_through=device.connecting_device_id,
         )
         return await self._tracked(
@@ -5108,7 +5107,6 @@ class Engine:
         receipt = await self._conversations.write(
             conversation_id,
             message,
-            home=source_home(),
             placement=score_of(label, at=self._now()),
             say=say,
             level=level,

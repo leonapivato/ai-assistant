@@ -50,10 +50,12 @@ from ai_assistant.core.types import (
     Sight,
     SightMode,
     SightReader,
+    converted_score,
 )
 from ai_assistant.memory import conversation_store
 from ai_assistant.memory._episode_format import CONVERSATION_RECORD_FORMAT
-from ai_assistant.memory._home_columns import stored_home
+from ai_assistant.memory._home_columns import score_home, stored_home
+from ai_assistant.memory._score_sight import stored_reach
 from ai_assistant.memory.conversation_store import SqliteConversationStore, _run_to_completion
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.cancellation import (
@@ -61,6 +63,12 @@ from ai_assistant.testing.cancellation import (
     SuspendedMidWrite,
     ThreadSuspension,
     worker_finished_before_the_first_check,
+)
+from ai_assistant.testing.scores import (
+    OWNERS_STAMPS,
+    STRANGERS_STAMPS,
+    message_score,
+    stored_home_stamps,
 )
 from sight_equivalence import SIGHTS
 
@@ -398,7 +406,7 @@ async def test_the_database_file_is_owner_only(tmp_path: Path) -> None:
 
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        await store.start(score=OWNERS_STAMPS)
     finally:
         store.close()
 
@@ -546,7 +554,7 @@ async def test_what_was_written_survives_a_reopen(tmp_path: Path) -> None:
 
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await store.start(score=OWNERS_STAMPS)
         recorded = await store.record_turn(
             conversation.id, episode_id="activation:a", occurred_at=_NOW
         )
@@ -608,7 +616,7 @@ async def test_a_crashed_deletion_is_rediscoverable_across_a_reopen(tmp_path: Pa
 
     store = SqliteConversationStore(path=path, now=clock, tombstone_grace=grace)
     try:
-        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await store.start(score=OWNERS_STAMPS)
         await store.record_turn(conversation.id, episode_id="activation:a", occurred_at=clock())
         assert await store.stamp_deleted(conversation.id) is True
         # ...and here the process dies: no episode purged, no record dropped.
@@ -643,7 +651,7 @@ async def test_a_corrupt_timestamp_is_a_store_fault_on_the_lifecycle_path_too(
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await store.start(score=OWNERS_STAMPS)
         if column == "deleted_at":
             await store.stamp_deleted(conversation.id)
 
@@ -684,7 +692,7 @@ async def test_a_column_holding_the_wrong_type_is_read_as_corruption(
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await store.start(score=OWNERS_STAMPS)
         await store.record_turn(conversation.id, episode_id="activation:a", occurred_at=_NOW)
 
         raw = sqlite3.connect(path)
@@ -711,7 +719,7 @@ async def test_two_stores_over_one_file_serialise_their_mutations(tmp_path: Path
     first = SqliteConversationStore(path=path, now=_fixed_now)
     second = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = await first.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await first.start(score=OWNERS_STAMPS)
         assert await second.get(conversation.id) is not None, "both see one database"
 
         episodes = [f"activation:{index}" for index in range(8)]
@@ -887,7 +895,7 @@ async def test_a_capture_holds_off_a_deletion_in_another_process(tmp_path: Path)
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await store.start(score=OWNERS_STAMPS)
     finally:
         store.close()
 
@@ -962,7 +970,7 @@ async def test_a_transaction_is_rolled_back_even_for_a_base_exception(tmp_path: 
     clock = _Cancelling()
     store = SqliteConversationStore(path=tmp_path / "conversations.db", now=clock)
     try:
-        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await store.start(score=OWNERS_STAMPS)
 
         # The lever, because the rollback is only half of what this case observes:
         # the other half is that the caller learns *what* failed, and which of
@@ -1075,7 +1083,7 @@ async def test_repeated_cancellation_does_not_consume_the_executor() -> None:
 async def test_a_closed_store_reports_the_seams_own_error(tmp_path: Path) -> None:
     """A backend failure crosses the seam as ``ConversationStoreError``, never raw."""
     store = SqliteConversationStore(path=tmp_path / "conversations.db", now=_fixed_now)
-    conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    conversation = await store.start(score=OWNERS_STAMPS)
     store.close()
 
     with pytest.raises(ConversationStoreError):
@@ -1119,7 +1127,7 @@ async def test_a_naive_clock_reading_is_refused_at_the_producer(tmp_path: Path) 
     )
     try:
         with pytest.raises(ConversationStoreError):
-            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+            await store.start(score=OWNERS_STAMPS)
     finally:
         store.close()
 
@@ -1151,7 +1159,7 @@ async def test_each_transaction_opens_in_the_form_its_call_site_asked_for() -> N
     store = SqliteConversationStore(path=":memory:", now=_fixed_now)
     try:
         with _traced(store) as opened:
-            conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+            conversation = await store.start(score=OWNERS_STAMPS)
         assert opened[0].strip().upper() == "BEGIN IMMEDIATE"
         assert opened[-1].strip().upper() == "COMMIT"
 
@@ -1180,7 +1188,7 @@ async def test_a_backend_fault_inside_a_transaction_is_the_seams_own_error() -> 
     store.close()
 
     with pytest.raises(ConversationStoreError, match="failed to start a conversation"):
-        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        await store.start(score=OWNERS_STAMPS)
 
 
 # --- ADR-0285 §4: no observation watermark, and nothing drops an old one ------
@@ -1243,7 +1251,7 @@ async def test_a_file_that_holds_the_old_column_opens_keeps_it_and_serves(
     path = tmp_path / "conversations.db"
     first = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        earlier = await first.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        earlier = await first.start(score=OWNERS_STAMPS)
     finally:
         first.close()
     raw = sqlite3.connect(path, isolation_level=None)
@@ -1256,7 +1264,7 @@ async def test_a_file_that_holds_the_old_column_opens_keeps_it_and_serves(
 
     reopened = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        later = await reopened.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        later = await reopened.start(score=OWNERS_STAMPS)
         await reopened.record_turn(earlier.id, episode_id="activation:a", occurred_at=_NOW)
 
         read = await reopened.get(earlier.id)
@@ -1299,7 +1307,7 @@ async def test_start_writes_neither_vestigial_column_and_both_take_their_default
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await store.start(score=OWNERS_STAMPS)
     finally:
         store.close()
 
@@ -1361,21 +1369,19 @@ async def test_a_stored_conversation_or_message_with_no_home_is_no_ones(
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(
             conversation,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Hello.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         raw = sqlite3.connect(path, isolation_level=None)
         try:
-            raw.execute("UPDATE messages SET home_kind = ?, home_id = ?", (kind, home_id))
+            # ADR-0417 §9:1: a message stores its score, from which its home is derived.
+            raw.execute("UPDATE messages SET score = ?", (stored_home_stamps(kind, home_id),))
         finally:
             raw.close()
         with pytest.raises(ConversationStoreError, match="message could not be decoded"):
@@ -1400,17 +1406,19 @@ async def test_a_home_is_kept_as_its_kind_and_its_identifier(tmp_path: Path) -> 
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        owners = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
-        shared = (await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)).id
+        owners = (await store.start(score=OWNERS_STAMPS)).id
+        shared = (await store.start(score=STRANGERS_STAMPS)).id
         await store.append_message(
             shared,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Hello.",
-                home=RecordHome.shared(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=message_score(
+                    home=RecordHome.shared(),
+                    placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
             ),
         )
     finally:
@@ -1421,11 +1429,10 @@ async def test_a_home_is_kept_as_its_kind_and_its_identifier(tmp_path: Path) -> 
             row[0]: row[1:]
             for row in raw.execute("SELECT id, home_kind, home_id FROM conversations")
         }
-        messages = raw.execute(
-            "SELECT conversation_id, home_kind, home_id FROM messages"
-        ).fetchall()
+        messages = raw.execute("SELECT conversation_id, score FROM messages").fetchall()
     assert conversations == {owners: ("person", "person:owner"), shared: ("shared", None)}
-    assert messages == [(shared, "shared", None)]
+    # ADR-0417 §9:1, §9:2: a message keeps no home column; its home is its score's.
+    assert [(one, score_home(score)) for one, score in messages] == [(shared, RecordHome.shared())]
 
 
 #: Each incompatible shape, as the statement that makes it from a fresh store.
@@ -1442,7 +1449,7 @@ _INCOMPATIBLE_SHAPES: dict[str, str] = {
     "format9": "UPDATE episode_record_format SET version = 9",
     "format10": "UPDATE episode_record_format SET version = 10",
     "format11": "UPDATE episode_record_format SET version = 11",
-    "newer": "UPDATE episode_record_format SET version = 20",
+    "newer": "UPDATE episode_record_format SET version = 21",
     "malformed": "ALTER TABLE episode_record_format RENAME COLUMN version TO invalid",
 }
 
@@ -1522,10 +1529,7 @@ def _said(text: str, message_id: str) -> NewMessage:
         text=text,
         device_id="phone",
         message_id=message_id,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 
@@ -1541,7 +1545,7 @@ async def test_the_chat_space_survives_a_reopen_and_its_numbering_goes_on(tmp_pa
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(conversation, _said("one", "m-1"))
         await store.append_message(conversation, _said("two", "m-2"))
         await store.delete_message(conversation, 2)
@@ -1577,7 +1581,7 @@ async def test_a_file_written_before_the_chat_space_opens_with_empty_transcripts
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
     finally:
         store.close()
     raw = sqlite3.connect(path)
@@ -1675,7 +1679,7 @@ async def test_a_corrupt_chat_row_is_a_store_fault_on_the_read(
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(conversation, _said("hello", "m-1"))
         await store.take_in(conversation, positions=[1], activation_id="a-1")
         store._conn.execute(statement)
@@ -1698,10 +1702,7 @@ async def test_a_corrupt_chat_row_is_a_store_fault_on_the_read(
                     author=MessageAuthor.ASSISTANT,
                     text="again",
                     effect_id="e-1",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             ),
         }
@@ -1722,17 +1723,14 @@ async def test_a_claim_survives_a_reopen_and_its_deletion(tmp_path: Path) -> Non
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(
             conversation,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Time to call Mom.",
                 effect_id="e-1",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         await store.append_message(
@@ -1741,10 +1739,7 @@ async def test_a_claim_survives_a_reopen_and_its_deletion(tmp_path: Path) -> Non
                 author=MessageAuthor.ASSISTANT,
                 text="And the dentist.",
                 effect_id="e-2",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         assert await store.delete_message(conversation, 2) is True
@@ -1775,7 +1770,7 @@ async def test_a_deleted_message_keeps_no_text_in_the_file(tmp_path: Path) -> No
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(conversation, _said("my PIN is 1234", "m-1"))
         assert await store.delete_message(conversation, 1) is True
         page = await store.transcript(conversation)
@@ -1800,7 +1795,7 @@ async def test_a_repeated_send_over_a_corrupt_position_is_a_store_fault(tmp_path
     store = SqliteConversationStore(path=tmp_path / "conversations.db", now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(conversation, _said("hello", "m-1"))
         store._conn.execute("UPDATE messages SET position = 0")
         with pytest.raises(ConversationStoreError):
@@ -1824,7 +1819,7 @@ async def test_a_change_that_cannot_be_recorded_leaves_the_transcript_as_it_was(
     store = SqliteConversationStore(path=tmp_path / "conversations.db", now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         if act == "delete":
             await store.append_message(conversation, _said("hello", "m-1"))
         before_page = await store.transcript(conversation)
@@ -1870,7 +1865,7 @@ async def test_a_deletion_recorded_before_its_readers_were_kept_reaches_no_devic
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.stamp_deleted(conversation)
         store._conn.execute(
             "UPDATE chat_changes SET devices = NULL WHERE kind = 'conversation_deleted'"
@@ -1902,8 +1897,8 @@ async def test_a_set_change_recorded_before_its_position_was_kept_snapshots_cons
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        dated = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
-        undated = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        dated = (await store.start(score=OWNERS_STAMPS)).id
+        undated = (await store.start(score=OWNERS_STAMPS)).id
         for conversation in (dated, undated):
             for index in range(1, 4):
                 await store.append_message(conversation, _said(str(index), f"m-{index}"))
@@ -1955,19 +1950,16 @@ async def test_a_devices_page_is_filled_across_batches_in_one_reading(
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([_PHONE])
-        mine = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        mine = (await store.start(score=OWNERS_STAMPS)).id
         await store.set_my_devices([ChatDevice(device_id="laptop", access=DeviceAccess.READ)])
-        other = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        other = (await store.start(score=OWNERS_STAMPS)).id
         for index in range(3):
             await store.append_message(
                 other,
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text="x",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
             await store.append_message(mine, _said(str(index), f"m-{index}"))
@@ -2028,23 +2020,21 @@ async def test_a_reply_is_compared_with_the_home_its_targets_row_keeps(
     store = SqliteConversationStore(path=path, now=_fixed_now)
     try:
         await store.set_my_devices([ChatDevice(device_id="phone", access=DeviceAccess.WRITE)])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         said = NewMessage(
             author=MessageAuthor.USER,
             text="first",
             device_id="phone",
             message_id="m-1",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         await store.append_message(conversation, said)
         if deleted:
             assert await store.delete_message(conversation, 1) is True
         raw = sqlite3.connect(path)
         raw.execute(
-            "UPDATE messages SET home_kind = ?, home_id = ? WHERE position = 1", (kind, home_id)
+            "UPDATE messages SET score = ? WHERE position = 1",
+            (stored_home_stamps(kind, home_id),),
         )
         raw.commit()
         raw.close()
@@ -2080,18 +2070,15 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
     path = tmp_path / "conversations.db"
     store = SqliteConversationStore(path=path, now=_fixed_now, sight_mode=mode)
     try:
-        cleared = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
-        kept = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        cleared = (await store.start(score=OWNERS_STAMPS)).id
+        kept = (await store.start(score=OWNERS_STAMPS)).id
         for text in ("first", "second"):
             await store.append_message(
                 kept,
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=text,
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         raw = sqlite3.connect(path, isolation_level=None)
@@ -2101,8 +2088,7 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
                 (cleared,),
             )
             raw.execute(
-                "UPDATE messages SET home_kind = NULL, home_id = NULL "
-                "WHERE conversation_id = ? AND position = 1",
+                "UPDATE messages SET score = NULL WHERE conversation_id = ? AND position = 1",
                 (kept,),
             )
         finally:
@@ -2123,22 +2109,20 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
         store.close()
 
 
-def _score_of(placement: object) -> PeopleSet | None:
-    """The score a message's row holds, for :func:`_keep_only` to judge by."""
-    if not isinstance(placement, str):
-        return None
-    return Placement.model_validate_json(placement).reach
+def _score_of(score: object) -> PeopleSet | None:
+    """The reach a message's row's score derives, for :func:`_keep_only` to judge by."""
+    return stored_reach(score)
 
 
 def _added_to_by_score(conn: sqlite3.Connection, sight: Sight) -> set[str]:
     """The conversations keeping a message every bound sees by its score (ADR-0393 §6:2)."""
     return {
         conversation_id
-        for conversation_id, kind, ident, placement in conn.execute(
-            "SELECT conversation_id, home_kind, home_id, placement FROM messages"
+        for conversation_id, score in conn.execute(
+            "SELECT conversation_id, score FROM messages"
         ).fetchall()
-        if (found := _score_of(placement)) is not None
-        and sight.sees_by_its_score(stored_home(kind, ident), found)
+        if (found := _score_of(score)) is not None
+        and sight.sees_by_its_score(score_home(score), found)
     }
 
 
@@ -2182,10 +2166,10 @@ def _keep_only(store: ConversationStore, sight: Sight, *, by_score: bool = False
     ).fetchall():
         if not sight.sees(stored_home(kind, ident)):
             conn.execute("DELETE FROM chat_changes WHERE seq = ?", (seq,))
-    for conversation_id, position, kind, ident, placement in conn.execute(
-        "SELECT conversation_id, position, home_kind, home_id, placement FROM messages"
+    for conversation_id, position, stored in conn.execute(
+        "SELECT conversation_id, position, score FROM messages"
     ).fetchall():
-        if sight.sees(RecordHome(kind=kind, id=ident), score=score(placement)):
+        if sight.sees(score_home(stored), score=score(stored)):
             continue
         key = (conversation_id, position)
         conn.execute("DELETE FROM messages WHERE conversation_id = ? AND position = ?", key)
@@ -2220,17 +2204,19 @@ async def test_a_bound_stores_claim_read_validates_nothing_it_does_not_hold() ->
     """
     store = SqliteConversationStore(path=":memory:", now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(
             conversation,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="shared",
                 effect_id="effect-1",
-                home=RecordHome.shared(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=message_score(
+                    home=RecordHome.shared(),
+                    placement=OWNERS_SCORE,
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
             ),
         )
         store._conn.execute("UPDATE messages SET author = 'user' WHERE effect_id = 'effect-1'")
@@ -2252,7 +2238,7 @@ async def test_a_bound_stores_change_read_decodes_no_device_set_it_does_not_hold
     store = SqliteConversationStore(path=":memory:", now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
         await store.set_my_devices([ChatDevice(device_id="phone", access=DeviceAccess.READ_WRITE)])
-        conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
         store._conn.execute(
             "UPDATE chat_changes SET devices = 'not json' WHERE kind = 'conversation_started'"
         )
@@ -2282,7 +2268,7 @@ async def test_a_counted_awaiting_list_is_counted_from_its_own_reading(tmp_path:
     other = sqlite3.connect(path, timeout=0, isolation_level=None, check_same_thread=False)
     try:
         await store.set_my_devices([ChatDevice(device_id="phone", access=DeviceAccess.READ_WRITE)])
-        await store.start(home=RecordHome.shared(), placement=OWNERS_SCORE)
+        await store.start(score=STRANGERS_STAMPS)
         await store.append_message(
             "only",
             NewMessage(
@@ -2290,10 +2276,7 @@ async def test_a_counted_awaiting_list_is_counted_from_its_own_reading(tmp_path:
                 text="mine",
                 device_id="phone",
                 message_id="m-1",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         listing = store._fetch
@@ -2339,16 +2322,13 @@ async def test_a_conversation_with_no_home_is_held_by_no_message_scored_anyone()
     )
     try:
         await store.set_my_devices([_PHONE])
-        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        await store.start(score=OWNERS_STAMPS)
         said = NewMessage(
             author=MessageAuthor.USER,
             text="Open to anyone.",
             device_id="phone",
             message_id="m-1",
-            home=RecordHome.owners(),
-            placement=Placement(),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
         )
         await store.append_message("lost", said)
         bound = store.bound(SIGHTS["unidentified-senders-work"])
@@ -2397,7 +2377,7 @@ async def test_a_count_cancelled_while_its_snapshot_opens_leaves_no_transaction_
         with pytest.raises(asyncio.CancelledError):
             await reading
         assert not store._conn.in_transaction
-        await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        await store.start(score=OWNERS_STAMPS)
         assert [one.id for one in await bound.recent()] == ["one"]
     finally:
         suspension.release()

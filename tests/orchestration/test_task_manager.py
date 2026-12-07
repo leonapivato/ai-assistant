@@ -100,7 +100,7 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -727,8 +727,8 @@ def _work(came_through: ChannelIdentity = CHAT) -> ActivationState:
 async def test_a_task_suggesting_two_places_one_deleted_still_lists_the_other() -> None:
     """§5:8, §13:3."""
     conversations = FakeConversationStore(now=lambda: AT)
-    kept = await conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-    gone = await conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    kept = await conversations.start(score=OWNERS_STAMPS)
+    gone = await conversations.start(score=OWNERS_STAMPS)
     await conversations.stamp_deleted(gone.id)
     lists = _lists(conversations)
 
@@ -744,7 +744,7 @@ async def test_a_task_suggesting_two_places_one_deleted_still_lists_the_other() 
 async def test_a_deleted_conversation_leaves_the_line_or_nothing() -> None:
     """§5:9, §13:3: nothing is cancelled; the line is the fallback, and with none, nothing."""
     conversations = FakeConversationStore(now=lambda: AT)
-    gone = await conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    gone = await conversations.start(score=OWNERS_STAMPS)
     await conversations.stamp_deleted(gone.id)
     suggested = [f"conversation:{gone.id}"]
 
@@ -762,7 +762,7 @@ async def test_a_deleted_conversation_leaves_the_line_or_nothing() -> None:
 async def test_an_activation_not_a_tasks_lists_its_input_conversation_and_the_line() -> None:
     """§5:11: the conversation its input came from, and the line's chat where connected."""
     conversations = FakeConversationStore(now=lambda: AT)
-    here = await conversations.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    here = await conversations.start(score=OWNERS_STAMPS)
     channel = CHAT.model_copy(update={"instance_id": here.id})
 
     async def disconnected() -> bool:

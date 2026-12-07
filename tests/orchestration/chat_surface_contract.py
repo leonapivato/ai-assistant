@@ -30,6 +30,7 @@ from ai_assistant.core.errors import OversizedValueError, UnknownConversationErr
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ActivationEnding,
     ActivationStop,
     ChannelContext,
@@ -58,6 +59,7 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedTextInput,
     RecordHome,
+    Say,
     SendOutcome,
     TranscriptMessage,
     UnderstandingOmission,
@@ -176,6 +178,14 @@ def said(device: ChatDevice, message_id: str, text: str, **more: int) -> UserMes
     return UserMessage(device_id=device.device_id, message_id=message_id, text=text, **more)
 
 
+def _said_home(message: TranscriptMessage) -> RecordHome:
+    """The home ADR-0417 §9 derives for a message from who speaks in it: the owner's
+    domain where the owner does, as for the owner's identified device, and the shared
+    things where no one identified does, as for a device no link names."""
+    people = message.say.people if isinstance(message.say, Say) else ()
+    return RecordHome.owners() if OWNER_PERSON_ID in people else RecordHome.shared()
+
+
 async def _started(engine: AssistantEngine, *devices: ChatDevice) -> str:
     await engine.set_my_devices(devices)
     return (await engine.start_conversation()).id
@@ -265,7 +275,7 @@ class ChatSurfaceContract:
         assert page is not None
         (message,) = page.entries
         assert isinstance(message, TranscriptMessage)
-        assert message.home == RecordHome.owners()
+        assert message.home == _said_home(message)
 
     async def test_only_a_writing_end_writes_and_a_reply_names_a_message_held(
         self, chat_surface: ChatSurfaceSubject
@@ -811,7 +821,7 @@ class ChatReaderContract:
 
         A conversation a device starts and the message it writes take the home of
         whoever the connection belongs to; the reply takes the home whom the work that
-        writes it is for gives. All three are the owner's today.
+        writes it is for gives; a message's is derived from who speaks in it (ADR-0417 §9:2).
         """
         engine, chat = chat_reader_surface.engine, chat_reader_surface.chat
         conversation = await _started(engine, _PHONE)
@@ -822,9 +832,9 @@ class ChatReaderContract:
         assert held is not None
         assert held.home == RecordHome.owners()
         assert [(one.author, one.home) for one in written] == [
-            (MessageAuthor.USER, RecordHome.owners()),
-            (MessageAuthor.ASSISTANT, RecordHome.owners()),
+            (one.author, _said_home(one)) for one in written
         ]
+        assert [one.author for one in written] == [MessageAuthor.USER, MessageAuthor.ASSISTANT]
 
     async def test_a_message_written_while_one_runs_is_taken_in_at_once_by_its_own(
         self, chat_reader_surface: ChatReaderSubject

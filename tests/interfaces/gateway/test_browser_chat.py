@@ -32,7 +32,7 @@ from ai_assistant.core.types import (
     DeviceAccess,
     MessageAuthor,
     NewMessage,
-    RecordHome,
+    converted_score,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.wire.errors import HubUnavailableError
@@ -146,10 +146,7 @@ async def test_a_message_is_received_and_the_reply_arrives_by_following(
                 author=MessageAuthor.ASSISTANT,
                 text="Pinecrest, Friday.",
                 replies_to=1,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         drive.engine.push_state(conversation, ConversationState())
@@ -205,10 +202,7 @@ async def test_a_stream_that_fails_stops_and_follows_again_from_its_cursor_when_
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Before the failure.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         transcript = drive.page.locator("#chat-transcript")
@@ -225,10 +219,7 @@ async def test_a_stream_that_fails_stops_and_follows_again_from_its_cursor_when_
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="While stopped.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         await drive.page.wait_for_timeout(3_000)
@@ -297,10 +288,7 @@ async def test_a_deleted_message_leaves_its_reply_naming_a_deleted_message(
                 author=MessageAuthor.ASSISTANT,
                 text="Booked.",
                 replies_to=1,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         reply = drive.page.locator("#chat-transcript li.from-assistant")
@@ -679,10 +667,7 @@ async def test_a_transcript_that_could_not_be_read_is_offered_again(
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Already here.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         held = drive.engine.transcript
@@ -852,10 +837,7 @@ async def test_a_reply_being_written_to_a_message_deleted_meanwhile_names_it_as_
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Secret plan.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         message = drive.page.locator("#chat-transcript li.from-assistant")
@@ -885,10 +867,7 @@ async def test_a_reply_to_a_deleted_message_older_than_the_snapshot_says_so(
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=f"Note {index}.",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         await drive.engine.chat.append_message(
@@ -897,10 +876,7 @@ async def test_a_reply_to_a_deleted_message_older_than_the_snapshot_says_so(
                 author=MessageAuthor.ASSISTANT,
                 text="About the first.",
                 replies_to=1,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         await drive.engine.delete_message(started.id, position=1)
@@ -953,10 +929,7 @@ async def test_every_old_reply_target_is_read_including_one_a_live_reply_names(
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=f"Old {index}.",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         for index in range(1, 51):
@@ -965,10 +938,7 @@ async def test_every_old_reply_target_is_read_including_one_a_live_reply_names(
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=f"Filler {index}.",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         for index in range(1, 26):
@@ -978,10 +948,7 @@ async def test_every_old_reply_target_is_read_including_one_a_live_reply_names(
                     author=MessageAuthor.ASSISTANT,
                     text=f"About {index}.",
                     replies_to=index,
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         for index in range(1, 27):
@@ -1005,10 +972,7 @@ async def test_every_old_reply_target_is_read_including_one_a_live_reply_names(
                 author=MessageAuthor.ASSISTANT,
                 text="About 26.",
                 replies_to=26,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         late = drive.page.locator("#chat-transcript li", has_text="About 26.")
@@ -1032,10 +996,7 @@ async def test_a_reply_target_lookup_that_failed_is_not_made_again_unasked(
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=f"Note {index}.",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         await drive.engine.chat.append_message(
@@ -1044,10 +1005,7 @@ async def test_a_reply_target_lookup_that_failed_is_not_made_again_unasked(
                 author=MessageAuthor.ASSISTANT,
                 text="About the first.",
                 replies_to=1,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         held = drive.engine.transcript
@@ -1072,10 +1030,7 @@ async def test_a_reply_target_lookup_that_failed_is_not_made_again_unasked(
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Unrelated.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         await expect(drive.page.locator("#chat-transcript")).to_contain_text(
@@ -1099,10 +1054,7 @@ async def test_a_read_reply_target_deleted_later_is_named_as_deleted(
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="The secret.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         for index in range(2, 60):
@@ -1111,10 +1063,7 @@ async def test_a_read_reply_target_deleted_later_is_named_as_deleted(
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=f"Filler {index}.",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         await drive.engine.chat.append_message(
@@ -1123,10 +1072,7 @@ async def test_a_read_reply_target_deleted_later_is_named_as_deleted(
                 author=MessageAuthor.ASSISTANT,
                 text="About the secret.",
                 replies_to=1,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         await drive.page.click("#chat-button")
@@ -1165,10 +1111,7 @@ async def test_a_lookups_marker_removes_a_loaded_message_whatever_the_next_looku
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=text,
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         for index in range(3, 60):
@@ -1177,10 +1120,7 @@ async def test_a_lookups_marker_removes_a_loaded_message_whatever_the_next_looku
                 NewMessage(
                     author=MessageAuthor.ASSISTANT,
                     text=f"Filler {index}.",
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         for target in (1, 2):
@@ -1190,10 +1130,7 @@ async def test_a_lookups_marker_removes_a_loaded_message_whatever_the_next_looku
                     author=MessageAuthor.ASSISTANT,
                     text=f"About {target}.",
                     replies_to=target,
-                    home=RecordHome.owners(),
-                    placement=OWNERS_SCORE,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
                 ),
             )
         held = drive.engine.transcript
@@ -1275,10 +1212,7 @@ async def test_a_device_added_to_a_conversation_is_listed_it_with_its_snapshot(
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Written before.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         await drive.engine.set_conversation_devices(
@@ -1464,10 +1398,7 @@ async def test_a_message_to_the_open_conversation_is_news_on_a_phone_showing_the
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="While you were away.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         row = drive.page.locator("#chat-conversations button.chat-open[aria-current]")

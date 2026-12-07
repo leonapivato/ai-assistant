@@ -25,7 +25,6 @@ from ai_assistant.core.types import (
     OWN_CHAT_CONNECTION,
     PeopleSet,
     PlaceView,
-    RecordHome,
     ThingKey,
     ThingKind,
     converted_viewers,
@@ -41,7 +40,6 @@ from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_KIND
 from ai_assistant.orchestration.telegram import TELEGRAM
 from ai_assistant.permissions import SqlitePlaceSettingsStore
 from ai_assistant.testing import (
-    OWNERS_SCORE,
     FakeAuditTrail,
     FakeConversationStore,
     FakeMemoryStore,
@@ -50,6 +48,7 @@ from ai_assistant.testing import (
     FakeTraceRetention,
     FakeTraceSink,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -171,7 +170,7 @@ async def test_the_engine_sets_and_lists_over_the_sqlite_stores(
     held = (ThingKey(kind=ThingKind.CONNECTION, identifier=_LINE),)
     try:
         engine = _engine(chat=sqlite_chat, settings=settings, held=held)
-        conversation = await sqlite_chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        conversation = await sqlite_chat.start(score=OWNERS_STAMPS)
         place = f"conversation:{conversation.id}"
 
         answered = await engine.set_start_level(place, viewers=converted_viewers(_ANYONE))
@@ -225,9 +224,7 @@ class _Moving(FakeConversationStore):
 async def test_every_conversation_is_listed_while_activity_moves() -> None:
     """§3:6: each conversation, past any page size, read once so none is skipped."""
     chat = _Moving()
-    started = [
-        await chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE) for _ in range(250)
-    ]
+    started = [await chat.start(score=OWNERS_STAMPS) for _ in range(250)]
 
     # Unbound, so the read this case moves is the one the listing makes; the engine and
     # the fake hand it the store bound to the owner's sight.

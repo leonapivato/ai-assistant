@@ -55,7 +55,7 @@ from ai_assistant.core.types import (
     DeviceAccess,
     MessageAuthor,
     NewMessage,
-    RecordHome,
+    converted_score,
 )
 from ai_assistant.interfaces.gateway.server import Gateway, packaged_bundle
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
@@ -633,10 +633,7 @@ async def _seeded(door: Door, *, written: str | None = None) -> str:
                 text=written,
                 device_id=HOSTED_DEVICE,
                 message_id="m-1",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
     await door.page.goto(f"{DOOR_ORIGIN}/")

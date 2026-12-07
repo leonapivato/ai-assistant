@@ -35,20 +35,21 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     checked_said,
     converted_score,
-    stored_said,
+    stored_record_judged,
 )
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import message_score
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
 _AT: Final = datetime(2026, 11, 30, 9, tzinfo=UTC)
 
-_CARRYING: Final[tuple[type[BaseModel], ...]] = (TranscriptMessage, NewMessage)
-
-#: The story records ADR-0417's format step moved: each stores its score and derives its
-#: say and level (§9:1, §9:2).
+#: The story and message records ADR-0417's format step moved: each stores its score and
+#: derives its say and level (§9:1, §9:2).
 _DERIVING: Final[tuple[type[BaseModel], ...]] = (
+    TranscriptMessage,
+    NewMessage,
     StoryNote,
     StoryFirstNote,
     StorySummaryVersion,
@@ -56,18 +57,8 @@ _DERIVING: Final[tuple[type[BaseModel], ...]] = (
 )
 
 
-@pytest.mark.parametrize("model", _CARRYING, ids=lambda one: one.__name__)
-def test_each_record_and_input_carries_both_required_with_no_default(
-    model: type[BaseModel],
-) -> None:
-    """§4:1: in the two names ADR-0393 §8:1 reserved, each required, with no default."""
-    for name in ("say", "level"):
-        field = model.model_fields[name]
-        assert field.is_required(), (model.__name__, name)
-
-
 @pytest.mark.parametrize("model", _DERIVING, ids=lambda one: one.__name__)
-def test_a_story_record_stores_its_score_and_derives_both(model: type[BaseModel]) -> None:
+def test_a_scored_record_stores_its_score_and_derives_both(model: type[BaseModel]) -> None:
     """ADR-0417 §9:1, §9:2: the score required with no default, the two derived, unstored."""
     assert model.model_fields["score"].is_required()
     assert not {"say", "level", "placement"} & set(model.model_fields)
@@ -117,24 +108,29 @@ def test_anything_else_is_refused(say: object, level: object) -> None:
 
 
 def test_a_record_built_round_validation_is_refused_by_its_stored_fields() -> None:
-    """§2:5: ``stored_said`` reads the instance's own fields, so a record missing either,
-    or holding a value of another type in it, is refused rather than read."""
+    """ADR-0417 §10:1: ``stored_record_judged`` reads the instance's own stored score, so a
+    message missing it, or holding a value of another type in it, is refused rather than
+    read."""
     whole = NewMessage(
         author=MessageAuthor.ASSISTANT,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=Say.a_stranger(),
-        level=Sureness.NONE,
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=OWNERS_SCORE,
+            say=Say.a_stranger(),
+            level=Sureness.NONE,
+        ),
         text="hello",
     )
-    assert stored_said(whole) == (Say.a_stranger(), Sureness.NONE)
+    stored_record_judged(whole)
+    assert (whole.say, whole.level) == (Say.owner_with_a_stranger(), Sureness.NORMAL)
     fields = dict(whole)
-    for missing in ("say", "level"):
-        held = {name: value for name, value in fields.items() if name != missing}
-        with pytest.raises(ValueError, match="no write may carry"):
-            stored_said(NewMessage.model_construct(**held))
-    with pytest.raises(ValueError, match="no write may carry"):
-        stored_said(NewMessage.model_construct(**{**fields, "say": Say.owner().model_dump()}))
+    held = {name: value for name, value in fields.items() if name != "score"}
+    with pytest.raises((TypeError, ValueError)):
+        stored_record_judged(NewMessage.model_construct(**held))
+    with pytest.raises((TypeError, ValueError)):
+        stored_record_judged(
+            NewMessage.model_construct(**{**fields, "score": whole.score.model_dump()})
+        )
 
 
 def test_a_message_round_trips_its_say_and_level_through_json() -> None:
@@ -145,10 +141,9 @@ def test_a_message_round_trips_its_say_and_level_through_json() -> None:
             position=1,
             written_at=_AT,
             author=MessageAuthor.ASSISTANT,
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=say,
-            level=level,
+            score=message_score(
+                home=RecordHome.owners(), placement=OWNERS_SCORE, say=say, level=level
+            ),
             text="hello",
         )
         assert TranscriptMessage.model_validate_json(message.model_dump_json()) == message

@@ -226,7 +226,8 @@ async def test_a_label_fixed_at_the_transcript_write_does_not_move(
     )
     assert said[0].placement == Placement(), "anyone is the score nothing narrowed"
     assert said[1].placement.set_by is PlacementSetter.DERIVED
-    assert said[1].placement.set_at is not None
+    # ADR-0417 §9: a derived placement carries no instant.
+    assert said[1].placement.set_at is None
 
 
 async def test_a_message_the_work_sends_is_scored_for_its_home_s_people() -> None:
@@ -242,7 +243,8 @@ async def test_a_message_the_work_sends_is_scored_for_its_home_s_people() -> Non
     (reply,) = [one for one in written if one.author is MessageAuthor.ASSISTANT]
     assert reply.placement.reach == home_people(reply.home) == _OWNER
     assert reply.placement.set_by is PlacementSetter.DERIVED
-    assert reply.placement.set_at is not None
+    # ADR-0417 §9: a derived placement carries no instant.
+    assert reply.placement.set_at is None
 
 
 async def test_a_message_written_at_the_owners_level_is_labelled_for_the_owner() -> None:

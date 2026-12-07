@@ -31,12 +31,13 @@ from ai_assistant.core.types import (
     DeviceAccess,
     MessageAuthor,
     NewMessage,
-    RecordHome,
     TranscriptMessage,
+    converted_score,
 )
 from ai_assistant.orchestration.chat import ChatInput, ChatReader
 from ai_assistant.orchestration.matters import HeldInput
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeConversationStore
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterable
@@ -160,7 +161,7 @@ class _Reader:
 
     async def conversation(self) -> str:
         await self.store.set_my_devices([_PHONE])
-        return (await self.store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+        return (await self.store.start(score=OWNERS_STAMPS)).id
 
     async def say(self, conversation: str, text: str) -> int:
         """Write the user's message, and tell the reader, as the engine's write does."""
@@ -172,10 +173,7 @@ class _Reader:
                 text=text,
                 device_id="phone",
                 message_id=f"m-{self._sent}",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         assert receipt.position is not None

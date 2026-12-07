@@ -32,8 +32,8 @@ from ai_assistant.core.types import (
     PersonModelRefusal,
     PersonModelWriteKind,
     ProfileField,
-    RecordHome,
     SightMode,
+    converted_score,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
@@ -142,16 +142,13 @@ class _World:
             OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, score=OWNERS_STAMPS
         )
         await self.people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL, score=OWNERS_STAMPS)
-        chat = await self.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+        chat = await self.chat.start(score=OWNERS_STAMPS)
         earlier = await self.chat.append_message(
             chat.id,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text=_TEXT,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         latest = await self.chat.append_message(
@@ -159,10 +156,7 @@ class _World:
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Booked.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         assert earlier.position is not None
