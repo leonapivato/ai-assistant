@@ -669,3 +669,26 @@ async def test_a_join_that_leaves_the_work_no_ones_hides_no_card_usable_connecti
 
     assert (_MAIL.place in later) is decides
     assert later == (first if decides else _ITS_OWN)
+
+
+async def test_mixed_senders_are_shown_the_owners_own_place_as_the_check_sorts_it() -> None:
+    """ADR-0418 §4:8: the owner's words and an unidentified sender's admitted together in
+    one input, so the work carries the owner's authority and anyone's beside it. The check finds the
+    owner among the requesters and sorts a text into the owner's own conversation into
+    ``to_self``, so the offer weighs it so too: with ``to_household`` emptied and
+    ``to_self`` at its starting rows (anyone), that conversation is still shown; with
+    ``to_self`` emptied and ``to_household`` at its starting rows, it is not."""
+    household = CallKind(capability=_TEXT, name="to_household")
+    to_self = CallKind(capability=_TEXT, name="to_self")
+
+    def mixed() -> tuple[ActivationState, PhaseWorking]:
+        state = _on_the_line(_message(), _message("me too", sender=_UNLINKED), decides=True)
+        return state, _working(state, own_input=True, authored_input=True)
+
+    state, working = mixed()
+    _, shown, _ = await _narrowed(state, working, (household,))
+    assert _OTHER in shown
+
+    state, working = mixed()
+    _, shown, _ = await _narrowed(state, working, (to_self,))
+    assert _OTHER not in shown

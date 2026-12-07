@@ -275,7 +275,6 @@ from ai_assistant.core.types import (
     CapabilityEffect,
     CapabilityResult,
     ChannelIdentity,
-    CheckedForKind,
     ControllerRule,
     ControllerStage,
     DeletedMessage,
@@ -2493,18 +2492,15 @@ def _task_places(working: PhaseWorking) -> tuple[str, ...]:
     return tuple(scheduling.targets)
 
 
-def _a_persons(subject: CheckSubject, person: str | None) -> str | None:
-    """Whose work the offer is weighed for is, where it is a person's (ADR-0411 §2:1).
+def _requesters(state: ActivationState) -> frozenset[str]:
+    """The persons among the activation's requesters, as authorizing reads them.
 
-    The work's person, where the subject its offer is weighed for runs for that person
-    alone: a work carrying that person's authority and no other's, the person its first
-    card would ask. ``None`` for a work that is no person's, one carrying no one's
-    authority, an unidentified sender's or another's beside it.
+    Until lane Q stores requesters (ADR-0418 §5), the persons whose authority the work
+    would carry, from the facts the round's worked-out check reads
+    (:func:`~ai_assistant.orchestration.say_check.say_check_facts`), so the offer sorts a
+    text into a person's own place for the same people the check does (§4:8).
     """
-    if person is None or len(subject.runs) != 1:
-        return None
-    (run,) = subject.runs
-    return person if run.kind is CheckedForKind.PERSON and run.person == person else None
+    return frozenset(would_carry(state.worked_out_facts, state.trigger, state.joined).persons)
 
 
 def _writable(working: PhaseWorking) -> tuple[str, ...]:
@@ -6394,16 +6390,18 @@ class PhasePath:
                 working.ceiling = (_ceiling(state, met=subject.met), person)
             subject, person = working.ceiling
         persons_own: tuple[str, ...] = ()
-        whose_work = _a_persons(subject, person)
-        if decides and whose_work is not None:
-            # ADR-0411 §2:3, ADR-0418 §4:8: in a person's work, each connection it may write
-            # into that is that person's own is weighed under ``send_text``'s ``to_self``.
+        requesters: frozenset[str] = frozenset()
+        if state is not None and decides:
+            # ADR-0411 §2:3, ADR-0418 §4:8: each connection the work may write into that is
+            # the own place of a person among its requesters, as the check reads them, is
+            # weighed under ``send_text``'s ``to_self``.
+            requesters = _requesters(state)
             try:
                 async with asyncio.timeout_at(given.deadline):
                     owned = await self._places_owned(_writable(working))
             except TimeoutError:
                 raise ModelTimeoutError(_PLANNING_EXPIRED) from None
-            persons_own = tuple(place for place, one in owned.items() if one == whose_work)
+            persons_own = tuple(place for place, one in owned.items() if one in requesters)
         authority = WorkAuthority(
             tables=tables,
             subject=subject,
@@ -6438,6 +6436,10 @@ class PhasePath:
             # ADR-0382 §2:5: in an approval's work, where its request was asked, kept
             # apart from its own places, so what it is offered stays as it is.
             asked=asked,
+            # ADR-0418 §4:8: a place a search reaches is weighed as a requester's own
+            # where it is one, read through the one reader of it.
+            owner_of=self._whose_own if requesters else None,
+            requesters=requesters,
         )
         working.could_show = could
         working.shown_connections = tuple(
@@ -7460,7 +7462,7 @@ class PhasePath:
                 sight=work_sight,
                 older=working.older,
                 # ADR-0368 §8:2: a connections search finds only what the work could use.
-                shows=None if working.could_show is None else working.could_show.shows,
+                shows=None if working.could_show is None else working.could_show.finds,
                 # ADR-0394 §2:4: an episode look-up's pages are made over what it keeps.
                 keeps=people_keeps(self._cut_mode, say_check=self.say_check_mode, fetched=True),
                 # ADR-0394 §5: what of a matter the posture admits, where the cut decides.
