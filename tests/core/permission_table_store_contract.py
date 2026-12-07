@@ -33,9 +33,9 @@ import pytest
 from ai_assistant.core.protocols import PermissionTableStore
 from ai_assistant.core.types import (
     ANY_KNOWN_SPEAKER,
-    CATCH_ALL_KIND,
     HUB_ENTITY_ID,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     UNKNOWN,
     CallKind,
     KindTable,
@@ -64,13 +64,13 @@ SOMEONE: Final = "person:someone-else"
 WEATHER: Final = "entity:weather"
 HOUSEHOLD: Final = "group:household"
 
-EMAIL: Final = CallKind(capability="send_email", name=CATCH_ALL_KIND)
-SEARCH: Final = CallKind(capability="search_web", name=CATCH_ALL_KIND)
+EMAIL: Final = CallKind(capability="send_email", name=SOLE_KIND)
+SEARCH: Final = CallKind(capability="search_web", name=SOLE_KIND)
 TO_CONTACT: Final = CallKind(capability="send_text", name="to_contact")
 REPLY: Final = CallKind(capability="send_text", name="reply")
-NOT_HELD: Final = CallKind(capability="book_stay", name=CATCH_ALL_KIND)
+NOT_HELD: Final = CallKind(capability="book_stay", name=SOLE_KIND)
 
-#: ADR-0418 §3's starting rows for four kinds: confirmed; anyone; normal; and none.
+#: ADR-0418 §3's starting rows for three kinds: confirmed; anyone; normal; and a kind with none.
 EMAIL_START: Final = StartingTable(
     kind=EMAIL, default_threshold=Sureness.CONFIRMED, unknown_may=False
 )
@@ -78,8 +78,10 @@ SEARCH_START: Final = StartingTable(kind=SEARCH, default_threshold=Sureness.WEAK
 CONTACT_START: Final = StartingTable(
     kind=TO_CONTACT, default_threshold=Sureness.NORMAL, unknown_may=False
 )
-CATCH_ALL_TEXT: Final = CallKind(capability="send_text", name=CATCH_ALL_KIND)
-NONE_START: Final = StartingTable(kind=CATCH_ALL_TEXT, default_threshold=None, unknown_may=False)
+#: A kind written with no rows, which nobody may call (ADR-0415 §3:5): no starting table is
+#: written with none (ADR-0423 §3:5), and a kind is left with none by the row commands.
+NOBODYS: Final = CallKind(capability="send_text", name="to_household")
+NONE_START: Final = StartingTable(kind=NOBODYS, default_threshold=None, unknown_may=False)
 
 #: Every valid pair of a default row's threshold and whether Unknown may (§2:9).
 PAIRS: Final = tuple(
@@ -202,11 +204,11 @@ class PermissionTableStoreContract:
     async def test_a_kind_written_with_no_rows_is_held_with_none(
         self, store: PermissionTableStore
     ) -> None:
-        assert await store.write_starting_tables([NONE_START]) == (CATCH_ALL_TEXT,)
+        assert await store.write_starting_tables([NONE_START]) == (NOBODYS,)
 
-        assert await store.table(CATCH_ALL_TEXT) == KindTable(kind=CATCH_ALL_TEXT, rows=())
-        assert await store.history(CATCH_ALL_TEXT) == ()
-        assert await store.tables() == (KindTable(kind=CATCH_ALL_TEXT, rows=()),)
+        assert await store.table(NOBODYS) == KindTable(kind=NOBODYS, rows=())
+        assert await store.history(NOBODYS) == ()
+        assert await store.tables() == (KindTable(kind=NOBODYS, rows=()),)
 
     async def test_no_kinds_table_is_written_twice(self, held: PermissionTableStore) -> None:
         changed(await held.set_default_rows(EMAIL, None, unknown_may=False, by=OWNER_PERSON_ID))
@@ -251,7 +253,7 @@ class PermissionTableStoreContract:
     async def test_tables_are_listed_by_kind(self, held: PermissionTableStore) -> None:
         kinds = [one.kind for one in await held.tables()]
 
-        assert kinds == [SEARCH, EMAIL, CATCH_ALL_TEXT, TO_CONTACT]
+        assert kinds == [SEARCH, EMAIL, TO_CONTACT, NOBODYS]
 
     async def test_an_empty_step_writes_nothing(self, store: PermissionTableStore) -> None:
         assert await store.write_starting_tables([]) == ()
@@ -273,7 +275,7 @@ class PermissionTableStoreContract:
         assert table is not None
         assert row in table.rows
 
-    @pytest.mark.parametrize("kind", [CATCH_ALL_TEXT, CallKind(capability="x", name="y")])
+    @pytest.mark.parametrize("kind", [NOBODYS, CallKind(capability="x", name="y")])
     async def test_a_row_is_added_at_weak_where_the_kind_has_no_default_row(
         self, store: PermissionTableStore, kind: CallKind
     ) -> None:
@@ -533,7 +535,7 @@ class PermissionTableStoreContract:
         "kind",
         [
             "send_email/any",
-            CallKind.model_construct(capability=" ", name=CATCH_ALL_KIND),
+            CallKind.model_construct(capability=" ", name=SOLE_KIND),
             None,
         ],
     )
