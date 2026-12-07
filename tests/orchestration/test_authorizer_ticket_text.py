@@ -393,6 +393,29 @@ async def test_it_is_checked_for_its_tapper_alone_whatever_the_work_carries(
     assert [run.checked_for for run in one.check.runs] == [tapper]
 
 
+async def test_a_tap_at_normal_meets_a_row_at_confirmed_recorded_at_normal() -> None:
+    """ADR-0418 §10:2, §6:9: the ticket's text is checked for its tapper at ``confirmed``,
+    so a kind whose default row asks ``confirmed`` sends it on a tap at normal, its run
+    recorded at the level the tap came by, never at ``confirmed``."""
+    tables = FakePermissionTableStore(now=lambda: _AT)
+    await tables.write_starting_tables(starting_tables((TEXT_CALL,)))
+    await tables.set_default_rows(
+        CallKind(capability="send_text", name="to_household"),
+        Sureness.CONFIRMED,
+        unknown_may=False,
+        by=OWNER_PERSON_ID,
+    )
+    hub = _Hub(tables=tables)
+    await _ticket(hub.plans, tap=_tap(Sureness.NORMAL))
+
+    decided = await hub.run(_round(_text()))
+
+    one = _one(decided)
+    assert (one.allowed, one.reason) == (True, None)
+    tapper = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
+    assert one.check == _ran(tapper, CheckOutcomeKind.ALLOWED_ON_NO_LINE)
+
+
 async def test_a_kind_with_no_rows_leaves_it_not_sent() -> None:
     """§5:6, ADR-0418 §6:9: a yes gives no more than the tapper holds: no row read, not
     sent."""

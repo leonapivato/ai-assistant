@@ -319,6 +319,7 @@ from ai_assistant.core.types import (
     UserMessage,
     check_story_page,
     encodable_text,
+    identity_kind,
     secret_value,
     start_level_arguments,
     story_move_members,
@@ -352,7 +353,7 @@ from ai_assistant.wire import (
     store_enrolment,
 )
 from ai_assistant.wire.address import check_socket_path
-from ai_assistant.wire.codec import usable_identity
+from ai_assistant.wire.codec import identifier, usable_identity
 from ai_assistant.wire.envelope import CHANGE_STREAM_HEARTBEAT
 
 if TYPE_CHECKING:
@@ -3647,6 +3648,22 @@ def _kind(capability: str, name: str) -> CallKind:
         raise typer.BadParameter(msg) from exc
 
 
+def _speaker(typed: str) -> str:
+    """The speaker a command names, ``me`` resolved, or a usage error before anything is sent.
+
+    Refused here as the engine refuses it (ADR-0417 §3:1's scheme), so a malformed one is
+    told as one rather than raised past the command.
+    """
+    named = table_inspection.speaker_named(typed)
+    try:
+        held = identifier(named, name="speaker")
+        identity_kind(held)
+    except (TypeError, ValueError) as exc:
+        msg = "is not 'me' or a person's, an entity's or a group's identifier"
+        raise typer.BadParameter(msg, param_hint="'SPEAKER'") from exc
+    return held
+
+
 @permissions_app.command(
     "list",
     help=(
@@ -3680,7 +3697,7 @@ def permissions_add(
 ) -> None:
     """Add a row, and set its threshold where one is given (ADR-0415 §10's one command)."""
     named = _kind(capability, kind)
-    who = table_inspection.speaker_named(speaker)
+    who = _speaker(speaker)
 
     async def write(engine: AssistantEngine) -> int:
         added = await engine.add_row(kind=named, speaker=who)
@@ -3707,11 +3724,12 @@ def permissions_set(
 ) -> None:
     """Set a row's threshold."""
     named = _kind(capability, kind)
+    who = _speaker(speaker)
 
     async def write(engine: AssistantEngine) -> int:
         result = await engine.set_row_threshold(
             kind=named,
-            speaker=table_inspection.speaker_named(speaker),
+            speaker=who,
             threshold=Sureness(threshold.value),
         )
         return _EXIT_OK if table_inspection.render_change(console, result) else _EXIT_ERROR
@@ -3730,11 +3748,10 @@ def permissions_remove(
 ) -> None:
     """Remove a row."""
     named = _kind(capability, kind)
+    who = _speaker(speaker)
 
     async def write(engine: AssistantEngine) -> int:
-        result = await engine.remove_row(
-            kind=named, speaker=table_inspection.speaker_named(speaker)
-        )
+        result = await engine.remove_row(kind=named, speaker=who)
         return _EXIT_OK if table_inspection.render_change(console, result) else _EXIT_ERROR
 
     raise typer.Exit(asyncio.run(_permissions(write)))

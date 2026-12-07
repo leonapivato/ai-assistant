@@ -516,13 +516,17 @@ class AuditTrailContract:
     # read; never the default row or Unknown's (§6:14).
 
     async def _rows(self, tables: FakePermissionTableStore) -> dict[str, str]:
-        """The owner's own row on ``send_email/any``, its default row, and Unknown's row
-        on another kind, by what each is."""
+        """The owner's own row on ``send_email/any``, its default row and Unknown's row,
+        and the owner's own row on another kind, by what each is.
+
+        Unknown's row is the call's own capability's, so only that it is Unknown's refuses
+        it (ADR-0418 §6:14).
+        """
         email = CallKind(capability="send_email", name=SOLE_KIND)
         other = CallKind(capability="search_web", name=SOLE_KIND)
         await tables.write_starting_tables(
             [
-                StartingTable(kind=email, default_threshold=Sureness.CONFIRMED, unknown_may=False),
+                StartingTable(kind=email, default_threshold=Sureness.WEAK, unknown_may=True),
                 StartingTable(kind=other, default_threshold=Sureness.WEAK, unknown_may=True),
             ]
         )
@@ -534,7 +538,7 @@ class AuditTrailContract:
         return {
             "own": own.made[0].id,
             "default": next(one.id for one in email_table.rows if one.subject == ANY_KNOWN_SPEAKER),
-            "unknowns": next(one.id for one in other_table.rows if one.subject == UNKNOWN),
+            "unknowns": next(one.id for one in email_table.rows if one.subject == UNKNOWN),
             "another kind's own": (await tables.add_row(other, OWNER_PERSON_ID, by=OWNER_PERSON_ID))
             .made[0]
             .id,

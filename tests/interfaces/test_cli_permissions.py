@@ -196,3 +196,34 @@ def test_a_threshold_a_row_cannot_hold_is_a_usage_error(
 
     assert _invoke("set", "send_text", "reply", "me", threshold) == 2
     assert engine.calls == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("add", "send_text", "reply", "alice"),
+        ("set", "send_text", "reply", "alice", "normal"),
+        ("remove", "send_text", "reply", "alice"),
+    ],
+    ids=["add", "set", "remove"],
+)
+def test_a_speaker_that_is_no_identifier_is_a_usage_error_before_anything_is_sent(
+    monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]
+) -> None:
+    """A speaker neither ``me`` nor of ADR-0417 §3:1's scheme is told as a usage error, the
+    engine never opened, rather than raised past the command."""
+    opened: list[None] = []
+
+    async def opening() -> AssistantEngine:
+        opened.append(None)
+        raise AssertionError
+
+    monkeypatch.setattr(cli, "load_settings", Settings)
+    monkeypatch.setattr(cli, "configure_logging", lambda _settings: None)
+    monkeypatch.setattr(cli, "_open_engine", opening)
+
+    result = CliRunner().invoke(cli.app, ["permissions", *args])
+
+    assert result.exit_code == 2
+    assert "SPEAKER" in result.output
+    assert opened == []
