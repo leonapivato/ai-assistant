@@ -48,7 +48,9 @@ from ai_assistant.core.errors import (
     UnknownConversationError,
 )
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
+    HUB_ENTITY_ID,
+    OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEnding,
     ChannelIdentity,
     ChatChanges,
@@ -62,17 +64,21 @@ from ai_assistant.core.types import (
     EpisodicMemory,
     MessageAddedChange,
     NewMessage,
-    PeopleSet,
     Placement,
-    PlacementSetter,
     ProcessingReason,
     ProcessingStatus,
     RecordHome,
     Say,
+    Score,
+    Stamp,
     Sureness,
     TranscriptMessage,
     TranscriptPage,
+    Viewers,
+    converted_score,
+    home_say,
     home_score,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_writer import ActivationWriter, OpenEpisodes
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -422,28 +428,95 @@ async def _last_taker(memory: Bound[MemoryStore], taker: str) -> EpisodicMemory 
 _WIDEST_AT: Final = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
 _WIDEST_NUMBER: Final = 2**63 - 1
 
-#: The widest score a message can be recorded with (ADR-0393 §4:2, §5:1): the one named
-#: set a write may carry, with the longest setter and the widest instant, so a message is
-#: measured at the most a score can cost before the write that records it fixes one: a
-#: user's by the probe below, and the phases' own by the fit they deliver what they fit.
-WIDEST_SCORE: Final = Placement(
-    reach=PeopleSet.owner(), set_by=PlacementSetter.OWNER_ACT, set_at=_WIDEST_AT
-)
 
-#: The widest say a message can be recorded with (ADR-0395 §2:5, §4:1): of the three a
-#: write may carry, the one whose record costs the most, so a message is measured before
-#: the write that records it sets its say, as it is at :data:`WIDEST_SCORE`.
-WIDEST_SAY: Final[Say] = max(
-    (Say.owner(), Say.a_stranger(), Say.owner_with_a_stranger()),
-    key=lambda one: len(one.model_dump_json()),
-)
+def _widest_stamps() -> Score:
+    """Every stamp a message's score can hold in this build, taken together.
 
-#: The widest level a message can be recorded with (ADR-0395 §2:3, §2:4): lowers nothing,
-#: whose stored form is longer than any level's.
-WIDEST_LEVEL: Final[LevelField] = max(
-    (LOWERS_NOTHING, *Sureness),
-    key=lambda one: len(one.value),
-)
+    A message's score is §9:3's conversion of a say, a level and a placement, whose stamps
+    share the placement's reach as their viewers, anyone or the owner: the owner's at
+    normal and Unknown's at most. Hub code that writes one takes the hub's stamp in with
+    anyone as its viewers (:func:`shipped_score`), and a reply the hub's stamp at the
+    replied message's privacy, the owner and the hub (ADR-0390 §5:5, ADR-0417 §4:9). The
+    score holding each of those, at the longer of each one's viewers, costs the most any
+    message's can.
+    """
+    owner = Viewers.named((OWNER_PERSON_ID,))
+    return Score(
+        stamps=(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=owner, sureness=Sureness.NORMAL),
+            Stamp(speaker=UNKNOWN, viewers=owner),
+            Stamp(speaker=HUB_ENTITY_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL),
+            Stamp(
+                speaker=HUB_ENTITY_ID,
+                viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID)),
+                sureness=Sureness.NORMAL,
+            ),
+        )
+    )
+
+
+#: The widest score a message can be recorded with (ADR-0417 §6's row): every stamp one
+#: can hold in this build (:func:`_widest_stamps`), so a message is measured at the most
+#: a score can cost before the write that records it fixes one: a user's by the probe
+#: below, and the phases' own by the fit they deliver what they fit.
+WIDEST_STAMPS: Final = _widest_stamps()
+
+
+def homed_score(home: RecordHome, placement: Placement) -> Score:
+    """A score whose derived home is ``home`` and derived reach ``placement``'s (§9).
+
+    For a write that gave a record a home by ADR-0383 §4 and a placement, where the
+    record's score is not otherwise given: its home's people's say at normal, by §9's
+    conversion, for a person's domain; a stranger's at none for the shared things, since
+    §9's derivations give the shared things where the owner does not speak.
+
+    Args:
+        home: The home the write gives.
+        placement: The placement the write gives.
+
+    Returns:
+        The score.
+
+    Raises:
+        ValueError: If the home is a group's, which no say names.
+    """
+    if home == RecordHome.shared():
+        return converted_score(Say.a_stranger(), Sureness.NONE, placement)
+    return converted_score(home_say(home), Sureness.NORMAL, placement)
+
+
+def start_score(home: RecordHome) -> Score:
+    """The score a conversation started in ``home`` is minted, or a turn begun, with.
+
+    ADR-0417 §9:7, §12: a conversation keeps its built home and placement stored, those
+    the minting write's score derives, so the score derives the home the caller gives and
+    the home's people as its reach (ADR-0393 §4:3, §4:5), as :func:`homed_score` gives.
+
+    Args:
+        home: The home the conversation is started or written in.
+
+    Returns:
+        The score.
+    """
+    return homed_score(home, home_score(home, at=None))
+
+
+def shipped_score(home: RecordHome, placement: Placement) -> Score:
+    """The score of a text the code ships for every work alike, written in ``home``.
+
+    Hub code writes it (ADR-0414 §3:6), so it takes the hub's stamp, beside the stamps
+    that derive the home the writing work gives (:func:`homed_score`), so the message
+    lands in that home as the built one did and a reply to it from that home stands
+    (ADR-0383 §4:7).
+
+    Args:
+        home: The home the writing work gives.
+        placement: The message's placement.
+
+    Returns:
+        The score.
+    """
+    return with_hubs_stamp(homed_score(home, placement))
 
 
 def _widest_records(
@@ -461,10 +534,7 @@ def _widest_records(
         position=_WIDEST_NUMBER,
         written_at=_WIDEST_AT,
         author=message.author,
-        home=message.home,
-        placement=message.placement,
-        say=message.say,
-        level=message.level,
+        score=message.score,
         text=message.text,
         # As wide as the reply the message names, and below the probe's own position,
         # which a recorded message's reference always is.
@@ -490,7 +560,6 @@ def check_message_fits(
     message: UserMessage,
     *,
     max_bytes: int,
-    home: RecordHome,
     came_through: str | None = None,
 ) -> None:
     """Refuse a message whose own record could not be read back within the limit.
@@ -504,23 +573,16 @@ def check_message_fits(
     entry and no further, and a chunk carries one change. Shared by the engine and the
     canonical fake engine. ``came_through`` is the device the message would record it
     came through (ADR-0378 §4:2), which the record carries; ``None`` for the device it
-    is written from. ``home`` is the home the message would be written in (ADR-0386
-    §4:2), which the record carries too; its score, say and level are measured at the
-    widest a write can record (ADR-0393 §4:2, ADR-0395 §4:1), since the transcript write
-    fixes them only once it is checked.
+    is written from. Its score, from which its home, say and level are derived, is
+    measured at the widest a write can record (:data:`WIDEST_STAMPS`, ADR-0417 §6's row),
+    since the transcript write fixes it only once it is checked.
 
     Raises:
         OversizedValueError: If any of the three would exceed ``max_bytes``.
     """
     page, changes, chunk = _widest_records(
         conversation_id,
-        message.as_new_message(
-            home=home,
-            placement=WIDEST_SCORE,
-            say=WIDEST_SAY,
-            level=WIDEST_LEVEL,
-            came_through=came_through,
-        ),
+        message.as_new_message(score=WIDEST_STAMPS, came_through=came_through),
     )
     check_payload(
         page,
@@ -931,16 +993,10 @@ class ConversationLifecycle:
         """
         if conversation_id is None:
             # ADR-0393 §4:3: a conversation a device starts, scored for its home's people.
-            return (
-                await self._conversations.start(
-                    home=home, placement=home_score(home, at=self._now())
-                )
-            ).id
+            return (await self._conversations.start(score=start_score(home))).id
         # ADR-0393 §4:4, §4:5: the turn's work changes the conversation, which is met with
         # the score its records carry, the home's people of the home it runs in.
-        await self._conversations.mark_active(
-            conversation_id, placement=home_score(home, at=self._now())
-        )
+        await self._conversations.mark_active(conversation_id, score=start_score(home))
         return conversation_id
 
     # --- deletion (§8) -------------------------------------------------------
@@ -1022,7 +1078,7 @@ class ConversationLifecycle:
         the owner's sight for the call, which starts one as the unbound store does
         (ADR-0385 §3:1).
         """
-        return await conversations.start(home=home, placement=home_score(home, at=self._now()))
+        return await conversations.start(score=start_score(home))
 
     async def my_devices(self) -> tuple[ChatDevice, ...]:
         """Read "my devices" (ADR-0293 §3:1).
@@ -1108,7 +1164,6 @@ class ConversationLifecycle:
         conversation_id: str,
         message: UserMessage,
         *,
-        home: RecordHome,
         placement: Placement,
         say: SayField,
         level: LevelField,
@@ -1121,11 +1176,11 @@ class ConversationLifecycle:
         writing and a reply to nothing; it starts no activation, which is the
         reader's (§6). ``came_through`` is the device the message came through, the
         request's connecting device, which the engine alone supplies (ADR-0378 §4:2),
-        ``home`` the home it lands in, which the engine sets by ADR-0383 §4, and
-        ``placement`` its score, its audience label as the engine fixed it at this write
-        (ADR-0393 §5:1), which every later reader reads; ``say`` and ``level`` its
-        sender's, as the engine found the sender at this write (ADR-0395 §3:1), which the
-        input that takes it in records for it.
+        ``placement`` its audience label as the engine fixed it at this write (ADR-0393
+        §5:1), and ``say`` and ``level`` its sender's, as the engine found the sender at
+        this write (ADR-0395 §3:1): the message's score is §9:3's conversion of the three
+        (ADR-0417 §6's row), its home derived from it (§9:2), which every later reader
+        reads and the input that takes it in records for it.
 
         Written through ``conversations``, the store the engine bound to the owner's
         sight for the call (ADR-0385 §3:1): a conversation the sight does not see is
@@ -1136,7 +1191,7 @@ class ConversationLifecycle:
         return await conversations.append_message(
             conversation_id,
             message.as_new_message(
-                home=home, placement=placement, say=say, level=level, came_through=came_through
+                score=converted_score(say, level, placement), came_through=came_through
             ),
         )
 

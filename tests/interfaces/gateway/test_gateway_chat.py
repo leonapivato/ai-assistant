@@ -31,8 +31,8 @@ from ai_assistant.core.types import (
     DeviceAccess,
     MessageAuthor,
     NewMessage,
-    RecordHome,
     UserMessage,
+    converted_score,
 )
 from ai_assistant.interfaces.gateway.server import _ASSISTANT_PATHS, _agent_for
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine
@@ -460,10 +460,7 @@ async def test_the_transcript_carries_messages_and_markers(harness: Harness) -> 
             author=MessageAuthor.ASSISTANT,
             text="Pinecrest, Friday.",
             replies_to=1,
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
     await harness.engine.delete_message(conversation, position=2)

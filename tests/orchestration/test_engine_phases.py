@@ -58,7 +58,6 @@ from ai_assistant.core.errors import (
     PlanningError,
 )
 from ai_assistant.core.types import (
-    ADDS_NO_ONE,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationDigest,
@@ -117,6 +116,7 @@ from ai_assistant.core.types import (
     Reversibility,
     RiskLevel,
     RoundResponse,
+    Say,
     SendOutcome,
     StageOutcome,
     StoryActor,
@@ -1214,10 +1214,11 @@ class _Recording:
 async def test_a_works_message_takes_its_home_and_one_no_write_may_carry_is_not_done(
     for_whom: WorkFor, *, written: bool
 ) -> None:
-    """ADR-0383 §2:3, §4:1; ADR-0386 §4:2: the message takes the home whom the work is for
-    gives. A work for a person the hub knows but does not admit writes nothing: the
-    writer is never reached, and the message is not done, never unknown, since it is
-    known that nothing was written."""
+    """ADR-0383 §2:3, §4:1; ADR-0386 §4:2: a work for a person the hub knows but does not
+    admit writes nothing: the writer is never reached, and the message is not done, never
+    unknown, since it is known that nothing was written. A message written takes the home
+    its score derives (ADR-0417 §9): here the work's say, which names no one at a level a
+    stamp holds, so the shared things, §9's listed case for the owner's work."""
     state = _admitted()
     state.started_facts = WorkFacts(
         for_whom=for_whom, authority=WorkAuthority.none(), level=Sureness.NONE
@@ -1233,7 +1234,7 @@ async def test_a_works_message_takes_its_home_and_one_no_write_may_carry_is_not_
     if written:
         assert delivered.outcome is ToolOutcome.SUCCEEDED
         (message,) = recording.sent
-        assert message.home == RecordHome.of_work(for_whom)
+        assert message.home == RecordHome.shared()
     else:
         assert delivered.outcome is ToolOutcome.FAILED
         assert delivered.reason is not None
@@ -1242,12 +1243,16 @@ async def test_a_works_message_takes_its_home_and_one_no_write_may_carry_is_not_
 
 
 async def test_a_works_message_with_no_work_running_has_no_home_to_carry() -> None:
-    """ADR-0383 §4: outside any work there is no home to write in, and nothing is sent."""
+    """ADR-0383 §4: outside any work there is no home to write in, and nothing is sent.
+
+    The fit measures the widest score a message can carry and needs no work (ADR-0417
+    §6's row); the delivery does."""
     recording = _Recording()
     writer = _ConversationWriter(recording, "c1")
 
+    fitted = writer.fitted("Hello.")
     with pytest.raises(RuntimeError, match="no work is running"):
-        writer.fitted("Hello.")
+        await writer.deliver(fitted, effect_id="e1")
     assert recording.sent == []
 
 
@@ -1393,7 +1398,8 @@ async def test_the_round_limit_writes_couldnt_finish_after_earlier_messages() ->
 async def test_a_rounds_message_carries_the_works_say_and_couldnt_finish_adds_no_one() -> None:
     """ADR-0395 §3, §5:6: a message the work sends carries the work's say and level when
     written, here its input's; the fixed *couldn't finish* message, text the code ships
-    listing values it sets, adds no one and lowers nothing."""
+    listing values it sets, carries the hub's stamp in the home the work gives, so its
+    derived say is that home's people's (ADR-0417 §6's row, ADR-0414 §3:6)."""
     refused = [
         RoundResponse(calls=(text_call("Trying.", call_id=f"t{n}"), _call(f"c{n}", "nowhere")))
         for n in (1, 2, 3)
@@ -1409,7 +1415,8 @@ async def test_a_rounds_message_carries_the_works_say_and_couldnt_finish_adds_no
     assert said.author is MessageAuthor.USER
     assert [(one.say, one.level) for one in rounds] == [(said.say, said.level)] * 3
     assert ending.text == COULDNT_FINISH
-    assert (ending.say, ending.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
+    assert (ending.say, ending.level) == (Say.owner(), Sureness.NORMAL)
+    assert ending.home == RecordHome.owners()
 
 
 async def test_a_planning_round_that_fails_writes_couldnt_finish() -> None:
@@ -2412,10 +2419,7 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
         text="old",
         device_id="phone",
         message_id="m-0",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     await store.append_message(conversation, old)
     await store.take_in(conversation, positions=[1], activation_id=_OLD_PATH)
@@ -2424,10 +2428,7 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="Old reply.",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
 

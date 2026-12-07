@@ -16,9 +16,10 @@ import pytest
 from typer.testing import CliRunner
 
 from ai_assistant.core.config import Settings
-from ai_assistant.core.types import PeopleSet, RecordHome, ThingKey, ThingKind, converted_viewers
+from ai_assistant.core.types import PeopleSet, ThingKey, ThingKind, converted_viewers
 from ai_assistant.interfaces import cli
-from ai_assistant.testing import OWNERS_SCORE, FakeAssistantEngine, FakeConversationStore
+from ai_assistant.testing import FakeAssistantEngine, FakeConversationStore
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 _LINE: Final = "telegram:cli-line"
 _SENSOR: Final = "door_sensor:front"
@@ -41,7 +42,7 @@ def _engine() -> tuple[FakeAssistantEngine, str]:
     engine.held_things = (ThingKey(kind=ThingKind.CONNECTION, identifier=_LINE),)
     # The fake's own chat space mints only for a conversation joining through it.
     engine.chat = FakeConversationStore()
-    started = asyncio.run(engine.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE))
+    started = asyncio.run(engine.chat.start(score=OWNERS_STAMPS))
     return engine, f"conversation:{started.id}"
 
 

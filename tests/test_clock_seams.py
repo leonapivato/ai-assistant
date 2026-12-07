@@ -725,7 +725,7 @@ async def _fake_audit_trail(now: Clock) -> None:
 
 async def _fake_conversation_store(now: Clock) -> None:
     """Starting a conversation stamps it from the store's own clock."""
-    await FakeConversationStore(now=now).start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    await FakeConversationStore(now=now).start(score=OWNERS_STAMPS)
 
 
 async def _fake_notification_outbox(now: Clock) -> None:
@@ -760,7 +760,7 @@ async def _sqlite_conversation_store(now: Clock) -> None:
     with tempfile.TemporaryDirectory() as directory:
         store = SqliteConversationStore(path=Path(directory) / "conversations.db", now=now)
         try:
-            await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+            await store.start(score=OWNERS_STAMPS)
         finally:
             store.close()
 

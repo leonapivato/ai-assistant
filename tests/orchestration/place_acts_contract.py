@@ -28,18 +28,17 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     PeopleSet,
     PlaceView,
-    RecordHome,
     ThingKey,
     ThingKind,
     Viewers,
     converted_viewers,
 )
 from ai_assistant.testing import (
-    OWNERS_SCORE,
     FakeAssistantEngine,
     FakeConversationStore,
     FakePlaceSettingsStore,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -129,7 +128,7 @@ def _held_views() -> list[PlaceView]:
 
 async def _conversation(subject: PlaceActsSubject) -> str:
     """Start one conversation in the owner's domain, and give back its place."""
-    started = await subject.chat.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    started = await subject.chat.start(score=OWNERS_STAMPS)
     return f"conversation:{started.id}"
 
 

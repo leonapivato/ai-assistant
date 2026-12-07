@@ -36,7 +36,6 @@ from ai_assistant.core.types import (
     CheckedFor,
     KindTable,
     PeopleSet,
-    RecordHome,
     RequestedCall,
     Row,
     StartingTable,
@@ -76,7 +75,7 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 from ai_assistant.testing.searching import FAKE_WEB_SEARCH
 from ai_assistant.tools.send_email import EMAIL
 
@@ -617,8 +616,8 @@ def test_a_ticket_the_work_holds_shows_the_connection_its_call_acts_in() -> None
 async def test_a_connections_search_finds_only_what_the_work_could_use() -> None:
     """ADR-0368 §8:2: ``search_connections`` finds only connections the work could use."""
     store = FakeConversationStore()
-    first = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-    second = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    first = await store.start(score=OWNERS_STAMPS)
+    second = await store.start(score=OWNERS_STAMPS)
     search = ConnectionSearch(
         stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
     )
@@ -660,8 +659,8 @@ def test_an_approvals_work_is_shown_where_its_request_was_asked_apart_from_its_o
 async def test_a_connections_search_finds_where_an_approvals_request_was_asked() -> None:
     """ADR-0382 §2:5: ``search_connections`` finds it, and no other conversation."""
     store = FakeConversationStore()
-    asked = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-    await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    asked = await store.start(score=OWNERS_STAMPS)
+    await store.start(score=OWNERS_STAMPS)
     search = ConnectionSearch(
         stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
     )
@@ -704,8 +703,8 @@ async def test_a_search_finds_an_older_own_conversation_usable_only_as_to_self()
     was weighed and refused under ``to_household``; another older conversation, no one's
     own, is not."""
     store = FakeConversationStore()
-    mine = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-    other = await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    mine = await store.start(score=OWNERS_STAMPS)
+    other = await store.start(score=OWNERS_STAMPS)
     search = ConnectionSearch(
         stores=bound_stores(FakeMemoryStore(), conversations=store), scan=10, page_size=5
     )

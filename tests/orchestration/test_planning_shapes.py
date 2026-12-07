@@ -28,9 +28,9 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     ProfileField,
-    RecordHome,
     SupportOrigin,
     TranscriptMessage,
+    converted_score,
     scores_together,
 )
 from ai_assistant.orchestration.cut import BuiltFrom, people_of
@@ -58,10 +58,13 @@ def _transcript(position: int, placement: Placement) -> TranscriptMessage:
         text="Find a campsite.",
         device_id="phone",
         message_id=f"m-{position}",
-        home=RecordHome.owners(),
-        placement=placement,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=(
+            # ADR-0417 §9: a reach of no one converts to its speaker alone, so a message
+            # nobody sees is Unknown's stamp with no viewers.
+            NO_ONES_STAMPS
+            if not placement.reach.is_anyone and not placement.reach.people
+            else converted_score(OWNERS_SAY, LOWERS_NOTHING, placement)
+        ),
     )
 
 

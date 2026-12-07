@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     TranscriptPage,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import message_score
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -67,10 +68,9 @@ def _message(home: RecordHome) -> TranscriptMessage:
         written_at=_AT,
         author=MessageAuthor.ASSISTANT,
         text="Booked the morning.",
-        home=home,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=message_score(
+            home=home, placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
     )
 
 
@@ -87,13 +87,17 @@ def test_a_messages_home_round_trips_through_the_codec(home: RecordHome) -> None
         sent: dict[str, object] = json.loads(encode_projection(project(record)))
         assert type(record).model_validate(sent) == record
     sent_message = json.loads(encode_projection(project(message)))
-    assert sent_message["home"] == home.model_dump(mode="json")
+    # ADR-0417 §9:2: from the format step the home crosses as the score it derives from.
+    assert "home" not in sent_message
+    assert TranscriptMessage.model_validate(sent_message).home == home
 
 
-def test_a_message_sent_without_a_home_is_refused() -> None:
-    """ADR-0383 §5:4: a peer at the earlier version sends no home, which this one refuses."""
+def test_a_message_sent_without_a_score_is_refused() -> None:
+    """ADR-0383 §5:4, ADR-0417 §6:1: a peer at an earlier version sends a home and no score,
+    which this one refuses."""
     sent: dict[str, object] = json.loads(encode_projection(project(_message(RecordHome.owners()))))
-    del sent["home"]
+    del sent["score"]
+    sent["home"] = RecordHome.owners().model_dump(mode="json")
 
-    with pytest.raises(ValidationError, match="home"):
+    with pytest.raises(ValidationError):
         TranscriptMessage.model_validate(sent)

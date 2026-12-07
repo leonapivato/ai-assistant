@@ -33,9 +33,9 @@ from ai_assistant.core.types import (
     MessageAuthor,
     MessageReceipt,
     NewMessage,
-    RecordHome,
     SendOutcome,
     UserMessage,
+    converted_score,
 )
 from ai_assistant.interfaces import cli
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeAssistantEngine
@@ -375,10 +375,7 @@ async def test_chat_offers_both_to_a_device_that_only_writes_or_only_reads(
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="the secret plan",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
 
@@ -456,10 +453,7 @@ async def test_a_reply_names_the_message_it_replies_to(output: StringIO) -> None
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="Booked Lakeside.",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
 
@@ -611,10 +605,7 @@ async def test_the_assistants_message_is_shown_as_it_arrives(output: StringIO) -
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Pinecrest is free.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         await _until(output, "Pinecrest is free.")
@@ -915,10 +906,7 @@ async def test_reading_taken_away_before_the_snapshot_shows_nothing(output: Stri
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="the secret plan",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
 
@@ -1170,10 +1158,7 @@ async def test_a_conversation_shows_its_devices_state_and_messages(output: Strin
             author=MessageAuthor.ASSISTANT,
             text="line one\nline two",
             cut_off=True,
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
     await engine.write_message(

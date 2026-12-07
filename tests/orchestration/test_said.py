@@ -78,6 +78,7 @@ from ai_assistant.orchestration.said import (
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import message_score
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -178,10 +179,7 @@ def _transcript(say: Say, level: Sureness) -> TranscriptMessage:
         text="Find a campsite.",
         device_id="phone",
         message_id="m-1",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=say,
-        level=level,
+        score=message_score(home=RecordHome.owners(), placement=OWNERS_SCORE, say=say, level=level),
     )
 
 

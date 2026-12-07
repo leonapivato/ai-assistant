@@ -18,7 +18,12 @@ from typing import Final
 import pytest
 from rich.console import Console
 
-from ai_assistant.core.types import LOWERS_NOTHING, MessageAuthor, RecordHome, TranscriptMessage
+from ai_assistant.core.types import (
+    LOWERS_NOTHING,
+    MessageAuthor,
+    TranscriptMessage,
+    converted_score,
+)
 from ai_assistant.interfaces import cli
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 
@@ -41,10 +46,7 @@ def _rendered(output: StringIO, text: str) -> str:
         author=MessageAuthor.ASSISTANT,
         written_at=_AT,
         text=text,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     cli._render_chat_entry(message, known={})
     return output.getvalue()

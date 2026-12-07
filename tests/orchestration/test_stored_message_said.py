@@ -11,6 +11,7 @@ level when written (§5:6). Nothing reads either to decide what a pass is shown 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from itertools import product
 from typing import TYPE_CHECKING, Final
 
 from identity_support import owners_identities
@@ -18,21 +19,28 @@ from test_chat_reader import _answered, _conversation, _episodes, _harness, _mes
 from test_engine import AT
 
 from ai_assistant.core.types import (
+    ADDS_NO_ONE,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     InputSender,
     MessageAuthor,
+    Placement,
     RecordHome,
     Say,
     Sureness,
     TranscriptMessage,
+    converted_score,
+    privacy_score,
+    scores_together,
 )
-from ai_assistant.orchestration.conversations import WIDEST_LEVEL, WIDEST_SAY
+from ai_assistant.orchestration.conversations import WIDEST_STAMPS, shipped_score
 from ai_assistant.orchestration.engine import _chat_recorded
 from ai_assistant.orchestration.work_facts import chat_account
 from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
+from ai_assistant.testing.scores import message_score
 
 if TYPE_CHECKING:
+    from ai_assistant.core.types import LevelField, SayField
     from ai_assistant.testing import FakeIdentityStore
 
 #: The device the chat reader's harness writes from.
@@ -138,10 +146,13 @@ def test_the_recorded_message_takes_the_stored_messages_say_and_level() -> None:
         position=1,
         written_at=datetime(2026, 11, 30, 9, tzinfo=UTC),
         author=MessageAuthor.USER,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=Say.a_stranger(),
-        level=Sureness.NONE,
+        # ADR-0417 §9: a stranger's message derives the shared things as its home.
+        score=message_score(
+            home=RecordHome.shared(),
+            placement=OWNERS_SCORE,
+            say=Say.a_stranger(),
+            level=Sureness.NONE,
+        ),
         text="hi",
         device_id=_PHONE,
         message_id="m-1",
@@ -152,10 +163,29 @@ def test_the_recorded_message_takes_the_stored_messages_say_and_level() -> None:
     assert recorded.sender == InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
 
 
-def test_a_message_is_measured_at_the_widest_say_and_level_a_write_carries() -> None:
-    """§4:1: a message is fitted before the write that records it sets its say and level,
-    so it is measured at the widest of each a write may carry, never a narrower one."""
-    says = (Say.owner(), Say.a_stranger(), Say.owner_with_a_stranger())
-    assert len(WIDEST_SAY.model_dump_json()) == max(len(one.model_dump_json()) for one in says)
-    levels = (*Sureness, LOWERS_NOTHING)
-    assert len(str(WIDEST_LEVEL.value)) == max(len(str(one.value)) for one in levels)
+def test_a_message_is_measured_at_the_widest_score_a_write_carries() -> None:
+    """ADR-0417 §6's row: a message is fitted before the write that records it fixes its
+    score, so it is measured at a score that costs no less than any a write may carry."""
+    says: tuple[SayField, ...] = (
+        Say.owner(),
+        Say.a_stranger(),
+        Say.owner_with_a_stranger(),
+        ADDS_NO_ONE,
+    )
+    levels: tuple[LevelField, ...] = (
+        Sureness.WEAK,
+        Sureness.NORMAL,
+        Sureness.STRONG,
+        Sureness.NONE,
+        LOWERS_NOTHING,
+    )
+    widest = len(WIDEST_STAMPS.model_dump_json())
+    for say, level, placement in product(says, levels, (Placement(), OWNERS_SCORE)):
+        score = converted_score(say, level, placement)
+        for carried in (score, scores_together(score, privacy_score(score))):
+            assert len(carried.model_dump_json()) <= widest
+    for home, placement in product(
+        (RecordHome.owners(), RecordHome.shared()), (Placement(), OWNERS_SCORE)
+    ):
+        shipped = shipped_score(home, placement)
+        assert len(scores_together(shipped, privacy_score(shipped)).model_dump_json()) <= widest

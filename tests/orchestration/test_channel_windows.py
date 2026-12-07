@@ -61,6 +61,7 @@ from ai_assistant.core.types import (
     SightMode,
     TelegramIntakeKind,
     ToolOutcome,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import active_state
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -79,7 +80,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, MutableMapping, Sequence
@@ -141,7 +142,7 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
     """The owner's conversation: A took in 1 and wrote 2; B took in 3 and wrote 4; 5, which
     replies to 1, waits."""
     await store.set_my_devices([_PHONE])
-    conversation = (await store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
+    conversation = (await store.start(score=OWNERS_STAMPS)).id
     for n, author in enumerate((MessageAuthor.USER, MessageAuthor.ASSISTANT) * 2, 1):
         user = author is MessageAuthor.USER
         await store.append_message(
@@ -151,10 +152,7 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
                 text=f"message {n}",
                 device_id=_PHONE.device_id if user else None,
                 message_id=f"m-{n}" if user else None,
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
     await store.append_message(
@@ -165,10 +163,7 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
             device_id=_PHONE.device_id,
             message_id="m-5",
             replies_to=1,
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
     for position, activation_id in ((1, _A), (3, _B)):

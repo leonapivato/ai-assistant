@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     TranscriptMessage,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -77,6 +78,7 @@ from ai_assistant.testing import (
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator, Sequence
@@ -122,10 +124,7 @@ class _Space:
         self.stores = BoundStores(memory=self.memory, conversations=self.store)
 
     async def open(self) -> tuple[str, str, str]:
-        made = [
-            (await self.store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)).id
-            for _ in range(3)
-        ]
+        made = [(await self.store.start(score=OWNERS_STAMPS)).id for _ in range(3)]
         here, there, beyond = made
         return here, there, beyond
 
@@ -186,10 +185,7 @@ def _reply(text: str = "the answer") -> NewMessage:
     return NewMessage(
         author=MessageAuthor.ASSISTANT,
         text=text,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 
@@ -529,10 +525,8 @@ async def test_the_connections_section_names_its_origin_and_reads_the_rest_by_it
     owner's, are read through the store bound to the work's sight."""
     harness = _engine(SightMode.WITHHOLD, identities=FakeIdentityStore())
     for _ in range(3):
-        await harness.conversation_store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-    origin = (
-        await harness.conversation_store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
-    ).id
+        await harness.conversation_store.start(score=OWNERS_STAMPS)
+    origin = (await harness.conversation_store.start(score=OWNERS_STAMPS)).id
 
     with _running(_admitted(UNIDENTIFIED, came_through=origin)):
         unseen, _ = await harness.engine._shown_connections(conversation_channel(origin))

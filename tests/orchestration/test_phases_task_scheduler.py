@@ -41,7 +41,6 @@ from ai_assistant.core.types import (
     PlacementSetter,
     ProcessingStatus,
     ProposedCall,
-    RecordHome,
     RoundResponse,
     Say,
     ScheduledTaskAuthor,
@@ -63,7 +62,7 @@ from ai_assistant.testing import (
     FakeTelegramIntakeRecord,
     FakeToolCallingCompleter,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -354,7 +353,7 @@ async def test_a_deleted_conversation_cancels_nothing_and_with_no_line_nothing_i
         return _texting("hello", connection="L1")(request)
 
     harness = phases_harness(_responder(_silent, task), task_scheduler=seams())
-    gone = await harness.conversation_store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    gone = await harness.conversation_store.start(score=OWNERS_STAMPS)
     place = ChannelIdentity(channel_type="conversation", instance_id=gone.id)
     await write_task(harness.plans, activation(), places=(place,))
     await harness.conversation_store.stamp_deleted(gone.id)
@@ -400,7 +399,7 @@ async def test_a_message_to_a_place_deleted_after_its_list_was_built_is_refused_
         return _texting("time to move the car")(request)
 
     harness = phases_harness(_responder(_silent, task), task_scheduler=seams())
-    gone = await harness.conversation_store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    gone = await harness.conversation_store.start(score=OWNERS_STAMPS)
     space.append(_DeletedWhilePlanning(harness.conversation_store, gone.id))
     chat = cast("ConversationStore", space[0])
     harness.engine._place_lists = PlaceLists(
@@ -565,9 +564,7 @@ async def test_a_failure_before_planning_still_writes_couldnt_finish_where_sugge
         task_scheduler=seams(),
         understanding=understanding_stage(model=_Unreachable()),
     )
-    conversation = await harness.conversation_store.start(
-        home=RecordHome.owners(), placement=OWNERS_SCORE
-    )
+    conversation = await harness.conversation_store.start(score=OWNERS_STAMPS)
     place = ChannelIdentity(channel_type="conversation", instance_id=conversation.id)
     await write_task(harness.plans, activation(), places=(place,))
     await harness.engine.start()
@@ -733,7 +730,7 @@ async def test_a_task_whose_conversation_was_deleted_speaks_on_the_line() -> Non
         stores=BoundStores(memory=harness.memory, conversations=harness.conversation_store),
         line=line.channel,
     )
-    gone = await harness.conversation_store.start(home=RecordHome.owners(), placement=OWNERS_SCORE)
+    gone = await harness.conversation_store.start(score=OWNERS_STAMPS)
     place = ChannelIdentity(channel_type="conversation", instance_id=gone.id)
     task = await write_task(harness.plans, activation(), places=(place,))
     await harness.conversation_store.stamp_deleted(gone.id)

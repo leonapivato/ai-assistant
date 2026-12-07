@@ -24,8 +24,8 @@ from ai_assistant.core.types import (
     PeopleSet,
     Placement,
     PlacementSetter,
-    RecordHome,
     TranscriptMessage,
+    converted_score,
 )
 from ai_assistant.orchestration.cut import Block, BlockKind, BuiltFrom, people_of
 from ai_assistant.orchestration.digesting import ActivationLabels
@@ -262,9 +262,6 @@ def test_an_older_item_carries_its_message_s_score() -> None:
         text="Find a campsite.",
         device_id="phone",
         message_id="m-1",
-        home=RecordHome.owners(),
-        placement=NO_ONES,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, NO_ONES),
     )
     assert _item(message, {}).people == Recorded.of(message)

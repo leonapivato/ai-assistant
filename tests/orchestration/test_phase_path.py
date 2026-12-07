@@ -26,12 +26,12 @@ from ai_assistant.core.types import (
     PlanningLabel,
     PlanningRound,
     ProposedCall,
-    RecordHome,
     SearchOutcome,
     SearchRefusal,
     ToolFailureKind,
     ToolOutcome,
     TranscriptMessage,
+    converted_score,
 )
 from ai_assistant.orchestration.authorizer import CallVerdict, RoundAuthorization, Verdict
 from ai_assistant.orchestration.conversations import conversation_channel
@@ -88,10 +88,7 @@ def _message(position: int, author: MessageAuthor, text: str) -> TranscriptMessa
         text=text,
         device_id="phone" if user else None,
         message_id=f"m-{position}" if user else None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

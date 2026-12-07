@@ -158,8 +158,8 @@ async def seed(subject: DomainExportSubject) -> None:
             score=placed_home_stamps(home, OWNERS_SCORE),
         )
         assert made.story_id is not None
-    await subject.chat.start(home=_OWNERS, placement=OWNERS_SCORE)
-    await subject.chat.start(home=_SHARED, placement=OWNERS_SCORE)
+    await subject.chat.start(score=placed_home_stamps(_OWNERS, OWNERS_SCORE))
+    await subject.chat.start(score=placed_home_stamps(_SHARED, OWNERS_SCORE))
     for key, home in (("k-own", _OWNERS), ("k-shared", _SHARED)):
         ruled = await subject.notifications.admit(
             _candidate(key).model_copy(update={"score": home_stamps(home)}),

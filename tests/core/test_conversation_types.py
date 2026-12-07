@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import inspect
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.types import (
+    BUILT_FIELDS,
     CHAT_SNAPSHOT_ENTRIES,
     LOWERS_NOTHING,
     MESSAGE_OPTIONS_MAX,
@@ -48,8 +49,10 @@ from ai_assistant.core.types import (
     TranscriptPage,
     UserMessage,
     checked_chat_devices,
+    converted_score,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -137,7 +140,7 @@ def test_an_export_carries_no_episode() -> None:
         "conversations",
         "messages",
     }
-    assert exported.schema_version == 10
+    assert exported.schema_version == 11
     with pytest.raises(ValidationError):
         ConversationExport.model_validate({"exported_at": _NOW, "turns": ()})
 
@@ -153,27 +156,25 @@ def test_a_conversation_carries_no_observation_watermark() -> None:
         _conversation(observed_through=3)
 
 
-def test_the_export_version_moves_because_its_records_gained_their_home() -> None:
-    """ADR-0386 §4:1, §4:2: each conversation and each message carries its home.
+def test_the_export_version_moves_because_its_messages_carry_a_score() -> None:
+    """ADR-0417 §6, §9:1: each message carries one score in place of its home, score, say
+    and level, and a conversation keeps its home and placement (§9:7).
 
-    That is exactly what the version exists to announce (ADR-0039 §10, ADR-0014 §5),
-    so the document reads 8 where it read 7 (and 7 where ADR-0350 §12:9 moved it from 6,
-    for each message's claim, and 6 where ADR-0293 §5:3 moved it from 5, for the
-    transcripts).
+    That is exactly what the version exists to announce (ADR-0039 §10, ADR-0014 §5), so
+    the document reads 11 where it read 10 (and 10 where ADR-0395 §4:1 gave each message
+    its say and level, 8 where ADR-0386 §4 gave each record its home).
     """
-    assert ConversationExport(exported_at=_NOW).schema_version == 10
+    assert ConversationExport(exported_at=_NOW).schema_version == 11
     assert ConversationExport.model_fields["messages"].annotation == tuple[ExportedMessage, ...]
-    assert "home" in Conversation.model_fields
-    assert "home" in ExportedMessage.model_fields
-    # ADR-0395 §4:1: and 10 where each message gained its say and its level, which a
-    # conversation does not carry.
-    assert {"say", "level"} <= set(ExportedMessage.model_fields)
-    assert not {"say", "level"} & set(Conversation.model_fields)
+    assert {"home", "placement"} <= set(Conversation.model_fields)
+    assert "score" in ExportedMessage.model_fields
+    assert not set(BUILT_FIELDS) & set(ExportedMessage.model_fields)
+    assert not {"say", "level", "score"} & set(Conversation.model_fields)
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7, 8, 9, 11])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12])
 def test_the_export_refuses_a_version_that_is_not_the_shape_it_carries(version: int) -> None:
-    """The export label describes the say- and level-carrying ADR-0395 §4:1 shape exactly."""
+    """The export label describes the score-carrying ADR-0417 §6 shape exactly."""
     with pytest.raises(ValidationError):
         ConversationExport.model_validate({"schema_version": version, "exported_at": _NOW})
 
@@ -188,11 +189,16 @@ def _message(position: int = 1, **overrides: object) -> TranscriptMessage:
         "written_at": _NOW,
         "author": MessageAuthor.ASSISTANT,
         "text": "hello",
-        "home": RecordHome.owners(),
-        "placement": OWNERS_SCORE,
-        "say": OWNERS_SAY,
-        "level": LOWERS_NOTHING,
     }
+    # ADR-0417 §9: a home, placement, say or level a test names is given as the score
+    # that derives it, the others as the owner's.
+    built: dict[str, object] = {"home": RecordHome.owners(), "placement": OWNERS_SCORE}
+    built |= {"say": OWNERS_SAY, "level": LOWERS_NOTHING}
+    named = {name: overrides.pop(name) for name in list(overrides) if name in built}
+    if None in named.values():
+        fields |= {name: value for name, value in named.items() if value is None}
+    elif "score" not in overrides:
+        fields["score"] = message_score(**cast("dict[str, Any]", built | named))
     fields.update(overrides)
     return TranscriptMessage.model_validate(fields)
 
@@ -241,20 +247,14 @@ def test_a_message_within_every_bound_is_constructed() -> None:
         author=MessageAuthor.ASSISTANT,
         text="x" * TRANSCRIPT_MESSAGE_MAX_CHARS,
         options=tuple(str(index) for index in range(MESSAGE_OPTIONS_MAX)),
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     said = NewMessage(
         author=MessageAuthor.USER,
         text="hi",
         device_id="phone",
         message_id="m",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
     assert len(question.options) == MESSAGE_OPTIONS_MAX
@@ -268,10 +268,7 @@ def test_only_the_assistants_message_is_claimed_under_an_effect_record() -> None
         author=MessageAuthor.ASSISTANT,
         text="Time to call Mom.",
         effect_id="e-1",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
     assert claimed.effect_id == "e-1"
@@ -289,10 +286,7 @@ def test_an_unclaimed_message_dumps_as_it_did_before_the_claim() -> None:
     unclaimed = NewMessage(
         author=MessageAuthor.ASSISTANT,
         text="hi",
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     claimed = unclaimed.model_copy(update={"effect_id": "e-1"})
 
@@ -506,8 +500,9 @@ def test_an_export_carries_only_its_own_conversations_messages_once_each() -> No
     ids=["conversation", "transcript-message", "new-message"],
 )
 def test_a_conversation_and_each_message_require_a_home(build: Callable[[], object]) -> None:
-    """ADR-0383 §5:4, ADR-0386 §4: a required field, so no write can leave it out."""
-    with pytest.raises(ValidationError, match="home"):
+    """ADR-0383 §5:4, ADR-0386 §4: a required field, so no write can leave it out; a
+    message's is derived from its score, itself required (ADR-0417 §6:1)."""
+    with pytest.raises(ValidationError, match=r"home|score"):
         build()
 
 
@@ -527,14 +522,11 @@ def test_a_users_message_cannot_say_its_home_and_the_engine_sets_it() -> None:
     with pytest.raises(ValidationError):
         UserMessage.model_validate({**sent, "home": {"kind": "shared"}})
     written = UserMessage.model_validate(sent).as_new_message(
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert written.home == RecordHome.owners()
-    assert "home" in inspect.signature(UserMessage.as_new_message).parameters
+    assert "score" in inspect.signature(UserMessage.as_new_message).parameters
     assert (
-        inspect.signature(UserMessage.as_new_message).parameters["home"].default
+        inspect.signature(UserMessage.as_new_message).parameters["score"].default
         is inspect.Parameter.empty
     )

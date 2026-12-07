@@ -97,6 +97,7 @@ from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import (
     OWNERS_STAMPS,
     home_stamps,
+    message_score,
     placed_home_stamps,
     stored_home_stamps,
 )
@@ -175,7 +176,7 @@ class _World:
         """Set the home columns of the rows ``where`` names, outside the store (§5:3)."""
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
-        if table in {"notifications", "stories"}:
+        if table in {"notifications", "stories", "messages"}:
             # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
@@ -321,15 +322,14 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     world.ids.append(f"c-{name}")
     # A conversation started while the phone is among "my devices" has it as an end.
     await world.chat.set_my_devices([_PHONE])
-    conversation = await world.chat.start(home=home, placement=OWNERS_SCORE)
+    conversation = await world.chat.start(score=placed_home_stamps(home, OWNERS_SCORE))
     said = UserMessage(device_id="phone", message_id=f"u-{name}", text=f"hello from {name}")
     receipt = await world.chat.append_message(
         conversation.id,
         said.as_new_message(
-            home=home,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=message_score(
+                home=home, placement=OWNERS_SCORE, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
         ),
     )
     assert receipt.outcome is SendOutcome.RECORDED, receipt

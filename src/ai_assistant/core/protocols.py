@@ -7320,7 +7320,7 @@ class ConversationStore(Protocol):
       up still learns it holds a conversation it must drop (ADR-0296 §4:8).
     """
 
-    async def start(self, *, home: RecordHome, placement: Placement) -> Conversation:
+    async def start(self, *, score: Score) -> Conversation:
         """Mint a conversation id, insert the record, and return it (§1, §2).
 
         **The store mints; a client never invents an id.** Minting is server-side
@@ -7349,22 +7349,21 @@ class ConversationStore(Protocol):
         they stand (§3:1) and a ``ConversationStartedChange`` carrying them is
         recorded. Its transcript is empty.
 
-        The conversation carries ``home`` (ADR-0386 §4:1), which the caller sets by
-        ADR-0383 §4 and never a model (§4:6), and ``placement``, its score, which the
-        caller sets by ADR-0393 §4:3: a conversation a device starts, its home's people.
+        The minting write takes its ``score`` (ADR-0417 §12), which the caller sets and
+        never a model. A conversation is a place, not a CUB, and keeps its built ``home``
+        and ``placement`` stored (§9:7): the store stores the home and the placement the
+        score derives (:func:`~ai_assistant.core.types.derived_home`,
+        :func:`~ai_assistant.core.types.derived_placement`).
 
         Args:
-            home: The domain the conversation it mints lands in. Required, with no
-                default.
-            placement: The conversation's score (ADR-0393 §4:2). Required, with no
-                default.
+            score: The minting write's score. Required, with no default.
 
         Raises:
-            ValueError: If ``home`` is one
-                :func:`~ai_assistant.core.types.home_may_be_written` does not allow, or
-                ``placement`` one :func:`~ai_assistant.core.types.checked_score` refuses,
-                refused before any I/O, so nothing is minted or recorded (ADR-0386 §6:2,
-                ADR-0393 §2:3, ADR-0283 §6:3).
+            ValueError: If ``score`` is one
+                :func:`~ai_assistant.core.types.checked_stamps` refuses, or derives a home
+                :func:`~ai_assistant.core.types.home_may_be_written` does not allow,
+                refused before any I/O, so nothing is minted or recorded (ADR-0417 §10:1,
+                ADR-0386 §6:2, ADR-0283 §6:3).
             ConversationStoreError: If the id factory kept colliding until the
                 retry budget was exhausted, or the store cannot be written.
         """
@@ -7386,7 +7385,7 @@ class ConversationStore(Protocol):
         ...
 
     async def mark_active(
-        self, conversation_id: str, *, placement: Placement | None = None
+        self, conversation_id: str, *, score: Score | None = None
     ) -> Conversation:
         """Record that a turn has *begun* in this conversation, and return it (§2).
 
@@ -7405,8 +7404,9 @@ class ConversationStore(Protocol):
 
         Args:
             conversation_id: The conversation a turn begins in.
-            placement: The score the writing work's rule gives the conversation, met
-                into it (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
+            score: The writing work's score, whose derived placement is met into the
+                conversation's (ADR-0393 §4:5, ADR-0417 §9:7, §12); ``None`` where it
+                gives nothing narrower.
 
         Raises:
             UnknownConversationError: If ``conversation_id`` names nothing or
@@ -7422,7 +7422,7 @@ class ConversationStore(Protocol):
         *,
         episode_id: str,
         occurred_at: datetime,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> Conversation | None:
         """Record that a conversational episode landed, and return the conversation.
 
@@ -7449,8 +7449,9 @@ class ConversationStore(Protocol):
                 admission (ADR-0283 §2).
             occurred_at: The episode's own ``occurred_at``, so the conversation and
                 the episode carry one instant (ADR-0283 §7:1).
-            placement: The score the writing work's rule gives the conversation, met
-                into it (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
+            score: The writing work's score, whose derived placement is met into the
+                conversation's (ADR-0393 §4:5, ADR-0417 §9:7, §12); ``None`` where it
+                gives nothing narrower.
 
         Returns:
             The conversation as written, or ``None`` where it is absent or stamped.

@@ -88,8 +88,6 @@ from ai_assistant.core.errors import (
     UnknownConversationError,
 )
 from ai_assistant.core.types import (
-    ADDS_NO_ONE,
-    LOWERS_NOTHING,
     DeletedMessage,
     MessageAuthor,
     NewMessage,
@@ -97,7 +95,11 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.activation_state import active_state, work_sight
 from ai_assistant.orchestration.channel_kinds import place_of
-from ai_assistant.orchestration.conversations import conversation_channel, fitted_message
+from ai_assistant.orchestration.conversations import (
+    conversation_channel,
+    fitted_message,
+    shipped_score,
+)
 from ai_assistant.orchestration.understanding import TranscriptWindow, WrittenBy
 
 if TYPE_CHECKING:
@@ -267,14 +269,12 @@ def couldnt_finish(
 
     Returns:
         The message to write: text the code ships for every work alike, holding values
-        code sets, so it adds no one to a say and lowers nothing (ADR-0395 §3).
+        code sets, so it carries the hub's stamp beside the stamps that derive ``home``
+        (:func:`~ai_assistant.orchestration.conversations.shipped_score`, ADR-0414 §3:6).
     """
     return NewMessage(
         author=MessageAuthor.ASSISTANT,
-        home=home,
-        placement=placement,
-        say=ADDS_NO_ONE,
-        level=LOWERS_NOTHING,
+        score=shipped_score(home, placement),
         text=couldnt_finish_text(effects),
     )
 

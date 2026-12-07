@@ -72,5 +72,5 @@ async def test_what_is_reported_delivered_is_what_the_transcript_holds() -> None
     assert delivered.written == held.text == fitted.text
     assert held.placement.reach == PeopleSet.owner()
     assert held.placement.set_by is PlacementSetter.DERIVED
-    assert held.placement.set_at is not None
-    assert held.placement.set_at.microsecond != 0, "the delivery's instant has a fraction"
+    # ADR-0417 §9: a derived placement carries no instant.
+    assert held.placement.set_at is None

@@ -262,8 +262,6 @@ from ai_assistant.core.errors import (
     StoryStoreError,
 )
 from ai_assistant.core.types import (
-    ADDS_NO_ONE,
-    LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWN_CHAT_CONNECTION,
     RECALLED_ITEMS_MAX,
@@ -385,10 +383,9 @@ from ai_assistant.orchestration.controller import (
     recall_digest_due,
 )
 from ai_assistant.orchestration.conversations import (
-    WIDEST_LEVEL,
-    WIDEST_SAY,
-    WIDEST_SCORE,
+    WIDEST_STAMPS,
     conversation_channel,
+    shipped_score,
 )
 from ai_assistant.orchestration.could_use import (
     CouldUse,
@@ -1034,13 +1031,10 @@ class _ConversationWriter:
             self.conversation_id,
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
-                home=self._home(),
-                # Fitted at the widest score, say and level a write can carry, so those
-                # the delivery writes, read later, can only make the record smaller: what
-                # is reported delivered is what the transcript holds.
-                placement=WIDEST_SCORE,
-                say=WIDEST_SAY,
-                level=WIDEST_LEVEL,
+                # Fitted at the widest score a write can carry, so the one the delivery
+                # writes, read later, can only make the record smaller: what is reported
+                # delivered is what the transcript holds.
+                score=WIDEST_STAMPS,
                 text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
                 cut_off=cut,
             ),
@@ -1050,31 +1044,31 @@ class _ConversationWriter:
         # ADR-0350 §12:9: the transcript records with the message the effect record it was
         # claimed under, so whether it was sent is read after a restart, never guessed.
         home = self._home()
-        # ADR-0395 §3, §5:6: a message the work sends takes the work's say and level when
-        # written; text the code ships adds no one and lowers nothing; and a ticket's text
-        # its tapper's voice alone (ADR-0407 §10:2, ADR-0408 §5:8).
-        said: tuple[SayField, LevelField] = (ADDS_NO_ONE, LOWERS_NOTHING)
-        if not fitted.shipped:
-            said = _work_said() if fitted.said is None else fitted.said
-        say, level = said
-        message = NewMessage(
-            author=MessageAuthor.ASSISTANT,
-            home=home,
-            # ADR-0412 §6:1: a message the work sends, its mark alone once the mark is
-            # kept, and a ticket's text the place's audience (§5:5); its home's people
-            # while not (ADR-0393 §4:4).
-            placement=_work_sent_score(home, fitted.audience, on_a_yes=fitted.on_a_yes),
-            say=say,
-            level=level,
-            text=fitted.text,
-            cut_off=fitted.cut_off,
-            effect_id=effect_id,
-        )
-        if not home_may_be_written(message.home):
+        if not home_may_be_written(home):
             # ADR-0383 §2:3, §4:1: the store would refuse it before any write, so it is
             # known that nothing was written: not done, never unknown.
             _log.info("phase_message_unwritten", stage="acting", reason="home_refused")
             return Delivery(ToolOutcome.FAILED, reason=_GONE)
+        # ADR-0412 §6:1: a message the work sends, its mark alone once the mark is kept,
+        # and a ticket's text the place's audience (§5:5); its home's people while not
+        # (ADR-0393 §4:4).
+        placement = _work_sent_score(home, fitted.audience, on_a_yes=fitted.on_a_yes)
+        # ADR-0395 §3, §5:6: a message the work sends takes the work's say and level when
+        # written, and a ticket's text its tapper's voice alone (ADR-0407 §10:2, ADR-0408
+        # §5:8), by §9:3's conversion (ADR-0417 §6's row); text the code ships carries the
+        # hub's stamp, in the home the work gives (ADR-0414 §3:6).
+        if fitted.shipped:
+            score = shipped_score(home, placement)
+        else:
+            say, level = _work_said() if fitted.said is None else fitted.said
+            score = converted_score(say, level, placement)
+        message = NewMessage(
+            author=MessageAuthor.ASSISTANT,
+            score=score,
+            text=fitted.text,
+            cut_off=fitted.cut_off,
+            effect_id=effect_id,
+        )
         try:
             receipt = await self.writer.send(self.conversation_id, message)
         except ConversationStoreError:

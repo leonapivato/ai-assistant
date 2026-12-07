@@ -8,8 +8,9 @@ build ``0fbb79a5e`` wrote still validates against the type as it stands. Each ba
 document is the one kept beside that store's upgrade test, written by the base's own
 store.
 
-``PlanExport`` is the one labelled export among the stores done: the base's document
-does not validate, so its label moved from 35 to 36. ``StoryExport``,
+``PlanExport`` and ``ConversationExport`` are the labelled exports among the stores done:
+neither base document validates, so their labels moved from 35 to 36 and from 10 to 11.
+``StoryExport``,
 ``PersonModelExport`` and ``TelegramIntakeExport`` carry records whose shape moved too,
 and a base document does not validate against any of them, but none carries a label to
 move. ``DomainExport`` has no label of its own; its ``plans`` carries ``PlanExport``'s.
@@ -25,6 +26,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from ai_assistant.core.types import (
+    ConversationExport,
     DomainExport,
     PersonModelExport,
     PlanExport,
@@ -51,6 +53,26 @@ def test_the_plan_export_moved_its_label_by_one() -> None:
         PlanExport.model_validate(base)
     with pytest.raises(ValidationError):
         PlanExport.model_validate({**base, "schema_version": 36})
+
+
+def test_the_conversation_export_moved_its_label_by_one() -> None:
+    """A base conversation export is 10 and does not validate at 11.
+
+    With its label moved it validates, each message's say, level and placement taken by
+    ADR-0417 §9:3's conversion and its home dropped; but the document this build writes
+    is of another shape, each message carrying a score in place of those four, which is
+    what the label states (ADR-0039 §10), so it moves.
+    """
+    base = _base_document("memory/legacy/conversations-before-adr-0417.json")["export"]
+
+    assert base["schema_version"] == 10
+    assert ConversationExport.model_fields["schema_version"].default == 11
+    with pytest.raises(ValidationError):
+        ConversationExport.model_validate(base)
+    carried = ConversationExport.model_validate({**base, "schema_version": 11})
+    for message in carried.model_dump(mode="json")["messages"]:
+        assert "score" in message
+        assert not {"home", "placement", "say", "level"} & set(message)
 
 
 @pytest.mark.parametrize(

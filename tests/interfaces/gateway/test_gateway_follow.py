@@ -49,7 +49,7 @@ from ai_assistant.core.types import (
     DevicesChangedChange,
     MessageAuthor,
     NewMessage,
-    RecordHome,
+    converted_score,
 )
 from ai_assistant.interfaces.gateway.change_stream import paced
 from ai_assistant.interfaces.gateway.refusals import refusal_detail
@@ -178,10 +178,7 @@ async def test_a_message_written_after_opening_arrives_as_a_change() -> None:
             NewMessage(
                 author=MessageAuthor.ASSISTANT,
                 text="Pinecrest, Friday.",
-                home=RecordHome.owners(),
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         )
         value = await _next(values)
@@ -209,10 +206,7 @@ async def test_each_chunk_is_one_value_of_its_own_kind() -> None:
         NewMessage(
             author=MessageAuthor.ASSISTANT,
             text="Pinecrest, Friday.",
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
     )
     page = await source.transcript(started.id)
