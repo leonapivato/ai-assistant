@@ -1,6 +1,6 @@
 # 430. A link the owner's command makes to a provider or to a person with no access is recorded against the bars on linking it crosses
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: a record decision of the one build of ADR-0413, ADR-0414 and ADR-0415. Two merged
   commands tie an account to an identity that is not the owner's, and neither decision recorded
