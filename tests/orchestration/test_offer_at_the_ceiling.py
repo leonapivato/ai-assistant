@@ -692,3 +692,20 @@ async def test_mixed_senders_are_shown_the_owners_own_place_as_the_check_sorts_i
     state, working = mixed()
     _, shown, _ = await _narrowed(state, working, (to_self,))
     assert _OTHER not in shown
+
+
+async def test_a_join_after_the_first_round_keeps_the_owners_own_place_shown() -> None:
+    """ADR-0392 §4, ADR-0418 §4:8: the requesters are fixed with the ceiling as the first
+    round is briefed. The owner's own work, ``to_household`` emptied and ``to_self`` at its
+    starting rows, is shown the owner's own conversation as ``to_self``; an unidentified
+    sender's words joining it later take the authority away, but hide nothing."""
+    household = CallKind(capability=_TEXT, name="to_household")
+    state, working = _owners(decides=True)
+    _, first, _ = await _narrowed(state, working, (household,))
+    assert _OTHER in first
+    working.work = cast("PlanningWork", object())  # its first round is briefed
+
+    state.take_inputs((_joining(_message("me too", sender=_UNLINKED)),), merged=("act-0",))
+    _, later, _ = await _narrowed(state, working, (household,))
+
+    assert later == first
