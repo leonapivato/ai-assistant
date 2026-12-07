@@ -427,8 +427,9 @@ def ticket_could_run(
     """Whether a ticket the work holds could run its call (ADR-0418 §6:9, §10:2).
 
     Checked for the person whose tap approved it at ``confirmed``, the tap having arrived
-    at ``normal`` or above, under the kind its call is sorted into from its values, or,
-    for a ``send_text``, whose kind turns on the work it runs in, under any of its kinds.
+    at ``normal`` or above, under the kind its call is sorted into: from its values, or,
+    for a ``send_text``, from the place the request records, as :func:`_kinds_into` sorts
+    a text into it in this work (ADR-0418 §4:8), and a text recording no place under none.
     It runs where the check allows it.
 
     Args:
@@ -445,14 +446,17 @@ def ticket_could_run(
     if tables is None or answer is None:
         return False
     call = ticket.request.call
-    sorted_into = (
-        sorted_kind(call.tool, call.values)
-        if str(call.tool.capability) != TEXT_CAPABILITY
-        else None
-    )
-    if sorted_into is BROKEN:
-        return False
-    kinds = _kinds(call.tool) if sorted_into is None else (sorted_into,)
+    kinds: tuple[CallKind, ...]
+    if str(call.tool.capability) == TEXT_CAPABILITY:
+        place = call.place
+        if place is None:
+            return False
+        kinds = _kinds_into(authority, call.tool, thing=connection_key(place), place=place)
+    else:
+        sorted_into = sorted_kind(call.tool, call.values)
+        if sorted_into is BROKEN:
+            return False
+        kinds = _kinds(call.tool) if sorted_into is None else (sorted_into,)
     tapper = CheckSubject(runs=(tap_runs_for(answer),))
     for kind in kinds:
         made = _checked(table_of(tables, kind), subject=tapper, confirmed=True)
@@ -591,9 +595,17 @@ class CouldUse:
     asked: frozenset[str] = frozenset()
 
     def shows(self, place: str) -> bool:
-        """Whether the place may be shown to the work."""
+        """Whether the place may be shown to the work.
+
+        Once ADR-0397's check decides, a place among the authority's replies is shown only
+        as ``own`` holds it: a text into it is sorted into its reply's or its person's own
+        kind (ADR-0418 §4:8), never the kind its connection was weighed under.
+        """
         if place in self.own or place in self.asked:
             return True
+        authority = self.authority
+        if authority is not None and place in (authority.replies or {}):
+            return False
         key = connection_key(place)
         if key in self.connections:
             return True

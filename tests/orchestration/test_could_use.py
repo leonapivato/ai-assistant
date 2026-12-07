@@ -58,10 +58,12 @@ from ai_assistant.orchestration.could_use import (
     connection_key,
     connections_it_could_use,
     records_it_needs,
+    reply_kinds,
     ticket_could_run,
 )
 from ai_assistant.orchestration.lookups import ConnectionSearch
 from ai_assistant.orchestration.message_tools import (
+    REPLY_KIND,
     TEXT_CALL,
     TO_CONTACT_KIND,
     TO_HOUSEHOLD_KIND,
@@ -398,13 +400,71 @@ def _text_ticket(place: str) -> Ticket:
 
 
 def test_a_text_ticket_runs_where_a_kind_of_send_text_holds_a_row_for_its_tapper() -> None:
-    """ADR-0418 §10:2: a text's kind turns on the work it runs in, so its ticket is weighed
-    under each of ``send_text``'s kinds; with every one emptied, it runs nowhere."""
+    """ADR-0418 §10:2: with no audience attached, a text's ticket is weighed under each
+    kind an audience could sort it into; with every one emptied, it runs nowhere."""
     held = _no_ones(CheckedFor.no_one())
     emptied = _no_ones(CheckedFor.no_one(), _emptied(*_TEXT_KINDS))
 
     assert ticket_could_run(held, _text_ticket(_LINE))
     assert not ticket_could_run(emptied, _text_ticket(_LINE))
+
+
+@pytest.mark.parametrize(
+    ("replies", "usable"),
+    [((), False), ((_LINE,), True)],
+    ids=["into a contact's chat", "a reply into it"],
+)
+def test_a_text_ticket_is_weighed_under_the_kind_its_recorded_place_sorts_it_into(
+    replies: tuple[str, ...], usable: bool
+) -> None:
+    """ADR-0418 §4:8: a ticket's text goes into the place its request records, sorted as
+    the work would sort a text into it: a chat whose audience is anyone, with
+    ``to_contact`` emptied, runs nothing, however ``reply`` holds; a reply into it runs."""
+    authority = replace(
+        _no_ones(CheckedFor.no_one(), _emptied(_text_kind(TO_CONTACT_KIND))),
+        replies=reply_kinds(replies),
+        audience=_audience,
+    )
+
+    assert ticket_could_run(authority, _text_ticket(_LINE)) is usable
+    assert (_LINE in _shown(_connections_holding(authority, _text_ticket(_LINE)))) is usable
+
+
+def test_a_text_ticket_recording_no_place_runs_nothing() -> None:
+    held = _text_ticket(_LINE)
+    call = held.request.call.model_copy(update={"place": None})
+    ticket = Ticket(request=held.request.model_copy(update={"call": call}))
+
+    assert not ticket_could_run(_no_ones(CheckedFor.no_one()), ticket)
+
+
+def _connections_holding(authority: WorkAuthority, ticket: Ticket) -> CouldUse:
+    return connections_it_could_use(
+        authority,
+        _HAD,
+        declarations=_DECLARED,
+        accounts=_ACCOUNTS,
+        own=(),
+        whose={},
+        tickets=(ticket,),
+    )
+
+
+def test_a_reply_place_is_shown_only_where_a_reply_into_it_could_run() -> None:
+    """ADR-0418 §4:8: once the check decides, a conversation a reply goes into is sorted
+    into ``reply``, so with that kind emptied it is not shown, though the system's own chat
+    is usable under ``to_household`` and shows every other conversation."""
+    authority = replace(
+        _owner(Sureness.NORMAL, _emptied(_text_kind(REPLY_KIND))),
+        replies=reply_kinds((_HERE,)),
+        audience=_audience,
+    )
+
+    could = _connections(authority)
+
+    assert OWN_CHAT_CONNECTION in could.connections
+    assert not could.shows(_HERE)
+    assert could.shows(_OTHER)
 
 
 def test_a_ticket_whose_check_fails_runs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
