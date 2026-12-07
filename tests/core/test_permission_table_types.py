@@ -2,12 +2,12 @@
 
 Each law §2 and §3 state for a value is checked here as the value holds it, by
 construction or by validation: a kind equal exactly where its capability and name are
-(§2:1); the catch-all's name (§2:2); whom a row is for, never a group or the hub (§2:3,
-§2:4); a row's identifier, threshold and removal (§2:5, §2:6); a table's rows, at most one
-per subject, in one order, never a default row above ``weak`` beside Unknown's (§2:9);
-``read_row``'s order (§2:10); a starting table's pair (§3:3); and a row change's shape and
-its closed sets (§3:8, §3:9). §2:10's and §2:11's laws are checked again, through each
-store, by the conformance suite (§3:11).
+(§2:1); a one-kind tool's kind's name (ADR-0423 §3:7); whom a row is for, never a group or
+the hub (§2:3, §2:4); a row's identifier, threshold and removal (§2:5, §2:6); a table's
+rows, at most one per subject, in one order, never a default row above ``weak`` beside
+Unknown's (§2:9); ``read_row``'s order (§2:10); a starting table's pair (§3:3); and a row
+change's shape and its closed sets (§3:8, §3:9). §2:10's and §2:11's laws are checked
+again, through each store, by the conformance suite (§3:11).
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ from pydantic import ValidationError
 
 from ai_assistant.core.types import (
     ANY_KNOWN_SPEAKER,
-    CATCH_ALL_KIND,
     HUB_ENTITY_ID,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     UNKNOWN,
     AnyKnownSpeaker,
     CallKind,
@@ -37,7 +37,7 @@ from ai_assistant.core.types import (
 )
 
 AT: Final = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
-EMAIL: Final = CallKind(capability="send_email", name=CATCH_ALL_KIND)
+EMAIL: Final = CallKind(capability="send_email", name=SOLE_KIND)
 SOMEONE: Final = "person:someone-else"
 WEATHER: Final = "entity:weather"
 
@@ -85,8 +85,8 @@ def test_two_kinds_are_equal_exactly_where_capability_and_name_are() -> None:
     assert len({EMAIL, CallKind(capability="send_email", name="any")}) == 1
 
 
-def test_every_capabilitys_catch_all_is_named_any() -> None:
-    assert CATCH_ALL_KIND == "any"
+def test_a_one_kind_tools_kind_is_named_any() -> None:
+    assert SOLE_KIND == "any"
 
 
 @pytest.mark.parametrize("field", ["capability", "name"])

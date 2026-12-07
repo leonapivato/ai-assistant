@@ -68,9 +68,9 @@ from ai_assistant.core.errors import (
     TraceStoreError,
 )
 from ai_assistant.core.types import (
-    CATCH_ALL_KIND,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     ActionRequest,
     CallKind,
     CapabilityEffect,
@@ -847,7 +847,7 @@ async def _sqlite_permission_line_store(now: Clock) -> None:
 
 #: A kind's starting table, so writing it reads the store's clock (ADR-0418 §3:2).
 _EMAIL_START: Final = StartingTable(
-    kind=CallKind(capability="send_email", name=CATCH_ALL_KIND),
+    kind=CallKind(capability="send_email", name=SOLE_KIND),
     default_threshold=Sureness.CONFIRMED,
     unknown_may=False,
 )

@@ -31981,9 +31981,10 @@ def _stamp_exactly(value: Stamp) -> Stamp | None:
 # is sorted into, what the check makes of a row it reads and how a kind's audience is held
 # are later lanes' (ADR-0418 §4, §6, §10:5).
 
-#: Every capability's catch-all kind, by name (ADR-0418 §2:2): the kind a call is sorted
-#: into where it cannot be sorted (§4:5), and a tool's one kind where it has one.
-CATCH_ALL_KIND: Final = "any"
+#: A one-kind tool's kind, by name (ADR-0423 §3:4, §3:7, in place of ADR-0418 §2:2): a kind
+#: like any other, with ordinary rows, and no catch-all. No tool has a catch-all kind: a
+#: call its sorting cannot read is a broken call (ADR-0423 §3:1, §3:2).
+SOLE_KIND: Final = "any"
 
 
 class CallKind(BaseModel):
@@ -31994,7 +31995,7 @@ class CallKind(BaseModel):
 
     Attributes:
         capability: The capability whose calls it sorts, by its ``capability`` value.
-        name: Its name among that capability's kinds, :data:`CATCH_ALL_KIND` among them.
+        name: Its name among that capability's kinds; a one-kind tool's is :data:`SOLE_KIND`.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
