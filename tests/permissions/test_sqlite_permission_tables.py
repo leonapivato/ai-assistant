@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     RowChangeKind,
     Sureness,
 )
+from ai_assistant.permissions import tables as tables_module
 from ai_assistant.permissions.tables import (
     LINE_STORE_SCHEMA_VERSION,
     PERMISSION_TABLES_SCHEMA_VERSION,
@@ -401,6 +402,38 @@ async def test_the_stepped_file_takes_the_starting_tables_and_a_second_open_step
         again.close()
     assert _label_and_tables(legacy_lines)[0] == PERMISSION_TABLES_SCHEMA_VERSION
     assert _digest(legacy_lines) == once
+
+
+async def test_a_step_failing_after_the_drop_leaves_the_file_as_it_was_and_is_retried(
+    legacy_lines: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0326 §4:3: the drop, the new tables and the new label land together or not at
+    all. A step that fails after the lines are dropped, as the tables are created, rolls
+    the drop back: the file keeps its label, its table and every line; the next open steps
+    it again."""
+    before = _digest(legacy_lines)
+    monkeypatch.setattr(tables_module, "_SCHEMA", (*tables_module._SCHEMA, "NOT SQL"))
+
+    with pytest.raises(PermissionTableStoreError):
+        _open(legacy_lines)
+
+    assert _digest(legacy_lines) == before
+    assert _label_and_tables(legacy_lines) == (
+        LINE_STORE_SCHEMA_VERSION,
+        {"lines", "sqlite_sequence"},
+    )
+    with contextlib.closing(sqlite3.connect(legacy_lines)) as conn:
+        assert conn.execute("SELECT count(*) FROM lines").fetchone()[0] == 3
+
+    monkeypatch.undo()
+    store = _open(legacy_lines)
+    try:
+        assert await store.tables() == ()
+    finally:
+        store.close()
+    label, names = _label_and_tables(legacy_lines)
+    assert label == PERMISSION_TABLES_SCHEMA_VERSION
+    assert "lines" not in names
 
 
 @pytest.mark.parametrize("extra", ["CREATE TABLE kinds(capability TEXT)", "CREATE TABLE other(x)"])
