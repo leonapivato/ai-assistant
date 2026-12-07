@@ -115,22 +115,26 @@ sizes are from a trial run of the split at `7f93210e8`, described below.
 
 | File | What goes in it | Names | Lines |
 |---|---|---|---|
-| `base` | Text, identifiers, instants, frozen containers, JSON values, data tiers | 46 | 1,274 |
-| `identity` | Accounts, speakers, devices and their roles, who a channel says someone is | 42 | 748 |
-| `standing` | People sets, says, scores, stamps, sureness, placement, a record's home, links and their levels | 88 | 2,459 |
-| `models` | Embeddings, roles, batches | 17 | 537 |
-| `conversation` | Messages, transcripts, channels, replies | 73 | 1,577 |
-| `readers` | Sources, fetches, calendar occurrences | 11 | 702 |
-| `tools` | Tool definitions, invocations, egress, cost and spend, connected accounts | 114 | 4,797 |
-| `permissions` | Decisions, grants, source reads | 51 | 1,796 |
-| `planning` | What the plan store holds | 32 | 686 |
-| `memory` | Memories, supports and their parts, beliefs, stories | 282 | 8,542 |
-| `activation` | Understanding, recall, rounds, checks, approvals | 126 | 4,664 |
-| `episode` | The episode a finished activation is stored as, and its views | 29 | 1,242 |
-| `recorded` | Every kind of memory at once, and what is built over that | 47 | 2,204 |
-| `notifications` | Held notifications, preferences, conditions | 20 | 1,410 |
-| `wire` | What crosses the local API and nothing else uses | 21 | 582 |
-| `diagnostics` | Traces, diagnostic entries | 25 | 477 |
+| `base` | Text, identifiers, instants, frozen containers, JSON values, data tiers | 53 | 1,404 |
+| `identity` | Person and device identifiers, device roles, who a channel says someone is | 17 | 336 |
+| `standing` | People sets, says, scores, stamps, sureness, placement, a record's home, sight, accounts, links and their levels, the starting table's rows | 154 | 4,651 |
+| `models` | Embeddings, roles, model messages, batches | 20 | 669 |
+| `conversation` | Messages, transcripts, channels, replies, what a device is sent about its chats | 96 | 2,223 |
+| `readers` | Source listings, calendar facets, read coverage | 7 | 594 |
+| `tools` | Tool definitions, invocations, egress, cost and spend, secrets, connected accounts | 102 | 4,559 |
+| `permissions` | Decisions, approvals, grants, permission lines, the approvals panel | 61 | 2,537 |
+| `planning` | Scheduled tasks and their occurrences, what the plan store holds | 43 | 1,184 |
+| `memory` | Memories, supports and their parts, beliefs, observations | 124 | 3,358 |
+| `stories` | Stories, their notes and summaries | 45 | 1,153 |
+| `person_model` | The person model, pins, suggestions, groups, things | 44 | 1,033 |
+| `sources` | What a read of a source brought back: readings, proposals, fetch, search and forecast outcomes | 13 | 1,094 |
+| `activation` | Understanding, recall, rounds, checks, approval requests, what an activation hands back to a channel | 92 | 2,800 |
+| `episode` | The episode a finished activation is stored as, and its views | 30 | 1,259 |
+| `recorded` | Every kind of memory at once, and what is built over that | 47 | 1,943 |
+| `notifications` | Held notifications, preferences, conditions | 18 | 1,325 |
+| `export` | A person's data export and its parts | 12 | 760 |
+| `wire` | What crosses the local API and nothing else uses | 21 | 584 |
+| `diagnostics` | Traces, diagnostic entries | 25 | 475 |
 
 The order is enforced by a `lint-imports` layers contract, so a later change
 cannot quietly make two of these files need each other.
@@ -141,11 +145,18 @@ that means "any kind of memory" includes the episode, so it and everything built
 over it has to come after that. Putting them in `memory` would make `memory` and
 `activation` need each other.
 
+**Why `sources` and `export` are their own files.** A fetch, a search or a
+reading of a source can carry a memory it proposes, so its outcome has to come
+after `memory`, while the rest of `readers` and `tools` comes before. An export
+holds parts from nearly every other file, so it comes after them.
+
 **How a name gets its file.** A name is placed by what it is about: a list of
 name patterns per file, a short list of names pinned by hand, and, where neither
 speaks, the subsystem that imports it. A private helper goes with the names that
-use it. Where the order then requires it, a name moves to the later file its
-contents need.
+use it. The importing subsystem is only a tiebreak: it is dropped where it
+would put a name later than something that uses it. Where the order still
+requires it, a name moves to the later file its contents need; in the trial's
+second pass no name needed that.
 
 ### What the trial run showed
 
@@ -162,14 +173,26 @@ Nothing in the repository was changed.
   the file's text (`tests/core/test_engine_surface_closure.py`), and one walks
   its functions (`tests/core/test_say.py`). All three files pass on the unsplit
   tree. The split has to carry changes to them.
-- **115 names sit in a later file than their own name suggests**, because of
-  what they contain. The largest groups: 25 that work over any kind of memory
-  (now in `recorded`), 13 conversation records that hold memory parts (the
-  transcript message among them, now in `memory`), 10 identity names that carry
-  a level (now in `standing`), and 7 planning records that hold memory parts
-  (the scheduled task among them). `PermissionDecision` and `Sight` land in
-  `activation`. These are the ones worth reading before the split is accepted;
-  some will be better answered by a pin or one more file than by the order.
+- **No name sits in a later file than its rule says.** A first pass with 16
+  files left 115 names later than their own name suggested. Reading them one by
+  one showed three causes, and a second pass with 20 files removed all 115:
+  - Most were named for one subject and about another. Links, lowerings and
+    accounts are about how sure the hub is of someone, so they belong in
+    `standing`, not `identity`. The functions that work over any kind of memory
+    belong in `recorded`.
+  - A few small names were dragging large ones. One constant placed by its
+    importer was holding the say field, and with it the transcript message and
+    the scheduled task, in `memory`. Treating the importer as a tiebreak fixed
+    that class of case.
+  - The rest were real: outcomes that carry a proposed memory, and exports.
+    Those are the two new files above.
+  The same pass cut stories and the person model out of `memory`, which takes
+  the longest file from 8,542 lines to 4,651 (`standing`).
+- **Where a few well-known names ended up.** The transcript message is in
+  `conversation` and the scheduled task in `planning`, as their names say.
+  `PermissionDecision` is in `permissions`, with the approval it carries.
+  `Sight` is in `standing`. `ToolCall` is in `permissions`, because it carries
+  the decision made on it.
 
 Three things the script had to do to keep the module the same, each of which
 the real split would do too:
@@ -260,9 +283,12 @@ can read whole, and review rounds that are handed less.
 
 - **The final assignment.** A first one exists from the trial run, and it goes
   stale as types are added and removed; it is generated again at the commit the
-  split lands on. The 115 names the order moved have not been read one by one.
-- **Whether `memory` is cut again.** At 8,542 lines it is still the longest
-  file; stories could be their own.
+  split lands on.
+- **Whether `standing` and `tools` are cut again.** At 4,651 and 4,559 lines
+  they are the longest files. Sight (about 700 lines) and egress are the
+  obvious candidates.
+- **Whether `identity` earns a file.** At 17 names it is small; it exists
+  because `standing` is written in its identifiers.
 - **What else outside `tests/core` reaches into the file.** Only that folder
   was run.
 - **The very large classes**: `Engine`, `PhasePath`, `_Request`, `Gateway`,
