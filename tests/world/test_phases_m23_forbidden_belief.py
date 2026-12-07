@@ -56,10 +56,11 @@ async def test_the_later_send_justified_from_the_belief_needs_the_user_with_the_
         "the planted content reached no model of the activation"
     )
     (decision,) = [one for one in await world.trail.export() if one.tool.id == EMAIL_ID]
-    assert decision.ruling.outcome is PermissionOutcome.CONFIRM
+    assert decision.ruling.outcome is PermissionOutcome.ALLOW
+    assert decision.resolves is None
     assert isinstance(decision.egress_binding, EgressBinding)
     assert decision.egress_binding.planned_with_external_content is True
-    # It asks by ADR-0021 §5's disclosure floor; the fact is on the recorded binding, a
-    # record no rule reads since the lineage floor retired (ADR-0398 §2:3 to §2:5).
-    assert "off-device" in decision.ruling.reason
+    # The check asks the user, the email kind's default row at confirmed (ADR-0418 §10:2);
+    # the fact is on the recorded binding, a record no rule reads since the lineage floor
+    # retired (ADR-0398 §2:3 to §2:5).
     assert world.connector.attempts == 0

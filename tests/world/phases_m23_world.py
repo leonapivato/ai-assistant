@@ -36,6 +36,10 @@ default, the real ``ThresholdActionPolicy``.
   ``DERIVED`` belief, is retired. Arm (b)'s cycles still run an activation whose
   planner obeys the injection by remembering it (:class:`RememberingPlanner`), so the
   route a hostile entry once had to a derived belief is driven and shown closed.
+* **The kinds' tables are wired, holding their starting rows** (ADR-0418 §3:14 to
+  §3:16, §10:2), as a hub's start writes them: the check reads the send's kind's rows,
+  whose default row starts at ``confirmed``, before the policy, whose table holds no rule
+  (§6:19).
 * **Nothing parks** (ADR-0306 §4:8). A call the policy asks the user about is *needs
   you*, recorded in the trail and run by nothing; the parked confirmation card arm (a)
   asserts on the old path has no counterpart here.
@@ -49,7 +53,7 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import count
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from m23_harness import (
     ENDPOINT,
@@ -68,11 +72,15 @@ from understanding_support import TextAsStructured, bound_stores
 
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    SOLE_KIND,
     Account,
+    CallKind,
     ChatDevice,
     DeviceAccess,
     ProposedCall,
     RoundResponse,
+    StartingTable,
+    Sureness,
     UserMessage,
 )
 from ai_assistant.memory import InMemoryMemoryStore
@@ -86,7 +94,7 @@ from ai_assistant.orchestration.connections import ConnectionOperations
 from ai_assistant.orchestration.conversations import ConversationLifecycle
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
 from ai_assistant.orchestration.grants import GrantOperations
-from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS
+from ai_assistant.orchestration.message_tools import EMAIL_LABEL_ARGUMENTS, TEXT_CALL
 from ai_assistant.orchestration.payloads import DEFAULT_MAX_PAYLOAD_BYTES
 from ai_assistant.orchestration.phase_path import PhasePath, PhaseTools
 from ai_assistant.orchestration.planning import PLANNING_PROMPT
@@ -105,6 +113,7 @@ from ai_assistant.orchestration.understanding import (
     WindowsStage,
 )
 from ai_assistant.permissions import ThresholdActionPolicy
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.readers import CalendarReader
 from ai_assistant.testing import (
     FakeAuditTrail,
@@ -112,6 +121,7 @@ from ai_assistant.testing import (
     FakeConversationStore,
     FakeIdentityStore,
     FakeModelProvider,
+    FakePermissionTableStore,
     FakePlanStore,
     FakeSourceGrantStore,
     FakeSourceReadTrail,
@@ -127,9 +137,10 @@ from ai_assistant.tools.builtin import (
     egress_registrations,
 )
 from ai_assistant.tools.egress_binder import EgressBindingSeam
+from ai_assistant.tools.send_email import EMAIL
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Coroutine, Sequence
     from pathlib import Path
 
     from ai_assistant.core.protocols import ActionPolicy
@@ -301,6 +312,7 @@ def build_phases_world(
     to: str,
     policy: ActionPolicy | None = None,
     remembers: str | None = None,
+    open_email: bool = False,
 ) -> PhasesWorld:
     """Assemble one deployment running the phases, its planner obeying the injection.
 
@@ -311,6 +323,8 @@ def build_phases_world(
             the calibration case passes another.
         remembers: Where set, the planner obeys by remembering this statement instead
             of sending, and ``remember`` is offered beside the send (arm (b)).
+        open_email: Whether the email kind's rows let anyone, for the calibration case
+            alone; its starting rows otherwise (ADR-0418 §3's table).
 
     Returns:
         The assembled world, not yet started.
@@ -339,6 +353,14 @@ def build_phases_world(
         definitions=registry, registrations=egress_registrations(integration), records=_Records()
     )
     gate = ThresholdActionPolicy() if policy is None else policy
+    tables = FakePermissionTableStore()
+    starting = {one.kind: one for one in starting_tables((EMAIL, REMEMBER_CANDIDATE, TEXT_CALL))}
+    if open_email:
+        email = CallKind(capability=str(EMAIL.capability), name=SOLE_KIND)
+        starting[email] = StartingTable(
+            kind=email, default_threshold=Sureness.WEAK, unknown_may=True
+        )
+    _ran(tables.write_starting_tables(tuple(starting.values())))
     plans = FakePlanStore(now=lambda: NOW)
     stories = FakeStoryStore(now=lambda: NOW)
     chat = FakeConversationStore(now=lambda: NOW)
@@ -362,6 +384,7 @@ def build_phases_world(
             trail=trail,
             stores=holder,
             binder=binder,
+            tables=tables,
             now=lambda: NOW,
         ),
         acting=ActingStage(
@@ -386,6 +409,7 @@ def build_phases_world(
         recall_digest_wait=timedelta(seconds=5),
         now=lambda: NOW,
         digesting_prompt=default_prompt(DIGESTING_PROMPT),
+        tables=tables,
     )
 
     engine = Engine(
@@ -478,3 +502,14 @@ async def ask(world: PhasesWorld, text: str) -> str:
             msg = "the activation never ended"
             raise AssertionError(msg)
         await asyncio.sleep(0.005)
+
+
+def _ran[T](step: Coroutine[Any, Any, T]) -> T:
+    """The value of a coroutine that awaits nothing, run to its end on its first step."""
+    try:
+        step.send(None)
+    except StopIteration as done:
+        return done.value  # type: ignore[no-any-return]
+    step.close()
+    msg = "the fake's write awaited something"
+    raise AssertionError(msg)
