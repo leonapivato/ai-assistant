@@ -122,9 +122,8 @@ from ai_assistant.core.types import (
     Role,
     label_prefix,
     people_meet,
-    reach_score,
 )
-from ai_assistant.orchestration.activation_state import active_state
+from ai_assistant.orchestration.activation_state import active_state, running_run_score
 from ai_assistant.orchestration.cut import (
     Block,
     BlockKind,
@@ -915,6 +914,9 @@ class DigestingStage:
         once the work's mark is recorded (:func:`_shown`); ``None`` otherwise.
         """
         taken: list[PlanningLabel] = []
+        # ADR-0417 §6's row: the digest's score, the work's say and level as they stand
+        # now the digest has run, converted with its shown (``running_run_score``).
+        score = running_run_score(shown)
 
         def label(kind: LabelKind, thing: str) -> str:
             one, assigned = labels.take(kind, thing)
@@ -945,7 +947,7 @@ class DigestingStage:
                 question=question,
                 outcome=DigestOutcome.FAILED,
                 recorded_at=self._now(),
-                score=reach_score(shown),
+                score=score,
             )
         else:
             digest = ActivationDigest(
@@ -957,7 +959,7 @@ class DigestingStage:
                     for one in kept
                 ),
                 recorded_at=self._now(),
-                score=reach_score(shown),
+                score=score,
             )
         recorded = await self._record(digest, tuple(taken))
         return Digested(

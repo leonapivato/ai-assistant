@@ -79,16 +79,18 @@ from ai_assistant.core.types import (
     SupportHolder,
     Sureness,
     TextChannelPayload,
+    Viewers,
     canonical_parties,
     forward_party,
     message_said,
     said_score,
+    speakers_under,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from ai_assistant.core.types import ChannelTarget, Link, Unknown
+    from ai_assistant.core.types import ChannelTarget, Link, Score, Unknown
 
 _REPLY = TypeAdapter[ReplyCapability | None](ReplyCapability | None)
 
@@ -305,6 +307,7 @@ def declared_input(
     *,
     senders: Sequence[InputSender] = (),
     carries_outside_mark: bool = False,
+    viewers: Sequence[Viewers] = (),
 ) -> tuple[tuple[SupportHolder, ...], tuple[RecordedInputMessage, ...]]:
     """The parties a kind declares for one input, and its messages each with its party.
 
@@ -320,6 +323,12 @@ def declared_input(
     the sender it arrived with, which its reader found from the account it came by
     (ADR-0368 §2:6): no kind declares one.
 
+    **Each message's score** (ADR-0417 §6's ``RecordedInputMessage`` row, §9:8) is its
+    sender's stamps under the viewers its input's label held when it arrived, the place's
+    starting viewers then (:func:`arrived_message_score`): ``viewers`` gives them, one
+    for each message in order, and a message given none takes anyone, as an input with
+    no label has.
+
     Args:
         target: The admitted input's target.
         messages: The messages it took in, as its sensor recorded them; none for a
@@ -328,16 +337,23 @@ def declared_input(
             from the accounts it arrived by; none for an input no person sent.
         carries_outside_mark: Whether the input carries the outside-content mark, as an
             occurrence of a scheduled task carrying it does (ADR-0350 §3:8).
+        viewers: Each message's viewers as its input's label held them when it arrived,
+            by the message's order; empty where its input holds no label.
 
     Returns:
         The input's parties, and its messages each carrying its party.
 
     Raises:
         ValueError: If the channel type declares no parties for the input, a message,
-            a forward or the mark; admission refuses it.
+            a forward or the mark, or ``viewers`` gives some messages theirs and not
+            every one; admission refuses it.
     """
     kind = _kind(target)
-    stamped = tuple(_stamped(kind, one) for one in messages)
+    if viewers and len(viewers) != len(messages):
+        msg = "an input's messages each take their arrival viewers, or none does"
+        raise ValueError(msg)
+    arrived = tuple(viewers) or (Viewers.anyone(),) * len(messages)
+    stamped = tuple(_stamped(kind, one, held) for one, held in zip(messages, arrived, strict=True))
     carried = [one.party for one in stamped if one.party is not None]
     return (
         _parties(target, carried, senders, carries_outside_mark=carries_outside_mark),
@@ -345,14 +361,43 @@ def declared_input(
     )
 
 
-def _stamped(kind: str, one: RecordedInputMessage) -> RecordedInputMessage:
-    """One message as admission records it: its party, its say and its level set by code.
+def arrived_message_score(
+    sender: InputSender | None, forwarded_from: ClaimedAuthor | None, viewers: Viewers
+) -> Score:
+    """A message's score as it arrived (ADR-0417 §6's ``RecordedInputMessage`` row, §9:8).
 
-    Its party is what ``kind`` declares for it (ADR-0351 §3:1), and its say and level
-    those its sender and any forward mark give (ADR-0395 §3:1, §3:2,
-    :func:`~ai_assistant.core.types.message_said`), each whatever it arrived with.
+    Its sender's stamp, the speaker and sureness its sender and any forward mark give
+    (ADR-0395 §3:1, §3:2, :func:`~ai_assistant.core.types.message_said`), with the viewers
+    its input's label held when it arrived, the place's starting viewers then (the
+    coordinator's ruling A2 on PR #4021): one stamp of each speaker under ``viewers``, each
+    speaker added where they are named (§4:3,
+    :func:`~ai_assistant.core.types.speakers_under`). A stamp's viewers name no group
+    (§3:7), and no group's members are resolved here, so a group the label names is left
+    out of them: narrower than who the label denotes, never wider, as a meet by
+    identifier is (§4's closing paragraph).
+
+    Args:
+        sender: Who sent it, as its reader found it, or ``None``.
+        forwarded_from: A forward's original sender, or ``None``.
+        viewers: Its input's label when it arrived; anyone where the input holds none.
+
+    Returns:
+        Its score.
     """
-    say, level = message_said(one.sender, one.forwarded_from)
+    say, level = message_said(sender, forwarded_from)
+    held = viewers
+    if viewers.groups:
+        held = Viewers.named(one for one in viewers.names if one not in viewers.groups)
+    return speakers_under(said_score(say, level), held)
+
+
+def _stamped(kind: str, one: RecordedInputMessage, viewers: Viewers) -> RecordedInputMessage:
+    """One message as admission records it: its party and its score set by code.
+
+    Its party is what ``kind`` declares for it (ADR-0351 §3:1), and its score its sender's
+    and any forward mark's stamps under ``viewers``, its input's label at its arrival
+    (:func:`arrived_message_score`), each whatever it arrived with.
+    """
     return RecordedInputMessage(
         text=one.text,
         sent_at=one.sent_at,
@@ -360,7 +405,7 @@ def _stamped(kind: str, one: RecordedInputMessage) -> RecordedInputMessage:
         forwarded_from=one.forwarded_from,
         party=message_party(kind, one.forwarded_from, one.sender),
         sender=one.sender,
-        score=said_score(say, level),
+        score=arrived_message_score(one.sender, one.forwarded_from, viewers),
     )
 
 

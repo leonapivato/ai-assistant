@@ -47,7 +47,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, with_its_parts
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -67,36 +67,41 @@ class EpisodeInspectionSubject:
 
 
 def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=record_id,
-        content='exact café 🍵\\"' * 100,
-        occurred_at=INSPECTION_AT,
-        provenance=Provenance(
-            source=MemorySource.OBSERVED, confidence=0.9, last_updated=INSPECTION_AT
-        ),
-        processing_record=EpisodeProcessingRecord(
-            activation_id="activation",
-            started_at=INSPECTION_AT,
-            ended_at=INSPECTION_AT,
-            trigger=RecordedChannelTrigger(
-                target=_CHANNEL,
-                channel=_CHANNEL,
-                payload=RecordedTextInput(text=" exact input "),
-                context=ChannelContext(),
-                reply=None,
-                parties=UNIDENTIFIED_WORDS,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            status=ProcessingStatus.FAILED,
-            reason=ProcessingReason.PROCESSING_FAILED,
-            understanding_omitted=UnderstandingOmission.NOT_REACHED,
-            stages=ended_pass(INSPECTION_AT, ControllerRule.STAGE_FAILED),
+            id=record_id,
+            content='exact café 🍵\\"' * 100,
+            occurred_at=INSPECTION_AT,
+            provenance=Provenance(
+                source=MemorySource.OBSERVED, confidence=0.9, last_updated=INSPECTION_AT
+            ),
+            processing_record=EpisodeProcessingRecord(
+                activation_id="activation",
+                started_at=INSPECTION_AT,
+                ended_at=INSPECTION_AT,
+                trigger=RecordedChannelTrigger(
+                    target=_CHANNEL,
+                    channel=_CHANNEL,
+                    payload=RecordedTextInput(text=" exact input "),
+                    context=ChannelContext(),
+                    reply=None,
+                    parties=UNIDENTIFIED_WORDS,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                ),
+                status=ProcessingStatus.FAILED,
+                reason=ProcessingReason.PROCESSING_FAILED,
+                understanding_omitted=UnderstandingOmission.NOT_REACHED,
+                stages=ended_pass(INSPECTION_AT, ControllerRule.STAGE_FAILED),
+            )
+            if activation
+            else None,
         )
-        if activation
-        else None,
     )
 
 
@@ -216,13 +221,15 @@ class EpisodeInspectionContract:
             unclear=(UnclearPoint(gap="which day", readings=("Friday", "Saturday")),),
             score=reach_score(None),
         )
-        record = base.model_copy(
-            update={
-                "processing_record": EpisodeProcessingRecord.model_validate(
-                    base.processing_record.model_dump()
-                    | {"understanding": (version,), "understanding_omitted": None}
-                )
-            }
+        record = with_its_parts(
+            base.model_copy(
+                update={
+                    "processing_record": EpisodeProcessingRecord.model_validate(
+                        base.processing_record.model_dump()
+                        | {"understanding": (version,), "understanding_omitted": None}
+                    )
+                }
+            )
         )
         await subject.memory.add(record)
         stored = await subject.memory.get("understood")
@@ -289,13 +296,15 @@ class EpisodeInspectionContract:
                 recorded_at=INSPECTION_AT,
             ),
         )
-        record = base.model_copy(
-            update={
-                "processing_record": EpisodeProcessingRecord.model_validate(
-                    base.processing_record.model_dump()
-                    | {"rounds": (planned,), "call_records": entries}
-                )
-            }
+        record = with_its_parts(
+            base.model_copy(
+                update={
+                    "processing_record": EpisodeProcessingRecord.model_validate(
+                        base.processing_record.model_dump()
+                        | {"rounds": (planned,), "call_records": entries}
+                    )
+                }
+            )
         )
         await subject.memory.add(record)
         stored = await subject.memory.get("called")

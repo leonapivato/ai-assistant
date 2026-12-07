@@ -213,18 +213,14 @@ def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
 
 
 def _joined(*labels: PeopleSet) -> JoinedInput:
-    return JoinedInput(
-        joined_at=_LATER,
-        channel=_CHANNEL,
-        messages=(
-            RecordedInputMessage(
-                text="for four",
-                sent_at=_LATER,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
-            ),
-        ),
+    # The coordinator's ruling A2 on PR #4021: the message takes its input's label when it
+    # arrived as its stamps' viewers, and the input's score is its messages' (A3).
+    message = RecordedInputMessage(
+        text="for four",
+        sent_at=_LATER,
         score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
     )
+    return JoinedInput(joined_at=_LATER, channel=_CHANNEL, messages=(message,), score=message.score)
 
 
 def test_an_inputs_labels_are_a_set_held_in_one_order() -> None:

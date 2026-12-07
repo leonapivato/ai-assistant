@@ -32,8 +32,9 @@ from ai_assistant.core.types import (
     Viewers,
     converted_score,
     narrowed_to,
+    with_hubs_stamp,
 )
-from ai_assistant.orchestration.conversations import WIDEST_STAMPS, shipped_score
+from ai_assistant.orchestration.conversations import WIDEST_STAMPS
 from ai_assistant.orchestration.engine import _chat_recorded
 from ai_assistant.orchestration.work_facts import chat_account
 from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
@@ -187,9 +188,9 @@ def test_a_message_is_measured_at_the_widest_score_a_write_carries() -> None:
         score = converted_score(say, level, placement)
         for carried in (score, *(narrowed_to(score, one) for one in replied)):
             assert len(carried.model_dump_json()) <= widest
-    for home, placement in product(
-        (RecordHome.owners(), RecordHome.shared()), (Placement(), OWNERS_SCORE)
-    ):
-        shipped = shipped_score(home, placement)
-        for one in replied:
-            assert len(narrowed_to(shipped, one).model_dump_json()) <= widest
+    # The text the code ships, the *couldn't finish* message, takes the writing work's
+    # score and the hub's stamp (ADR-0417 §6's row, ADR-0414 §5:1, §3:6). It replies to
+    # nothing, so no write narrows it.
+    for say, level, placement in product(says, levels, (Placement(), OWNERS_SCORE)):
+        shipped = with_hubs_stamp(converted_score(say, level, placement))
+        assert len(shipped.model_dump_json()) <= widest

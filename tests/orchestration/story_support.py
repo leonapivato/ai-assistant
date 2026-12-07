@@ -44,7 +44,7 @@ from ai_assistant.orchestration.activation_state import (
 from ai_assistant.testing import FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -125,36 +125,38 @@ def episode(  # noqa: PLR0913 — one knob per field a case varies
     frozen = not open_
     if placement is None:
         placement = Placement() if frozen else OWNER_ONLY
-    record = EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=address(activation_id),
-        content="",
-        occurred_at=at,
-        outcome="Riverside has space." if frozen else None,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
-        processing_record=EpisodeProcessingRecord(
-            activation_id=activation_id,
-            started_at=at,
-            ended_at=at if frozen else None,
-            trigger=RecordedChannelTrigger(
-                target=channel,
-                channel=channel,
-                payload=RecordedTextInput(text=text),
-                context=ChannelContext(),
-                reply=None if event else WholeTextReply(),
-                parties=declared_input(channel, senders=(OWNER_SENDER,))[0],
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+    record = with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(), placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING
             ),
-            status=ProcessingStatus.COMPLETED if frozen else None,
-            reason=ProcessingReason.RETURNED if frozen else None,
-            understanding=understanding,
-            understanding_omitted=(
-                None if understanding or not frozen else UnderstandingOmission.NOT_REACHED
+            id=address(activation_id),
+            content="",
+            occurred_at=at,
+            outcome="Riverside has space." if frozen else None,
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
+            processing_record=EpisodeProcessingRecord(
+                activation_id=activation_id,
+                started_at=at,
+                ended_at=at if frozen else None,
+                trigger=RecordedChannelTrigger(
+                    target=channel,
+                    channel=channel,
+                    payload=RecordedTextInput(text=text),
+                    context=ChannelContext(),
+                    reply=None if event else WholeTextReply(),
+                    parties=declared_input(channel, senders=(OWNER_SENDER,))[0],
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                ),
+                status=ProcessingStatus.COMPLETED if frozen else None,
+                reason=ProcessingReason.RETURNED if frozen else None,
+                understanding=understanding,
+                understanding_omitted=(
+                    None if understanding or not frozen else UnderstandingOmission.NOT_REACHED
+                ),
+                stages=ended_pass(at) if frozen else (),
             ),
-            stages=ended_pass(at) if frozen else (),
-        ),
+        )
     )
     return record.model_copy(update={"content": episode_content(record)})
 

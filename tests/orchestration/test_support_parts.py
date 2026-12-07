@@ -69,7 +69,12 @@ from ai_assistant.testing.memories import (
     message_support,
     remembered_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    message_score,
+    placed_home_stamps,
+    with_its_parts,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -84,8 +89,10 @@ _DIGEST_SHA: Final = "0" * 64
 def _held(record: EpisodicMemory, **processing: object) -> EpisodicMemory:
     """``record`` with its processing record carrying ``processing``'s fields."""
     assert record.processing_record is not None
-    return record.model_copy(
-        update={"processing_record": record.processing_record.model_copy(update=processing)}
+    return with_its_parts(
+        record.model_copy(
+            update={"processing_record": record.processing_record.model_copy(update=processing)}
+        )
     )
 
 

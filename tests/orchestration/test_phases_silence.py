@@ -54,7 +54,6 @@ from ai_assistant.core.types import (
     ProcessingReason,
     ProcessingStatus,
     RecallOutcome,
-    RecordHome,
     RoundResponse,
 )
 from ai_assistant.orchestration.authorizer import (
@@ -63,9 +62,9 @@ from ai_assistant.orchestration.authorizer import (
     RoundAuthorization,
     RoundToAuthorize,
 )
-from ai_assistant.orchestration.chat import COULDNT_FINISH, ChatWriter, couldnt_finish
+from ai_assistant.orchestration.chat import COULDNT_FINISH, ChatWriter, couldnt_finish_text
 from ai_assistant.orchestration.phase_path import PhasePath
-from ai_assistant.testing import OWNERS_SCORE, FakeToolCallingCompleter
+from ai_assistant.testing import FakeToolCallingCompleter
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -91,9 +90,7 @@ _FILLER = "Let me check."
 #: A later round's message.
 _ANSWER = "It's done."
 #: *Couldn't finish*, listing the remember an earlier round made (ADR-0317 §3:1).
-_LISTED = couldnt_finish(
-    ("the tool remember_fact ran",), home=RecordHome.owners(), placement=OWNERS_SCORE
-).text
+_LISTED = couldnt_finish_text(("the tool remember_fact ran",))
 
 
 def _remember() -> RoundResponse:

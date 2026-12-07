@@ -38,7 +38,7 @@ from ai_assistant.core.types import (
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, STRANGERS_STAMPS
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=1)
@@ -53,6 +53,8 @@ def _item(**overrides: object) -> RecalledItem:
         "standing": BeliefBand.ASSERTED,
         "rests_on_recorded_external_content": False,
         "found_by": (RecallCue.ACTIVATION_INPUT,),
+        # ADR-0417 §6:2: the score the recalled record had when read.
+        "score": OWNERS_STAMPS,
     }
     fields.update(overrides)
     return RecalledItem.model_validate(fields)
@@ -238,7 +240,21 @@ def test_an_item_written_before_stories_validates_unchanged() -> None:
 
 def test_an_item_forbids_extra_fields() -> None:
     with pytest.raises(ValidationError):
+        _item(relevance=0.9)
+
+
+def test_an_item_carries_its_records_score_as_read() -> None:
+    """ADR-0417 §6:2, §4:14: required, with no default, and kept through a round trip; a
+    search's relevance is no score."""
+    held = _item().model_dump(mode="json")
+    del held["score"]
+    with pytest.raises(ValidationError, match="score"):
+        RecalledItem.model_validate(held)
+    with pytest.raises(ValidationError):
         _item(score=0.9)
+    item = _item(score=STRANGERS_STAMPS)
+    assert item.score == STRANGERS_STAMPS
+    assert RecalledItem.model_validate_json(item.model_dump_json()) == item
 
 
 # --- §6: the recall result ----------------------------------------------------------
@@ -333,6 +349,10 @@ def test_a_second_run_that_failed_carries_its_cues_and_no_items() -> None:
 
 def test_a_referent_may_name_a_memory() -> None:
     referent = UnderstandingReferent(
-        kind="memory", id="memory-1", source="semantic memory", excerpt="Dr Rao"
+        kind="memory",
+        id="memory-1",
+        source="semantic memory",
+        excerpt="Dr Rao",
+        score=OWNERS_STAMPS,
     )
     assert referent.kind == "memory"

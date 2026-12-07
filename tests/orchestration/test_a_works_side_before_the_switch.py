@@ -115,7 +115,7 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
-from ai_assistant.testing.scores import placed_home_stamps, rescored
+from ai_assistant.testing.scores import placed_home_stamps, rescored, with_its_parts
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import StoryStore
@@ -445,8 +445,10 @@ def _taken_from(opened: EpisodicMemory, taken: str) -> EpisodicMemory:
         taken_over_from=taken,
         score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
-    return opened.model_copy(
-        update={"processing_record": record.model_copy(update={"joined": (joined,)})}
+    return with_its_parts(
+        opened.model_copy(
+            update={"processing_record": record.model_copy(update={"joined": (joined,)})}
+        )
     )
 
 

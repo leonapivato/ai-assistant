@@ -103,6 +103,7 @@ from ai_assistant.core.types import (
     Viewers,
     WholeTextReply,
     belief_summary,
+    episode_taken_with_its_parts,
     privacy_of,
     reach_score,
     said_score,
@@ -198,6 +199,17 @@ def _episode(name: str, text: str = "") -> EpisodicMemory:
     )
 
 
+def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
+    """``episode`` with every part's score taken into its own, as its writer takes them in.
+
+    ADR-0417 §4:13, §6:2 (the coordinator's ruling A3 on PR #4021): no store writes an
+    episode whose score lacks a stamp of its parts'.
+    """
+    record = episode.processing_record
+    assert record is not None
+    return episode.model_copy(update={"score": episode_taken_with_its_parts(episode.score, record)})
+
+
 def _forwarded(name: str, account: int) -> EpisodicMemory:
     """An episode whose one message is a forward from a claimed sender (ADR-0323 §4:10)."""
     channel = ChannelIdentity(channel_type="telegram", instance_id="line")
@@ -212,33 +224,40 @@ def _forwarded(name: str, account: int) -> EpisodicMemory:
             ),
         )
     )
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=_address(name),
-        content="forwarded",
-        occurred_at=_SAID_AT,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT),
-        processing_record=EpisodeProcessingRecord(
-            activation_id=name,
-            started_at=_SAID_AT,
-            ended_at=_SAID_AT,
-            trigger=RecordedChannelTrigger(
-                target=channel,
-                channel=channel,
-                payload=RecordedTextInput(text="Ana works at Santa Maria Hospital."),
-                context=ChannelContext(),
-                reply=WholeTextReply(),
-                parties=parties,
-                messages=messages,
-                score=said_score(messages_say(messages), messages_level(messages)),
+    return _with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            status=ProcessingStatus.COMPLETED,
-            reason=ProcessingReason.RETURNED,
-            understanding_omitted=UnderstandingOmission.NOT_REACHED,
-            stages=ended_pass(_SAID_AT),
-        ),
+            id=_address(name),
+            content="forwarded",
+            occurred_at=_SAID_AT,
+            provenance=Provenance(
+                source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT
+            ),
+            processing_record=EpisodeProcessingRecord(
+                activation_id=name,
+                started_at=_SAID_AT,
+                ended_at=_SAID_AT,
+                trigger=RecordedChannelTrigger(
+                    target=channel,
+                    channel=channel,
+                    payload=RecordedTextInput(text="Ana works at Santa Maria Hospital."),
+                    context=ChannelContext(),
+                    reply=WholeTextReply(),
+                    parties=parties,
+                    messages=messages,
+                    score=said_score(messages_say(messages), messages_level(messages)),
+                ),
+                status=ProcessingStatus.COMPLETED,
+                reason=ProcessingReason.RETURNED,
+                understanding_omitted=UnderstandingOmission.NOT_REACHED,
+                stages=ended_pass(_SAID_AT),
+            ),
+        )
     )
 
 
@@ -250,32 +269,39 @@ def _scheduled(name: str) -> EpisodicMemory:
     """
     schedule = ChannelIdentity(channel_type="task_scheduler", instance_id="schedule")
     parties, _ = declared_input(schedule, carries_outside_mark=True)
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=_address(name),
-        content="checked the listing",
-        occurred_at=_SAID_AT,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT),
-        processing_record=EpisodeProcessingRecord(
-            activation_id=name,
-            started_at=_SAID_AT,
-            ended_at=_SAID_AT,
-            trigger=RecordedChannelTrigger(
-                target=schedule,
-                channel=schedule,
-                payload=RecordedTextInput(text="Check whether the listing is still up."),
-                context=ChannelContext(),
-                reply=None,
-                parties=parties,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+    return _with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            status=ProcessingStatus.COMPLETED,
-            reason=ProcessingReason.RETURNED,
-            understanding_omitted=UnderstandingOmission.NOT_REACHED,
-            stages=ended_pass(_SAID_AT),
-        ),
+            id=_address(name),
+            content="checked the listing",
+            occurred_at=_SAID_AT,
+            provenance=Provenance(
+                source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT
+            ),
+            processing_record=EpisodeProcessingRecord(
+                activation_id=name,
+                started_at=_SAID_AT,
+                ended_at=_SAID_AT,
+                trigger=RecordedChannelTrigger(
+                    target=schedule,
+                    channel=schedule,
+                    payload=RecordedTextInput(text="Check whether the listing is still up."),
+                    context=ChannelContext(),
+                    reply=None,
+                    parties=parties,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                ),
+                status=ProcessingStatus.COMPLETED,
+                reason=ProcessingReason.RETURNED,
+                understanding_omitted=UnderstandingOmission.NOT_REACHED,
+                stages=ended_pass(_SAID_AT),
+            ),
+        )
     )
 
 
@@ -306,33 +332,40 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
     if by is not None:
         parties = (by,)
         messages = tuple(one.model_copy(update={"party": by}) for one in messages)
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=_address(name),
-        content=" ".join(said),
-        occurred_at=_SAID_AT,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT),
-        processing_record=EpisodeProcessingRecord(
-            activation_id=name,
-            started_at=_SAID_AT,
-            ended_at=_SAID_AT,
-            trigger=RecordedChannelTrigger(
-                target=_LINE,
-                channel=_LINE,
-                payload=RecordedTextInput(text=said[-1]),
-                context=ChannelContext(),
-                reply=WholeTextReply(),
-                parties=parties,
-                messages=messages,
-                score=said_score(messages_say(messages), messages_level(messages)),
+    return _with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            status=ProcessingStatus.COMPLETED,
-            reason=ProcessingReason.RETURNED,
-            understanding_omitted=UnderstandingOmission.NOT_REACHED,
-            stages=ended_pass(_SAID_AT),
-        ),
+            id=_address(name),
+            content=" ".join(said),
+            occurred_at=_SAID_AT,
+            provenance=Provenance(
+                source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT
+            ),
+            processing_record=EpisodeProcessingRecord(
+                activation_id=name,
+                started_at=_SAID_AT,
+                ended_at=_SAID_AT,
+                trigger=RecordedChannelTrigger(
+                    target=_LINE,
+                    channel=_LINE,
+                    payload=RecordedTextInput(text=said[-1]),
+                    context=ChannelContext(),
+                    reply=WholeTextReply(),
+                    parties=parties,
+                    messages=messages,
+                    score=said_score(messages_say(messages), messages_level(messages)),
+                ),
+                status=ProcessingStatus.COMPLETED,
+                reason=ProcessingReason.RETURNED,
+                understanding_omitted=UnderstandingOmission.NOT_REACHED,
+                stages=ended_pass(_SAID_AT),
+            ),
+        )
     )
 
 
@@ -2922,26 +2955,28 @@ def _with_round(name: str, *, text: str, query: str) -> EpisodicMemory:
     base = _forwarded(name, account=1)
     record = base.processing_record
     assert record is not None
-    return base.model_copy(
-        update={
-            "processing_record": record.model_copy(
-                update={
-                    "rounds": (
-                        PlanningRound(
-                            id="round-1",
-                            recorded_at=_SAID_AT,
-                            text=text,
-                            calls=(
-                                ProposedCall(
-                                    call_id="c1", name="search_web", arguments={"query": query}
+    return _with_its_parts(
+        base.model_copy(
+            update={
+                "processing_record": record.model_copy(
+                    update={
+                        "rounds": (
+                            PlanningRound(
+                                id="round-1",
+                                recorded_at=_SAID_AT,
+                                text=text,
+                                calls=(
+                                    ProposedCall(
+                                        call_id="c1", name="search_web", arguments={"query": query}
+                                    ),
                                 ),
+                                score=reach_score(None),
                             ),
-                            score=reach_score(None),
-                        ),
-                    )
-                }
-            )
-        }
+                        )
+                    }
+                )
+            }
+        )
     )
 
 

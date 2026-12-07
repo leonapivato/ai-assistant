@@ -147,6 +147,7 @@ from ai_assistant.core.types import (
     profile_field,
     profile_value,
     rule_score,
+    said_taken_together,
     score_of,
     secret_value,
     stamped_support,
@@ -264,6 +265,7 @@ if TYPE_CHECKING:
         HeldNotification,
         Identifier,
         KindTable,
+        LevelField,
         LinkedAccount,
         LowerLinkResult,
         MessageReceipt,
@@ -277,6 +279,7 @@ if TYPE_CHECKING:
         ProfileField,
         ReplyCapability,
         RowChange,
+        SayField,
         SecretValue,
         SourceReadRecord,
         StoryHeader,
@@ -2227,8 +2230,10 @@ class FakeAssistantEngine:
                     with contextlib.suppress(Exception):
                         await self._say(
                             activation,
+                            # The writing work's score, as its message's (_chat_message),
+                            # and the hub's stamp (ADR-0417 §6's row).
                             couldnt_finish(
-                                home=RecordHome.owners(),
+                                said=_works_said(taken.narrowed(marked)),
                                 placement=home_score(RecordHome.owners(), at=_AT),
                             ),
                         )
@@ -2266,10 +2271,9 @@ class FakeAssistantEngine:
             author=MessageAuthor.ASSISTANT,
             # The fake's activation is the owner's work, as its episode's home says, and
             # its message is scored for that home's people (ADR-0393 §4:4) with the
-            # work's say, the owner's (ADR-0395 §5:6), by §9:3's conversion.
-            score=converted_score(
-                Say.owner(), LOWERS_NOTHING, home_score(RecordHome.owners(), at=_AT)
-            ),
+            # work's say and level, its input's (ADR-0395 §5:6), by §9:3's conversion, so
+            # its derived home is its score's, as the engine's is (ADR-0431 §2:1).
+            score=converted_score(*_works_said(taken), home_score(RecordHome.owners(), at=_AT)),
             text=text[:TRANSCRIPT_MESSAGE_MAX_CHARS],
             cut_off=len(text) > TRANSCRIPT_MESSAGE_MAX_CHARS,
         )
@@ -3060,6 +3064,16 @@ class FakeAssistantEngine:
         page_argument(offset, name="offset")
         check_arguments(method, max_bytes=self._max_payload_bytes, limit=limit, offset=offset)
         self.calls.append((method, {"limit": limit, "offset": offset}))
+
+
+def _works_said(taken: ChatInput) -> tuple[SayField, LevelField]:
+    """The fake's work's say and level: its input messages' taken together (ADR-0395 §5:1).
+
+    As the engine's work starts from its inputs' says and levels, each fixed on its
+    message at the transcript write from its sender (§3:1); the fake hands its model
+    nothing more, so nothing more is taken in.
+    """
+    return said_taken_together(tuple((one.say, one.level) for one in taken.messages))
 
 
 def _event_result(target: ChannelIdentity, ended: ActivationEnding) -> ChannelResult:

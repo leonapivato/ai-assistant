@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     converted_score,
+    episode_taken_with_its_parts,
     home_score,
     score_of,
     with_hubs_stamp,
@@ -667,6 +668,7 @@ class ActivationWriter:
         """
         now = progress.captured_at
         said = state.episode_said()
+        processing = state.open_processing()
         episode = EpisodicMemory(
             id=progress.address,
             content="",
@@ -682,11 +684,17 @@ class ActivationWriter:
             ),
             # ADR-0395 §5:6: the work's say and level at this write, folded with what
             # the episode already carries, so it never rises; one score with the
-            # placement, and the hub's stamp, hub code writing it (ADR-0417 §6's row).
-            score=with_hubs_stamp(
-                converted_score(*said, _scored(state, progress, now, frozen=False, withheld=False))
+            # placement, and the hub's stamp, hub code writing it (ADR-0417 §6's row),
+            # taken together with every part's score (§4:13, §6:2; ruling A3).
+            score=episode_taken_with_its_parts(
+                with_hubs_stamp(
+                    converted_score(
+                        *said, _scored(state, progress, now, frozen=False, withheld=False)
+                    )
+                ),
+                processing,
             ),
-            processing_record=state.open_processing(),
+            processing_record=processing,
         )
         _bounded(episode, payload_limit)
         return episode
@@ -719,18 +727,22 @@ class ActivationWriter:
             # for its home's people, whatever the derivation found of its supply; from
             # then, the mark at freezing, which ADR-0204's stamp meets (ADR-0394 §5:1).
             # ADR-0395 §5:6: as every write of the episode, its first included; one score
-            # with the placement, and the hub's stamp (ADR-0417 §6's row).
-            score=with_hubs_stamp(
-                converted_score(
-                    *said,
-                    _scored(
-                        state,
-                        progress,
-                        now,
-                        frozen=True,
-                        withheld=facts is not None and facts.supplied_withheld,
-                    ),
-                )
+            # with the placement, and the hub's stamp (ADR-0417 §6's row), taken together
+            # with every part's score (§4:13, §6:2; ruling A3).
+            score=episode_taken_with_its_parts(
+                with_hubs_stamp(
+                    converted_score(
+                        *said,
+                        _scored(
+                            state,
+                            progress,
+                            now,
+                            frozen=True,
+                            withheld=facts is not None and facts.supplied_withheld,
+                        ),
+                    )
+                ),
+                processing,
             ),
             processing_record=processing,
         )

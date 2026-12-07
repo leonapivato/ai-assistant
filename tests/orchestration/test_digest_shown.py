@@ -58,7 +58,7 @@ async def _digest(stage: DigestingStage, records: tuple[Memory, ...]) -> Any:
     )
 
 
-async def _side_by_side(*, recorded: bool) -> list[PeopleSet | None]:
+async def _side_by_side(*, recorded: bool) -> list[PeopleSet]:
     stage, recorder = _stage(_Together())
     owners = (memory("m-1", "Riverside has space.", placement=OWNERS_SCORE),)
     with in_a_work(at=AT) as state:
@@ -74,7 +74,8 @@ async def test_two_digests_of_one_result_side_by_side_each_record_their_own_show
 
 
 async def test_while_section_4_4_holds_a_digest_records_no_shown() -> None:
-    assert await _side_by_side(recorded=False) == [None, None]
+    # ADR-0417 §9: no shown written is a shown of anyone, derived from the digest's score.
+    assert await _side_by_side(recorded=False) == [ANYONE, ANYONE]
 
 
 async def test_a_digest_handed_only_anyone_s_records_is_shown_anyone() -> None:
@@ -86,7 +87,7 @@ async def test_a_digest_handed_only_anyone_s_records_is_shown_anyone() -> None:
         async with asyncio.timeout(5):
             await asyncio.gather(_digest(stage, anyones), _digest(stage, owners))
 
-    # ADR-0417 §9: a run's shown of anyone reads as None.
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included.
     assert sorted(str(digest.shown) for digest, _ in recorder.recorded) == sorted(
-        [str(None), str(OWNER)]
+        [str(ANYONE), str(OWNER)]
     )

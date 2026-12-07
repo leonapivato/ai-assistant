@@ -91,7 +91,13 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score, messages_level, messages_say
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    message_score,
+    messages_level,
+    messages_say,
+    with_its_parts,
+)
 from ai_assistant.tools.web_search import WEB_SEARCH
 
 
@@ -138,20 +144,22 @@ def _said(text: str, *, position: int | None = 1) -> RecordedInputMessage:
 
 
 def _episode(state: ActivationState, activation_id: str) -> EpisodicMemory:
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(),
-            placement=Placement(
-                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(
+                    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
-        id=f"activation:{activation_id}",
-        content="",
-        occurred_at=_AT,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        processing_record=state.open_processing(),
+            id=f"activation:{activation_id}",
+            content="",
+            occurred_at=_AT,
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
+            processing_record=state.open_processing(),
+        )
     )
 
 

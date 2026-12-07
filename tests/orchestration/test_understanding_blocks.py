@@ -121,7 +121,7 @@ def test_the_work_s_own_inputs_are_one_block_each() -> None:
             RecordedInputMessage(
                 text="and Saturday?",
                 sent_at=AT,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
             ),
         ),
         score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
@@ -184,6 +184,7 @@ def test_each_candidate_and_each_other_work_is_a_block() -> None:
         written=True,
         summary_version=1,
         summary_score=scored(OWNER),
+        story_score=OWNERS_STAMPS,
     )
     entry = InProgressEntry(
         activation_id="a-9",
@@ -277,7 +278,10 @@ def test_a_matter_s_block_is_read_from_what_its_section_renders() -> None:
         notes=(note,),
         episodes=(unmeant,),
         notes_withheld=True,
+        story_score=OWNERS_STAMPS,
     )
     assert _blocks(stories=(view,))[1:] == (Block(kind=BlockKind.MATTER, people=ANYONE),)
-    shown = ShortView(story_id="s-1", lines=(), notes=(note,), episodes=(unmeant,))
+    shown = ShortView(
+        story_id="s-1", lines=(), notes=(note,), episodes=(unmeant,), story_score=OWNERS_STAMPS
+    )
     assert _blocks(stories=(shown,))[1:] == (Block(kind=BlockKind.MATTER, people=OWNER),)

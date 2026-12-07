@@ -79,7 +79,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
     support_with_origin,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score
 
 _LATER = AT + timedelta(days=1)
 _SOURCE = Attestation(reported_by="calendar:work", reported_at=AT)
@@ -664,7 +664,8 @@ def test_a_memory_round_trips_through_the_stored_union() -> None:
 
 
 def test_a_recall_item_names_the_memory_kind_and_one_stored_naming_semantic_still_reads() -> None:
-    """§2:5: ``RecalledItem`` gains no field, and a stored ``semantic`` item stays as stored."""
+    """§2:5: ``RecalledItem`` gains no field for the kind, and a stored ``semantic`` item
+    stays as stored; its record's score as read is ADR-0417 §6:2's, from the format step."""
     fields = {
         "id": "m",
         "excerpt": "c",
@@ -672,6 +673,7 @@ def test_a_recall_item_names_the_memory_kind_and_one_stored_naming_semantic_stil
         "standing": BeliefBand.ASSERTED,
         "rests_on_recorded_external_content": False,
         "found_by": (RecallCue.ACTIVATION_INPUT,),
+        "score": OWNERS_STAMPS,
     }
     current = RecalledItem.model_validate(fields | {"kind": MemoryKind.MEMORY})
     assert current.kind is MemoryKind.MEMORY

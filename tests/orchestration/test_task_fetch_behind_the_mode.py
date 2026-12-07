@@ -28,6 +28,7 @@ from ai_assistant.core.types import (
     ChannelInput,
     DueNow,
     PeopleSet,
+    Placement,
     RoundResponse,
     ScheduledOccurrence,
     ScheduledTask,
@@ -102,7 +103,9 @@ def _task(*, by_a_person: bool) -> ScheduledTask:
         set_at=AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=AT),),
-        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
+        # Its mark anyone, the label its occurrence's work arrives with (ADR-0412 §7:2): its
+        # input's score is its instruction's (ADR-0417 §6's row).
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
     )
 
 

@@ -137,6 +137,7 @@ def _item(record: EpisodicMemory | Memory) -> RecalledItem:
         standing=BeliefBand.ASSERTED,
         rests_on_recorded_external_content=False,
         found_by=CUES,
+        score=record.score,
     )
 
 
@@ -401,6 +402,7 @@ async def test_a_matter_keeps_what_is_not_below_and_a_kept_back_summary_is_withh
         written=True,
         summary_version=3,
         summary_score=scored(OWNER),
+        story_score=OWNERS_STAMPS,
     )
     shown = Shown(CUT)
 
@@ -432,6 +434,7 @@ def test_a_summary_whose_score_was_not_read_is_kept_back() -> None:
         episodes=(),
         written=True,
         summary_version=1,
+        story_score=OWNERS_STAMPS,
     )
     stories = Shown(CUT).stories(Candidates(views=(view,)))
     assert stories is not None
@@ -442,7 +445,13 @@ async def test_a_matter_whose_own_record_is_kept_back_is_not_shown_at_all() -> N
     """The coordinator's ruling: a matter whose header's score is below the bound is not
     rendered, under no label; one whose header score was not carried is no one's."""
     kept = ShortView(
-        story_id="s-2", header_score=ANYONE, lines=(), notes=(), episodes=(), written=False
+        story_id="s-2",
+        header_score=ANYONE,
+        lines=(),
+        notes=(),
+        episodes=(),
+        written=False,
+        story_score=OWNERS_STAMPS,
     )
     private = replace(kept, story_id="s-1", header_score=OWNER)
     unread = replace(kept, story_id="s-3", header_score=None)
@@ -467,6 +476,7 @@ def test_a_matter_whose_parts_are_all_kept_is_handed_as_it_was() -> None:
         written=True,
         summary_version=1,
         summary_score=scored(ANYONE),
+        story_score=OWNERS_STAMPS,
     )
     stories = Shown(CUT).stories(Candidates(views=(view,)))
     assert stories is not None
@@ -557,7 +567,7 @@ async def test_the_work_s_own_inputs_are_never_kept_back() -> None:
             RecordedInputMessage(
                 text="and the surprise for Ada?",
                 sent_at=AT,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
             ),
         ),
         score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
@@ -599,6 +609,7 @@ async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
         written=True,
         summary_version=1,
         summary_score=scored(OWNER),
+        story_score=OWNERS_STAMPS,
     )
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
@@ -644,7 +655,12 @@ async def test_with_no_keeping_every_record_is_handed_as_it_was() -> None:
     candidates = Candidates(
         views=(
             ShortView(
-                story_id="s-1", lines=(), notes=(), episodes=(), summary_score=scored(NO_ONE)
+                story_id="s-1",
+                lines=(),
+                notes=(),
+                episodes=(),
+                summary_score=scored(NO_ONE),
+                story_score=OWNERS_STAMPS,
             ),
         )
     )

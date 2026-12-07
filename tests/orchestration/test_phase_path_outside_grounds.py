@@ -66,7 +66,7 @@ from ai_assistant.testing import (
     FakeWebSearcher,
 )
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -152,10 +152,14 @@ def _evidenced(episode_id: str) -> EpisodicMemory:
         recorded_at=_AT,
         score=reach_score(None),
     )
-    return past.model_copy(
-        update={
-            "processing_record": past.processing_record.model_copy(update={"digests": (digest,)})
-        }
+    return with_its_parts(
+        past.model_copy(
+            update={
+                "processing_record": past.processing_record.model_copy(
+                    update={"digests": (digest,)}
+                )
+            }
+        )
     )
 
 
@@ -170,6 +174,7 @@ def _found(*episode_ids: str) -> Recalled:
             standing=BeliefBand.DERIVED,
             rests_on_recorded_external_content=False,
             found_by=(RecallCue.ACTIVATION_INPUT,),
+            score=OWNERS_STAMPS,
         )
         for one in episode_ids
     )

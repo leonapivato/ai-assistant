@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    derived_home,
     reach_score,
     rule_score,
     said_score,
@@ -68,7 +69,7 @@ from ai_assistant.orchestration.said import NOTHING, Said, said_together
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -139,7 +140,8 @@ def _joined(say: SayField, level: LevelField, *, relayed: bool = False) -> Joine
             RecordedInputMessage(
                 text="and Saturday?",
                 sent_at=AT,
-                score=said_score(say, level),
+                # The coordinator's ruling A2 on PR #4021: its input's label when it arrived.
+                score=said_score(say, level, (OWNER,)),
             ),
         ),
         score=said_score(say, level, (OWNER,)),
@@ -178,10 +180,13 @@ def _said(activation_id: str, say: SayField, level: LevelField) -> EpisodicMemor
 
     ADR-0417 §9's note: its home is derived from who speaks, so one whose say names no
     person is the shared things'. Its score is §9:3's conversion of the three, built in
-    the test: no stored record is rescored.
+    the test: no stored record is rescored. Its trigger carries the same say and level, so
+    the episode's score holds its parts' (ADR-0417 §4:13; the coordinator's ruling A3 on PR
+    #4021) and derives what it was given (:func:`rescored`).
     """
     built = episode(activation_id, placement=OWNER_ONLY)
-    return built.model_copy(update={"score": converted_score(say, level, built.placement)})
+    home = derived_home(converted_score(say, level, built.placement))
+    return rescored(built, home=home, say=say, level=level)
 
 
 def _as_logged(event: Mapping[str, Any]) -> dict[str, Any]:

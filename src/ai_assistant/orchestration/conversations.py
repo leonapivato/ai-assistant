@@ -78,7 +78,6 @@ from ai_assistant.core.types import (
     converted_score,
     home_say,
     home_score,
-    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_writer import ActivationWriter, OpenEpisodes
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -434,11 +433,11 @@ def _widest_stamps() -> Score:
 
     A message's score is §9:3's conversion of a say, a level and a placement, whose stamps
     share the placement's reach as their viewers, anyone or the owner: the owner's at
-    normal and Unknown's at most. Hub code that writes one takes the hub's stamp in with
-    anyone as its viewers (:func:`shipped_score`), and a reply the hub's stamp at the
-    replied message's privacy, the owner and the hub (ADR-0390 §5:5, ADR-0417 §4:9). The
-    score holding each of those, at the longer of each one's viewers, costs the most any
-    message's can.
+    normal and Unknown's at most. Hub code that writes one, the *couldn't finish* message,
+    takes the hub's stamp in with anyone as its viewers (``with_hubs_stamp``), and a reply
+    the hub's stamp at the replied message's privacy, the owner and the hub (ADR-0390 §5:5,
+    ADR-0417 §4:9). The score holding each of those, at the longer of each one's viewers,
+    costs the most any message's can.
     """
     owner = Viewers.named((OWNER_PERSON_ID,))
     return Score(
@@ -499,29 +498,6 @@ def start_score(home: RecordHome) -> Score:
         The score.
     """
     return homed_score(home, home_score(home, at=None))
-
-
-def shipped_score(home: RecordHome, placement: Placement) -> Score:
-    """The score of a text the code ships for every work alike, written in ``home``.
-
-    Hub code writes it (ADR-0414 §3:6), so it takes the hub's stamp, beside the stamps
-    that derive the home the writing work gives (:func:`homed_score`), so the message
-    lands in that home as the built one did and a reply to it from that home stands
-    (ADR-0383 §4:7).
-
-    This holds for the length of the build only, while homes are still read: the
-    stamps beside the hub's are there so a reply to the text is not refused as written
-    in another home. Issue #4045 records the duty to make it the hub's stamp alone when
-    homes retire.
-
-    Args:
-        home: The home the writing work gives.
-        placement: The message's placement.
-
-    Returns:
-        The score.
-    """
-    return with_hubs_stamp(homed_score(home, placement))
 
 
 def _widest_records(

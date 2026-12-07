@@ -116,7 +116,7 @@ from ai_assistant.testing import (
     FakeTelegramIntakeRecord,
 )
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps, with_its_parts
 from ai_assistant.testing.telegram import GET_UPDATES, SEND_MESSAGE
 
 if TYPE_CHECKING:
@@ -556,12 +556,14 @@ async def _cut_off(
     record = episode("act-cut", channel=line_channel(REFERENCE, CHAT))
     assert record.processing_record is not None
     await memory.add(
-        record.model_copy(
-            update={
-                "processing_record": record.processing_record.model_copy(
-                    update={"status": status, "reason": reason}
-                )
-            }
+        with_its_parts(
+            record.model_copy(
+                update={
+                    "processing_record": record.processing_record.model_copy(
+                        update={"status": status, "reason": reason}
+                    )
+                }
+            )
         )
     )
     return intake, memory
@@ -653,20 +655,24 @@ def _line_episode(
     )
     processing = record.processing_record
     assert processing is not None
-    return record.model_copy(
-        update={
-            "processing_record": processing.model_copy(
-                update={
-                    "trigger": processing.trigger.model_copy(update={"messages": channel_messages}),
-                    "rounds": tuple(
-                        PlanningRound(
-                            id=round_id, recorded_at=AT, text=said, score=reach_score(None)
-                        )
-                        for round_id, said in rounds
-                    ),
-                }
-            )
-        }
+    return with_its_parts(
+        record.model_copy(
+            update={
+                "processing_record": processing.model_copy(
+                    update={
+                        "trigger": processing.trigger.model_copy(
+                            update={"messages": channel_messages}
+                        ),
+                        "rounds": tuple(
+                            PlanningRound(
+                                id=round_id, recorded_at=AT, text=said, score=reach_score(None)
+                            )
+                            for round_id, said in rounds
+                        ),
+                    }
+                )
+            }
+        )
     )
 
 
@@ -786,8 +792,10 @@ async def test_the_window_shows_a_message_that_joined_an_earlier_activation() ->
         ),
     )
     await memory.add(
-        earlier.model_copy(
-            update={"processing_record": processing.model_copy(update={"joined": joined})}
+        with_its_parts(
+            earlier.model_copy(
+                update={"processing_record": processing.model_copy(update={"joined": joined})}
+            )
         )
     )
     line = _Line(memory=memory)
@@ -929,26 +937,28 @@ def _calling_episode(
     record = _line_episode(activation_id, channel_messages, channel=channel)
     processing = record.processing_record
     assert processing is not None
-    return record.model_copy(
-        update={
-            "processing_record": processing.model_copy(
-                update={
-                    "rounds": tuple(
-                        PlanningRound(
-                            id=round_id,
-                            recorded_at=AT,
-                            calls=tuple(
-                                ProposedCall(call_id=one, name="text", arguments={"words": "x"})
-                                for one in calls
-                            ),
-                            score=reach_score(None),
-                        )
-                        for round_id, calls in rounds
-                    ),
-                    "call_records": entries,
-                }
-            )
-        }
+    return with_its_parts(
+        record.model_copy(
+            update={
+                "processing_record": processing.model_copy(
+                    update={
+                        "rounds": tuple(
+                            PlanningRound(
+                                id=round_id,
+                                recorded_at=AT,
+                                calls=tuple(
+                                    ProposedCall(call_id=one, name="text", arguments={"words": "x"})
+                                    for one in calls
+                                ),
+                                score=reach_score(None),
+                            )
+                            for round_id, calls in rounds
+                        ),
+                        "call_records": entries,
+                    }
+                )
+            }
+        )
     )
 
 

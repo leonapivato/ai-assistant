@@ -67,7 +67,9 @@ from test_task_manager import _call as _task_call
 from test_task_manager import _spawned_task, _spawner, _ticket, _under, _World
 
 from ai_assistant.core.types import (
+    HUB_STAMP,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ApprovalGiver,
     ApprovalRequestState,
     ApprovalTap,
@@ -83,20 +85,28 @@ from ai_assistant.core.types import (
     PermissionOutcome,
     PermissionRuling,
     ProfileField,
+    RecordHome,
     RoundResponse,
     Say,
     ScheduledTaskAuthor,
+    Score,
+    Stamp,
     Sureness,
     TaskSpawn,
     TextChannelPayload,
     TicketState,
     ToolCall,
+    Viewers,
     converted_score,
+    derived_home,
+    derived_level,
+    derived_say,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.authorizer import RoundMessage, Verdict
 from ai_assistant.orchestration.message_tools import TEXT_CALL
+from ai_assistant.orchestration.phase_path import _running_scores
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.story_calls import NOTE_ARGUMENT, NOTE_STORY, STORY_ARGUMENT
@@ -426,6 +436,36 @@ def _written(level: Sureness, *, decides: bool) -> tuple[Say, Sureness]:
     """What a ticket's call tapped at ``level`` writes: its tapper's voice alone once the
     check decides (§10:2, switched with it by §16:1); the work's own while it counts."""
     return (OWNER, level) if decides else (BOTH, Sureness.NORMAL)
+
+
+@_TAPS
+async def test_a_tickets_claim_records_the_works_stamps_and_the_hubs(level: Sureness) -> None:
+    """ADR-0417 §6's plans row, ADR-0414 §5:2, ruling A10: the effect record a ticket's
+    call is claimed under carries the work's say and level as they stand at the claim,
+    converted with its placement, and the hub's stamp, the owner's and Unknown's both, in
+    a work holding anyone's voice. The ticket's treatment of the call (``call_said``), its
+    tapper's voice alone, is the check's, and chooses none of the record's stamps: a
+    confirmation clears no voice and removes no stamp."""
+    world = _World()
+    request = await _ticket(world, SPAWN, level=level)
+    call = _under(request, SPAWN, {"instruction": "check back", "delay_minutes": 30})
+    home = RecordHome.owners()
+    with _after_a_search((str(request.id), _tap(level))) as state:
+        assert state.call_said(call) == (OWNER, level), "the premise: the check's, the tapper's"
+        scores = _running_scores()
+        assert scores is not None
+        placement = state.score_at(home, AT)
+        claimed = scores(call, home, AT)
+
+    assert placement.reach == PeopleSet.owner(), "the work's score at the claim: the owner's"
+    owners_only = Viewers.named((OWNER_PERSON_ID,))
+    assert claimed == Score.of(
+        Stamp(speaker=OWNER_PERSON_ID, viewers=owners_only, sureness=Sureness.NORMAL),
+        Stamp(speaker=UNKNOWN, viewers=owners_only),
+        HUB_STAMP,
+    )
+    assert (derived_say(claimed), derived_level(claimed)) == (BOTH, Sureness.NORMAL)
+    assert derived_home(claimed) == home
 
 
 @_MODES

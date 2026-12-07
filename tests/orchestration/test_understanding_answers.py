@@ -62,6 +62,7 @@ from ai_assistant.testing import (
     with_phase_declaration,
 )
 from ai_assistant.testing.memories import memory, remembered_support
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 #: Understanding's shipped template, as the composition root hands it the stage.
 _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
@@ -215,11 +216,14 @@ def _item(record_id: str, kind: MemoryKind) -> RecalledItem:
         standing=BeliefBand.DERIVED,
         rests_on_recorded_external_content=False,
         found_by=(RecallCue.ACTIVATION_INPUT,),
+        score=OWNERS_STAMPS,
     )
 
 
 def _view(story_id: str, *episodes: EpisodicMemory) -> ShortView:
-    return ShortView(story_id=story_id, lines=(), notes=(), episodes=episodes)
+    return ShortView(
+        story_id=story_id, lines=(), notes=(), episodes=episodes, story_score=OWNERS_STAMPS
+    )
 
 
 def _rendered(model: FakeModelProvider) -> str:

@@ -142,6 +142,7 @@ from ai_assistant.core.types import (
     WholeTextReply,
     band_of,
     converted_score,
+    episode_taken_with_its_parts,
     reach_score,
     record_transaction_time,
     said_score,
@@ -1057,8 +1058,33 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
 )
 
 
+def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
+    """``episode`` with every part's score taken into its own, as its writer takes them in.
+
+    ADR-0417 §4:13, §6:2 (the coordinator's ruling A3 on PR #4021): an episode's score holds
+    every stamp of each part of its processing record, and no store writes one that does
+    not (:func:`~ai_assistant.core.types.said_may_be_written`). A part whose score no
+    score may hold, as a case of refusal builds one, leaves the episode as built, for the
+    store to refuse.
+    """
+    record = episode.processing_record
+    if record is None:
+        return episode
+    try:
+        score = episode_taken_with_its_parts(episode.score, record)
+    except TypeError, ValueError:
+        return episode
+    return episode.model_copy(update={"score": score})
+
+
 def _activation_episode(record_id: str, *, completed: bool = True) -> EpisodicMemory:
     channel = ChannelIdentity(channel_type="informational_event", instance_id="source")
+    return _with_its_parts(_activation_episode_alone(record_id, channel, completed=completed))
+
+
+def _activation_episode_alone(
+    record_id: str, channel: ChannelIdentity, *, completed: bool
+) -> EpisodicMemory:
     return EpisodicMemory(
         score=message_score(
             home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
@@ -1153,8 +1179,28 @@ def _open_episode(
 
     Its processing record carries no end entry and no end fields, its ``content`` is
     empty and it is placed owner-only by derivation. The trigger is conversational,
-    so its channel may be absent until a later write carries it (§2).
+    so its channel may be absent until a later write carries it (§2). Its score holds its
+    parts' (ADR-0417 §4:13, :func:`_with_its_parts`).
     """
+    return _with_its_parts(
+        _open_episode_alone(
+            record_id,
+            channel=channel,
+            expires_at=expires_at,
+            validity=validity,
+            last_updated=last_updated,
+        )
+    )
+
+
+def _open_episode_alone(
+    record_id: str,
+    *,
+    channel: ChannelIdentity | None,
+    expires_at: datetime | None,
+    validity: Validity | None,
+    last_updated: datetime,
+) -> EpisodicMemory:
     return EpisodicMemory(
         score=message_score(
             home=RecordHome.owners(),
@@ -1214,7 +1260,9 @@ def _revised(
     written = EpisodicMemory.model_validate(
         {**dict(episode), "processing_record": revised, "revision": 0, **fields}
     )
-    return written if placement is None else rescored(written, placement=placement)
+    if placement is None:
+        return _with_its_parts(written)
+    return rescored(written, placement=placement)
 
 
 def _run_score(shown: PeopleSet | Score | None) -> Score:
@@ -2287,7 +2335,9 @@ class MemoryStoreContract:
             producer=UnderstandingProducer.INTERPRETATION,
             meaning="the user asked for the exact input again",
             meaning_referents=(
-                UnderstandingReferent(kind="episode", id=" ", source="event", excerpt="exact"),
+                UnderstandingReferent(
+                    kind="episode", id=" ", source="event", excerpt="exact", score=OWNERS_STAMPS
+                ),
                 # ADR-0353 §10:1: a running activation, by its episode id.
                 UnderstandingReferent(
                     kind="running", id="activation:act-r", source="event", excerpt="brief"
@@ -2305,7 +2355,9 @@ class MemoryStoreContract:
                 "understanding_elided": 2,
             }
         )
-        await store.add(understood.model_copy(update={"processing_record": record}))
+        await store.add(
+            _with_its_parts(understood.model_copy(update={"processing_record": record}))
+        )
         await store.add(_activation_episode("omitted"))
 
         got = await store.get("understood")
@@ -2359,7 +2411,7 @@ class MemoryStoreContract:
         record = linked.processing_record.model_copy(
             update={"understanding": (version,), "understanding_omitted": None, "stages": entries}
         )
-        await store.add(linked.model_copy(update={"processing_record": record}))
+        await store.add(_with_its_parts(linked.model_copy(update={"processing_record": record})))
 
         got = await store.get("linked")
         assert isinstance(got, EpisodicMemory)
@@ -2415,7 +2467,7 @@ class MemoryStoreContract:
         record = merged.processing_record.model_copy(
             update={"understanding": versions, "understanding_omitted": None, "joined": joined}
         )
-        await store.add(merged.model_copy(update={"processing_record": record}))
+        await store.add(_with_its_parts(merged.model_copy(update={"processing_record": record})))
 
         got = await store.get("merged")
         assert isinstance(got, EpisodicMemory)
@@ -2482,11 +2534,12 @@ class MemoryStoreContract:
                     rests_on_recorded_external_content=True,
                     attestation=Attestation(reported_by="calendar", reported_at=_OCCURRED),
                     found_by=(RecallCue.ACTIVATION_INPUT,),
+                    score=OWNERS_STAMPS,
                 ),
             ),
         )
         record = channel.processing_record.model_copy(update={"recall": recall})
-        await store.add(channel.model_copy(update={"processing_record": record}))
+        await store.add(_with_its_parts(channel.model_copy(update={"processing_record": record})))
 
         got = await store.get("recalled")
         assert isinstance(got, EpisodicMemory)
@@ -2517,6 +2570,7 @@ class MemoryStoreContract:
                     standing=BeliefBand.DERIVED,
                     rests_on_recorded_external_content=False,
                     found_by=found_by,
+                    score=OWNERS_STAMPS,
                     stories=("story:b", "story:a"),
                 ),
                 RecalledItem(
@@ -2527,11 +2581,12 @@ class MemoryStoreContract:
                     standing=BeliefBand.ASSERTED,
                     rests_on_recorded_external_content=False,
                     found_by=found_by,
+                    score=OWNERS_STAMPS,
                 ),
             ),
         )
         record = channel.processing_record.model_copy(update={"recall": recall})
-        await store.add(channel.model_copy(update={"processing_record": record}))
+        await store.add(_with_its_parts(channel.model_copy(update={"processing_record": record})))
 
         got = await store.get("recalled-stories")
         assert isinstance(got, EpisodicMemory)
@@ -5354,16 +5409,17 @@ class MemoryStoreContract:
         self, store: MemoryStore
     ) -> None:
         """ADR-0394 §3:3, §4:6: absent by default, so a record no build fills reads back
-        with every shown unset and no re-run."""
+        with every shown anyone, derived from its run's score (ADR-0417 §9:2), and no
+        re-run."""
         await store.add(_with_runs(_open_episode("e"), shown={}))
 
         held = await store.get("e")
         assert isinstance(held, EpisodicMemory)
         processing = held.processing_record
         assert processing is not None
-        assert [one.shown for one in processing.understanding] == [None]
-        assert [one.shown for one in processing.rounds] == [None]
-        assert [one.shown for one in processing.digests] == [None]
+        assert [one.shown for one in processing.understanding] == [PeopleSet.anyone()]
+        assert [one.shown for one in processing.rounds] == [PeopleSet.anyone()]
+        assert [one.shown for one in processing.digests] == [PeopleSet.anyone()]
         assert processing.rerun is None
 
     async def test_the_shared_things_and_the_owners_domain_are_written(

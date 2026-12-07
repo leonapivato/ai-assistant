@@ -58,6 +58,8 @@ from ai_assistant.core.errors import (
     PlanningError,
 )
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
+    HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationDigest,
@@ -152,7 +154,7 @@ from ai_assistant.orchestration.activation_state import (
     admit_channel,
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage, Verdict
-from ai_assistant.orchestration.chat import COULDNT_FINISH, ChatWriter, couldnt_finish
+from ai_assistant.orchestration.chat import COULDNT_FINISH, ChatWriter, couldnt_finish_text
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.orchestration.digesting import DIGESTING_PROMPT
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
@@ -224,7 +226,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, with_its_parts
 from ai_assistant.testing.searching import DEFAULT_SEARCH_ORIGIN
 
 if TYPE_CHECKING:
@@ -1282,9 +1284,7 @@ async def test_a_message_that_fails_beside_a_remember_still_lists_what_was_remem
         await _say(harness, conversation, "remember I like green tea")
         episode = await _settled(harness, conversation)
 
-    expected = couldnt_finish(
-        ("the tool remember_fact ran",), home=RecordHome.owners(), placement=OWNERS_SCORE
-    ).text
+    expected = couldnt_finish_text(("the tool remember_fact ran",))
     assert _said(await _messages(harness, conversation))[1:] == [
         (MessageAuthor.ASSISTANT, expected)
     ]
@@ -1383,11 +1383,13 @@ async def test_the_round_limit_writes_couldnt_finish_after_earlier_messages() ->
     assert await _last_ended(harness, conversation) is ActivationEnding.COULDNT_FINISH
 
 
-async def test_a_rounds_message_carries_the_works_say_and_couldnt_finish_adds_no_one() -> None:
+async def test_a_rounds_message_and_couldnt_finish_carry_the_works_say() -> None:
     """ADR-0395 §3, §5:6: a message the work sends carries the work's say and level when
     written, here its input's; the fixed *couldn't finish* message, text the code ships
-    listing values it sets, carries the hub's stamp in the home the work gives, so its
-    derived say is that home's people's (ADR-0417 §6's row, ADR-0414 §3:6)."""
+    listing values it sets, takes the writing activation's score, the same the work's own
+    message takes, and the hub's stamp (ADR-0417 §6's row, ADR-0414 §5:1, §3:6): no stamp
+    carries a home (ADR-0431 §2:2), so its derived home is the owner's because the owner
+    speaks in the work (§2:1)."""
     refused = [
         RoundResponse(calls=(text_call("Trying.", call_id=f"t{n}"), _call(f"c{n}", "nowhere")))
         for n in (1, 2, 3)
@@ -1402,7 +1404,15 @@ async def test_a_rounds_message_carries_the_works_say_and_couldnt_finish_adds_no
     said, *rounds, ending = messages
     assert said.author is MessageAuthor.USER
     assert [(one.say, one.level) for one in rounds] == [(said.say, said.level)] * 3
+    assert (said.say, said.level) == (Say.owner(), Sureness.NORMAL), "the premise"
     assert ending.text == COULDNT_FINISH
+    # Its stamps: the owner's, at the work's level, and the hub's; no other speaker.
+    assert HUB_STAMP in ending.score.stamps
+    assert {one.speaker for one in ending.score.stamps} == {OWNER_PERSON_ID, HUB_ENTITY_ID}
+    owners = [one for one in ending.score.stamps if one.speaker == OWNER_PERSON_ID]
+    assert {one.sureness for one in owners} == {Sureness.NORMAL}
+    # Each the last round's message's, beside the hub's stamp.
+    assert set(ending.score.stamps) == {*rounds[-1].score.stamps, HUB_STAMP}
     assert (ending.say, ending.level) == (Say.owner(), Sureness.NORMAL)
     assert ending.home == RecordHome.owners()
 
@@ -2130,6 +2140,7 @@ def _found(*episode_ids: str) -> Recalled:
             standing=BeliefBand.DERIVED,
             rests_on_recorded_external_content=False,
             found_by=(RecallCue.ACTIVATION_INPUT,),
+            score=OWNERS_STAMPS,
         )
         for one in episode_ids
     )
@@ -2207,12 +2218,14 @@ async def test_a_found_episodes_evidence_reaches_the_ruling_with_no_notes_writte
         score=reach_score(None),
     )
     await harness.memory.add(
-        found.model_copy(
-            update={
-                "processing_record": found.processing_record.model_copy(
-                    update={"digests": (digest,)}
-                )
-            }
+        with_its_parts(
+            found.model_copy(
+                update={
+                    "processing_record": found.processing_record.model_copy(
+                        update={"digests": (digest,)}
+                    )
+                }
+            )
         )
     )
     path = _phases(completer)(harness)
@@ -2354,14 +2367,7 @@ async def test_couldnt_finish_lists_an_unknown_outcome_as_unknown() -> None:
 
     written = await _ended_failing(harness, completer)
 
-    assert (
-        written
-        == couldnt_finish(
-            ("the tool remember_fact ran", _UNKNOWN_BOOKING),
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
-        ).text
-    )
+    assert written == couldnt_finish_text(("the tool remember_fact ran", _UNKNOWN_BOOKING))
 
 
 async def test_couldnt_finish_is_written_where_the_effect_records_cannot_be_read(
@@ -2559,8 +2565,12 @@ async def test_the_writers_read_marks_no_message_a_question_even_from_a_round_th
         processing = stored.processing_record
         assert processing is not None
         await harness.memory.add(
-            stored.model_copy(
-                update={"processing_record": processing.model_copy(update={"rounds": (planned,)})}
+            with_its_parts(
+                stored.model_copy(
+                    update={
+                        "processing_record": processing.model_copy(update={"rounds": (planned,)})
+                    }
+                )
             )
         )
         effect = ActivationEffect(

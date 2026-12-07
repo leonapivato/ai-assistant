@@ -43,16 +43,22 @@ from ai_assistant.core.types import (
     Sureness,
     TapOnCard,
     UnderstandingOmission,
+    Viewers,
     canonical_senders,
+    converted_score,
+    converted_viewers,
     home_people,
     home_score,
     labels_floor,
     people_meet,
-    reach_score,
+    privacy_of,
+    rule_score,
     said_score,
     said_taken_together,
     score_of,
+    scores_together,
     sender_said,
+    speakers_under,
 )
 from ai_assistant.orchestration.channel_kinds import places_inputs_came_from
 from ai_assistant.orchestration.controller import (
@@ -104,6 +110,7 @@ if TYPE_CHECKING:
         ReplyCapability,
         SayField,
         ScheduledTask,
+        Score,
         StageEntry,
         ToolCall,
         WorkFacts,
@@ -742,10 +749,15 @@ class ActivationState:
         the meet of the people of every block its rendering put in front of its model,
         which is the exchange planning hands each round, every earlier round's rendering
         held unchanged in it, and what this round's added; while §4:4 holds, none.
+
+        Either way its score is the work's say and level as they stood when the round ran,
+        converted with that shown as its reach (:meth:`run_score`, ADR-0417 §6's row): the
+        round is recorded as it ends, every block its model was handed taken in by then, so
+        the score planning wrote it with is kept while §4:4 holds.
         """
         if self.records_mark:
             planning_round = planning_round.model_copy(
-                update={"score": reach_score(self._planning_shown(planning_round.id))}
+                update={"score": self.run_score(self._planning_shown(planning_round.id))}
             )
         self.rounds = (*self.rounds, planning_round)
         self.labels = (*self.labels, *labels)
@@ -758,10 +770,15 @@ class ActivationState:
         """Add a digest and the labels it took, after those recorded (ADR-0308 §5:2).
 
         The digest carries its shown as digesting wrote it from its own calls (ADR-0394
-        §3:2), and only once ADR-0393 §4:4 has ended; while it holds, none is kept.
+        §3:2), and only once ADR-0393 §4:4 has ended; while it holds, none is kept: a
+        digest given narrower viewers keeps each speaker of its score, at that speaker's
+        own sureness, with anyone as viewers (:func:`speakers_under`), so who spoke in the
+        run is kept and only the shown is not (ADR-0417 §6's row).
         """
-        if not self.records_mark and digest.shown is not None:
-            digest = digest.model_copy(update={"score": reach_score(None)})
+        if not self.records_mark and not privacy_of(digest.score).is_anyone:
+            digest = digest.model_copy(
+                update={"score": speakers_under(digest.score, Viewers.anyone())}
+            )
         self.digests = (*self.digests, digest)
         self.labels = (*self.labels, *labels)
 
@@ -844,7 +861,7 @@ class ActivationState:
             # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
             # shown, the meet of the people of every block its model was handed.
             understanding = understanding.model_copy(
-                update={"score": reach_score(self._understanding_shown(understanding.version))}
+                update={"score": self.run_score(self._understanding_shown(understanding.version))}
             )
         history = (*self.understanding, understanding)
         if len(history) > limit:
@@ -1114,6 +1131,25 @@ class ActivationState:
         """
         fold = self.said_fold
         return fold.say, fold.level
+
+    def run_score(self, shown: PeopleSet | None = None) -> Score:
+        """The score a run of this work carries as it is recorded (ADR-0417 §6's row, §9:8).
+
+        An understanding version, a planning round or a digest: the work's say and level
+        as they stand when the run is recorded (:meth:`said_now`), every block its model
+        was handed taken in by then, converted by ADR-0417 §9's conversion with the run's
+        shown as the reach (ADR-0394 §3:2), anyone where it records none, as while ADR-0393
+        §4:4 holds. Never the score of a reach alone: who spoke in the work is kept.
+
+        Args:
+            shown: The run's shown, or ``None`` where it records none.
+
+        Returns:
+            The score.
+        """
+        say, level = self.said_now()
+        reach = PeopleSet.anyone() if shown is None else shown
+        return converted_score(say, level, score_of(reach, at=None))
 
     def hold_taps(self, taps: Iterable[tuple[str, ApprovalTap]]) -> None:
         """Keep the tap that answered each ticket the work holds, by its request (§10:2).
@@ -1697,6 +1733,26 @@ def active_state() -> ActivationState | None:
     return None if scope is None else scope.state
 
 
+def running_run_score(shown: PeopleSet | None = None) -> Score:
+    """The score a run of the running work carries (:meth:`ActivationState.run_score`).
+
+    What understanding, planning and digesting write a run with as it ends. Where no work
+    runs, nothing records the run (its recorder records only into a running work's
+    episode), and it carries the hub's stamp alone, with ``shown`` as viewers: no one
+    spoke in a work, since none ran.
+
+    Args:
+        shown: The run's shown, or ``None`` where it records none.
+
+    Returns:
+        The score.
+    """
+    state = active_state()
+    if state is None:
+        return rule_score(score_of(PeopleSet.anyone() if shown is None else shown, at=None))
+    return state.run_score(shown)
+
+
 def work_sight() -> Sight:
     """The sight this worker's work carries, for a stage that reads a store (ADR-0383 §7:7).
 
@@ -1731,6 +1787,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     labels: Sequence[PeopleSet] = (),
     said: tuple[SayField, LevelField] | None = None,
     records_mark: bool = False,
+    message_viewers: Sequence[Viewers] = (),
 ) -> ActivationState:
     """Allocate capture metadata after channel validation, without making it admission policy.
 
@@ -1799,12 +1856,31 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     it has none, a stranger's at none, as a source's text shown by no rule of ADR-0371
     §3 is, an informational event's among them.
 
+    **Its score** (ADR-0417 §6's memory rows, §9:8; the coordinator's rulings A2 and A3 on
+    PR #4021): each message it records takes its sender's stamps under the viewers its
+    input's label held when it arrived, ``message_viewers``, one for each message in
+    order; where they are not given, its ``labels``' meet for every message, as the one
+    label an input carries, and anyone where it has none
+    (:func:`~ai_assistant.core.channel_validation.arrived_message_score`); and the
+    trigger's score is its messages' scores taken together, every stamp of each kept.
+    A task's occurrence, recording none, takes its task's instruction's score as the
+    task holds it, every stamp kept (§6's row). Any other input that records none is
+    scored from its say and level with its ``labels``' meet as the reach, as built.
+
     **Whether its mark is recorded** (ADR-0393 §4:4, ADR-0394 §3:4): ``records_mark``, the
     engine's one answer, fixed as it was built, which every write the work makes reads
     (:attr:`ActivationState.records_mark`).
     """
+    arrival = tuple(message_viewers)
+    floor = labels_floor(labels)
+    if messages and not arrival and floor is not None:
+        arrival = (converted_viewers(floor),) * len(messages)
     parties, recorded = declared_input(
-        input.target, messages, senders=senders, carries_outside_mark=carries_outside_mark
+        input.target,
+        messages,
+        senders=senders,
+        carries_outside_mark=carries_outside_mark,
+        viewers=arrival,
     )
     on_its_channel = (
         isinstance(input.target, ChannelIdentity) and input.target.channel_type != "conversation"
@@ -1833,7 +1909,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
                 (*senders, *(one.sender for one in recorded if one.sender is not None))
             ),
             message_devices=tuple(message_devices),
-            score=said_score(arrived[0], arrived[1], labels),
+            score=_arrived_score(recorded, task, arrived, labels),
         ),
         activation_id=activation_id,
         started_at=started_at,
@@ -1893,6 +1969,29 @@ def arrived_said(
     if senders:
         return said_taken_together(sender_said(one) for one in senders)
     return Say.a_stranger(), Sureness.NONE
+
+
+def _arrived_score(
+    messages: Sequence[RecordedInputMessage],
+    task: ScheduledTask | None,
+    said: tuple[SayField, LevelField],
+    labels: Sequence[PeopleSet],
+) -> Score:
+    """An arriving input's score (ADR-0417 §6's ``RecordedChannelTrigger`` row, §9:8).
+
+    Its messages' scores taken together where it records any, every stamp of each kept
+    (§4:13); a task's occurrence's, its task's instruction's score as the task holds it,
+    every stamp kept (§6's row: ADR-0414 §16:3, §10:11); and any other input recording
+    none, ``said`` converted with ``labels``' meet as its reach, as built.
+    """
+    if messages:
+        score = messages[0].score
+        for one in messages[1:]:
+            score = scores_together(score, one.score)
+        return score
+    if task is not None:
+        return task.score
+    return said_score(said[0], said[1], labels)
 
 
 def canonical_activation_id(minted: object) -> bool:

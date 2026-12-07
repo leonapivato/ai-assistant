@@ -57,7 +57,7 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -298,7 +298,8 @@ async def test_a_story_cited_as_a_referent_and_not_one_of_the_activations_is_rea
 def _citing(*story_ids: str) -> ActivationUnderstanding:
     """An understanding whose ``cites`` resolved to every story named, in order."""
     first, *rest = (
-        UnderstandingReferent(kind="story", id=one, source="story", excerpt="") for one in story_ids
+        UnderstandingReferent(kind="story", id=one, source="story", excerpt="", score=OWNERS_STAMPS)
+        for one in story_ids
     )
     return ActivationUnderstanding(
         version=1,

@@ -79,7 +79,12 @@ from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts, c
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    message_score,
+    placed_home_stamps,
+    with_its_parts,
+)
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -239,19 +244,23 @@ async def hold_asking_episode(
         ),
     )
     await memory.add(
-        EpisodicMemory(
-            score=message_score(
-                home=RecordHome.owners(),
-                placement=Placement(),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-            ),
-            id=f"activation:{activation}",
-            content="",
-            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=at),
-            occurred_at=at,
-            outcome="Asked.",
-            processing_record=record,
+        with_its_parts(
+            EpisodicMemory(
+                score=message_score(
+                    home=RecordHome.owners(),
+                    placement=Placement(),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+                id=f"activation:{activation}",
+                content="",
+                provenance=Provenance(
+                    source=MemorySource.OBSERVED, confidence=0.5, last_updated=at
+                ),
+                occurred_at=at,
+                outcome="Asked.",
+                processing_record=record,
+            )
         )
     )
 

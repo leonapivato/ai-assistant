@@ -43,6 +43,8 @@ from ai_assistant.core.types import (
     ProcessingStatus,
     RecordedInputMessage,
     RoundResponse,
+    Score,
+    Stamp,
     Sureness,
     TelegramCallKind,
     TelegramForwardKind,
@@ -54,6 +56,7 @@ from ai_assistant.core.types import (
     parties_are_outside,
     parties_are_persons_own,
     said_score,
+    scores_together,
 )
 from ai_assistant.orchestration.chat import COULDNT_FINISH
 from ai_assistant.orchestration.telegram import (
@@ -183,8 +186,10 @@ async def test_a_message_in_is_answered_in_the_chat_through_the_phases() -> None
             position=40,
             party=OWNERS_WORDS[0],
             sender=owner,
-            # ADR-0395 §3's first row: the owner's say at the sender's level.
-            score=said_score(OWNERS_SAY, Sureness.NORMAL),
+            # ADR-0395 §3's first row: the owner's say at the sender's level; its viewers
+            # the label its update arrived with, the chat's audience, the owner (ADR-0417
+            # §6's row; the coordinator's ruling A2 on PR #4021).
+            score=said_score(OWNERS_SAY, Sureness.NORMAL, (PeopleSet.owner(),)),
         ),
     )
     assert (trigger.say, trigger.level) == (OWNERS_SAY, Sureness.NORMAL)
@@ -229,6 +234,15 @@ async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level
     # included, and the record's floor is derived from them, never none.
     assert record.trigger.labels == (expected,)
     assert record.floor == expected
+    # ADR-0417 §6's ``RecordedInputMessage`` row (the coordinator's ruling A2 on PR #4021):
+    # the message's own stamp holds the label its update arrived with as its viewers, and
+    # the input's score is its message's (A3).
+    viewers = Viewers.anyone() if level == "anyone" else Viewers.named((OWNER_PERSON_ID,))
+    (message,) = record.trigger.messages
+    assert message.score == Score.of(
+        Stamp(speaker=OWNER_PERSON_ID, viewers=viewers, sureness=Sureness.NORMAL)
+    )
+    assert record.trigger.score == message.score
 
 
 async def test_the_lines_intake_keeps_every_starting_viewer_entities_and_groups_among_them() -> (
@@ -251,6 +265,17 @@ async def test_the_lines_intake_keeps_every_starting_viewer_entities_and_groups_
     (label,) = (await line.intake.export()).labels
     assert label.viewers == viewers
     assert processing(episode).trigger.labels == (PeopleSet.owner(),)
+    # The message's stamp holds them as its viewers (the coordinator's ruling A2 on PR
+    # #4021), the entity kept and the group left out: a stamp's viewers name no group, and
+    # no member of it is resolved here (ADR-0417 §3:7), narrower and never wider.
+    (message,) = processing(episode).trigger.messages
+    assert message.score == Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID)),
+            sureness=Sureness.NORMAL,
+        )
+    )
 
 
 async def test_an_intake_retried_after_its_marking_failed_keeps_the_label_first_fixed() -> None:
@@ -282,6 +307,66 @@ async def test_an_intake_retried_after_its_marking_failed_keeps_the_label_first_
         record = processing(episode)
         assert record.trigger.labels == (PeopleSet.owner(),)
         assert record.floor == PeopleSet.owner()
+
+
+async def test_a_batch_under_two_starting_viewers_keeps_each_messages_own() -> None:
+    """ADR-0417 §6's ``RecordedInputMessage`` row (the coordinator's ruling A2 on PR #4021,
+    adversarial finding 2): an input whose updates arrived under different starting viewers
+    records each message under its own update's label, and its score is theirs taken
+    together, every stamp kept (A3).
+
+    The first intake of update 40 fixes its label, the owner, and its marking fails; the
+    owner then sets the chat to anyone and message 41 arrives; the retry takes both in as
+    one input."""
+    line = _Line()
+    line.fake.hold(text(1, "What's on today?", message_id=40))
+    settings = FakePlaceSettingsStore()
+    taking = line.intake.take_in
+    failed: list[bool] = []
+
+    async def failing_once(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
+        if not failed:
+            failed.append(True)
+            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
+            line.fake.hold(text(2, "And tomorrow?", message_id=41))
+            msg = "the intake record failed, as the test arranged"
+            raise TelegramIntakeRecordError(msg)
+        return await taking(update_ids, activation_id=activation_id)
+
+    line.intake.take_in = failing_once  # type: ignore[method-assign]  # one arranged fault
+    harness = _harness(line, place_settings=settings)
+    await harness.engine.start()
+
+    async def both_taken() -> bool:
+        return any(
+            len(processing(one).trigger.messages) == 2
+            for one in await frozen(harness)
+            if processing(one).trigger.channel == line_channel(REFERENCE, CHAT)
+        )
+
+    await _until(both_taken, what="one input holding both updates")
+    await harness.engine.aclose()
+
+    (record,) = [
+        processing(one)
+        for one in await frozen(harness)
+        if len(processing(one).trigger.messages) == 2
+    ]
+    first, second = record.trigger.messages
+    owners = Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID,)),
+            sureness=Sureness.NORMAL,
+        )
+    )
+    anyones = Score.of(
+        Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+    )
+    assert (first.position, first.score) == (40, owners)
+    assert (second.position, second.score) == (41, anyones)
+    assert record.trigger.score == scores_together(owners, anyones)
+    assert record.trigger.labels == (PeopleSet.owner(),)
 
 
 async def test_an_intake_retried_after_a_restart_keeps_the_label_first_fixed() -> None:

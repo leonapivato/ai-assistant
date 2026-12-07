@@ -167,6 +167,9 @@ class ShortView:
         header_score: The score of the story's own record (ADR-0393 §4:1), by which
             planning's deciding filter shows the view at all (ADR-0394 §2:3); ``None``
             where it was not carried.
+        story_score: The story's own record's score as the view read it, which the
+            ``story`` referent naming it keeps (ADR-0417 §6:2, §4:14); ``None`` where it
+            was not carried.
     """
 
     story_id: str
@@ -180,6 +183,7 @@ class ShortView:
     summary_version: int | None = None
     summary_score: Recorded | None = None
     header_score: PeopleSet | None = None
+    story_score: Score | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +224,7 @@ class _Read:
     summary_version: int | None = None
     summary_score: Recorded | None = None
     header_score: PeopleSet | None = None
+    story_score: Score | None = None
 
     def addresses(self) -> list[str]:
         """The episodes this view's choice of episodes reads, in link order."""
@@ -262,6 +267,7 @@ class _Read:
             summary_version=self.summary_version,
             summary_score=self.summary_score,
             header_score=self.header_score,
+            story_score=self.story_score,
         )
 
 
@@ -520,6 +526,8 @@ class StoryCandidates:
             if summary is None or not scored
             else await summary_score(stories, story_id, summary.version, until=until),
             header_score=state.story.placement.reach,
+            # ADR-0417 §6:2: the story's own record's score as read here.
+            story_score=state.story.score,
         )
 
     async def _members(

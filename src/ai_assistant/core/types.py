@@ -2544,24 +2544,24 @@ class DerivesShown(ScoredRecord):
     """A scored run whose built shown is derived (ADR-0417 §9:2, the memory store).
 
     Shown is derived as a placement's reach is, from the run's score (§9's derivations):
-    ``None`` where its privacy is anyone, as a run that recorded none, and otherwise its
-    reach. A run's shown is only ever met into a work's privacy, where anyone and none
-    are alike.
+    always its reach, anyone where its viewers are anyone, never none, as a label is
+    (ADR-0431 §3:1). No value saying "no shown" is stored beside the score (§9:1).
     """
 
     @property
-    def shown(self) -> PeopleSet | None:
-        """The built shown, derived from the score: its reach, or ``None`` for anyone."""
-        reach = derived_reach(self.score)
-        return None if reach.is_anyone else reach
+    def shown(self) -> PeopleSet:
+        """The built shown, derived from the score: its reach, anyone included."""
+        return derived_reach(self.score)
 
 
 def reach_score(reach: PeopleSet | None) -> Score:
     """The score a built reach alone converts to, as a rule gave it (ADR-0417 §9).
 
-    For a record whose built fields held a reach (labels, a shown) and no say or level:
     :func:`rule_score` of a placement of that reach, set by derivation, ``None`` read as
-    anyone. Its derived reach is ``reach`` (anyone for ``None``), and it adds no one.
+    anyone: the hub's stamp alone. Its derived reach is ``reach`` (anyone for ``None``),
+    and it adds no one. No run is scored by it: a run carries the work's say and level
+    when it ran (ADR-0417 §6's row, ``ActivationState.run_score``); a record built by hand
+    with no one's voice in it, as a test's, may be.
 
     Args:
         reach: The built reach, or ``None``.
@@ -3995,11 +3995,10 @@ def record_said(record: EpisodicMemory | Memory) -> tuple[tuple[object, object],
 def record_scores(record: EpisodicMemory | Memory) -> tuple[object, ...]:
     """Every score a record the memory store holds stores (ADR-0417 §6, §9:1).
 
-    Its own and, on an episode with a processing record, its trigger's and each joined
-    input's, each beside its messages', and each understanding version's, round's and
-    digest's: each a score a write must judge by :func:`checked_stamps` before it stores
-    the record (§10:1). Read off the instances' stored fields, so a record built round
-    validation is judged as held.
+    Its own and, on an episode with a processing record, each of its parts'
+    (:func:`episode_part_scores`): each a score a write must judge by
+    :func:`checked_stamps` before it stores the record (§10:1). Read off the instances'
+    stored fields, so a record built round validation is judged as held.
 
     Args:
         record: The record a write would store.
@@ -4010,18 +4009,101 @@ def record_scores(record: EpisodicMemory | Memory) -> tuple[object, ...]:
     held: list[object] = [_stored(record, "score")]
     processing = record.processing_record if isinstance(record, EpisodicMemory) else None
     if processing is not None:
-        inputs: tuple[RecordedChannelTrigger | JoinedInput, ...] = (
-            processing.trigger,
-            *processing.joined,
-        )
-        for one in inputs:
-            held.append(_stored(one, "score"))
-            held.extend(_stored(m, "score") for m in one.messages)
-        held.extend(
-            _stored(one, "score")
-            for one in (*processing.understanding, *processing.rounds, *processing.digests)
-        )
+        held.extend(episode_part_scores(processing))
     return tuple(held)
+
+
+def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ...]:
+    """The score of each part of an episode's processing record (ADR-0417 §6:2, §6's rows).
+
+    Its trigger's and each joined input's, each beside its messages'; each understanding
+    version's, beside each of its referents that names a stored record, the score that
+    record had when read; each round's and each digest's; and each item's of every run
+    of recall, the score its record had when read (§4:14). An episode's score holds every
+    stamp of each (§4:13, :func:`holds_its_parts`). Read off the instances' stored
+    fields, so a record built round validation is judged as held.
+
+    Args:
+        processing: The episode's processing record.
+
+    Returns:
+        Each part's score, in the order the record holds them.
+    """
+    held: list[object] = []
+    inputs: tuple[RecordedChannelTrigger | JoinedInput, ...] = (
+        processing.trigger,
+        *processing.joined,
+    )
+    for one in inputs:
+        held.append(_stored(one, "score"))
+        held.extend(_stored(m, "score") for m in one.messages)
+    for version in processing.understanding:
+        held.append(_stored(version, "score"))
+        held.extend(
+            score
+            for referent in version.meaning_referents
+            if (score := _stored(referent, "score")) is not None
+        )
+    held.extend(_stored(one, "score") for one in (*processing.rounds, *processing.digests))
+    runs = (
+        processing.recall,
+        processing.recall_second_run,
+        None if processing.rerun is None else processing.rerun.recall,
+    )
+    for run in runs:
+        if run is not None:
+            held.extend(_stored(item, "score") for item in run.items)
+    return tuple(held)
+
+
+def episode_taken_with_its_parts(score: Score, processing: EpisodeProcessingRecord) -> Score:
+    """An episode's score: ``score`` taken together with its parts' (ADR-0417 §4:13, §6).
+
+    §6's ``EpisodicMemory`` row: its parts' scores (:func:`episode_part_scores`) and the
+    hub's stamp, the episode being written by hub code; ``score`` is what the writing
+    code gives it beside them, the work's say and level converted with its placement and
+    the hub's stamp. No stamp of a part is dropped.
+
+    Args:
+        score: The score the write gives the episode beside its parts.
+        processing: Its processing record.
+
+    Returns:
+        The episode's score.
+
+    Raises:
+        TypeError: If a part's score is not a score.
+    """
+    held = score
+    for part in episode_part_scores(processing):
+        held = scores_together(held, _a_score(part))
+    return held
+
+
+def holds_its_parts(whole: object, parts: Iterable[object]) -> bool:
+    """Whether ``whole`` holds every stamp of each of ``parts`` (ADR-0417 §4:13).
+
+    A combined CUB's score holds every stamp of each of its parts' scores: the one test
+    that a part lies inside its aggregate, by stamp inclusion and never by comparing the
+    say, level or placement derived from either (the coordinator's ruling A3 on PR
+    #4021), so a part of the same speakers and surenesses under other viewers is not
+    inside a score lacking its stamps. Judged on the values as held: a value that is not
+    a score holds nothing and lies inside nothing.
+
+    Args:
+        whole: The aggregate's score.
+        parts: Its parts' scores.
+
+    Returns:
+        Whether ``whole`` holds them.
+    """
+    if not isinstance(whole, Score):
+        return False
+    try:
+        held = set(whole.stamps)
+        return all(isinstance(one, Score) and held.issuperset(one.stamps) for one in parts)
+    except TypeError:  # a stamp built round validation, unhashable: held as nothing
+        return False
 
 
 def _stored(instance: object, name: str) -> object:
@@ -4035,14 +4117,16 @@ _UNSTORED: Final = object()
 
 
 def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
-    """Whether a write may store ``record`` for its say and level (ADR-0395 §2:5, §3:3, §4).
+    """Whether a write may store ``record`` for its say, level and score (ADR-0395 §2:5, §4).
 
     Every score it stores is one :func:`checked_stamps` admits (ADR-0417 §10:1,
     :func:`record_scores`), every say it derives is one :func:`say_field_may_be_written`
-    allows, every level one :func:`level_field_may_be_written` allows, and each input that
-    records messages carries them taken together (:func:`inputs_said_as_messages`). The one judgment
-    every memory store makes before it writes, so a record built round its validators is
-    refused as one that failed them is.
+    allows, every level one :func:`level_field_may_be_written` allows, each input that
+    records messages holds every stamp of theirs (:func:`input_holds_its_messages`), and
+    an episode's score every stamp of each of its parts' (:func:`episode_part_scores`,
+    ADR-0417 §4:13): stamp inclusion, never a comparison of derived say and level. The one
+    judgment every memory store makes before it writes, so a record built round its
+    validators is refused as one that failed them is.
 
     Args:
         record: The record a write would store.
@@ -4064,7 +4148,9 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
         processing.trigger,
         *processing.joined,
     )
-    return all(inputs_said_as_messages(one.say, one.level, one.messages) for one in inputs)
+    if not all(input_holds_its_messages(_stored(one, "score"), one.messages) for one in inputs):
+        return False
+    return holds_its_parts(_stored(record, "score"), episode_part_scores(processing))
 
 
 def said_kept(stored: EpisodicMemory | Memory, record: EpisodicMemory | Memory) -> bool:
@@ -5984,33 +6070,28 @@ def labels_floor(labels: Iterable[PeopleSet]) -> PeopleSet | None:
     return floor
 
 
-def inputs_said_as_messages(
-    say: object, level: object, messages: Sequence[RecordedInputMessage]
-) -> bool:
-    """Whether an input's say and level are its messages' (ADR-0395 §3:3), where it has any.
+def input_holds_its_messages(score: object, messages: Sequence[RecordedInputMessage]) -> bool:
+    """Whether an input's score holds every stamp of its messages' (ADR-0417 §4:13, §6).
 
     An input that records no messages holds whatever its arrival gave it; one that does
-    holds them taken together as a whole, as ADR-0407 §5:2 folds texts
-    (:func:`said_taken_together`): their says together, and the lowest of the levels of the
-    messages naming a person, so a forward's anyone's voice lowers no level its sender's
-    words hold. Judged by exact value, so a writer reads it over a record built round
+    is a combined CUB of them, its score their scores taken together (§6's row for
+    ``RecordedChannelTrigger`` and ``JoinedInput``), so it holds every stamp each of them
+    holds (:func:`holds_its_parts`). Stamp inclusion, never a comparison of the say and
+    level derived from either (the coordinator's ruling A3 on PR #4021): a message of the
+    same speaker and sureness under other viewers is not inside a score lacking its
+    stamp. Judged on the stored fields, so a writer reads it over a record built round
     validation too.
 
     Args:
-        say: The input's say field.
-        level: The input's level field.
+        score: The input's score, as it holds it.
         messages: Its recorded messages.
 
     Returns:
-        Whether the two agree with them.
+        Whether the score holds them.
     """
     if not messages:
         return True
-    try:
-        said, leveled = said_taken_together((one.say, one.level) for one in messages)
-    except TypeError, ValueError:
-        return False
-    return said == say and leveled is level
+    return holds_its_parts(score, (_stored(one, "score") for one in messages))
 
 
 class RecordedChannelTrigger(DerivesSaid, DerivesLabels):
@@ -6065,9 +6146,10 @@ class RecordedChannelTrigger(DerivesSaid, DerivesLabels):
 
     **Its say and level** (ADR-0395 §3, §4:2): whose say its words as a whole were
     written under and how sure the hub is of who they come from, set by code when it
-    arrives and fixed after; required, with no default. Where it records messages, they
-    are its messages' taken together (§3:3), as ADR-0407 §5:2 folds them
-    (:func:`said_taken_together`). Nothing reads either to decide anything yet (§6:1).
+    arrives and fixed after; required, with no default. Since the format step both are
+    derived from its score, which, where it records messages, is their scores taken
+    together and holds every stamp of each (ADR-0417 §4:13, §6's row;
+    :func:`input_holds_its_messages`). Nothing reads either to decide anything yet (§6:1).
 
     **It checks no combination per channel type** (§3:2). Which payloads, reply
     shapes and options a channel accepts is checked at admission, by
@@ -6106,11 +6188,11 @@ class RecordedChannelTrigger(DerivesSaid, DerivesLabels):
         return labels_floor(self.labels)
 
     @model_validator(mode="after")
-    def _said_as_its_messages(self) -> Self:
-        # ADR-0395 §3:3: an input recording its messages apart carries them taken
-        # together as a whole, as ADR-0407 §5:2 folds them.
-        if not inputs_said_as_messages(self.say, self.level, self.messages):
-            msg = "an input's say and level are its messages' taken together (ADR-0395 §3:3)"
+    def _holds_its_messages(self) -> Self:
+        # ADR-0417 §4:13, §6's row: an input recording its messages apart is a combined
+        # CUB of them, its score holding every stamp of theirs.
+        if not input_holds_its_messages(self.score, self.messages):
+            msg = "an input's score holds every stamp of its messages' (ADR-0417 §4:13)"
             raise ValueError(msg)
         return self
 
@@ -6917,6 +6999,20 @@ class UnderstandingReferent(BaseModel):
     this episode's record of what its understanding drew on, and no read chains through
     it: a reading of this episode that reaches a model shows of it at most a pointer to
     the other activation's episode, never its excerpt (§10:6).
+
+    ``score`` (ADR-0417 §6:2, §4:14) is, for a referent naming a stored record by its
+    identifier, the score that record had when the activation read it, kept as read: a
+    later change of the record changes neither it nor the episode's score, which takes
+    it in (§6's ``EpisodicMemory`` row). Required for an ``episode``, a ``memory`` and a
+    ``story``, each a record a store holds; for a ``channel_item``, the score of the
+    stored transcript message it names where the window read one, and ``None`` for a
+    supplied item, which is no record, and for a line's message, which no hub store
+    holds as one; ``None`` for an ``input`` and a ``running`` activation, which name the
+    activation's own input and a work in flight, read from no store.
+
+    Raises:
+        ValueError: If a referent naming a stored record carries no score, or one naming
+            none carries one.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -6924,6 +7020,28 @@ class UnderstandingReferent(BaseModel):
     id: EncodableText | None = None
     source: NonBlankEncodableText | None = None
     excerpt: EncodableText = Field(max_length=UNDERSTANDING_REFERENT_EXCERPT_CHARS)
+    # Left out of a dump where absent, as on a referent naming no stored record, so such a
+    # referent dumps as it did before the field existed.
+    score: Score | None = Field(default=None, exclude_if=lambda held: held is None)
+
+    @model_validator(mode="after")
+    def _a_stored_record_with_its_score(self) -> Self:
+        # ADR-0417 §6:2: an element naming a stored record carries the score it was read
+        # with; one naming no record carries none.
+        if self.kind in _REFERENTS_OF_RECORDS and self.score is None:
+            msg = "a referent naming a stored record carries its score as read (ADR-0417 §6:2)"
+            raise ValueError(msg)
+        if self.kind in _REFERENTS_OF_NO_RECORD and self.score is not None:
+            msg = "a referent naming no stored record carries no score (ADR-0417 §6:2)"
+            raise ValueError(msg)
+        return self
+
+
+#: The referents naming a record a store holds, each carrying its score (ADR-0417 §6:2).
+_REFERENTS_OF_RECORDS: Final = frozenset({"episode", "memory", "story"})
+
+#: The referents naming no stored record, each carrying no score (ADR-0417 §6:2).
+_REFERENTS_OF_NO_RECORD: Final = frozenset({"input", "running"})
 
 
 class ActivationUnderstanding(DerivesShown):
@@ -6966,9 +7084,10 @@ class ActivationUnderstanding(DerivesShown):
 
     ``shown`` (ADR-0394 §3:2) is the meet of the people of every block the run's
     rendering put in front of its model, written by code and never by a model (§3:6).
-    ``None`` is a run whose shown is not written: every run of a build before the deploy
-    ADR-0394 §3:3 names, and every version recorded before the field, which validates
-    unchanged. A version is never edited, so a shown once written is never changed.
+    It is derived from the version's score (ADR-0417 §9:2, :class:`DerivesShown`), which
+    is the work's say and level when the run ran converted with that shown as the reach,
+    anyone where none is written (§3:3). A version is never edited, so a shown once
+    written is never changed.
 
     Raises:
         ValueError: If ``continues`` names one activation twice, or ``story_links`` one
@@ -7250,7 +7369,11 @@ class RecalledItem(BaseModel):
     For a recalled memory (ADR-0328 §2:5, §2:6) ``kind`` is ``memory``, ``standing``
     its band, ``rests_on_recorded_external_content`` whether it rests on outside
     content, and ``attestation`` :attr:`Memory.standing_attestation`. An item an
-    episode stored naming ``semantic`` stays as stored. The item gains no field.
+    episode stored naming ``semantic`` stays as stored.
+
+    ``score`` (ADR-0417 §6:2, §4:14) is the score the recalled record had when recall read
+    it, kept as read: a later change of the record changes neither it nor the episode's
+    score, which takes it in (§6's ``EpisodicMemory`` row). Required, with no default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7263,6 +7386,7 @@ class RecalledItem(BaseModel):
     attestation: Attestation | None = None
     found_by: tuple[RecallCue, ...] = Field(min_length=1)
     stories: tuple[Identifier, ...] = ()
+    score: Score
 
     @model_validator(mode="after")
     def _recallable_kind(self) -> Self:
@@ -7632,8 +7756,8 @@ class PlanningRound(DerivesShown):
 
     ``shown`` (ADR-0394 §3:2) is the meet of the people of every block the round's
     rendering put in front of its model, as :attr:`ActivationUnderstanding.shown` is:
-    written by code, ``None`` where it is not written (§3:3), and a round written before
-    the field validates unchanged.
+    written by code, derived from the round's score, anyone where it is not written
+    (§3:3).
 
     Raises:
         ValueError: If it follows itself, marks notes it does not carry, carries two
@@ -7729,8 +7853,8 @@ class ActivationDigest(DerivesShown):
 
     ``shown`` (ADR-0394 §3:2) is the meet of the people of every block the digest's
     rendering put in front of its model, as :attr:`ActivationUnderstanding.shown` is:
-    written by code, ``None`` where it is not written (§3:3), and a digest written before
-    the field validates unchanged.
+    written by code, derived from the digest's score, anyone where it is not written
+    (§3:3).
 
     Raises:
         ValueError: If ``result`` is not a result's label, or a failed digest carries
@@ -7787,15 +7911,16 @@ class JoinedInput(DerivesSaid, DerivesLabels):
     when the hub first took each in and carried with the input wherever it joins, so an
     input taken from another activation keeps the labels it arrived with.
 
-    ``say`` and ``level`` are its words' as a whole (ADR-0395 §3, §4:2): its messages'
-    taken together (§3:3, ADR-0407 §5:2, :func:`said_taken_together`), each carrying the
-    say and level it arrived with, and carried with the input wherever it joins.
-    Required, with no default; nothing reads either to decide anything yet (§6:1).
+    ``say`` and ``level`` are its words' as a whole (ADR-0395 §3, §4:2), derived from its
+    score, which is its messages' scores taken together, each as it arrived, and holds
+    every stamp of each (ADR-0417 §4:13, §6's row; :func:`input_holds_its_messages`),
+    carried with the input wherever it joins. Nothing reads either to decide anything yet
+    (§6:1).
 
     Raises:
         ValueError: If it carries no message, or some of its messages carry a party and
-            others none, or some record their sender and others none, or its say and
-            level are not its messages'.
+            others none, or some record their sender and others none, or its score does
+            not hold every stamp of its messages'.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7812,10 +7937,10 @@ class JoinedInput(DerivesSaid, DerivesLabels):
         return labels_floor(self.labels)
 
     @model_validator(mode="after")
-    def _said_as_its_messages(self) -> Self:
-        # ADR-0395 §3:3, as a trigger's.
-        if not inputs_said_as_messages(self.say, self.level, self.messages):
-            msg = "an input's say and level are its messages' taken together (ADR-0395 §3:3)"
+    def _holds_its_messages(self) -> Self:
+        # ADR-0417 §4:13, §6's row, as a trigger's.
+        if not input_holds_its_messages(self.score, self.messages):
+            msg = "an input's score holds every stamp of its messages' (ADR-0417 §4:13)"
             raise ValueError(msg)
         return self
 
@@ -8399,17 +8524,18 @@ class EpisodeProcessingRecord(BaseModel):
 
     @property
     def runs_shown(self) -> tuple[PeopleSet, ...]:
-        """Each shown its runs record (ADR-0394 §3:2), where written.
+        """Each shown its runs record (ADR-0394 §3:2), one for every run.
 
         Each understanding version's, then each round's, then each digest's, in the order
-        the record holds them; a run whose shown is not written gives none.
+        the record holds them; each derived from the run's score, anyone where its viewers
+        are anyone (:attr:`DerivesShown.shown`).
         """
         runs: tuple[ActivationUnderstanding | PlanningRound | ActivationDigest, ...] = (
             *self.understanding,
             *self.rounds,
             *self.digests,
         )
-        return tuple(one.shown for one in runs if one.shown is not None)
+        return tuple(one.shown for one in runs)
 
     @model_validator(mode="after")
     def _a_rerun_replaces_only_what_was_recorded(self) -> Self:
@@ -8666,7 +8792,11 @@ class EpisodicMemory(DerivesHome, DerivesPlacement, DerivesSaid, MemoryBase):
     **It stores one score** (ADR-0417 §6's row, §9:1): its home, its say, its level and its
     placement are derived from it (§9:2, :class:`ScoredRecord`), never stored or sent; given
     a say, a level and a placement and no score it converts them (§9:3), and a home given
-    beside them is not converted (§9's note).
+    beside them is not converted (§9's note). With a processing record, its writer takes
+    in every stamp of each of its parts' scores (§4:13, §6:2,
+    :func:`episode_taken_with_its_parts`), and every memory store refuses to write one
+    that does not hold them (:func:`said_may_be_written`): the write's judgment, as the
+    store's other judgments of the scores it holds are.
     """
 
     # Its processing record's rounds keep the user's arguments, which the round keeps

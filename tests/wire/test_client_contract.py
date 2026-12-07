@@ -85,6 +85,7 @@ from chat_surface_contract import (
     CHAT_SURFACE_AT,
     ChatReaderSubject,
     ChatSurfaceSubject,
+    chat_identities,
 )
 from domain_export_contract import (
     EXPORT_LIMIT,
@@ -355,12 +356,14 @@ class TestHubEngineClientContract(AssistantEngineContract):
         memory = FakeMemoryStore(now=lambda: CHAT_SURFACE_AT)
         backing = FakeAssistantEngine(max_payload_bytes=CHAT_LIMIT, chat_reader=False)
         backing.episode_memory = memory
+        identities = chat_identities()
+        backing.identities = identities
         async with serving(
             backing,
             tmp_path / "hub.sock",
             max_frame_bytes=CHAT_LIMIT + ENVELOPE_RESERVE_BYTES,
         ) as client:
-            yield ChatSurfaceSubject(engine=client, memory=memory)
+            yield ChatSurfaceSubject(engine=client, memory=memory, identities=identities)
 
     @pytest.fixture
     async def chat_reader_surface(self, tmp_path: Path) -> AsyncIterator[ChatReaderSubject]:
@@ -368,12 +371,16 @@ class TestHubEngineClientContract(AssistantEngineContract):
         memory = FakeMemoryStore(now=lambda: CHAT_SURFACE_AT)
         backing = FakeAssistantEngine(max_payload_bytes=CHAT_LIMIT)
         backing.episode_memory = memory
+        identities = chat_identities()
+        backing.identities = identities
         async with serving(
             backing,
             tmp_path / "hub.sock",
             max_frame_bytes=CHAT_LIMIT + ENVELOPE_RESERVE_BYTES,
         ) as client:
-            yield ChatReaderSubject(engine=client, memory=memory, chat=backing.chat)
+            yield ChatReaderSubject(
+                engine=client, memory=memory, chat=backing.chat, identities=identities
+            )
 
     @pytest.fixture
     async def story_surface(self, tmp_path: Path) -> AsyncIterator[StorySurfaceSubject]:

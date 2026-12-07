@@ -39,7 +39,7 @@ from ai_assistant.orchestration.phase_path import place_window
 from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
-from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS
+from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS, with_its_parts
 
 pytestmark = pytest.mark.anyio
 
@@ -143,20 +143,22 @@ async def test_a_peer_read_carries_what_its_view_is_built_from() -> None:
     assert held.written is not None
     processing = held.written.processing_record
     assert processing is not None
-    labelled = held.written.model_copy(
-        update={
-            "processing_record": processing.model_copy(
-                update={
-                    "trigger": processing.trigger.model_copy(
-                        update={
-                            "score": said_score(
-                                processing.trigger.say, processing.trigger.level, (ANYONE,)
-                            )
-                        }
-                    )
-                }
-            )
-        }
+    labelled = with_its_parts(
+        held.written.model_copy(
+            update={
+                "processing_record": processing.model_copy(
+                    update={
+                        "trigger": processing.trigger.model_copy(
+                            update={
+                                "score": said_score(
+                                    processing.trigger.say, processing.trigger.level, (ANYONE,)
+                                )
+                            }
+                        )
+                    }
+                )
+            }
+        )
     )
     await matters._stores.memory(OWNERS_SIGHT).add(labelled)
 

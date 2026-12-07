@@ -110,6 +110,7 @@ def _found(*records: RecalledRecord) -> _Recall:
             standing=record_band(record),
             rests_on_recorded_external_content=False,
             found_by=CUES,
+            score=record.score,
         )
         for record in records
     )
@@ -288,21 +289,23 @@ async def test_a_recall_that_kept_nothing_or_failed_says_so(
 
 async def test_m_labels_resolve_to_episode_and_memory_referents() -> None:
     model = FakeModelProvider.scripted(_proposal(cites=["M1", "M2"]))
-    understood = await _understand(
-        await _stage(model), _found(_episode("episode"), _fact("  fact id ")), episodes=False
-    )
+    episode, fact = _episode("episode"), _fact("  fact id ")
+    understood = await _understand(await _stage(model), _found(episode, fact), episodes=False)
+    # ADR-0417 §6:2, §4:14: each beside the score its record had as read.
     assert understood.meaning_referents == (
         UnderstandingReferent(
             kind="episode",
             id="episode",
             source="capture modality text",
             excerpt="The user asked to book the dentist.",
+            score=episode.score,
         ),
         UnderstandingReferent(
             kind="memory",
             id="  fact id ",
             source="memory",
             excerpt="The dentist is Dr Rao.",
+            score=fact.score,
         ),
     )
     assert understood.grounding_dropped == 0

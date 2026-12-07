@@ -24,7 +24,10 @@ from understanding_support import STATED_PROPOSAL, Rendered, rendered, understan
 
 from ai_assistant.core.errors import ModelError
 from ai_assistant.core.types import (
+    HUB_STAMP,
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEnding,
     ChatDevice,
     DeviceAccess,
@@ -32,6 +35,7 @@ from ai_assistant.core.types import (
     Message,
     MessageAuthor,
     NewMessage,
+    Placement,
     PlanningExchange,
     ProcessingStatus,
     RecordedChannelTrigger,
@@ -39,8 +43,13 @@ from ai_assistant.core.types import (
     RecordHome,
     Role,
     RoundResponse,
+    Say,
+    Score,
+    Stamp,
+    Sureness,
     TranscriptMessage,
     UserMessage,
+    Viewers,
     converted_score,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -50,7 +59,7 @@ from ai_assistant.orchestration.chat import (
     ChatReader,
     couldnt_finish,
 )
-from ai_assistant.orchestration.conversations import fitted_message, shipped_score
+from ai_assistant.orchestration.conversations import fitted_message
 from ai_assistant.orchestration.understanding import WrittenBy
 from ai_assistant.testing import (
     OWNERS_SAY,
@@ -451,17 +460,40 @@ async def test_the_state_is_working_until_the_reply_is_written_then_done() -> No
 def test_couldnt_finish_lists_the_effects_that_did_happen() -> None:
     """§9:1: the fixed text, then each effect that happened.
 
-    Text the code ships, listing values code sets: hub code writes it, so it carries the
-    hub's stamp beside the stamps that derive the home the work gives (ADR-0414 §3:6,
-    ADR-0417 §6's row).
+    Text the code ships, listing values code sets: hub code writes it inside the activation
+    that could not finish, so it carries that work's score, its say and level converted
+    with the message's placement as its own message's is, and the hub's stamp (ADR-0417
+    §6's row, ADR-0414 §5:1, §3:6). No stamp is added to carry a home (ADR-0431 §2:2).
     """
-    assert couldnt_finish(home=RecordHome.owners(), placement=OWNERS_SCORE) == NewMessage(
+    owners_only = Viewers.named((OWNER_PERSON_ID,))
+    both = couldnt_finish(said=(Say.owner_with_a_stranger(), Sureness.WEAK), placement=OWNERS_SCORE)
+    assert both == NewMessage(
         author=MessageAuthor.ASSISTANT,
         text=COULDNT_FINISH,
-        score=shipped_score(RecordHome.owners(), OWNERS_SCORE),
+        score=Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=owners_only, sureness=Sureness.WEAK),
+            Stamp(speaker=UNKNOWN, viewers=owners_only),
+            HUB_STAMP,
+        ),
+    )
+    # Its derived values are the work's (ADR-0417 §9): the owner's home, as the owner
+    # speaks in the work (ADR-0431 §2:1).
+    assert (both.say, both.level, both.home) == (
+        Say.owner_with_a_stranger(),
+        Sureness.WEAK,
+        RecordHome.owners(),
+    )
+    # A work no identified person speaks in: no owner's stamp is invented for it, so the
+    # text is the shared things', as the work's own message is.
+    strangers = couldnt_finish(said=(Say.a_stranger(), Sureness.NONE), placement=Placement())
+    assert strangers.score == Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()), HUB_STAMP)
+    assert (strangers.say, strangers.level, strangers.home) == (
+        Say.a_stranger(),
+        Sureness.NONE,
+        RecordHome.shared(),
     )
     written = couldnt_finish(
-        ("the tool calendar.book ran",), home=RecordHome.owners(), placement=OWNERS_SCORE
+        ("the tool calendar.book ran",), said=(Say.owner(), Sureness.NORMAL), placement=OWNERS_SCORE
     )
     assert written.author is MessageAuthor.ASSISTANT
     assert (

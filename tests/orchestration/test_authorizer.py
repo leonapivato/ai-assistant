@@ -106,7 +106,7 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import message_score, placed_home_stamps
+from ai_assistant.testing.scores import message_score, placed_home_stamps, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -200,25 +200,27 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
         labels=tuple(labels),
         digests=tuple(digests),
     )
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(),
-            placement=Placement(
-                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(
+                    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
-        id=episode_id,
-        content="",
-        provenance=Provenance(
-            source=MemorySource.OBSERVED,
-            confidence=0.5,
-            last_updated=_AT,
-            derived_from_external=derived_from_external,
-        ),
-        occurred_at=_AT,
-        processing_record=record,
+            id=episode_id,
+            content="",
+            provenance=Provenance(
+                source=MemorySource.OBSERVED,
+                confidence=0.5,
+                last_updated=_AT,
+                derived_from_external=derived_from_external,
+            ),
+            occurred_at=_AT,
+            processing_record=record,
+        )
     )
 
 
