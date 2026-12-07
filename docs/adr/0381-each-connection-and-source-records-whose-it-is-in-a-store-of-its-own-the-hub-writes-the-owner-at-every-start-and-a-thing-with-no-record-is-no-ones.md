@@ -1,6 +1,6 @@
 # 381. Each connection and source records whose it is in a store of its own, the hub writes the owner at every start, and a thing with no record is no one's
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0427 (§5:3's never changing the check's outcome and never letting a call through, and §6:4's not the check's outcome, for one read alone: the record of a chat's connection, read as whose own place the chat is, decides whether a text into it is its person's own, and a record missing or unreadable still only takes that away)
 - Date: 2026-11-24
 - Scope: decision D6 of milestone 21, "Every call checked" (acceptance
   [#3678](https://github.com/leonapivato/ai-assistant/issues/3678), lanes
@@ -18,6 +18,7 @@
 - **Contract-surface decision; a decision only.** This document changes no Protocol, type, field
   or code. It decides a `core` Protocol and its types (§9), so it takes the adversarial and the
   architecture review. It supersedes nothing (§8).
+- Partially superseded: 2026-12-07 by [ADR-0427](0427-a-place-is-its-persons-own-because-they-have-power-over-it-whoever-may-read-or-write-there.md) — §5:3's *A record, or its absence, never changes the check's outcome (ADR-0379 §2) and never lets a call through* and §6:4's *Nothing else reads a record in this milestone: not the check's outcome*, for one read alone: the hub reads the person a chat's connection is for from that connection's record, as whose own place the chat is (ADR-0427 §3:2), so the record decides whether ADR-0411 §2:3's line covers a text into the chat and whether ADR-0418 §4:8 sorts it `to_self` (ADR-0427 §4:1); a chat whose record names no one person, is missing or cannot be read is no person's own (ADR-0427 §3:3), so a missing or unreadable record still only takes that line away. Every other read of a record, and every other clause, stands. This replacement takes effect on ratification of ADR-0427. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
