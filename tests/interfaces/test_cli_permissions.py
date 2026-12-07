@@ -106,24 +106,33 @@ def test_an_empty_listing_says_no_kind_is_held(
     assert _lines(output) == [table_inspection.NO_TABLES]
 
 
-def test_add_with_a_threshold_makes_the_owners_own_row_in_one_command(
+def test_add_makes_the_owners_own_row_at_the_default_rows_threshold(
     monkeypatch: pytest.MonkeyPatch, output: StringIO
 ) -> None:
-    """ADR-0415 §10's one hub command: the owner's own row, at confirmed, as two members."""
+    """ADR-0418 §2: ``add`` is ``add_row`` alone, one write; ``set`` is the one way to a
+    threshold."""
     engine, tables = _engine()
     _wire(monkeypatch, engine)
 
-    assert _invoke("add", "send_text", "reply", "me", "--threshold", "confirmed") == 0
+    assert _invoke("add", "send_text", "reply", "me") == 0
 
     table = asyncio.run(tables.table(_REPLY))
     assert table is not None
     owners = [one for one in table.rows if one.subject == OWNER_PERSON_ID]
-    assert [one.threshold for one in owners] == [Sureness.CONFIRMED]
-    assert [name for name, _ in engine.calls] == ["add_row", "set_row_threshold"]
-    assert engine.calls[0][1] == {"kind": _REPLY, "speaker": OWNER_PERSON_ID}
-    shown = _lines(output)
-    assert shown[0].startswith("Made: you: at weak or above (row ")
-    assert shown[-1].startswith("Made: you: at confirmed or above (row ")
+    assert [one.threshold for one in owners] == [Sureness.WEAK]
+    assert engine.calls == [("add_row", {"kind": _REPLY, "speaker": OWNER_PERSON_ID})]
+    (shown,) = _lines(output)
+    assert shown.startswith("Made: you: at weak or above (row ")
+
+
+def test_add_takes_no_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A row at a threshold in one atomic step needs a change to ``add_row``; until then
+    ``add`` refuses a threshold rather than making the row in two writes."""
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("add", "send_text", "reply", "me", "--threshold", "confirmed") == 2
+    assert engine.calls == []
 
 
 def test_set_and_remove_name_the_speaker_as_typed(
