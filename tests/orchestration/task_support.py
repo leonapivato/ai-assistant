@@ -29,12 +29,13 @@ from ai_assistant.core.types import (
     TaskSpawn,
     TaskWriteAnswer,
     ToolOutcome,
+    converted_score,
 )
 from ai_assistant.orchestration.task_manager import TaskManagerLimits, TaskSchedulerSeams
 from ai_assistant.orchestration.task_scheduler import SCHEDULE, SPAWN_CAPABILITY
 from ai_assistant.orchestration.work_facts import started
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -79,8 +80,6 @@ def activation() -> str:
 def spawn_effect(parent: str, *, at: datetime = AT) -> ActivationEffect:
     """The effect record a spawn made by ``parent`` is claimed under (ADR-0350 §3:3)."""
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{uuid.uuid4().hex}",
         activation_id=parent,
         round="round:1",
@@ -88,6 +87,7 @@ def spawn_effect(parent: str, *, at: datetime = AT) -> ActivationEffect:
         values_digest=hashlib.sha256(uuid.uuid4().bytes).hexdigest(),
         decision_id=f"decision:{uuid.uuid4().hex}",
         claimed_at=at,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -107,10 +107,6 @@ async def write_task(  # noqa: PLR0913 — the store, the parent, and one knob p
     """Write a task ``parent`` spawned, through the store's own step, and return it."""
     written = await plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=f"task:{uuid.uuid4().hex}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -123,6 +119,7 @@ async def write_task(  # noqa: PLR0913 — the store, the parent, and one knob p
             set_in=set_in,
             set_at=at,
             replaces=replaces,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         spawn_effect(parent, at=at),
         match=None,
@@ -152,13 +149,12 @@ async def message(
 ) -> ActivationEffect:
     """A message ``activation_id`` claimed into ``place``, finished with ``outcome``."""
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{uuid.uuid4().hex}",
         activation_id=activation_id,
         round="round:1",
         place=f"{place.channel_type}:{place.instance_id}",
         claimed_at=AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.claim_activation_effect(effect, match=None)
     if outcome is not None:

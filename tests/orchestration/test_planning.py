@@ -85,6 +85,7 @@ from ai_assistant.core.types import (
     UnderstandingReferent,
     WholeTextReply,
     band_of,
+    converted_score,
 )
 from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.planning import (
@@ -111,7 +112,6 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.orchestration.understanding import UNDERSTANDING_PROMPT
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeDiagnosticSink,
     FakeToolCallingCompleter,
@@ -2167,10 +2167,6 @@ async def test_a_ticket_no_longer_offered_shows_planning_none_of_its_arguments(
     """
     at = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person="owner",
         activation_id="act-asking",
@@ -2182,6 +2178,7 @@ async def test_a_ticket_no_longer_offered_shows_planning_none_of_its_arguments(
         state=ApprovalRequestState.APPROVED,
         answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=at),
         ticket=TicketState.HELD,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     stage, completer, _ = _stage(RoundResponse(text="That can't be done now."))
     offered = tuple(one for one in _TOOLS if str(one.capability) != str(tool.capability))

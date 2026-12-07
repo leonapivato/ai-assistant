@@ -4,15 +4,14 @@ An observation record's findings hold each memory framing kept, a ``Memory``, wh
 its say and level. From the plan store's step past label 23 the store keeps both as the
 observer wrote them, so a later attempt reads back what an earlier one carried; the
 translation that kept them out of the file, and gave each §3's last row on every read, is
-gone. Each committed plan file from before the step still opens, its framed memories with
-§3's last row's say, which its upgrade wrote, at normal, which the step past label 24 gives
-every one of them (ADR-0407 §11:1).
+gone. What the earlier steps made of each committed plan file's framed memories is held by
+``test_plan_store_earlier_steps.py``: ADR-0417's format step drops every record after them
+(§8:3), so no file from before it reads back a framed memory through the store.
 """
 
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,29 +40,6 @@ _EPISODE: Final = "activation:act-1"
 
 def _now() -> datetime:
     return _NOW
-
-
-@pytest.mark.parametrize(
-    "name", ["plans-before-adr-0393.db", "plans-before-scores.db", "plans-before-adr-0395.db"]
-)
-async def test_each_committed_plan_file_still_opens_and_reads(tmp_path: Path, name: str) -> None:
-    """Each fixture's framed memories, written before ADR-0395, read back as upgraded."""
-    path = tmp_path / "plans.db"
-    shutil.copyfile(_LEGACY / name, path)
-    with sqlite3.connect(path) as conn:
-        episodes = [str(one) for (one,) in conn.execute("SELECT episode_id FROM observations")]
-    store = SqlitePlanStore(path=path, now=_now)
-    try:
-        records = await store.observations(episodes)
-    finally:
-        store.close()
-
-    framed = [one.memory for record in records for f in record.findings for one in f.framed]
-    assert framed
-    for one in framed:
-        # §3's last row's say, the owner's; and normal whatever its supports (ADR-0407
-        # §11:1), where §3's last row gave weak to one resting on outside content.
-        assert (one.say, one.level) == (Say.owner(), Sureness.NORMAL), one.id
 
 
 async def _written(path: Path, framed: Memory) -> tuple[str, Memory]:

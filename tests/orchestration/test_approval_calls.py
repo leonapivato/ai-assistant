@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from sight_support import holder, in_a_work
@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
     ToolResult,
+    converted_score,
 )
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.approval_calls import (
@@ -76,8 +77,8 @@ from ai_assistant.orchestration.approvals import (
     ticket_of,
 )
 from ai_assistant.orchestration.message_tools import TEXT_CALL
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePlanStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import OWNERS_SCORE, FakePlanStore
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -133,8 +134,6 @@ def _call() -> ToolCall:
 
 def _effect() -> ActivationEffect:
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-ask",
         round="round:ask",
@@ -142,6 +141,7 @@ def _effect() -> ActivationEffect:
         values_digest="0" * 64,
         decision_id="decision:ask",
         claimed_at=_AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -213,8 +213,8 @@ async def test_a_request_is_written_with_every_part_code_fills_in() -> None:
     # ADR-0393 §4:4, §5:4: scored for its home's people, its person's, set by the write's
     # rule at its instant, and marked so while the mark is not kept.
     assert request.placement == Placement(
-        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
-    )
+        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED
+    )  # ADR-0417 §9: the instant does not come back
     assert request.mark == PeopleSet.owner()
     (effect,) = await plans.activation_effects(["act-ask"])
     assert effect.request == request.id, "the effect record names its request (§2:9)"
@@ -331,10 +331,6 @@ def test_request_approval_is_declared_not_safe_to_repeat_on_the_assistants_recor
 def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -> None:
     """§5:1, §5:7, §5:9, §6:1-§6:2: the outcome and the request, and no one's words."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -343,6 +339,7 @@ def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -
         why="You asked me to book the table.",
         written_at=_AT,
         expires_at=_AT + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     with pytest.raises(ValueError, match="only a request answered"):
         approval_input(request)
@@ -365,10 +362,6 @@ def test_an_answer_makes_the_input_it_made_and_an_expiry_none() -> None:
     """ADR-0403 §2:1: an approved and a denied outcome's input, byte for byte as before;
     an expiry makes no input, and the kind and the place's description no longer say it."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -377,6 +370,7 @@ def test_an_answer_makes_the_input_it_made_and_an_expiry_none() -> None:
         why="You asked me to book the table.",
         written_at=_AT,
         expires_at=_AT + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
     approved = request.model_copy(
@@ -419,12 +413,15 @@ async def test_the_card_is_handed_what_its_request_does_not_record_and_its_deliv
     assert runner.card_delivery(str(_call().decision.id)) is None, "taken once"
 
 
-def _request(**fields: object) -> ApprovalRequest:
+def _request(**fields: Any) -> ApprovalRequest:
+    """A request; a ``say``, ``level`` or ``placement`` given converts to its score (§9:3)."""
+    if {"say", "level", "placement"} & set(fields):
+        fields["score"] = converted_score(
+            fields.pop("say", OWNERS_SAY),
+            fields.pop("level", LOWERS_NOTHING),
+            fields.pop("placement", OWNERS_SCORE),
+        )
     base = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -433,6 +430,7 @@ def _request(**fields: object) -> ApprovalRequest:
         why="You asked me to book the table.",
         written_at=_AT,
         expires_at=_AT + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     return base.model_copy(update=fields)
 

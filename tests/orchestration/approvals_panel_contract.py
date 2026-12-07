@@ -71,12 +71,13 @@ from ai_assistant.core.types import (
     ToolDefinition,
     UnderstandingOmission,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts, card_text
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -159,10 +160,6 @@ async def hold_request(  # noqa: PLR0913 — one knob per part of a request a ca
     """
     at = APPROVALS_AT - ago
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id=request_id,
         person=person,
         activation_id=activation,
@@ -171,10 +168,9 @@ async def hold_request(  # noqa: PLR0913 — one knob per part of a request a ca
         why=why,
         written_at=at,
         expires_at=at + DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{request_id}",
         activation_id=activation,
         round=f"round:{activation}",
@@ -183,6 +179,7 @@ async def hold_request(  # noqa: PLR0913 — one knob per part of a request a ca
         decision_id=f"decision:{request_id}",
         claimed_at=at,
         request=request_id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.write_approval_request(request, effect, match=None)
     return request

@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     TapOnCard,
     ToolCost,
     ToolDefinition,
+    converted_score,
 )
 from ai_assistant.orchestration.approvals import ALREADY_ON_A_CARD, REQUEST_APPROVAL
 from ai_assistant.orchestration.authorizer import (
@@ -50,7 +51,6 @@ from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
 )
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeMemoryStore,
@@ -58,7 +58,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import ActionPolicy, PermissionTableStore
@@ -244,10 +244,6 @@ async def _approved(
     """A request written and answered by a tap, as ``request_approval`` and a tap leave it;
     by ``tap`` where given, else by a tap recording no one."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=person,
         activation_id=_ASKER,
@@ -256,10 +252,9 @@ async def _approved(
         why="You asked me to book the table.",
         written_at=_AT,
         expires_at=_AT + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask",
         activation_id=_ASKER,
         round="round:ask",
@@ -268,6 +263,7 @@ async def _approved(
         decision_id="decision:ask",
         claimed_at=_AT,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.write_approval_request(request, effect, match=None)
     step = await plans.answer_approval_request(
@@ -400,10 +396,6 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
     hub = _Hub()
     await _approved(hub.plans, state=ApprovalRequestState.APPROVED)
     pending = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:2",
         person=OWNER_PERSON_ID,
         activation_id=_ASKER,
@@ -412,10 +404,9 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
         why="You asked me to note it.",
         written_at=_AT,
         expires_at=_AT + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask-2",
         activation_id=_ASKER,
         round="round:ask",
@@ -424,6 +415,7 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
         decision_id="decision:ask-2",
         claimed_at=_AT,
         request=pending.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await hub.plans.write_approval_request(pending, effect, match=None)
     call = CallToAuthorize(
@@ -482,10 +474,6 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
     before = current.model_copy(update={"capability": "web_search"})
     hub = _Hub(tools=(current,))
     pending = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:2",
         person=OWNER_PERSON_ID,
         activation_id=_ASKER,
@@ -494,10 +482,9 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
         why="You asked me to note it.",
         written_at=_AT,
         expires_at=_AT + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask-2",
         activation_id=_ASKER,
         round="round:ask",
@@ -506,6 +493,7 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
         decision_id="decision:ask-2",
         claimed_at=_AT,
         request=pending.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await hub.plans.write_approval_request(pending, effect, match=None)
     call = CallToAuthorize(

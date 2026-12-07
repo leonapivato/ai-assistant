@@ -54,6 +54,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolResult,
     Unknown,
+    converted_score,
     telegram_length,
 )
 from ai_assistant.orchestration.approval_calls import (
@@ -75,7 +76,6 @@ from ai_assistant.orchestration.telegram import (
     line_channel,
 )
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeIdentityStore,
     FakeMemoryStore,
@@ -83,7 +83,7 @@ from ai_assistant.testing import (
     FakeTelegramBotClient,
     FakeTelegramIntakeRecord,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.testing.telegram import EDIT_MESSAGE_TEXT
 
 if TYPE_CHECKING:
@@ -214,8 +214,6 @@ class _Rig:
             effect=f"effect:{n}",
         )
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=f"effect:{n}",
             activation_id="act-ask",
             round="round:ask",
@@ -223,6 +221,7 @@ class _Rig:
             values_digest="0" * 64,
             decision_id=f"decision:{n}",
             claimed_at=self.clock(),
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         asker = ApprovalAsker(
             person=person,
@@ -767,14 +766,9 @@ async def _guests_request(rig: _Rig, person: str) -> ApprovalRequest:
         why="You asked me to book the table.",
         written_at=rig.clock(),
         expires_at=rig.clock() + DAY,
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:guest",
         activation_id="act-ask",
         round="round:ask",
@@ -783,6 +777,7 @@ async def _guests_request(rig: _Rig, person: str) -> ApprovalRequest:
         decision_id="decision:guest",
         claimed_at=rig.clock(),
         request="approval:guest",
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     written = await rig.plans.write_approval_request(request, effect, match=None)
     assert written.request is not None
@@ -1043,10 +1038,6 @@ async def test_a_card_at_the_limit_whose_state_outgrows_it_shows_the_short_card(
     to post, with no buttons, rather than keeping its pending text (review round 1)."""
     rig = _Rig()
     probe = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:probe",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -1055,6 +1046,7 @@ async def test_a_card_at_the_limit_whose_state_outgrows_it_shows_the_short_card(
         why="You asked me to book the table.",
         written_at=AT,
         expires_at=AT + DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     base = telegram_length(card_text(probe, CardFacts(origin=None, read_outside=False), now=AT))
     _, request = await rig.ask(date="x" * (TELEGRAM_MESSAGE_LIMIT - base))

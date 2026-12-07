@@ -318,10 +318,13 @@ from ai_assistant.core.types import (
     ToolResult,
     TranscriptMessage,
     WorkForKind,
+    converted_score,
     home_may_be_written,
     home_people,
     parties_are_outside,
+    score_may_be_stored,
     sender_said,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.acting import (
     REFUSED_BEFORE_IT_RAN,
@@ -573,6 +576,7 @@ if TYPE_CHECKING:
         RequestedCall,
         SayField,
         ScheduledTask,
+        Score,
         SearchOutcome,
         Sight,
         StoryNote,
@@ -954,15 +958,23 @@ def _running_sight() -> Sight | None:
     return None if state is None else state.sight
 
 
-def _running_scores() -> Callable[[RecordHome, datetime], Placement] | None:
-    """The running work's scoring of the records it writes, or ``None`` where none runs.
+def _running_scores() -> Callable[[ToolCall, RecordHome, datetime], Score] | None:
+    """The running work's scoring of the effect records its calls are claimed under.
 
-    What acting is handed beside :func:`_running_home`: an effect record a round's call is
-    claimed under is a record the work writes, so it takes the work's score at its claim's
-    reading (``ActivationState.score_at``, ADR-0393 §4:3, §4:4).
+    What acting is handed beside :func:`_running_home`, or ``None`` where no work runs: an
+    effect record carries the activation's score when the call is claimed and the hub's
+    stamp (ADR-0417 §6's plans row), by §9's conversion of what the call contributes
+    (``ActivationState.call_said``) at the work's score at the claim's reading
+    (``ActivationState.score_at``, ADR-0393 §4:3, §4:4).
     """
     state = active_state()
-    return None if state is None else state.score_at
+    if state is None:
+        return None
+
+    def claimed(call: ToolCall, home: RecordHome, at: datetime) -> Score:
+        return with_hubs_stamp(converted_score(*state.call_said(call), state.score_at(home, at)))
+
+    return claimed
 
 
 def _running_home() -> RecordHome | None:
@@ -2364,6 +2376,21 @@ def _raised_send(attempted: Sequence[_Attempt]) -> _Sent:
             reason=_UNKNOWN_WRITE,
         ),
     )
+
+
+def _unwritten(
+    fitted: Fitted, went: ChannelIdentity, attempted: list[_Attempt] | None
+) -> tuple[Delivery, str, ChannelIdentity]:
+    """A message the claim would refuse: not done, never unknown, the writer not reached.
+
+    ADR-0383 §2:3, ADR-0386 §6, ADR-0417 §10:2: refused before anything is written, so it
+    is known that nothing was claimed or sent.
+    """
+    _log.info("phase_message_unwritten", stage="acting", reason="home_refused")
+    refused = Delivery(ToolOutcome.FAILED, reason=_GONE)
+    if attempted is not None:
+        attempted.append(_Attempt(words=fitted.text, went=went, delivery=refused))
+    return refused, fitted.text, went
 
 
 class _SendRaisedError(Exception):
@@ -7754,7 +7781,7 @@ class PhasePath:
         *,
         home: RecordHome | None,
         sight: Sight | None,
-        scores: Callable[[RecordHome, datetime], Placement] | None,
+        scores: Callable[[ToolCall, RecordHome, datetime], Score] | None,
     ) -> None:
         """Run the tidy-ups through acting, logging rather than raising what escapes.
 
@@ -8107,29 +8134,29 @@ class PhasePath:
             on_a_yes=ticketed is not None,
         )
         home = _work_home()
+        if not home_may_be_written(home):
+            # ADR-0383 §2:3, ADR-0386 §6: the claim refuses this home before anything is
+            # written, so it is known that nothing was claimed or sent: not done, never
+            # unknown, and the place's writer is not reached.
+            return _unwritten(fitted, target.channel, attempted)
         claimed_at = self._now()
         effect = ActivationEffect(
             id=effect_id,
             activation_id=working.activation_id,
-            home=home,
-            # ADR-0393 §4:3, §4:4: the work's message's record takes the work's mark once
-            # that is kept, and its home's people while not.
-            placement=_work_score_at(home, claimed_at),
+            # ADR-0417 §6's plans row: the work's score when the message is claimed, its
+            # mark's reach once that is kept and its home's people's while not, and the
+            # hub's stamp; the home is derived from it.
+            score=with_hubs_stamp(converted_score(*_work_said(), _work_score_at(home, claimed_at))),
             round=round_id,
             place=target.place,
             claimed_at=claimed_at,
             # ADR-0408 §5:8, §6:1: a ticket's text's record names the request it spends.
             ticket=None if ticketed is None else ticketed.ticket,
         )
-        if not home_may_be_written(effect.home):
-            # ADR-0383 §2:3, ADR-0386 §6: the claim refuses this home before anything is
-            # written, so it is known that nothing was claimed or sent: not done, never
-            # unknown, and the place's writer is not reached.
-            _log.info("phase_message_unwritten", stage="acting", reason="home_refused")
-            refused = Delivery(ToolOutcome.FAILED, reason=_GONE)
-            if attempted is not None:
-                attempted.append(_Attempt(words=fitted.text, went=target.channel, delivery=refused))
-            return refused, fitted.text, target.channel
+        if not score_may_be_stored(effect.score):
+            # ADR-0417 §10:2: the claim refuses this score before anything is written, as
+            # it refused the work's home: not done, never unknown.
+            return _unwritten(fitted, target.channel, attempted)
         # ADR-0383 §7:4, §7:5: the message's record is the work's own, written through the
         # plan store bound to its sight.
         plans = self._work_plans()

@@ -22,19 +22,24 @@ from test_task_manager import _call as _task_call
 from test_task_manager import _spawner, _World
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     PeopleSet,
     Placement,
     PlacementSetter,
     RecordHome,
     ToolResult,
+    converted_score,
     home_people,
+    home_say,
     home_score,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.approval_calls import ApprovalCalls, asking
 from ai_assistant.orchestration.cut import Block, BlockKind, handed_understanding
 from ai_assistant.orchestration.held_results import HeldResults
 from ai_assistant.orchestration.task_scheduler import SPAWN, spawning
 from ai_assistant.testing import FakePlanStore
+from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -95,13 +100,16 @@ async def test_an_effect_record_takes_the_work_s_mark_once_it_is_recorded(
             sight=SIGHT,
             held=HeldResults(),
             authorized=_round(_authorized("book", effect="e1")),
-            scores=state.score_at,
+            scores=lambda _call, home, at: with_hubs_stamp(
+                converted_score(OWNERS_SAY, LOWERS_NOTHING, state.score_at(home, at))
+            ),
         )
 
     (record,) = (await plans.export()).activation_effects
     claimed = record.claimed_at
     expected = home_score(home, at=claimed) if mark is None else _claimed(mark, claimed)
-    assert record.placement == expected
+    # ADR-0417 §6's plans row: the work's score at its mark, and the hub's stamp.
+    assert record.score == with_hubs_stamp(converted_score(OWNERS_SAY, LOWERS_NOTHING, expected))
 
 
 def _claimed(people: PeopleSet, at: object) -> Placement:
@@ -121,7 +129,9 @@ async def test_an_effect_record_acting_is_handed_no_scoring_for_is_today_s() -> 
     )
 
     (record,) = (await plans.export()).activation_effects
-    assert record.placement == home_score(home, at=record.claimed_at)
+    assert record.score == with_hubs_stamp(
+        converted_score(home_say(home), LOWERS_NOTHING, home_score(home, at=record.claimed_at))
+    )
 
 
 # --- a task a work sets (ADR-0394 §3:5) ---------------------------------------------------
@@ -143,10 +153,14 @@ async def test_a_task_records_the_setting_work_s_mark_once_it_is_recorded(
     (task,) = (await world.plans.export()).scheduled_tasks
     home = RecordHome.person(task.person)
     if mark is None:
-        assert task.placement == home_score(home, at=AT)
+        assert (
+            task.placement.reach == home_score(home, at=AT).reach
+        )  # ADR-0417 §9: the instant does not come back
         assert task.mark == home_people(home)
     else:
-        assert task.placement == _scored(mark)
+        assert (
+            task.placement.reach == _scored(mark).reach
+        )  # ADR-0417 §9: the instant does not come back
         assert task.mark == mark
 
 
@@ -166,10 +180,14 @@ async def test_a_request_records_the_asking_work_s_mark_once_it_is_recorded(
     (request,) = (await plans.export()).approval_requests
     home = RecordHome.person(request.person)
     if mark is None:
-        assert request.placement == home_score(home, at=AT)
+        assert (
+            request.placement.reach == home_score(home, at=AT).reach
+        )  # ADR-0417 §9: the instant does not come back
         assert request.mark == home_people(home)
     else:
-        assert request.placement == _scored(mark)
+        assert (
+            request.placement.reach == _scored(mark).reach
+        )  # ADR-0417 §9: the instant does not come back
         assert request.mark == mark
 
 

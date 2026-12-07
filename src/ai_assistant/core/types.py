@@ -2511,6 +2511,19 @@ class DerivesHome(ScoredRecord):
         return derived_home(self.score)
 
 
+class DerivesMark(ScoredRecord):
+    """A scored record whose built mark is derived (ADR-0417 §9:2).
+
+    A mark is derived as a placement's reach is, from the score of the record that held it
+    (§9's derivations): the persons its privacy names, or anyone.
+    """
+
+    @property
+    def mark(self) -> PeopleSet:
+        """The built mark, derived from the score (:func:`derived_reach`)."""
+        return derived_reach(self.score)
+
+
 class RecordEnvelope(BaseModel):
     """Fields shared by every record the memory store holds, regardless of kind.
 
@@ -4066,7 +4079,8 @@ def plan_record_people_sets(
     """Every people set a record the plan store holds carries (ADR-0393 §4, §5:4).
 
     Its score's reach; on a task and a request, its mark; and on an observation record,
-    each finding's supply and the score of each memory it framed, which the record holds
+    each finding's score's reach (ADR-0417 §6's plans row) and the score of each memory it
+    framed, which the record holds
     as the observer's account of what it was supplied and what it would write. Each is a
     set a write must judge by :func:`people_set_may_be_written` before it stores the
     record (§2:3).
@@ -4082,30 +4096,31 @@ def plan_record_people_sets(
         held.append(record.mark)
     if isinstance(record, ObservationRecord):
         for finding in record.findings:
-            if finding.supply is not None:
-                held.append(finding.supply.reach)
+            held.append(derived_reach(finding.score))
             held.extend(one.memory.placement.reach for one in finding.framed)
     return tuple(held)
 
 
 def plan_record_said(
-    record: ObservationRecord | ScheduledTask | ApprovalRequest | TaskSpawn,
+    record: ActivationEffect | ObservationRecord | ScheduledTask | ApprovalRequest | TaskSpawn,
 ) -> tuple[object, ...]:
-    """Every record the plan store holds that carries a say and a level (ADR-0395 §4:1).
+    """Every record the plan store holds that stores who said it (ADR-0395 §4:1, ADR-0417 §6).
 
-    The record itself (a task by its spawn), and on an observation record each memory
-    framing kept of a finding, which carries its own, as framing gave it (ADR-0407 §4:6):
-    each one a write must judge by :func:`stored_said` before it stores the record (§2:5).
-    An effect record carries neither (§4:1), so it is no argument here.
+    The record itself (a task by its spawn); on an observation record each finding, which
+    carries its own score (ADR-0417 §6's plans row), and each memory framing kept of a
+    finding, which carries its own say and level, as framing gave it (ADR-0407 §4:6): each
+    one a write must judge by :func:`stored_record_judged` before it stores the record
+    (ADR-0395 §2:5, ADR-0417 §10:1). An effect record carries its score alone.
 
     Args:
         record: The record a write would store, or the spawn a task is minted from.
 
     Returns:
-        Each one carrying a say and a level, the record's first.
+        Each one storing a score, or a say and a level, the record's first.
     """
     held: list[object] = [record]
     if isinstance(record, ObservationRecord):
+        held.extend(record.findings)
         held.extend(one.memory for finding in record.findings for one in finding.framed)
     return tuple(held)
 
@@ -4730,6 +4745,28 @@ def stored_said(record: object) -> tuple[SayField, LevelField]:
         ValueError: If either is missing or one no write may carry.
     """
     return checked_said(_stored(record, "say"), _stored(record, "level"))
+
+
+def stored_record_judged(record: object) -> None:
+    """Judge what ``record`` stores of who said it, as a write must before it stores it.
+
+    A record ADR-0417's format step moved stores a score in place of its say and level
+    (§9:1): its stored score is judged by :func:`checked_stamps` (§10:1). Any other
+    record's stored say and level are judged by :func:`stored_said`. Read off the
+    instance's stored fields either way.
+
+    Args:
+        record: The record a write would store.
+
+    Raises:
+        TypeError: If a scored record stores no score.
+        ValueError: If what it stores is one no write may carry.
+    """
+    if isinstance(record, ScoredRecord):
+        fields = getattr(record, "__dict__", None)
+        checked_stamps(fields.get("score") if isinstance(fields, dict) else None)
+        return
+    stored_said(record)
 
 
 def says_kept(before: SayField, after: SayField) -> bool:
@@ -14192,7 +14229,7 @@ _FINDING_PARTS: Final[frozenset[str]] = frozenset(
 )
 
 
-class ObservationFinding(BaseModel):
+class ObservationFinding(ScoredRecord):
     """One thing the scout proposed about one episode, and its outcome (ADR-0329 §9:1).
 
     **What a commit in a later attempt needs is on the finding** (§12:6, §16:1, §16:4),
@@ -14248,7 +14285,6 @@ class ObservationFinding(BaseModel):
     candidate: Identifier | None = None
     further_candidates: tuple[Identifier, ...] = ()
     relied_on: NonBlankEncodableText | None = None
-    supply: Placement | None = None
     written: tuple[ObservationWrite, ...] = ()
     outcome: FindingOutcome | None = None
     annotations: FindingAnnotations | None = None
@@ -14349,7 +14385,7 @@ def _observation_fault(record: ObservationRecord) -> str | None:
     return next((fault for broken, fault in clauses if broken), None)
 
 
-class ObservationRecord(BaseModel):
+class ObservationRecord(DerivesHome, DerivesSaid, DerivesPlacement):
     """What the observer recorded about one episode (ADR-0329 §16:1).
 
     The plan store keeps one per processed or attempted episode, keyed by
@@ -14411,32 +14447,6 @@ class ObservationRecord(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     episode: NonBlankEncodableText
-    home: RecordHome = Field(
-        description=(
-            "The domain the record landed in (ADR-0383 §2:2, §3; ADR-0386 §5:2): the home "
-            "of the episode it observed (§4:2), never changed by a later write (§4:6). "
-            "Required, so no write can leave it out (§5:4)."
-        ),
-    )
-    placement: Placement = Field(
-        description=(
-            "The record's score (ADR-0217 §1, ADR-0393 §4:1): the meet of what it was "
-            "written from (§4:3), met with the score it had at each later write (§4:5). "
-            "Required, with no default, so no write can leave it out (§4:2)."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say the record was written under (ADR-0395 §3, §4:1): every record it "
-            "was written from, taken together, as a producer's. Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who the record comes from (ADR-0395 §3, §4:1): the "
-            "lowest of what it was written from. Required, with no default."
-        ),
-    )
     state: ObservationState
     attempts: tuple[ObservationAttempt, ...] = ()
     next_attempt_at: UtcInstant | None = None
@@ -14879,7 +14889,7 @@ def _occurrence_fault(occurrence: ScheduledOccurrence) -> str | None:
     return next((fault for broken, fault in clauses if broken), None)
 
 
-class ScheduledTask(BaseModel):
+class ScheduledTask(DerivesSaid, DerivesPlacement, DerivesMark):
     """One scheduled task, as the Task Scheduler holds it (ADR-0350 §3:6, §12:1).
 
     Its ``id``; ``person``, for whom (§3:5); ``author`` (§3:7); ``when`` (§5:1);
@@ -14952,31 +14962,6 @@ class ScheduledTask(BaseModel):
     author_person: NonBlankEncodableText | None
     setting_level: BuiltSureness
     setting_connection: LineConnection | None
-    placement: Placement = Field(
-        description=(
-            "The task's score (ADR-0217 §1, ADR-0393 §4:1), as its spawn states it. "
-            "Required, with no default, so no write can leave it out (§4:2)."
-        ),
-    )
-    mark: PeopleSet = Field(
-        description=(
-            "The mark the setting work carried, or, while ADR-0393 §4:4 holds, the task's "
-            "home's people (§5:4), as its spawn states it; never widened by a later write "
-            "(§5:5). Required, with no default."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Its instruction's say (ADR-0395 §3, §4:1, §4:3): the setting work's when acting "
-            "ran the call that set it, as its spawn states it. Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "Its instruction's level (ADR-0395 §3, §4:1, §4:3, §4:4), set as its say is; "
-            "never its setting_level. Required, with no default."
-        ),
-    )
     when: TaskWhen
     places: tuple[ChannelIdentity, ...] = ()
     instruction: NonBlankEncodableText = Field(max_length=SCHEDULED_TASK_INSTRUCTION_MAX_CHARS)
@@ -15114,7 +15099,7 @@ def _rule_task_fault(task: ScheduledTask) -> str | None:
     return next((fault for broken, fault in clauses if broken), None)
 
 
-class TaskSpawn(BaseModel):
+class TaskSpawn(DerivesSaid, DerivesPlacement, DerivesMark):
     """What a spawn asks the plan store to write (ADR-0350 §3:3, §3:6, §4:1).
 
     The task's own parts, as the actuator states them. The store authors the rest when
@@ -15157,18 +15142,6 @@ class TaskSpawn(BaseModel):
     author_person: NonBlankEncodableText | None
     setting_level: BuiltSureness
     setting_connection: LineConnection | None
-    placement: Placement = Field(
-        description="The task's score (ADR-0393 §4:1, §4:2). Required, with no default.",
-    )
-    mark: PeopleSet = Field(
-        description="The task's mark (ADR-0393 §5:4). Required, with no default.",
-    )
-    say: SayField = Field(
-        description="Its instruction's say (ADR-0395 §4:1, §4:3). Required, with no default.",
-    )
-    level: LevelField = Field(
-        description="Its instruction's level (ADR-0395 §4:1, §4:3). Required, with no default.",
-    )
     when: TaskWhen
     places: tuple[ChannelIdentity, ...] = ()
     instruction: NonBlankEncodableText = Field(max_length=SCHEDULED_TASK_INSTRUCTION_MAX_CHARS)
@@ -20850,7 +20823,7 @@ class ApprovalCard(BaseModel):
     token: NonBlankEncodableText | None = Field(default=None, max_length=APPROVAL_TOKEN_MAX_CHARS)
 
 
-class ApprovalRequest(BaseModel):
+class ApprovalRequest(DerivesSaid, DerivesPlacement, DerivesMark):
     """One approval request, as the Approvals channel holds it (ADR-0361 §2:6, §8:1).
 
     Its call holds the person's Tier 1 arguments, so no validation error of it, or of
@@ -20904,31 +20877,6 @@ class ApprovalRequest(BaseModel):
     why: NonBlankEncodableText = Field(max_length=APPROVAL_WHY_MAX_CHARS)
     written_at: UtcInstant
     expires_at: UtcInstant
-    placement: Placement = Field(
-        description=(
-            "The request's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it is "
-            "written. Required, with no default, so no write can leave it out (§4:2)."
-        ),
-    )
-    mark: PeopleSet = Field(
-        description=(
-            "The mark the asking work carried, or, while ADR-0393 §4:4 holds, the "
-            "request's home's people (§5:4); never widened by a later write (§5:5). "
-            "Required, with no default."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Its call's say (ADR-0395 §3, §4:1, §4:3): the asking work's when acting ran "
-            "the call that asked. Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "Its call's level (ADR-0395 §3, §4:1, §4:3), set as its say is. Required, with "
-            "no default."
-        ),
-    )
     state: ApprovalRequestState = ApprovalRequestState.PENDING
     answer: ApprovalTap | None = None
     ticket: TicketState | None = None
@@ -22176,7 +22124,7 @@ class ActivationEffectClaim(StrEnum):
     approval is spent, nothing was written and the call does not run (ADR-0321 §4:9)."""
 
 
-class ActivationEffect(BaseModel):
+class ActivationEffect(DerivesHome, DerivesPlacement):
     """One effect an activation made or is making, as acting records it (ADR-0306 §6).
 
     **A call or a message, never both.** A call carries its capability, a digest of
@@ -22244,20 +22192,6 @@ class ActivationEffect(BaseModel):
 
     id: DurableIdentifier
     activation_id: DurableIdentifier
-    home: RecordHome = Field(
-        description=(
-            "The domain the record landed in (ADR-0383 §2:2, §3; ADR-0386 §5:1), set by "
-            "code when it is claimed (§4) and never changed by a later write (§4:6). "
-            "Required, so no write can leave it out (§5:4)."
-        ),
-    )
-    placement: Placement = Field(
-        description=(
-            "The record's score (ADR-0217 §1, ADR-0393 §4:1), set by code when it is "
-            "claimed (§4:3, §4:4) and never changed by a later write. Required, with no "
-            "default, so no write can leave it out (§4:2)."
-        ),
-    )
     round: DurableIdentifier | None = None
     capability: VisibleIdentifier | None = None
     values_digest: Sha256Hex | None = None
@@ -31690,6 +31624,23 @@ def rule_score(placement: Placement) -> Score:
     return converted_score(ADDS_NO_ONE, LOWERS_NOTHING, placement)
 
 
+def with_hubs_stamp(score: Score) -> Score:
+    """``score`` taken together with the hub's stamp (ADR-0417 §4:13, ADR-0414 §3:6).
+
+    What hub code adds to a record it writes from what it read: an effect record's score
+    is the activation's when the call was claimed and the hub's stamp (ADR-0417 §6's
+    plans row). The hub's stamp names no person and its viewers are anyone, so the derived
+    say, level and reach are ``score``'s (§9's derivations).
+
+    Args:
+        score: What the record was written from.
+
+    Returns:
+        The two taken together.
+    """
+    return scores_together(score, Score.of(HUB_STAMP))
+
+
 def privacy_score(score: Score) -> Score:
     """The hub's stamp with ``score``'s privacy as its viewers (ADR-0417 §4:9, §4:11).
 
@@ -31744,6 +31695,24 @@ def stamp_may_be_stored(value: Stamp | Viewers) -> bool:
             persons.add(stamp.speaker)
         return persons <= {OWNER_PERSON_ID}
     return False
+
+
+def score_may_be_stored(score: object) -> bool:
+    """Whether a writer may store ``score``: :func:`checked_stamps` admits it (§10:1).
+
+    For a caller that refuses before it writes, as the store it writes to would refuse.
+
+    Args:
+        score: The score a write would store.
+
+    Returns:
+        Whether :func:`checked_stamps` admits it.
+    """
+    try:
+        checked_stamps(score)
+    except TypeError, ValueError:
+        return False
+    return True
 
 
 def checked_stamps(score: object) -> Score:

@@ -282,7 +282,7 @@ def test_the_plan_stores_cascade_carry_is_what_its_upgrade_does(
     # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
     carried = plans.carries[8](carried)
 
-    assert plans.shape == 11
+    assert plans.shape == 12
     assert carried == head
     assert upgrade_check.compare_records("plans", carried, head) == []
     assert upgrade_check.compare_records("plans", base, head) != []
@@ -976,8 +976,11 @@ def test_the_plan_stores_setter_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 11
-    assert upgrade_check.compare_records("plans", carried, head) == []
+    assert plans.shape == 12
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # these values: carried to another level, the head reads back other than it says.
     persons = carried["task/t-person-at"]
@@ -1035,8 +1038,11 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[10](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 11
-    assert upgrade_check.compare_records("plans", carried, head) == []
+    assert plans.shape == 12
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # these values: an answer carried at no recorded level, the head reads back other.
     line = carried["approval/q-before-line"]
@@ -1108,8 +1114,11 @@ def test_the_plan_stores_scored_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[9](plans.carries[8](base))
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 11
-    assert upgrade_check.compare_records("plans", carried, head) == []
+    assert plans.shape == 12
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
     # The head may read back more than the base did, so the carry is what holds it: a
     # guest's task marked for the owner, or an effect scored anyone, reads back other.
     guests = carried["task/t-guest"]
@@ -1167,9 +1176,12 @@ def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     carried = plans.carries[10](base)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 11
+    assert plans.shape == 12
     assert upgrade_check.compare_records("plans", base, head) != []
-    assert upgrade_check.compare_records("plans", carried, head) == []
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
     # The carry is what holds the head to §11: a task carried at its old weak, or with its
     # old setting, reads back other.
     task = carried["task/t-at-weak"]
@@ -1261,7 +1273,10 @@ def test_the_plan_stores_sure_carry_gives_a_setting_with_no_say_read_back(
     carried = plans.carries[10](base)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert upgrade_check.compare_records("plans", carried, head) == []
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
     carried_task = carried["task/t-owner-rule"]
     assert isinstance(carried_task, dict)
     assert carried_task["setting_level"] == "normal"
@@ -1319,8 +1334,11 @@ def test_the_plan_stores_home_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     carried = plans.carries[9](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 11
-    assert upgrade_check.compare_records("plans", carried, head) == []
+    assert plans.shape == 12
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
     # The head may read back more than the base did, so the carry is what holds it to
     # the owner's domain: carried to the shared things, the head reads back other.
     effect = carried["effect/effect-before-done"]
@@ -1374,9 +1392,12 @@ def test_the_plan_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
     carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 11
+    assert plans.shape == 12
     assert carried["observations"] == []
-    assert upgrade_check.compare_records("plans", carried, head) == []
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
 
 
 @pytest.mark.integration
@@ -1426,13 +1447,12 @@ def test_the_plan_stores_finding_carry_is_what_its_upgrade_does(tmp_path: Path) 
     assert findings
     assert all(isinstance(one, dict) and one["supply"] is None for one in findings)
     assert all(isinstance(one, dict) and one["written"] == [] for one in findings)
-    assert upgrade_check.compare_records("plans", carried, head) == []
-    # And it is the carry that holds the head to empty values: a head inventing a supply
-    # differs from the carried read-back where it would pass the bare base's.
-    invented = json.loads(json.dumps(head))
-    invented["observations"][0]["findings"][0]["supply"] = {"reach": "owner"}
-    assert upgrade_check.compare_records("plans", base, invented) == []
-    assert upgrade_check.compare_records("plans", carried, invented) != []
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
+    # And the drop holds the head to no record: a head keeping the carried one differs.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), carried) != []
 
 
 @pytest.mark.integration
@@ -1480,13 +1500,12 @@ def test_the_plan_stores_annotation_carry_is_what_its_upgrade_does(tmp_path: Pat
     ]
     assert findings
     assert all(isinstance(one, dict) and one["annotations"] is None for one in findings)
-    assert upgrade_check.compare_records("plans", carried, head) == []
-    # The carry holds the head to empty values: a head inventing a decline differs.
-    invented = json.loads(json.dumps(head))
-    invented["observations"][0]["declines"] = [{"candidate": "effect-x", "reason": "x"}]
-    # Read with each score respelled (ADR-0393 §4:1), the base admits the invention.
-    assert upgrade_check.compare_records("plans", plans.carries[8](base), invented) == []
-    assert upgrade_check.compare_records("plans", carried, invented) != []
+    # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
+    # says; what the earlier steps made of the file is held to the base's own by
+    # ``tests/planning/test_plan_store_earlier_steps.py``.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), head) == []
+    # And the drop holds the head to no record: a head keeping the carried one differs.
+    assert upgrade_check.compare_records("plans", plans.carries[11](carried), carried) != []
 
 
 @pytest.mark.integration

@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     ToolCall,
     ToolOutcome,
     ToolResult,
+    converted_score,
 )
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.person_calls import NotDone
@@ -59,7 +60,7 @@ from ai_assistant.orchestration.task_scheduler import (
     task_input,
     when_text,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore
 from ai_assistant.testing.person_model import FakePersonModelStore
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
@@ -619,10 +620,6 @@ async def test_a_task_waiting_on_named_tasks_says_when_they_end_and_no_time() ->
 async def _assistants_task(world: _World, *, when: DueAt | DueAfterTasks) -> ScheduledTask:
     written = await world.plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,
@@ -634,6 +631,7 @@ async def _assistants_task(world: _World, *, when: DueAt | DueAfterTasks) -> Sch
             instruction="check back on the flight",
             set_in=CHAT,
             set_at=world.now,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         spawn_effect(activation(), at=world.now),
         match=None,
@@ -744,10 +742,6 @@ async def test_the_schedules_window_tells_a_rules_step_by_the_occurrence_that_sp
     )
     step = await world.plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=f"task:{activation()}",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -758,6 +752,7 @@ async def test_the_schedules_window_tells_a_rules_step_by_the_occurrence_that_sp
             instruction="follow up",
             set_in=CHAT,
             set_at=world.now,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         spawn_effect(second, at=world.now),
         match=None,
@@ -788,10 +783,7 @@ def test_read_back_of_a_task_due_now() -> None:
         author_person=OWNER_PERSON_ID,
         setting_level=Sureness.NORMAL,
         setting_connection=None,
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=OWNERS_STAMPS,
         when=DueNow(),
         places=(CHAT,),
         instruction="check the oven",

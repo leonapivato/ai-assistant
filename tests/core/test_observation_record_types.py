@@ -42,9 +42,11 @@ from ai_assistant.core.types import (
     RecordHome,
     RememberCallPart,
     RoundMessagePart,
+    converted_score,
+    rule_score,
 )
 from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 _AT = datetime(2026, 10, 19, 9, tzinfo=UTC)
 _EPISODE = "activation:act-1"
@@ -56,7 +58,11 @@ def _finding(**fields: Any) -> ObservationFinding:
         "episode": _EPISODE,
         "claim": "The user prefers window seats.",
         "rests_on": (InputPart(episode=_EPISODE),),
+        "score": OWNERS_STAMPS,
     }
+    if "supply" in fields:
+        supply = fields.pop("supply")
+        fields = {**fields, "score": rule_score(supply)}
     return ObservationFinding(**(values | fields))
 
 
@@ -76,19 +82,18 @@ def _attempt(*calls: datetime, end: ObservationAttemptEnd | None = None) -> Obse
 # --- a finding ---------------------------------------------------------------------
 
 
-def test_an_observation_record_carries_its_home_as_a_required_field() -> None:
-    """ADR-0383 §5:4, ADR-0386 §5:2: no record can leave its home out, and it dumps with it."""
-    with pytest.raises(ValidationError, match="home"):
-        ObservationRecord(episode="activation:a", state=ObservationState.SKIPPED)  # type: ignore[call-arg]  # the missing home is the point
+def test_an_observation_record_derives_its_home_from_its_required_score() -> None:
+    """ADR-0417 §6:1, §9:2: no record can leave its score out; its home is derived from it,
+    and neither dumped nor stored."""
+    with pytest.raises(ValidationError, match="score"):
+        ObservationRecord(episode="activation:a", state=ObservationState.SKIPPED)  # type: ignore[call-arg]  # the missing score is the point
     record = ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         episode="activation:a",
-        home=RecordHome.shared(),
         state=ObservationState.SKIPPED,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
-    assert record.model_dump(mode="json")["home"] == {"kind": "shared", "id": None}
+    assert record.home == RecordHome.owners()
+    assert "home" not in record.model_dump(mode="json")
     assert ObservationRecord.model_validate_json(record.model_dump_json()) == record
 
 
@@ -154,25 +159,27 @@ def _partial(memory: str = "memory-1", **fields: Any) -> ObservationWrite:
 
 
 def test_a_finding_recorded_before_its_carry_reads_back_with_none() -> None:
-    """A finding the store held before the fields reads them empty, and the supply unknown.
+    """A finding the store held before the partial writes reads them empty.
 
-    ``None`` is not the meet over no record (``Placement()``): it says nothing was
-    recorded, which is what the plan store's upgrade gives a finding written before.
+    ADR-0417 §6's plans row: a finding stores its score and no supply, so one given a
+    supply is refused, a value no record from the format step stores.
     """
     legacy = _finding().model_dump(mode="json")
-    del legacy["supply"], legacy["written"]
+    del legacy["written"]
 
     read = ObservationFinding.model_validate(legacy)
 
-    assert read.supply is None
+    assert read.score == OWNERS_STAMPS
     assert read.written == ()
+    with pytest.raises(ValidationError, match="supply"):
+        ObservationFinding.model_validate({**legacy, "supply": None})
 
 
 def test_a_pending_finding_carries_its_supply_and_its_partial_writes() -> None:
     """A commit that failed part-way leaves what it wrote on the finding, beside the meet."""
     finding = _finding(supply=_NARROWED, written=(_partial(), _partial("memory-2")))
 
-    assert finding.supply == _NARROWED
+    assert finding.score == rule_score(_NARROWED)
     assert [write.memory for write in finding.written] == ["memory-1", "memory-2"]
     assert finding.outcome is None
 
@@ -208,14 +215,11 @@ def test_a_partial_track_record_entry_belongs_to_a_reliance_finding_on_its_memor
 def test_a_stuck_episode_keeps_what_its_failed_commits_wrote() -> None:
     """Set aside, a pending finding's partial writes stay on the record (§16:5)."""
     record = ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.STUCK,
         attempts=(_attempt(_AT, end=ObservationAttemptEnd.FAILED),),
         findings=(_finding(supply=_NARROWED, written=(_partial(),)),),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
     assert record.findings[0].written == (_partial(),)
@@ -310,13 +314,10 @@ def test_a_finding_comes_from_the_episode_whose_record_holds_it() -> None:
     """§8:3: each finding names the one episode it comes from, and is recorded there."""
     with pytest.raises(ValidationError, match="comes from the episode"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.WAITING,
             findings=(_finding(episode="activation:other"),),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
 
@@ -324,13 +325,10 @@ def test_a_record_names_each_finding_once() -> None:
     """§16:4: a retry finds a finding by its id, so the id is unique on the record."""
     with pytest.raises(ValidationError, match="each finding once"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.WAITING,
             findings=(_finding(), _finding()),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
 
@@ -339,32 +337,23 @@ def test_a_processed_episodes_findings_each_have_an_outcome() -> None:
     done = _finding(outcome=_written())
 
     assert ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.PROCESSED,
         findings=(done,),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     ).findings == (done,)
     with pytest.raises(ValidationError, match="each have an outcome"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.PROCESSED,
             findings=(done, _finding(id="f2")),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     waiting = ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.WAITING,
         findings=(done, _finding(id="f2")),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert [one.outcome is None for one in waiting.findings] == [False, True]
 
@@ -373,35 +362,26 @@ def test_a_skipped_episode_has_no_finding_and_no_model_call() -> None:
     """§16:7: skipped by rule, with no model call."""
     assert (
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.SKIPPED,
             attempts=(_attempt(end=ObservationAttemptEnd.FINISHED),),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ).call_count()
         == 0
     )
     with pytest.raises(ValidationError, match="no model call"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.SKIPPED,
             attempts=(_attempt(_AT, end=ObservationAttemptEnd.FINISHED),),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     with pytest.raises(ValidationError, match="no finding"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.SKIPPED,
             findings=(_finding(),),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
 
@@ -411,35 +391,26 @@ def test_only_the_last_attempt_may_run_and_only_while_the_episode_waits() -> Non
 
     assert (
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.WAITING,
             attempts=open_last,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ).attempts
         == open_last
     )
     with pytest.raises(ValidationError, match="last attempt"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.WAITING,
             attempts=(_attempt(_AT), _attempt(_AT, end=ObservationAttemptEnd.FAILED)),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
     with pytest.raises(ValidationError, match="leaves its episode waiting"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.STUCK,
             attempts=open_last,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
 
@@ -447,16 +418,13 @@ def test_attempts_are_in_the_order_they_started() -> None:
     later = _AT + timedelta(minutes=1)
     with pytest.raises(ValidationError, match="order they started"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.WAITING,
             attempts=(
                 _attempt(later, end=ObservationAttemptEnd.FAILED),
                 _attempt(_AT, end=ObservationAttemptEnd.FAILED),
             ),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
 
@@ -467,46 +435,34 @@ def test_only_a_waiting_episode_has_a_next_attempt(state: ObservationState) -> N
     """§16:4: the backoff is a waiting episode's."""
     with pytest.raises(ValidationError, match="next attempt"):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=state,
             next_attempt_at=_AT,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
 
 
 def test_the_queue_takes_a_waiting_episode_once_its_backoff_has_passed() -> None:
     """§16:2: due, not settled, and may be attempted now."""
     backing_off = ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.WAITING,
         next_attempt_at=_AT,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
     assert not backing_off.attemptable(_AT - timedelta(seconds=1))
     assert backing_off.attemptable(_AT)
     assert ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.WAITING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     ).attemptable(_AT)
     for state in (ObservationState.PROCESSED, ObservationState.SKIPPED, ObservationState.STUCK):
         assert not ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=state,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ).attemptable(_AT)
 
 
@@ -514,16 +470,13 @@ def test_the_budget_counts_every_attempts_calls_from_an_instant() -> None:
     """§16:9: the calls each attempt made, at or after the instant asked about."""
     later = _AT + timedelta(hours=1)
     record = ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.STUCK,
         attempts=(
             _attempt(_AT, _AT, end=ObservationAttemptEnd.FAILED),
             _attempt(later, end=ObservationAttemptEnd.FAILED),
         ),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
     assert record.call_count() == 3
@@ -533,12 +486,9 @@ def test_the_budget_counts_every_attempts_calls_from_an_instant() -> None:
     assert record.last_call_at == later
     assert (
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.WAITING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ).last_call_at
         is None
     )
@@ -547,10 +497,6 @@ def test_the_budget_counts_every_attempts_calls_from_an_instant() -> None:
 def test_a_record_round_trips_through_json() -> None:
     """A store keeps the record as its JSON dump, so the dump must read back equal."""
     record = ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.PROCESSED,
         attempts=(_attempt(_AT, end=ObservationAttemptEnd.FINISHED),),
@@ -563,12 +509,9 @@ def test_a_record_round_trips_through_json() -> None:
             ),
         ),
         revision=7,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     waiting = ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=_EPISODE,
         state=ObservationState.WAITING,
         attempts=(_attempt(_AT, end=ObservationAttemptEnd.FAILED),),
@@ -577,6 +520,7 @@ def test_a_record_round_trips_through_json() -> None:
             _finding(id="f2", supply=Placement(), written=(_partial("memory-2"),)),
             _finding(id="f3"),
         ),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
     assert ObservationRecord.model_validate_json(record.model_dump_json()) == record
@@ -586,11 +530,8 @@ def test_a_record_round_trips_through_json() -> None:
 def test_a_revision_is_never_negative() -> None:
     with pytest.raises(ValidationError):
         ObservationRecord(
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-            home=RecordHome.owners(),
             episode=_EPISODE,
             state=ObservationState.WAITING,
             revision=-1,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )

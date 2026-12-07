@@ -38,7 +38,7 @@ from ai_assistant.core.types import (
     encodable_text,
     people_set_may_be_written,
     plan_record_people_sets,
-    stored_said,
+    stored_record_judged,
 )
 
 if TYPE_CHECKING:
@@ -207,11 +207,11 @@ def checked_new_request(request: object) -> ApprovalRequest:
             f"an approval request is written from an ApprovalRequest, not {type(request).__name__}"
         )
         raise PlanningError(msg)
-    # ADR-0395 §2:5: judged on the caller's own stored fields, before revalidation.
+    # ADR-0417 §10:1: judged on the caller's own stored field, before revalidation.
     try:
-        stored_said(request)
-    except ValueError as exc:
-        msg = "the approval request to write carries a say or a level no write may carry"
+        stored_record_judged(request)
+    except (TypeError, ValueError) as exc:
+        msg = "the approval request to write carries a score no write may carry (ADR-0417 §10:1)"
         raise PlanningError(msg) from exc
     try:
         copy = ApprovalRequest.model_validate(request.model_dump())

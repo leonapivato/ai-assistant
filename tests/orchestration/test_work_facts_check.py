@@ -39,10 +39,11 @@ from ai_assistant.core.types import (
     WorkAuthority,
     WorkFacts,
     WorkFor,
+    converted_score,
 )
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.work_facts import check_runs_for, started, tap_runs_for
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
@@ -67,10 +68,6 @@ def _facts(
 def _task(*, by_the_person: bool = True, level: Sureness = Sureness.NORMAL) -> ScheduledTask:
     """A task, set by the owner's work at ``level``, or by the assistant."""
     return ScheduledTask(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON if by_the_person else ScheduledTaskAuthor.ASSISTANT,
@@ -84,6 +81,7 @@ def _task(*, by_the_person: bool = True, level: Sureness = Sureness.NORMAL) -> S
         set_at=_AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=_AT),),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

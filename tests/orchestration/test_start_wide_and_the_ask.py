@@ -38,6 +38,7 @@ from ai_assistant.core.types import (
     InputSender,
     NewConversation,
     PeopleSet,
+    Placement,
     RoundResponse,
     Say,
     ScheduledTaskAuthor,
@@ -45,6 +46,7 @@ from ai_assistant.core.types import (
     TaskSpawn,
     TextChannelPayload,
     WholeTextReply,
+    converted_score,
     converted_viewers,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
@@ -380,10 +382,6 @@ async def test_a_look_up_narrows_the_mark_and_re_runs_nothing() -> None:
 
 def _task_spawn(mark: PeopleSet) -> TaskSpawn:
     return TaskSpawn(
-        placement=OWNERS_SCORE,
-        mark=mark,
-        say=Say.a_stranger(),
-        level=Sureness.NONE,
         id="task:privacy",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,
@@ -394,6 +392,12 @@ def _task_spawn(mark: PeopleSet) -> TaskSpawn:
         instruction="check the listings",
         set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
         set_at=TASK_AT,
+        # ADR-0417 §9:2: the mark is derived from the score, so the score reaches it.
+        score=converted_score(
+            Say.a_stranger(),
+            Sureness.NONE,
+            Placement() if mark.is_anyone else OWNERS_SCORE.model_copy(update={"reach": mark}),
+        ),
     )
 
 

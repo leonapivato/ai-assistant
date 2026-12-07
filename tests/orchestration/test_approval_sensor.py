@@ -31,10 +31,11 @@ from ai_assistant.core.types import (
     TicketState,
     ToolCost,
     ToolDefinition,
+    converted_score,
 )
 from ai_assistant.orchestration.approval_sensor import ApprovalsSensor
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 _AT: Final = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
 _DAY: Final = timedelta(hours=24)
@@ -100,10 +101,6 @@ def _sensor(
 
 async def _written(plans: FakePlanStore, request_id: str, *, at: datetime = _AT) -> ApprovalRequest:
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id=request_id,
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -112,10 +109,9 @@ async def _written(plans: FakePlanStore, request_id: str, *, at: datetime = _AT)
         why="You asked me to book the table.",
         written_at=at,
         expires_at=at + _DAY,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=f"effect:{request_id}",
         activation_id="act-ask",
         round="round:ask",
@@ -124,6 +120,7 @@ async def _written(plans: FakePlanStore, request_id: str, *, at: datetime = _AT)
         decision_id=f"decision:{request_id}",
         claimed_at=at,
         request=request_id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.write_approval_request(request, effect, match=None)
     return request

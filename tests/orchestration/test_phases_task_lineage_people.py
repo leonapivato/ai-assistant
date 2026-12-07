@@ -21,6 +21,7 @@ from ai_assistant.core.types import (
     ScheduledTaskAuthor,
     Sureness,
     TaskSpawn,
+    converted_score,
 )
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
@@ -44,10 +45,6 @@ async def test_a_task_s_lineage_items_carry_its_mark(monkeypatch: pytest.MonkeyP
     harness = phases_harness(_responder(_silent, _silent), task_scheduler=seams())
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id="task:lineage",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.ASSISTANT,
@@ -59,6 +56,7 @@ async def test_a_task_s_lineage_items_carry_its_mark(monkeypatch: pytest.MonkeyP
             set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
             set_at=AT,
             outside_content=False,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         spawn_effect(activation()),
         match=None,

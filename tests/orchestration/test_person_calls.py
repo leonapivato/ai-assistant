@@ -70,7 +70,7 @@ from ai_assistant.orchestration.person_calls import (
     PersonModelCalls,
     worded_argument,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakePersonModelStore
+from ai_assistant.testing import OWNERS_SCORE, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
@@ -582,10 +582,6 @@ _APPROVALS_OWN: Final = "act-approval"
 def _request(tool: ToolDefinition, **arguments: Any) -> ApprovalRequest:
     """A request for ``tool``'s call, approved by a tap, its ticket spent, its outcome pushed."""
     return ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="request:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -599,6 +595,7 @@ def _request(tool: ToolDefinition, **arguments: Any) -> ApprovalRequest:
         ticket=TicketState.USED,
         spent_by="effect:1",
         pushed_to=_APPROVALS_OWN,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

@@ -44,6 +44,7 @@ from ai_assistant.core.types import (
     ScheduledTask,
     ToolOutcome,
     ToolResult,
+    converted_score,
 )
 from ai_assistant.orchestration.cut import BlockKind, BuiltFrom, people_of
 from ai_assistant.orchestration.person_calls import NotDone
@@ -282,7 +283,11 @@ class _ScoreMoves(FakePlanStore):
         held = await super().person_scheduled_tasks(person, states)
         if not self.moves.moved:
             return held
-        return tuple(one.model_copy(update={"placement": ANYONES, "mark": ANYONE}) for one in held)
+        # ADR-0417 §9:2: the placement and mark are derived from the score.
+        return tuple(
+            one.model_copy(update={"score": converted_score(one.say, one.level, ANYONES)})
+            for one in held
+        )
 
 
 async def test_a_task_whose_score_changes_after_the_build_keeps_the_people_it_was_built_from() -> (

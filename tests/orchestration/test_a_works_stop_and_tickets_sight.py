@@ -57,17 +57,17 @@ from ai_assistant.core.types import (
     RequestedCall,
     RoundResponse,
     SightMode,
+    converted_score,
 )
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
     FakePlanStore,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -373,10 +373,6 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
     """``state`` holds the input of an approval of the owner's, approved by a tap, as the
     approval's own work does (§5:6)."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id=_REQUEST,
         person=OWNER_PERSON_ID,
         activation_id="ask",
@@ -393,10 +389,9 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
         why="You asked me to keep it.",
         written_at=_WRITTEN,
         expires_at=_WRITTEN + timedelta(hours=24),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     asking = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect-ask",
         activation_id="ask",
         round="r-ask",
@@ -405,6 +400,7 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
         decision_id="decision-ask",
         claimed_at=_WRITTEN,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await harness.plans.write_approval_request(request, asking, match=None)
     await harness.plans.answer_approval_request(

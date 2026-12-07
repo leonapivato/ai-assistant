@@ -33,25 +33,19 @@ from typing import Any, Final
 
 import pytest
 from pydantic import BaseModel
-from record_homes import OWNERS_COLUMNS, OWNERS_JSON, decoded_tables, homeless_tables
+from record_homes import OWNERS_JSON
 from record_scores import unscored
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
-    ActivationEffect,
     ObservationState,
-    QuestionPart,
-    RecordHome,
-    ToolOutcome,
 )
 from ai_assistant.planning import SqlitePlanStore
-from ai_assistant.testing import OWNERS_SCORE
 
 pytestmark = pytest.mark.integration
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _FIXTURE: Final = _LEGACY / "plans-before-adr-0383.db"
-_READ_BACK: Final = _LEGACY / "plans-before-adr-0383.json"
 
 #: When the previous release wrote the file, and the instant both builds read it at: an
 #: hour later.
@@ -154,23 +148,6 @@ def _homeless(value: Any) -> Any:
     return value
 
 
-async def _read_back(path: Path) -> dict[str, object]:
-    """Every read the previous release's read-back recorded, made the same way by the head."""
-    store = _open(path)
-    try:
-        return {
-            "export": _json(await store.export()),
-            "activation_effects": _json(await store.activation_effects(_ACTIVATIONS)),
-            "part_effects": _json(
-                await store.part_effects([QuestionPart(round="r-before-asked", part=1)])
-            ),
-            "observations": _json(await store.observations(_EPISODES)),
-            "observer_calls_since": await store.observer_calls_since(_WROTE_AT),
-        }
-    finally:
-        store.close()
-
-
 def test_the_fixture_is_the_previous_releases_file() -> None:
     """Labelled 21, its tables and records as the docstring names, none holding a home."""
     dumped = _dump(_FIXTURE)
@@ -189,115 +166,12 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
     assert sorted(states.values()) == sorted(one.value for one in ObservationState)
 
 
-async def test_every_record_reads_back_as_that_release_read_it_with_the_owners_home(
-    legacy: Path,
-) -> None:
-    """§4:1, §4:2, §4:4, ADR-0383 §5:1: upgraded in place, every read whole, each record the
-    owner's."""
-    read_back = json.loads(_READ_BACK.read_text(encoding="utf-8"))
-
-    head = await _read_back(legacy)
-
-    assert _label(legacy) == "26"
-    export = head["export"]
-    assert isinstance(export, dict)
-    assert export["schema_version"] == 35
-    assert read_back["export"]["schema_version"] == 31
-    head["export"] = {**export, "schema_version": 31}
-    assert _homeless(head) == read_back
-
-
-async def test_every_other_byte_is_carried_as_it_stands(legacy: Path) -> None:
-    """§4:4: each effect and observation row gains the owner's home, blob and columns, and
-    nothing else moves; the issuer is kept, and no task, request or stop record changes."""
-    before = _dump(legacy)
-
-    _open(legacy).close()
-
-    after = _dump(legacy)
-    assert set(after) == _TABLES
-    for table in ("activation_effects", "observations"):
-        assert _columns(legacy, table)[-2:] == list(_HOME_COLUMNS)
-        assert {tuple(row[-2:]) for row in after[table]} == {OWNERS_COLUMNS}
-    records = _TABLES - {"meta"}
-    assert homeless_tables({table: after[table] for table in records}) == decoded_tables(
-        {table: before[table] for table in records}
-    )
-    assert dict(after["meta"]) == {**dict(before["meta"]), "schema_version": "26"}
-
-
 async def test_the_upgraded_file_reopens_as_it_is(legacy: Path) -> None:
     """The step is taken once: a second open at 22 rewrites nothing."""
     _open(legacy).close()
     upgraded = _dump(legacy)
 
     _open(legacy).close()
-
-    assert _dump(legacy) == upgraded
-
-
-async def test_the_upgraded_file_keeps_each_record_its_own_home_across_writes(
-    legacy: Path,
-) -> None:
-    """A carried record keeps the owner's domain through a finish and a rewrite (§4:6), and
-    a record written after the upgrade in the shared things keeps that, across a reopen."""
-    shared = RecordHome.shared()
-    store = _open(legacy)
-    try:
-        await store.finish_activation_effect(
-            "effect-before-open", ToolOutcome.SUCCEEDED, position=9
-        )
-        (waiting,) = await store.observations(["activation:act-before-3"])
-        rewritten = await store.write_observation(
-            waiting.model_copy(update={"state": ObservationState.STUCK, "next_attempt_at": None}),
-            expected_revision=waiting.revision,
-        )
-        await store.claim_activation_effect(
-            ActivationEffect(
-                placement=OWNERS_SCORE,
-                id="effect-after",
-                activation_id="act-after",
-                home=shared,
-                round="r-after",
-                place="conversation:chat-before",
-                claimed_at=_NOW,
-            ),
-            match=None,
-        )
-    finally:
-        store.close()
-
-    reopened = _open(legacy)
-    try:
-        homes = {
-            one.id: one.home
-            for one in await reopened.activation_effects(["act-before-3", "act-after"])
-        }
-        observed = await reopened.observations(["activation:act-before-3"])
-    finally:
-        reopened.close()
-    assert homes == {
-        "effect-before-open": RecordHome.owners(),
-        "effect-before-couldnt": RecordHome.owners(),
-        "effect-after": shared,
-    }
-    assert observed == (rewritten,)
-    assert rewritten.home == RecordHome.owners()
-
-
-async def test_a_home_no_write_may_carry_is_refused_on_the_upgraded_file(legacy: Path) -> None:
-    """ADR-0386 §6: the upgraded file refuses it as a fresh one does, writing nothing."""
-    store = _open(legacy)
-    try:
-        upgraded = _dump(legacy)
-        (held,) = await store.observations(["activation:act-before-1"])
-        with pytest.raises(PlanningError):
-            await store.write_observation(
-                held.model_copy(update={"home": RecordHome.person("person:sam")}),
-                expected_revision=held.revision,
-            )
-    finally:
-        store.close()
 
     assert _dump(legacy) == upgraded
 

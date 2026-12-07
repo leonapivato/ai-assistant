@@ -91,6 +91,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     TicketState,
     ToolCall,
+    converted_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -107,7 +108,6 @@ from ai_assistant.orchestration.task_scheduler import (
 )
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakePermissionTableStore,
     FakeToolCallingCompleter,
@@ -353,10 +353,6 @@ async def test_a_task_that_searched_reports_into_its_conversation_end_to_end() -
     place = ChannelIdentity(channel_type="conversation", instance_id=conversation)
     written_task = await harness.plans.write_scheduled_task(
         TaskSpawn(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=BOTH,
-            level=Sureness.NORMAL,
             id="task:report",
             person=OWNER_PERSON_ID,
             author=ScheduledTaskAuthor.PERSON,
@@ -368,6 +364,7 @@ async def test_a_task_that_searched_reports_into_its_conversation_end_to_end() -
             set_in=place,
             set_at=AT,
             places=(place,),
+            score=converted_score(BOTH, Sureness.NORMAL, OWNERS_SCORE),
         ),
         spawn_effect(activation()),
         match=None,
@@ -544,7 +541,7 @@ async def _tapped_after_a_search(harness: Harness, level: Sureness) -> ApprovalR
     (request,) = await _until_requests(harness, 1)
     await _frozen(harness, str(request.activation_id))
     harness.plans._requests[str(request.id)] = request.model_copy(
-        update={"say": BOTH, "level": Sureness.NORMAL}
+        update={"score": converted_score(BOTH, Sureness.NORMAL, request.placement)}
     )
     await harness.plans.answer_approval_request(
         str(request.id), ApprovalRequestState.APPROVED, _tap(level, at=request.written_at)

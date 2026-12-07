@@ -67,7 +67,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 _NOW = datetime(2026, 10, 26, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -162,8 +162,6 @@ def _episode(record: EpisodeProcessingRecord, *, external: bool = False) -> Epis
 
 def _call(id_: str, outcome: ToolOutcome | None, *, round_: str = "r1", **extra: Any) -> Any:
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=id_,
         activation_id=_ACTIVATION,
         round=round_,
@@ -174,13 +172,12 @@ def _call(id_: str, outcome: ToolOutcome | None, *, round_: str = "r1", **extra:
         outcome=outcome,
         reason="the airline refused" if outcome is ToolOutcome.FAILED else None,
         **extra,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
 def _message(id_: str, outcome: ToolOutcome | None, *, round_: str | None = "r1") -> Any:
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=id_,
         activation_id=_ACTIVATION,
         round=round_,
@@ -189,6 +186,7 @@ def _message(id_: str, outcome: ToolOutcome | None, *, round_: str | None = "r1"
         outcome=outcome,
         position=3 if outcome is ToolOutcome.SUCCEEDED else None,
         reason="the place refused" if outcome is ToolOutcome.FAILED else None,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 

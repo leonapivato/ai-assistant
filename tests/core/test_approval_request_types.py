@@ -50,9 +50,10 @@ from ai_assistant.core.types import (
     ToolDefinition,
     UserConfirmation,
     YesToQuestion,
+    converted_score,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 _AT: Final = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 _EXPIRY: Final = _AT + timedelta(hours=24)
@@ -104,10 +105,7 @@ def _request(**overrides: Any) -> ApprovalRequest:
         "why": "You asked me to book it.",
         "written_at": _AT,
         "expires_at": _EXPIRY,
-        "placement": OWNERS_SCORE,
-        "mark": OWNERS_MARK,
-        "say": OWNERS_SAY,
-        "level": LOWERS_NOTHING,
+        "score": converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     }
     fields.update(overrides)
     return ApprovalRequest(**fields)
@@ -328,8 +326,7 @@ def _effect(**overrides: Any) -> ActivationEffect:
     fields: dict[str, Any] = {
         "id": "e1",
         "activation_id": "act-1",
-        "home": RecordHome.owners(),
-        "placement": OWNERS_SCORE,
+        "score": placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         "round": "r1",
         "capability": "book_stay",
         "values_digest": "a" * 64,
@@ -358,13 +355,12 @@ def test_an_effect_carries_one_key_at_most(key: dict[str, Any]) -> None:
         _effect(ticket="q1", part=QuestionPart(round="r1", part=1))
     with pytest.raises(ValidationError, match="message"):
         ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id="m1",
             activation_id="a",
             place="c-1",
             claimed_at=_AT,
             **key,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
 
 

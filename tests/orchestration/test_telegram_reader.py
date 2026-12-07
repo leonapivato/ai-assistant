@@ -78,6 +78,7 @@ from ai_assistant.core.types import (
     TelegramQuotedMessage,
     TelegramUpdate,
     Unknown,
+    converted_score,
 )
 from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
@@ -104,7 +105,6 @@ from ai_assistant.orchestration.telegram import (
 from ai_assistant.orchestration.understanding import LineMessage, TranscriptWindow, WrittenBy
 from ai_assistant.orchestration.work_facts import LINE_ACCOUNT_KIND
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeIdentityStore,
     FakeMemoryStore,
@@ -114,7 +114,7 @@ from ai_assistant.testing import (
     FakeTelegramIntakeRecord,
 )
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.testing.telegram import GET_UPDATES, SEND_MESSAGE
 
 if TYPE_CHECKING:
@@ -1539,10 +1539,6 @@ async def test_a_stop_from_another_account_linked_to_the_owner_is_still_gated_ou
 async def _card_on_the_line(line: _Line, plans: FakePlanStore) -> ApprovalRequest:
     """A request written by ``act-ask``'s round ``round:1``, its card posted on the line."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-ask",
@@ -1554,10 +1550,9 @@ async def _card_on_the_line(line: _Line, plans: FakePlanStore) -> ApprovalReques
         why="You asked me to book the table.",
         written_at=AT,
         expires_at=AT + timedelta(hours=24),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-ask",
         round="round:1",
@@ -1566,6 +1561,7 @@ async def _card_on_the_line(line: _Line, plans: FakePlanStore) -> ApprovalReques
         decision_id="decision:ask",
         claimed_at=AT,
         request="approval:1",
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.write_approval_request(request, effect, match=None)
     assert line.cards is not None
@@ -1794,10 +1790,6 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
     asked: list[ApprovalRequest] = []
     for n, date in ((1, "2026-11-02"), (2, "2026-11-03")):
         request = ApprovalRequest(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=f"approval:{n}",
             person=OWNER_PERSON_ID,
             activation_id="act-ask",
@@ -1809,10 +1801,9 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
             why=f"Booking {date}.",
             written_at=AT,
             expires_at=AT + timedelta(hours=24),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=f"effect:{n}",
             activation_id="act-ask",
             round="round:1",
@@ -1821,6 +1812,7 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
             decision_id=f"decision:{n}",
             claimed_at=AT,
             request=f"approval:{n}",
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         await plans.write_approval_request(request, effect, match=None)
         asked.append(request)
@@ -1879,10 +1871,6 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
     entries: list[RecordedCall] = []
     for n, date in ((1, "2026-11-02"), (2, "2026-11-03")):
         request = ApprovalRequest(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=f"approval:{n}",
             person=OWNER_PERSON_ID,
             activation_id="act-ask",
@@ -1894,10 +1882,9 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
             why=f"Booking {date}.",
             written_at=AT,
             expires_at=AT + timedelta(hours=24),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=f"effect:{n}",
             activation_id="act-ask",
             round="round:1",
@@ -1906,6 +1893,7 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
             decision_id=f"decision:{n}",
             claimed_at=AT,
             request=f"approval:{n}",
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         await plans.write_approval_request(request, effect, match=None)
         assert first.cards is not None

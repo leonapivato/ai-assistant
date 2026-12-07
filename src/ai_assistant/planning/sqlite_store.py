@@ -76,14 +76,18 @@ from ai_assistant.core.types import (
     ScheduledTask,
     ScheduledTaskAuthor,
     ScheduledTaskWrite,
+    ScoredRecord,
     SightMode,
     Sureness,
     TaskWriteAnswer,
     TicketClaim,
+    checked_stamps,
     home_people,
     home_score,
 )
+from ai_assistant.planning._built_shapes import task_at_base, task_text_at_base
 from ai_assistant.planning._home_columns import (
+    DERIVED_HOME,
     REQUEST_ASKER,
     count_given,
     person_home,
@@ -431,13 +435,19 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: is rewritten. A build reading 25 refuses a request's place as extra and a message
 #: carrying a ticket, so it must refuse a file at 26 at the open (ADR-0326 §5:3), and
 #: undoing the build is a restore (ADR-0408 §7:4).
-_SCHEMA_VERSION = 26
+_SCHEMA_VERSION = 27
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
 #: before :data:`_SCHEMA_VERSION` is here, and none is removed without the owner's
 #: ruling (§4:6).
-_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
+_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26)
+
+#: The last label whose records store a placement, a say, a level, a mark or a home
+#: (ADR-0417 §8:2): a file at it or below is carried through every earlier step, then
+#: every record it holds is dropped under the owner's ruling recorded on issue #3998
+#: (§8:3, §8:6), and the store is left as its code first creates it.
+_LAST_BUILT_LABEL = 26
 
 #: The last label whose effect and observation records carry no home: a file at it or
 #: below has the home columns added and the owner's domain written into every such
@@ -523,20 +533,21 @@ _RECORD_SCHEMA = (
     # decision, neither of which this store holds. `part_round` and `part_number` are the
     # question part a call under an approval spends (ADR-0321 §4:9), NULL on every other
     # record, because the claim and `part_effects` select on them across activations.
-    # `home_kind` and `home_id` are its home (ADR-0383 §2:2, ADR-0386 §5:1), last so that a
-    # file the upgrade past 21 gave them holds them in the same place.
+    # Its home is derived from the score its blob holds, never stored (ADR-0417 §9:1,
+    # §9:2): a file at an earlier label held it as `home_kind` and `home_id`, which the
+    # upgrade past 21 added and the format step drops with the table.
     "CREATE TABLE IF NOT EXISTS activation_effects("
     "id TEXT PRIMARY KEY, activation_id TEXT NOT NULL, claimed_seq INTEGER NOT NULL, "
-    "data TEXT NOT NULL, part_round TEXT, part_number INTEGER, home_kind TEXT, home_id TEXT)",
+    "data TEXT NOT NULL, part_round TEXT, part_number INTEGER)",
     # ADR-0329 §16's observation records, one per episode. The record is the blob;
     # `revision` is promoted because the conditional write compares it, and
     # `last_call_us` — the latest model call the record holds, in microseconds since the
     # epoch, NULL where it made none — because the budget's count selects on it rather
-    # than decoding every record. Both are reconciled with the blob on every read, and so
-    # are `home_kind` and `home_id`, its home (ADR-0386 §5:2), last for the reason above.
+    # than decoding every record. Both are reconciled with the blob on every read. Its
+    # home is derived from its score, as an effect record's is.
     "CREATE TABLE IF NOT EXISTS observations("
     "episode_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, last_call_us INTEGER, "
-    "data TEXT NOT NULL, home_kind TEXT, home_id TEXT)",
+    "data TEXT NOT NULL)",
     # ADR-0350 §12:3's scheduled tasks. The record is the blob; `person` and `parent` are
     # promoted because they name whom the task is for and what spawned it, and
     # `written_seq` because every read answers in the order the tasks were written. Each
@@ -568,7 +579,7 @@ _RECORD_SCHEMA = (
 #: compatible and must not be refused.
 #: The columns every read of an effect record selects, in the order
 #: :func:`_checked_activation_effect` reconciles them with the record.
-_EFFECT_COLUMNS = "id, activation_id, data, part_round, part_number, home_kind, home_id"
+_EFFECT_COLUMNS = "id, activation_id, data, part_round, part_number"
 
 #: The rows carrying any of ``{keys}``'s question parts, in claim order: matched by the
 #: promoted columns **or** by the record itself, so a row whose columns an outside
@@ -599,16 +610,12 @@ _RECORD_COLUMNS: dict[str, dict[str, tuple[str, bool]]] = {
         "data": ("TEXT", True),
         "part_round": ("TEXT", False),
         "part_number": ("INTEGER", False),
-        "home_kind": ("TEXT", False),
-        "home_id": ("TEXT", False),
     },
     "observations": {
         "episode_id": ("TEXT", False),
         "revision": ("INTEGER", True),
         "last_call_us": ("INTEGER", False),
         "data": ("TEXT", True),
-        "home_kind": ("TEXT", False),
-        "home_id": ("TEXT", False),
     },
     "scheduled_tasks": {
         "id": ("TEXT", False),
@@ -635,7 +642,7 @@ _REQUEST_COLUMNS = "id, person, data"
 
 #: The columns every read of an observation record selects, in the order
 #: :func:`_checked_observation` reconciles them with the record.
-_OBSERVATION_COLUMNS = "episode_id, revision, last_call_us, data, home_kind, home_id"
+_OBSERVATION_COLUMNS = "episode_id, revision, last_call_us, data"
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -932,6 +939,7 @@ class SqlitePlanStore:
                 self._verify_record_tables(conn)
                 if held is not None:
                     self._rewrite_upgraded(conn, held)
+                    self._format_step(conn, held)
         except _ClockFailedError as carried:
             conn.close()
             clock_failure = carried.failure
@@ -951,6 +959,20 @@ class SqlitePlanStore:
         if clock_failure is not None:
             raise clock_failure
         return conn
+
+    def _format_step(self, conn: sqlite3.Connection, held: int) -> None:
+        """ADR-0417's format step for a file upgraded from ``held``, after every earlier step.
+
+        A file at :data:`_LAST_BUILT_LABEL` or below loses every record
+        (:func:`_drop_every_record`), and its tables are made again and verified as a
+        file first created has them (§8:3, §8:8).
+        """
+        if held > _LAST_BUILT_LABEL:
+            return
+        _drop_every_record(conn)
+        for statement in _RECORD_SCHEMA:
+            conn.execute(statement)
+        self._verify_record_tables(conn)
 
     def _rewrite_upgraded(self, conn: sqlite3.Connection, held: int) -> None:
         """Rewrite the records an upgrade from ``held`` changes, on the verified tables.
@@ -1172,6 +1194,13 @@ class SqlitePlanStore:
         a message's effect record its ticket. No stored request holds a ``send_text`` call
         and no stored message carries a ticket, so every record reads back as it was, no
         row is rewritten, and the step is the label alone.
+
+        **26 → 27** (ADR-0417 §8:2, §8:3, §8:6): ADR-0417's format step. Every record a
+        file holds stores a placement, a say, a level, a mark or a home, which no record
+        stores from here (§9:1). The step moves the label here, and once every earlier
+        step has run, the open drops every record table and makes it again, and resets
+        ``meta`` to the label (:func:`_drop_every_record`), under the owner's ruling
+        recorded on issue #3998.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -1541,9 +1570,11 @@ class SqlitePlanStore:
             raise
         except Exception as exc:
             raise _ClockFailedError(exc) from exc
-        schedule = self._schedule(conn, now)
+        # ADR-0417 §8:8: the tasks are read and written back as the build before the
+        # format step read and wrote them (`_built_shapes`), so the step does what it did.
+        schedule, built = self._schedule_at_base(conn, now)
         stops = decide_cascade_retirement(schedule, cascades)
-        self._persist(conn, schedule)
+        self._persist_at_base(conn, schedule, built)
         for activation_id in stops:
             conn.execute(
                 "INSERT INTO stopped_activations(activation_id) VALUES (?) "
@@ -1551,6 +1582,62 @@ class SqlitePlanStore:
                 (activation_id,),
             )
         conn.execute(f"DROP TABLE {_RETIRED_CASCADES}")
+
+    def _schedule_at_base(
+        self, conn: sqlite3.Connection, now: datetime
+    ) -> tuple[Schedule, dict[str, dict[str, Any]]]:
+        """The schedule as the build before the format step read it, and its built fields.
+
+        For :meth:`_retire_cascades` alone (ADR-0417 §8:8). As :meth:`_schedule` reads
+        it, every task through :func:`~ai_assistant.planning._built_shapes.task_at_base`
+        and reconciled with its promoted columns.
+
+        Raises:
+            PlanningError: If a stored task is no task the base build read, or disagrees
+                with its columns.
+        """
+        where, params = self._tasks_seen()
+        tasks: dict[str, ScheduledTask] = {}
+        built: dict[str, dict[str, Any]] = {}
+        for row in conn.execute(
+            "SELECT " + _TASK_COLUMNS + f" FROM scheduled_tasks WHERE {where} "  # noqa: S608 — module text and placeholders; values bound
+            "ORDER BY written_seq ASC",
+            params,
+        ).fetchall():
+            try:
+                task, parts = task_at_base(json.loads(str(row[3])))
+            except (ValueError, RecursionError) as exc:  # a ValidationError among them
+                msg = f"the plan store holds a scheduled task that no longer validates: {exc}"
+                raise PlanningError(msg) from exc
+            if (row[0], row[1], row[2]) != (task.id, task.person, task.parent):
+                msg = f"the plan store at {self._path!r} holds a scheduled task whose record "
+                msg += "disagrees with its columns; the store is corrupt"
+                raise PlanningError(msg)
+            tasks[task.id] = task
+            built[task.id] = parts
+        return Schedule(tasks=tasks, now=now), built
+
+    @staticmethod
+    def _persist_at_base(
+        conn: sqlite3.Connection, schedule: Schedule, built: dict[str, dict[str, Any]]
+    ) -> None:
+        """Write back the tasks :meth:`_retire_cascades` changed, as the base build wrote them.
+
+        Each with its built fields where that build wrote them
+        (:func:`~ai_assistant.planning._built_shapes.task_text_at_base`). The retirement
+        ends occurrences and adds and removes no task.
+
+        Raises:
+            PlanningError: If the decision added or removed a task.
+        """
+        if schedule.removed or any(one not in built for one in schedule.changed):
+            msg = "the cascade records' retirement adds and removes no task"
+            raise PlanningError(msg)
+        for task_id in schedule.changed:
+            conn.execute(
+                "UPDATE scheduled_tasks SET data = ? WHERE id = ?",
+                (task_text_at_base(schedule.tasks[task_id], built[task_id]), task_id),
+            )
 
     def _verify_record_tables(self, conn: sqlite3.Connection) -> None:
         """Check each record table *is* the shape this store's guarantees rest on.
@@ -1847,12 +1934,14 @@ class SqlitePlanStore:
     def _effects_seen(self) -> tuple[str, list[object]]:
         """The sight's condition over an effect row: its home, or its activation (§7:4)."""
         sight = self._withholding_sight()
-        return _EVERY_ROW if sight is None else seen_sql(sight, made_by="activation_id")
+        if sight is None:
+            return _EVERY_ROW
+        return seen_sql(sight, made_by="activation_id", **DERIVED_HOME)
 
     def _observations_seen(self) -> tuple[str, list[object]]:
         """The sight's condition over an observation row: its home alone."""
         sight = self._withholding_sight()
-        return _EVERY_ROW if sight is None else seen_sql(sight)
+        return _EVERY_ROW if sight is None else seen_sql(sight, **DERIVED_HOME)
 
     def _tasks_seen(self, *, held: bool = True) -> tuple[str, list[object]]:
         """The sight's condition over a task row, its person's domain; negated, not held."""
@@ -2176,18 +2265,11 @@ class SqlitePlanStore:
                 (_OBSERVATION_ISSUER, str(stored.revision)),
             )
             conn.execute(
-                "INSERT INTO observations(episode_id, revision, last_call_us, data, "
-                "home_kind, home_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(episode_id) DO "
+                "INSERT INTO observations(episode_id, revision, last_call_us, data) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(episode_id) DO "
                 "UPDATE SET revision = excluded.revision, last_call_us = excluded.last_call_us, "
-                "data = excluded.data, home_kind = excluded.home_kind, home_id = excluded.home_id",
-                (
-                    stored.episode,
-                    stored.revision,
-                    _last_call_us(stored),
-                    data,
-                    stored.home.kind.value,
-                    stored.home.id,
-                ),
+                "data = excluded.data",
+                (stored.episode, stored.revision, _last_call_us(stored), data),
             )
         return stored
 
@@ -3347,19 +3429,32 @@ def _insert_effect(conn: sqlite3.Connection, record: ActivationEffect) -> None:
     part = record.part
     conn.execute(
         "INSERT INTO activation_effects(id, activation_id, claimed_seq, data, "
-        "part_round, part_number, home_kind, home_id) "
+        "part_round, part_number) "
         "VALUES (?, ?, (SELECT COALESCE(MAX(claimed_seq), 0) + 1 "
-        "FROM activation_effects), ?, ?, ?, ?, ?)",
+        "FROM activation_effects), ?, ?, ?)",
         (
             record.id,
             record.activation_id,
             record.model_dump_json(),
             None if part is None else part.round,
             None if part is None else part.part,
-            record.home.kind.value,
-            record.home.id,
         ),
     )
+
+
+def _drop_every_record(conn: sqlite3.Connection) -> None:
+    """ADR-0417's format step, in the open's transaction (§8:2, §8:3, §8:6).
+
+    Run after every earlier step (§8:8), under the owner's ruling recorded on issue
+    #3998. It decodes nothing: every record table is dropped with its indexes, and the
+    open's ``CREATE TABLE IF NOT EXISTS`` makes them again as it does in a file first
+    created; ``meta`` keeps the label alone, as a new store's does, so the observation
+    issuer reads as nothing issued. With ``secure_delete`` on, what the dropped pages
+    held leaves the file.
+    """
+    for table in _RECORD_COLUMNS:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
+    conn.execute("DELETE FROM meta WHERE key != 'schema_version'")
 
 
 def _add_home_columns(conn: sqlite3.Connection) -> None:
@@ -3424,7 +3519,8 @@ def _checked_task(path: str, row: Sequence[Any]) -> ScheduledTask:
     """
     try:
         task = ScheduledTask.model_validate_json(str(row[3]))
-    except ValidationError as exc:
+        _checked_score(task)
+    except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds a scheduled task that no longer validates: {exc}"
         raise PlanningError(msg) from exc
     promoted = (row[0], row[1], row[2])
@@ -3574,7 +3670,8 @@ def _checked_request(path: str, row: Sequence[Any]) -> ApprovalRequest:
     """
     try:
         request = ApprovalRequest.model_validate_json(str(row[2]))
-    except ValidationError as exc:
+        _checked_score(request)
+    except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds an approval request that no longer validates: {exc}"
         raise PlanningError(msg) from exc
     promoted = (row[0], row[1])
@@ -3800,7 +3897,7 @@ def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
 
     Args:
         path: The store's path, for the message.
-        row: ``(episode_id, revision, last_call_us, data, home_kind, home_id)``.
+        row: ``(episode_id, revision, last_call_us, data)``.
 
     Returns:
         The reconciled record.
@@ -3810,17 +3907,12 @@ def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
     """
     try:
         record = ObservationRecord.model_validate_json(str(row[3]))
-    except ValidationError as exc:
+        _checked_score(record)
+    except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds an observation record that no longer validates: {exc}"
         raise PlanningError(msg) from exc
-    promoted = (row[0], row[1], row[2], row[4], row[5])
-    held = (
-        record.episode,
-        record.revision,
-        _last_call_us(record),
-        record.home.kind.value,
-        record.home.id,
-    )
+    promoted = (row[0], row[1], row[2])
+    held = (record.episode, record.revision, _last_call_us(record))
     if promoted != held:
         msg = (
             f"the plan store at {path!r} holds an observation record indexed at {promoted} "
@@ -3978,7 +4070,7 @@ def _checked_activation_effect(path: str, row: Sequence[Any]) -> ActivationEffec
 
     Args:
         path: The store's path, for the message.
-        row: ``(id, activation_id, data, part_round, part_number, home_kind, home_id)``.
+        row: ``(id, activation_id, data, part_round, part_number)``.
 
     Returns:
         The reconciled record.
@@ -3988,18 +4080,17 @@ def _checked_activation_effect(path: str, row: Sequence[Any]) -> ActivationEffec
     """
     try:
         record = ActivationEffect.model_validate_json(str(row[2]))
-    except ValidationError as exc:
+        _checked_score(record)
+    except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds an activation effect that no longer validates: {exc}"
         raise PlanningError(msg) from exc
-    promoted = (str(row[0]), str(row[1]), row[3], row[4], row[5], row[6])
+    promoted = (str(row[0]), str(row[1]), row[3], row[4])
     part = record.part
     held = (
         record.id,
         record.activation_id,
         None if part is None else part.round,
         None if part is None else part.part,
-        record.home.kind.value,
-        record.home.id,
     )
     if promoted != held:
         msg = (
@@ -4008,6 +4099,20 @@ def _checked_activation_effect(path: str, row: Sequence[Any]) -> ActivationEffec
         )
         raise PlanningError(msg)
     return record
+
+
+def _checked_score(record: ScoredRecord) -> None:
+    """Refuse a decoded record whose score no write may store (ADR-0417 §10:1).
+
+    The one strict reading a read makes of a stored score, as
+    :func:`~ai_assistant.planning._home_columns.stored_score` makes it for the sight: a
+    score altered outside the store is corrupt, never read as anyone's.
+
+    Raises:
+        ValueError: If the score is one :func:`~ai_assistant.core.types.checked_stamps`
+            refuses.
+    """
+    checked_stamps(record.score)
 
 
 __all__ = ["SqlitePlanStore"]

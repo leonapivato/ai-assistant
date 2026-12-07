@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
 )
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import home_stamps, placed_home_stamps
 
 _AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 
@@ -155,8 +156,7 @@ def _call(**overrides: Any) -> dict[str, Any]:
     fields: dict[str, Any] = {
         "id": "e1",
         "activation_id": "act-1",
-        "home": RecordHome.owners(),
-        "placement": OWNERS_SCORE,
+        "score": placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         "round": "r1",
         "capability": "book_stay",
         "values_digest": "a" * 64,
@@ -171,8 +171,7 @@ def _message(**overrides: Any) -> dict[str, Any]:
     fields: dict[str, Any] = {
         "id": "m1",
         "activation_id": "act-1",
-        "home": RecordHome.owners(),
-        "placement": OWNERS_SCORE,
+        "score": placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         "round": "r1",
         "place": "c-1",
         "claimed_at": _AT,
@@ -181,13 +180,15 @@ def _message(**overrides: Any) -> dict[str, Any]:
     return fields
 
 
-def test_an_effect_carries_its_home_as_a_required_field() -> None:
-    """ADR-0383 §5:4, ADR-0386 §5:1: no record can leave its home out, and it dumps with it."""
-    fields = {key: value for key, value in _call().items() if key != "home"}
-    with pytest.raises(ValidationError, match="home"):
+def test_an_effect_derives_its_home_from_its_required_score() -> None:
+    """ADR-0417 §6:1, §9:2: no record can leave its score out; its home is derived from it,
+    and neither dumped nor stored."""
+    fields = {key: value for key, value in _call().items() if key != "score"}
+    with pytest.raises(ValidationError, match="score"):
         ActivationEffect(**fields)
-    shared = ActivationEffect(**_call(home=RecordHome.shared()))
-    assert shared.model_dump(mode="json")["home"] == {"kind": "shared", "id": None}
+    shared = ActivationEffect(**_call(score=home_stamps(RecordHome.shared())))
+    assert shared.home == RecordHome.shared()
+    assert "home" not in shared.model_dump(mode="json")
     assert ActivationEffect.model_validate_json(shared.model_dump_json()) == shared
 
 

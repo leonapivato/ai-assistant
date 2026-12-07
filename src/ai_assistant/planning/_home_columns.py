@@ -32,6 +32,17 @@ agree by construction. For a row altered outside the store the columns are the s
 record of its home, and every statement decides by them (the coordinator's ruling on
 #3742).
 
+**From ADR-0417's format step** an effect record and an observation record store their
+score in their blob and no home (§9:1, §9:2): the home is derived from that score
+(:func:`~ai_assistant.core.types.derived_home`), never stored, never read from a column.
+:func:`register_readers` also gives the connection :data:`SCORE_HOME_KIND` and
+:data:`SCORE_HOME_ID`, the kind and the identifier of the home a row's stored score
+derives, and the store expresses its sight over them (:data:`DERIVED_HOME`), in the same
+statement, so every read's rows, order and limits are what they were. The score is read
+by :func:`stored_score`, **its one reading**: a blob that holds no score a write may store
+(:func:`~ai_assistant.core.types.checked_stamps`) derives no home, matches no sight, and is
+refused by the record decoder as corrupt.
+
 The same small thing for the story and notification stores is
 ``ai_assistant.memory._home_columns``, which ``planning`` may not import (golden rule
 1); the two are kept alike by hand. Nothing here decides what a sight sees: that is
@@ -40,12 +51,21 @@ The same small thing for the story and notification stores is
 
 from __future__ import annotations
 
+import functools
+import json
 from typing import TYPE_CHECKING, Final
 
 import structlog
 from pydantic import ValidationError
 
-from ai_assistant.core.types import ApprovalRequest, RecordHome, RecordHomeKind
+from ai_assistant.core.types import (
+    ApprovalRequest,
+    RecordHome,
+    RecordHomeKind,
+    Score,
+    checked_stamps,
+    derived_home,
+)
 
 if TYPE_CHECKING:
     import sqlite3
@@ -75,6 +95,17 @@ PERSON_READER: Final = "plan_person_readable"
 #: or ``NULL`` where it does not decode. The connection must carry
 #: :func:`register_readers`'s functions.
 REQUEST_ASKER: Final = "plan_request_asker(typeof(data), CAST(data AS BLOB))"
+
+#: The SQL functions :func:`register_readers` gives a connection: the kind's text, and the
+#: identifier's text or ``NULL``, of the home a stored blob's score derives (ADR-0417 §9:2).
+SCORE_HOME_KIND: Final = "plan_score_home_kind"
+SCORE_HOME_ID: Final = "plan_score_home_id"
+
+#: A row's derived home over its ``data`` blob, as :func:`seen_sql`'s two columns.
+DERIVED_HOME: Final = {
+    "kind_column": f"{SCORE_HOME_KIND}(typeof(data), CAST(data AS BLOB))",
+    "id_column": f"{SCORE_HOME_ID}(typeof(data), CAST(data AS BLOB))",
+}
 
 
 def stored_home(kind: object, home_id: object) -> RecordHome | None:
@@ -177,6 +208,59 @@ def _request_asker(storage: object, raw: object) -> str | None:
         return None
 
 
+def stored_score(record: object) -> Score | None:
+    """The score a stored record holds, or ``None`` where it holds none a write may store.
+
+    **The one reading** of the score an effect or an observation record stores in its blob
+    (ADR-0417 §9:1, §10:1): its ``score``, read as a score and one
+    :func:`~ai_assistant.core.types.checked_stamps` admits, so a score altered outside
+    the store is read as none, never as anyone's.
+
+    Args:
+        record: The record's stored blob, decoded from its JSON.
+
+    Returns:
+        The score, or ``None``.
+    """
+    if not isinstance(record, dict):
+        return None
+    try:
+        return checked_stamps(Score.model_validate(record.get("score")))
+    except ValueError:  # a ValidationError among them
+        return None
+
+
+@functools.lru_cache(maxsize=4096)
+def _score_home_of(text: str) -> tuple[str, str | None] | None:
+    """The kind and the identifier of the home a stored blob's score derives, or ``None``."""
+    try:
+        score = stored_score(json.loads(text))
+    except ValueError, RecursionError:
+        return None
+    if score is None:
+        return None
+    try:
+        home = derived_home(score)
+    except ValueError:
+        return None
+    return home.kind.value, home.id
+
+
+def _score_home(storage: object, raw: object) -> tuple[str, str | None] | None:
+    text = stored_value(storage, raw)
+    return _score_home_of(text) if isinstance(text, str) else None
+
+
+def _score_home_kind(storage: object, raw: object) -> str | None:
+    home = _score_home(storage, raw)
+    return None if home is None else home[0]
+
+
+def _score_home_id(storage: object, raw: object) -> str | None:
+    home = _score_home(storage, raw)
+    return None if home is None else home[1]
+
+
 def register_readers(conn: sqlite3.Connection) -> None:
     """Give ``conn`` :data:`HOME_READER` and :data:`PERSON_READER`, the one reading in SQL.
 
@@ -194,6 +278,8 @@ def register_readers(conn: sqlite3.Connection) -> None:
     conn.create_function(HOME_READER, 4, _home_readable, deterministic=True)
     conn.create_function(PERSON_READER, 2, _person_readable, deterministic=True)
     conn.create_function("plan_request_asker", 2, _request_asker, deterministic=True)
+    conn.create_function(SCORE_HOME_KIND, 2, _score_home_kind, deterministic=True)
+    conn.create_function(SCORE_HOME_ID, 2, _score_home_id, deterministic=True)
 
 
 def _reader_args(*columns: str) -> str:

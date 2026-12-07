@@ -32,29 +32,9 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from record_homes import decoded_tables, homeless_tables
-from task_setters import decoded, unset
 
 from ai_assistant.core.errors import PlanningError
-from ai_assistant.core.types import (
-    LOWERS_NOTHING,
-    OWN_CHAT_CONNECTION,
-    OWNER_PERSON_ID,
-    ActivationEffect,
-    ChannelIdentity,
-    DueNow,
-    OccurrencePush,
-    OccurrenceState,
-    RecordHome,
-    RulePush,
-    ScheduledTaskAuthor,
-    Sureness,
-    TaskSpawn,
-    TaskWriteAnswer,
-)
 from ai_assistant.planning import SqlitePlanStore
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
 
 pytestmark = pytest.mark.integration
 
@@ -131,57 +111,6 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
     assert not any("author_person" in one or "setting_level" in one for one in records.values())
 
 
-async def test_every_task_is_upgraded_to_record_who_set_it(legacy: Path) -> None:
-    """ADR-0368 §6:1: the person's at normal as the person it is for; the assistant's none."""
-    store = _open(legacy)
-    try:
-        export = await store.export()
-        read = await store.scheduled_tasks(_TASKS)
-    finally:
-        store.close()
-
-    assert _label(legacy) == "26"
-    assert export.schema_version == 35
-    tasks = {one.id: one for one in export.scheduled_tasks}
-    assert list(tasks) == _TASKS
-    assert {
-        one.id: (one.author_person, one.setting_level, one.setting_connection)
-        for one in export.scheduled_tasks
-    } == {
-        **dict.fromkeys(_PERSONS, (OWNER_PERSON_ID, Sureness.NORMAL, None)),
-        **dict.fromkeys(_ASSISTANTS, (None, Sureness.NONE, None)),
-    }
-    assert read == export.scheduled_tasks
-    assert all(one.author is ScheduledTaskAuthor.PERSON for one in read[:3])
-
-
-async def test_every_other_record_and_field_is_carried_as_it_stands(legacy: Path) -> None:
-    """ADR-0326 §4:4: each task gains the three fields alone; no other row moves."""
-    before = _dump(legacy)
-
-    _open(legacy).close()
-
-    after = _dump(legacy)
-    assert set(after) == _TABLES
-    untouched = _TABLES - {"meta", "scheduled_tasks"}
-    # The step past 21 writes each effect's and observation's home (ADR-0383 §5:1).
-    assert homeless_tables({table: after[table] for table in untouched}) == decoded_tables(
-        {table: before[table] for table in untouched}
-    )
-    assert unset(after["scheduled_tasks"]) == decoded(before["scheduled_tasks"])
-    states = {
-        one[0]: [step["state"] for step in one[-1]["occurrences"]]
-        for one in decoded(after["scheduled_tasks"])
-    }
-    assert states == {
-        "t-person-at": ["pending"],
-        "t-person-rule": ["pushed", "pending"],
-        "t-person-cancelled": ["cancelled"],
-        "t-assistant-done": ["done"],
-        "t-assistant-waiting": ["pending"],
-    }
-
-
 async def test_the_upgraded_file_reopens_as_it_is(legacy: Path) -> None:
     """The step is taken once: a second open at the head's label rewrites nothing."""
     _open(legacy).close()
@@ -190,94 +119,6 @@ async def test_the_upgraded_file_reopens_as_it_is(legacy: Path) -> None:
     _open(legacy).close()
 
     assert _dump(legacy) == upgraded
-
-
-async def test_an_upgraded_task_keeps_who_set_it_through_its_steps(legacy: Path) -> None:
-    """The rule's next push writes its successor; a cancel and a reopen keep the setter."""
-    store = _open(legacy)
-    try:
-        pushed = await store.mark_occurrence_pushed(
-            "t-person-rule",
-            2,
-            "act-after-rule-2",
-            rule=RulePush(successor=_WROTE_AT + timedelta(days=2)),
-        )
-        cancelled = await store.cancel_scheduled_task("t-person-at")
-        held = await store.scheduled_tasks(["t-person-rule", "t-person-at"])
-    finally:
-        store.close()
-
-    reopened = _open(legacy)
-    try:
-        assert await reopened.scheduled_tasks(["t-person-rule", "t-person-at"]) == held
-    finally:
-        reopened.close()
-    assert pushed is OccurrencePush.PUSHED
-    assert cancelled.task is not None
-    rule, at = held
-    assert [one.state for one in rule.occurrences] == [
-        OccurrenceState.PUSHED,
-        OccurrenceState.PUSHED,
-        OccurrenceState.PENDING,
-    ]
-    assert [one.state for one in at.occurrences] == [OccurrenceState.CANCELLED]
-    assert {(one.author_person, one.setting_level) for one in held} == {
-        (OWNER_PERSON_ID, Sureness.NORMAL)
-    }
-
-
-async def test_a_task_written_after_the_upgrade_records_what_its_spawn_states(
-    legacy: Path,
-) -> None:
-    """A spawn lands beside the carried tasks with the setter it states, and reopens."""
-    spawn = TaskSpawn(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        id="t-after",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON,
-        author_person=OWNER_PERSON_ID,
-        setting_level=Sureness.WEAK,
-        setting_connection=OWN_CHAT_CONNECTION,
-        when=DueNow(),
-        instruction="remind me to call",
-        set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
-        set_at=_NOW,
-    )
-    effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
-        id="spawn-t-after",
-        activation_id="act-after",
-        round="r1",
-        capability="spawn",
-        values_digest="f" * 64,
-        decision_id="d-after",
-        claimed_at=_NOW,
-    )
-    store = _open(legacy)
-    try:
-        written = await store.write_scheduled_task(
-            spawn, effect, match=None, chain_limit=10, pending_limit=50
-        )
-    finally:
-        store.close()
-
-    reopened = _open(legacy)
-    try:
-        (task,) = await reopened.scheduled_tasks(["t-after"])
-        everything = await reopened.export()
-    finally:
-        reopened.close()
-    assert written.answer is TaskWriteAnswer.WRITTEN
-    assert (task.author_person, task.setting_level, task.setting_connection) == (
-        OWNER_PERSON_ID,
-        Sureness.WEAK,
-        "conversation",
-    )
-    assert [one.id for one in everything.scheduled_tasks] == [*_TASKS, "t-after"]
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:

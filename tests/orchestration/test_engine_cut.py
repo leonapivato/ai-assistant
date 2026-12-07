@@ -20,6 +20,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
@@ -134,10 +135,6 @@ async def test_an_approval_s_context_item_carries_its_request_s_mark() -> None:
     )
 
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person="owner",
         activation_id="act-asking",
@@ -150,6 +147,7 @@ async def test_an_approval_s_context_item_carries_its_request_s_mark() -> None:
         written_at=AT,
         expires_at=AT + timedelta(days=1),
         state=ApprovalRequestState.PENDING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     harness = Harness()
 

@@ -43,7 +43,6 @@ from ai_assistant.core.types import (
     NonBlankEncodableText,
     OccurrencePush,
     OccurrenceState,
-    Placement,
     RulePush,
     ScheduledDue,
     ScheduledOccurrence,
@@ -57,6 +56,8 @@ from ai_assistant.core.types import (
     UtcInstant,
     encodable_text,
     people_set_may_be_written,
+    privacy_score,
+    scores_together,
 )
 from ai_assistant.planning.activation_effects import refuse_unwritable_said
 
@@ -613,17 +614,15 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             setting_level=spawn.setting_level,
             setting_connection=spawn.setting_connection,
             # ADR-0393 §4:3, §4:5: a replace takes the replaced task's places, so the new
-            # task is scored for the meet with the replaced one's; its mark is the setting
-            # work's alone (§5:4).
-            placement=(
-                spawn.placement
+            # task's privacy narrows to the meet with the replaced one's; ADR-0417 §6's
+            # plans row: the spawn's score, with the replaced task's privacy as the hub's
+            # stamp's viewers, so no speaker is added and its say and level stay the
+            # spawn's alone (ADR-0395 §4:1, §4:3); its mark is derived from the score.
+            score=(
+                spawn.score
                 if replaced is None
-                else Placement.narrowest_of((spawn.placement, replaced.placement))
+                else scores_together(spawn.score, privacy_score(replaced.score))
             ),
-            mark=spawn.mark,
-            # ADR-0395 §4:1, §4:3: its instruction's, the spawn's alone, a replace's too.
-            say=spawn.say,
-            level=spawn.level,
             when=when,
             places=spawn.places if replaced is None else replaced.places,
             instruction=spawn.instruction,

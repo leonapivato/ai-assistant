@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     ScheduledTaskAuthor,
     Sureness,
     TextChannelPayload,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -88,10 +89,6 @@ COUNTING: Final = (
 def _task(*, by_a_person: bool) -> ScheduledTask:
     """A task set in a chat at anyone, by the owner, or by the assistant."""
     return ScheduledTask(
-        placement=OWNERS_SCORE,
-        mark=ANYONE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON if by_a_person else ScheduledTaskAuthor.ASSISTANT,
@@ -105,6 +102,7 @@ def _task(*, by_a_person: bool) -> ScheduledTask:
         set_at=AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=AT),),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

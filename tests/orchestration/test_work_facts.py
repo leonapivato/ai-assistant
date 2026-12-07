@@ -51,6 +51,7 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     WorkForKind,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS
@@ -73,7 +74,7 @@ from ai_assistant.orchestration.work_facts import (
     started,
     work_home,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeIdentityStore
+from ai_assistant.testing import OWNERS_SCORE, FakeIdentityStore
 from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
@@ -425,10 +426,6 @@ def test_a_kind_with_no_row_is_for_no_one() -> None:
 def _task(connection: str | None) -> ScheduledTask:
     """A task the owner set, recording where its setting work met a connection."""
     return ScheduledTask(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="t-1",
         person=OWNER_PERSON_ID,
         author=ScheduledTaskAuthor.PERSON,
@@ -442,6 +439,7 @@ def _task(connection: str | None) -> ScheduledTask:
         set_at=_AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=_AT),),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

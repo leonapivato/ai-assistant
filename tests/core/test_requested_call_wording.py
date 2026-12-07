@@ -29,8 +29,9 @@ from ai_assistant.core.types import (
     RiskLevel,
     ToolCost,
     ToolDefinition,
+    converted_score,
 )
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, with_phase_declaration
+from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
@@ -72,10 +73,6 @@ def _call(capability: str = "pin", **overrides: Any) -> RequestedCall:
 
 def _request(call: RequestedCall) -> ApprovalRequest:
     return ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="q1",
         person="person:owner",
         activation_id="act-ask",
@@ -84,6 +81,7 @@ def _request(call: RequestedCall) -> ApprovalRequest:
         why="You asked me to keep it in mind.",
         written_at=_AT,
         expires_at=_AT + timedelta(hours=24),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 

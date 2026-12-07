@@ -95,7 +95,6 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SAY,
     OWNERS_SCORE,
     FakeToolCallingCompleter,
@@ -992,10 +991,6 @@ async def test_an_own_change_undone_before_its_report_is_news() -> None:
 async def test_an_approved_profile_change_is_not_named_again() -> None:
     """ADR-0360 §4:5, ADR-0361 §5:2, review round 5: a ticket's call is the call it ran."""
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asking",
@@ -1007,6 +1002,7 @@ async def test_an_approved_profile_change_is_not_named_again() -> None:
         state=ApprovalRequestState.APPROVED,
         answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=NOW),
         ticket=TicketState.HELD,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     given = _inputs(tickets=(Ticket(request=request),), approvals=True)
 

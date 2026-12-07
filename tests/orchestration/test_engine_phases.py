@@ -2302,8 +2302,6 @@ async def _ended_failing(harness: Harness, completer: FakeToolCallingCompleter) 
 
 async def _claimed(harness: Harness, effect_id: str, capability: str, outcome: ToolOutcome) -> None:
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=effect_id,
         activation_id=_ACTIVATION,
         round="round:1",
@@ -2311,6 +2309,7 @@ async def _claimed(harness: Harness, effect_id: str, capability: str, outcome: T
         values_digest="0" * 64,
         decision_id=f"decision:{effect_id}",
         claimed_at=AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await harness.plans.claim_activation_effect(effect, match=None)
     await harness.plans.finish_activation_effect(effect_id, outcome)
@@ -2495,13 +2494,12 @@ async def test_the_writers_read_keeps_only_a_message_done_in_the_conversation() 
 
     def message(effect_id: str, place: str = "conversation:c1") -> ActivationEffect:
         return ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=effect_id,
             activation_id=_ACTIVATION,
             round="round:1",
             place=place,
             claimed_at=AT,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
 
     await claimed(message("e1"), ToolOutcome.SUCCEEDED, position=2)
@@ -2542,13 +2540,12 @@ async def test_the_writers_read_marks_no_message_a_question_even_from_a_round_th
             )
         )
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=f"e-{activation_id}",
             activation_id=activation_id,
             round="round:1",
             place="conversation:c1",
             claimed_at=AT,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         await harness.plans.claim_activation_effect(effect, match=None)
         await harness.plans.finish_activation_effect(
@@ -2639,8 +2636,6 @@ async def _story_harness(
         phases=_phases(completer, stories=stories),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:past",
         activation_id="past",
         round="round:past",
@@ -2648,6 +2643,7 @@ async def _story_harness(
         values_digest="0" * 64,
         decision_id="decision:past",
         claimed_at=AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await harness.plans.claim_activation_effect(effect, match=None)
     await harness.plans.finish_activation_effect("effect:past", ToolOutcome.SUCCEEDED)
@@ -3508,8 +3504,6 @@ async def test_the_story_standing_command_lists_what_was_done() -> None:
     assert trip is not None
     for effect_id, outcome in (("e1", ToolOutcome.SUCCEEDED), ("e2", ToolOutcome.FAILED)):
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id=effect_id,
             activation_id="past",
             round="round:past",
@@ -3517,6 +3511,7 @@ async def test_the_story_standing_command_lists_what_was_done() -> None:
             values_digest="0" * 64,
             decision_id=f"decision:{effect_id}",
             claimed_at=AT,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         await harness.plans.claim_activation_effect(effect, match=None)
         await harness.plans.finish_activation_effect(effect_id, outcome)

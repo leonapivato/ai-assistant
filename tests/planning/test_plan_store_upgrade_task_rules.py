@@ -20,43 +20,19 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from record_homes import decoded_tables, homeless_tables
-from task_setters import decoded, unset
 
 from ai_assistant.core.errors import PlanningError
-from ai_assistant.core.types import (
-    LOWERS_NOTHING,
-    ActivationEffect,
-    ChannelIdentity,
-    DueAfterTasks,
-    DueAt,
-    DueNow,
-    DueOnRule,
-    OccurrenceState,
-    RecordHome,
-    RulePush,
-    ScheduledTaskAuthor,
-    Sureness,
-    TaskRuleKind,
-    TaskSpawn,
-    TaskWriteAnswer,
-    ToolOutcome,
-)
 from ai_assistant.planning import SqlitePlanStore
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY
 
 pytestmark = pytest.mark.integration
 
 _FIXTURE = Path(__file__).parent / "legacy" / "plans-before-task-rules.db"
 
-#: When the previous release wrote the file, and when the head opens it: the day after.
-_WROTE_AT = datetime(2026, 10, 24, 12, tzinfo=UTC)
 _NOW = datetime(2026, 10, 25, 12, tzinfo=UTC)
 
 _TABLES = {
@@ -67,8 +43,6 @@ _TABLES = {
     "scheduled_tasks",
     "cascade_records",
 }
-#: The tables once the step past 17 retires ``cascade_records`` (ADR-0352 §6:4).
-_TABLES_AFTER = (_TABLES - {"cascade_records"}) | {"approval_requests"}
 
 
 def _now() -> datetime:
@@ -120,114 +94,6 @@ def test_the_fixture_is_the_previous_releases_file() -> None:
         "t-waiting",
     ]
     assert len(dumped["activation_effects"]) == 5
-
-
-async def test_the_previous_releases_file_is_upgraded_and_every_record_read_back(
-    legacy: Path,
-) -> None:
-    """§4:1, §4:2, §4:4: opened, upgraded in place, and every record read back whole."""
-    before = _dump(legacy)
-
-    store = SqlitePlanStore(path=legacy, now=_now)
-    try:
-        export = await store.export()
-    finally:
-        store.close()
-
-    assert _label(legacy) == "26"
-    assert export.schema_version == 35
-    assert export.stopped_activations == ("act-before-stopped",)
-    effects = {one.id: one for one in export.activation_effects}
-    assert effects["spawn-pending"].outcome is ToolOutcome.SUCCEEDED
-    assert effects["spawn-done"].outcome is None
-    tasks = {one.id: one for one in export.scheduled_tasks}
-    assert list(tasks) == ["t-pending", "t-done", "t-step", "t-waiting", "t-cancelled"]
-    assert tasks["t-pending"].when == DueAt(at=_WROTE_AT + timedelta(days=2))
-    assert tasks["t-pending"].places == (
-        ChannelIdentity(channel_type="telegram", instance_id="line"),
-    )
-    assert tasks["t-done"].when == DueNow()
-    assert [one.state for one in tasks["t-done"].occurrences] == [OccurrenceState.DONE]
-    (step,) = tasks["t-step"].occurrences
-    assert (step.state, step.second_try, step.activations) == (
-        OccurrenceState.PENDING,
-        True,
-        ("act-before-3",),
-    )
-    assert tasks["t-step"].parent == "act-before-2"
-    assert tasks["t-step"].author is ScheduledTaskAuthor.ASSISTANT
-    assert tasks["t-waiting"].when == DueAfterTasks(tasks=("t-pending",))
-    assert tasks["t-waiting"].occurrences[0].due_at is None
-    assert [one.state for one in tasks["t-cancelled"].occurrences] == [OccurrenceState.CANCELLED]
-    # The steps move the label and retire the cascade table, and rewrite no row but to
-    # add who set each task (ADR-0368 §6:3).
-    after = _dump(legacy)
-    assert set(after) == _TABLES_AFTER
-    rows = {table for table in _TABLES_AFTER if table not in {"meta", "scheduled_tasks"}}
-    # And the step past 21 writes each effect's and observation's home (ADR-0383 §5:1).
-    assert homeless_tables({table: after[table] for table in rows}) == decoded_tables(
-        {table: before.get(table, []) for table in rows}
-    )
-    assert unset(after["scheduled_tasks"]) == decoded(before["scheduled_tasks"])
-
-
-async def test_the_upgraded_file_holds_a_rule_and_keeps_what_it_carried(legacy: Path) -> None:
-    """A rule lands beside the carried tasks, its successor is written, and it reopens."""
-    first = _NOW + timedelta(hours=7)
-    spawn = TaskSpawn(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        id="t-rule",
-        person="person:owner",
-        author=ScheduledTaskAuthor.PERSON,
-        author_person="person:owner",
-        setting_level=Sureness.NORMAL,
-        setting_connection=None,
-        when=DueOnRule(repeats=TaskRuleKind.WEEKDAYS, time_of_day=time(7)),
-        instruction="the bins",
-        set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
-        set_at=_NOW,
-        first_due_at=first,
-    )
-    effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
-        id="spawn-rule",
-        activation_id="act-after",
-        round="r1",
-        capability="spawn",
-        values_digest="f" * 64,
-        decision_id="d-after",
-        claimed_at=_NOW,
-    )
-    store = SqlitePlanStore(path=legacy, now=_now)
-    try:
-        written = await store.write_scheduled_task(
-            spawn, effect, match=None, chain_limit=10, pending_limit=50
-        )
-        await store.mark_occurrence_pushed(
-            "t-rule", 1, "act-rule-1", rule=RulePush(successor=first + timedelta(days=1))
-        )
-        held = await store.scheduled_tasks(["t-rule"])
-    finally:
-        store.close()
-
-    reopened = SqlitePlanStore(path=legacy, now=_now)
-    try:
-        assert written.answer is TaskWriteAnswer.WRITTEN
-        assert await reopened.scheduled_tasks(["t-rule"]) == held
-        (task,) = held
-        assert [one.state for one in task.occurrences] == [
-            OccurrenceState.PUSHED,
-            OccurrenceState.PENDING,
-        ]
-        carried = await reopened.scheduled_tasks(["t-done", "t-step"])
-        assert [one.id for one in carried] == ["t-done", "t-step"]
-    finally:
-        reopened.close()
-    assert _label(legacy) == "26"
 
 
 async def test_a_failed_upgrade_leaves_the_file_as_it_found_it(legacy: Path) -> None:

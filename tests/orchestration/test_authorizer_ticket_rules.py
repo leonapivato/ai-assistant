@@ -63,6 +63,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration import acting
 from ai_assistant.orchestration.authorizer import (
@@ -81,7 +82,6 @@ from ai_assistant.orchestration.remembering import (
     REMEMBER_CANDIDATE,
 )
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeActionPolicy,
     FakeAuditTrail,
@@ -92,7 +92,7 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.tools.send_email import EMAIL
 
 if TYPE_CHECKING:
@@ -247,10 +247,6 @@ class _Hub:
     async def approved(self, call: RequestedCall) -> ApprovalRequest:
         """A request for ``call``, written and approved by a tap (ADR-0361 §2:6, §4:9)."""
         request = ApprovalRequest(
-            placement=OWNERS_SCORE,
-            mark=OWNERS_MARK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
             id=_REQUEST,
             person=OWNER_PERSON_ID,
             activation_id=_ASKING,
@@ -259,10 +255,9 @@ class _Hub:
             why="You asked me to.",
             written_at=_AT,
             expires_at=_AT + timedelta(hours=24),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         effect = ActivationEffect(
-            placement=OWNERS_SCORE,
-            home=RecordHome.owners(),
             id="effect:ask",
             activation_id=_ASKING,
             round="round:ask",
@@ -271,6 +266,7 @@ class _Hub:
             decision_id="decision:ask",
             claimed_at=_AT,
             request=request.id,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         await self.plans.write_approval_request(request, effect, match=None)
         step = await self.plans.answer_approval_request(
@@ -485,8 +481,6 @@ async def _earlier(hub: _Hub, outcome: ToolOutcome | None) -> None:
     """A booking this activation made earlier, with ``outcome``."""
     request = ActionRequest(tool=_BOOK, parameters={"q": "table for two at 8"})
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:earlier",
         activation_id=_HOLDER,
         round="round:earlier",
@@ -494,6 +488,7 @@ async def _earlier(hub: _Hub, outcome: ToolOutcome | None) -> None:
         values_digest=values_digest(request),
         decision_id="decision:earlier",
         claimed_at=_AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await hub.plans.claim_activation_effect(effect, match=None)
     if outcome is not None:
@@ -646,8 +641,6 @@ async def test_an_unknown_effect_recorded_under_an_old_name_still_needs_you() ->
     hub = _Hub(sends, policy=FakeActionPolicy())
     request = ActionRequest(tool=sends, parameters={"q": "the invoice to Maren"})
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:earlier",
         activation_id=_HOLDER,
         round="round:earlier",
@@ -655,6 +648,7 @@ async def test_an_unknown_effect_recorded_under_an_old_name_still_needs_you() ->
         values_digest=values_digest(request),
         decision_id="decision:earlier",
         claimed_at=_AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await hub.plans.claim_activation_effect(effect, match=None)
     await hub.plans.finish_activation_effect(effect.id, ToolOutcome.INDETERMINATE)

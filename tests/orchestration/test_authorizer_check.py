@@ -59,6 +59,7 @@ from ai_assistant.core.types import (
     Sureness,
     ToolDefinition,
     Unknown,
+    converted_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
@@ -77,7 +78,6 @@ from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
-    OWNERS_MARK,
     OWNERS_SCORE,
     FakeActionPolicy,
     FakeAuditTrail,
@@ -89,7 +89,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.tools.send_email import EMAIL, FROM_THE_PERSONS_ACCOUNT
 
 if TYPE_CHECKING:
@@ -1138,10 +1138,6 @@ async def test_a_call_falling_short_is_asked_about() -> None:
 
 async def _answered(plans: FakePlanStore, tap: ApprovalTap) -> ApprovalRequest:
     request = ApprovalRequest(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id="approval:1",
         person=OWNER_PERSON_ID,
         activation_id="act-asker",
@@ -1150,10 +1146,9 @@ async def _answered(plans: FakePlanStore, tap: ApprovalTap) -> ApprovalRequest:
         why="You asked me to book the table.",
         written_at=_AT,
         expires_at=_AT + timedelta(hours=24),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     effect = ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id="effect:ask",
         activation_id="act-asker",
         round="round:ask",
@@ -1162,6 +1157,7 @@ async def _answered(plans: FakePlanStore, tap: ApprovalTap) -> ApprovalRequest:
         decision_id="decision:ask",
         claimed_at=_AT,
         request=request.id,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await plans.write_approval_request(request, effect, match=None)
     step = await plans.answer_approval_request(request.id, ApprovalRequestState.APPROVED, tap)

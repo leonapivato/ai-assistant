@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     QuestionPart,
     RecordHome,
     ScheduledTaskAuthor,
+    Score,
     Sight,
     SightMode,
     Sureness,
@@ -64,17 +65,25 @@ from ai_assistant.core.types import (
     TicketClaim,
     TicketState,
     ToolOutcome,
+    converted_score,
+    derived_home,
 )
 from ai_assistant.planning import SqlitePlanStore, sqlite_store
 from ai_assistant.planning.sqlite_store import _run_to_completion
-from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.cancellation import (
     ResourceLog,
     SuspendedMidWrite,
     ThreadSuspension,
     worker_finished_before_the_first_check,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    OWNERS_STAMPS,
+    home_stamps,
+    placed_home_stamps,
+    stored_home_stamps,
+)
 from sight_equivalence import OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
@@ -741,7 +750,7 @@ async def test_a_newer_on_disk_schema_is_refused(tmp_path: Path) -> None:
         SqlitePlanStore(path=path, now=_fixed_now)
 
 
-async def test_a_fresh_file_is_labelled_version_23_and_holds_only_its_five_tables(
+async def test_a_fresh_file_is_labelled_version_27_and_holds_only_its_five_tables(
     tmp_path: Path,
 ) -> None:
     """The absolute figure's home, and the shape it labels (ADR-0383 §3, ADR-0386 §5).
@@ -756,13 +765,16 @@ async def test_a_fresh_file_is_labelled_version_23_and_holds_only_its_five_table
     but a stop record its score, each task and request its mark, in its blob (ADR-0393
     §4:2, §5:4), and each task, request and observation record its say and its level
     (ADR-0395 §4:1). Version 25 is ADR-0401 §3:1's step alone, which changes no shape;
-    version 26 is ADR-0408 §7's, a request's place and a message's ticket in the blob.
+    version 26 is ADR-0408 §7's, a request's place and a message's ticket in the blob;
+    version 27 is ADR-0417 §8:2's format step: each record stores one score in its blob in
+    place of its placement, home, say, level and mark (§6), so the effect and observation
+    tables lose their two home columns (§9:2).
     """
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
 
-    assert sqlite_store._SCHEMA_VERSION == 26
-    assert _meta(path, "schema_version") == "26"
+    assert sqlite_store._SCHEMA_VERSION == 27
+    assert _meta(path, "schema_version") == "27"
     assert _tables(path) == {"meta", *_RECORD_TABLES}
 
 
@@ -1091,20 +1103,6 @@ def _hand_built_table(path: Path, table: str, body: str) -> None:
             "home_kind TEXT, home_id TEXT",
             "no PRIMARY KEY",
             id="observations-without-a-key-admit-two-records-of-one-episode",
-        ),
-        pytest.param(
-            "activation_effects",
-            "id TEXT PRIMARY KEY, activation_id TEXT NOT NULL, claimed_seq INTEGER NOT NULL, "
-            "data TEXT NOT NULL, part_round TEXT, part_number INTEGER, home_kind TEXT",
-            "home_id column is absent",
-            id="an-effects-table-without-its-home-cannot-be-narrowed-by-it",
-        ),
-        pytest.param(
-            "observations",
-            "episode_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, last_call_us INTEGER, "
-            "data TEXT NOT NULL, home_kind INTEGER, home_id TEXT",
-            "home_kind column has INTEGER affinity",
-            id="a-home-kind-not-text-compares-a-kind-as-a-number",
         ),
     ],
 )
@@ -1598,8 +1596,6 @@ async def test_a_stop_table_without_its_key_is_refused_at_open(tmp_path: Path) -
 def _acted(effect_id: str, *, activation: str = "act-1") -> ActivationEffect:
     """A call's effect record as acting claims it, with no outcome."""
     return ActivationEffect(
-        placement=OWNERS_SCORE,
-        home=RecordHome.owners(),
         id=effect_id,
         activation_id=activation,
         round="r1",
@@ -1607,6 +1603,7 @@ def _acted(effect_id: str, *, activation: str = "act-1") -> ActivationEffect:
         values_digest="a" * 64,
         decision_id=f"d-{effect_id}",
         claimed_at=_AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -1727,10 +1724,6 @@ async def test_a_spent_part_survives_a_restart(tmp_path: Path) -> None:
 def _observed(episode: str = "activation:act-1", *, at: datetime = _AT) -> ObservationRecord:
     """A waiting record whose one attempt made a scout call at ``at`` and then failed."""
     return ObservationRecord(
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
-        home=RecordHome.owners(),
         episode=episode,
         state=ObservationState.WAITING,
         attempts=(
@@ -1746,8 +1739,10 @@ def _observed(episode: str = "activation:act-1", *, at: datetime = _AT) -> Obser
                 episode=episode,
                 claim="The user prefers window seats.",
                 rests_on=(InputPart(episode=episode),),
+                score=OWNERS_STAMPS,
             ),
         ),
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 
@@ -1815,40 +1810,52 @@ async def test_an_observation_whose_columns_disagree_with_its_record_is_refused(
         store.close()
 
 
-# --- each effect's and observation's home (ADR-0383 §2:2, ADR-0386 §5) -------------
+# --- each effect's and observation's home, derived from its score (ADR-0417 §9:2) -------
 
 
-def _homes(path: Path) -> dict[str, tuple[Any, Any]]:
-    """Each effect's and observation's two home columns, by its key, read out of band."""
+def _homes(path: Path) -> dict[str, tuple[str, str | None]]:
+    """Each effect's and observation's home as its stored score derives it, read out of band.
+
+    ADR-0417 §9:2: a record stores its score and no home, so the home is the one
+    :func:`~ai_assistant.core.types.derived_home` reads off the score in the record's blob.
+    """
     with sqlite3.connect(path) as conn:
-        return {
-            str(key): (kind, home_id)
-            for query in (
-                "SELECT id, home_kind, home_id FROM activation_effects",
-                "SELECT episode_id, home_kind, home_id FROM observations",
-            )
-            for key, kind, home_id in conn.execute(query)
-        }
+        held: dict[str, tuple[str, str | None]] = {}
+        for query in (
+            "SELECT id, json_extract(data, '$.score') FROM activation_effects",
+            "SELECT episode_id, json_extract(data, '$.score') FROM observations",
+        ):
+            for key, score in conn.execute(query):
+                home = derived_home(Score.model_validate_json(score))
+                held[str(key)] = (home.kind.value, home.id)
+        return held
 
 
-async def test_each_record_keeps_its_home_as_its_kind_and_its_identifier(
+def _rescore(table: str, score: str) -> str:
+    """A statement setting every row's stored score in ``table`` to the text ``score``."""
+    return f"UPDATE {table} SET data = json_set(data, '$.score', json('{score}'))"  # noqa: S608 — a test's own table names and score text
+
+
+async def test_each_record_keeps_the_home_its_score_derives_and_stores_no_home(
     tmp_path: Path,
 ) -> None:
-    """§2:2: the home is in two columns of the row, where the store's own query can
-    narrow by it, and a finish leaves them as they were (§4:6)."""
+    """ADR-0417 §9:2: the home is derived from the score in the record's blob, with no home
+    column beside it, and a finish or a rewrite leaves it as it was (ADR-0383 §4:6)."""
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now)
     try:
         await store.claim_activation_effect(_acted("e1"), match=None)
         await store.claim_activation_effect(
-            _acted("e2").model_copy(update={"home": RecordHome.shared()}), match=None
+            _acted("e2").model_copy(update={"score": home_stamps(RecordHome.shared())}),
+            match=None,
         )
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
         first = await store.write_observation(
-            _observed().model_copy(update={"home": RecordHome.shared()}), expected_revision=0
+            _observed().model_copy(update={"score": home_stamps(RecordHome.shared())}),
+            expected_revision=0,
         )
         await store.write_observation(
-            _observed().model_copy(update={"home": RecordHome.shared()}),
+            _observed().model_copy(update={"score": home_stamps(RecordHome.shared())}),
             expected_revision=first.revision,
         )
     finally:
@@ -1859,30 +1866,34 @@ async def test_each_record_keeps_its_home_as_its_kind_and_its_identifier(
         "e2": ("shared", None),
         "activation:act-1": ("shared", None),
     }
+    with sqlite3.connect(path) as conn:
+        for table in ("activation_effects", "observations"):
+            columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+            assert not columns & {"home_kind", "home_id"}, table
 
 
 @pytest.mark.parametrize(
     "tamper",
     [
-        "UPDATE activation_effects SET home_kind = 'shared', home_id = NULL",
-        "UPDATE activation_effects SET home_id = 'person:sam'",
-        "UPDATE activation_effects SET home_kind = NULL, home_id = NULL",
-        "UPDATE observations SET home_kind = 'group'",
-        "UPDATE observations SET home_kind = NULL, home_id = NULL",
+        _rescore("activation_effects", stored_home_stamps("person", "person:sam")),
+        "UPDATE activation_effects SET data = json_set(data, '$.score', 'no score')",
+        "UPDATE activation_effects SET data = json_remove(data, '$.score')",
+        _rescore("observations", stored_home_stamps("person", "person:sam")),
+        "UPDATE observations SET data = json_remove(data, '$.score')",
     ],
     ids=[
-        "an-effect-indexed-shared",
-        "an-effect-indexed-anothers",
-        "an-effects-home-erased",
-        "an-observation-indexed-a-groups",
-        "an-observations-home-erased",
+        "an-effect-scored-for-anothers",
+        "an-effects-score-not-a-score",
+        "an-effects-score-erased",
+        "an-observation-scored-for-anothers",
+        "an-observations-score-erased",
     ],
 )
-async def test_a_record_whose_home_columns_disagree_with_it_is_refused(
+async def test_a_record_whose_stored_score_no_write_could_store_is_refused(
     tmp_path: Path, tamper: str
 ) -> None:
-    """A home column an outside writer changed is corruption, refused on every read that
-    decodes the record, since a later lane narrows reads by those columns."""
+    """A stored score an outside writer changed to one no write stores, or to no score, is
+    corruption, refused on every read that decodes the record (ADR-0417 §10:1)."""
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now)
     try:
@@ -1890,28 +1901,29 @@ async def test_a_record_whose_home_columns_disagree_with_it_is_refused(
         await store.write_observation(_observed(), expected_revision=0)
         with sqlite3.connect(path) as conn:
             conn.execute(tamper)
-        with pytest.raises(PlanningError, match="the store is corrupt"):
+        with pytest.raises(PlanningError, match=r"no longer validates|the store is corrupt"):
             await store.export()
     finally:
         store.close()
 
 
-async def test_a_refused_home_writes_nothing_to_the_file(tmp_path: Path) -> None:
-    """ADR-0386 §6: refused before any I/O, so no row and no issued revision moves."""
+async def test_a_refused_score_writes_nothing_to_the_file(tmp_path: Path) -> None:
+    """ADR-0417 §10:2, ADR-0386 §6: refused before any I/O, so no row and no issued
+    revision moves."""
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
     with sqlite3.connect(path) as conn:
         before = conn.execute("SELECT * FROM meta ORDER BY key").fetchall()
-    sams = RecordHome.person("person:sam")
+    sams = Score.model_validate_json(stored_home_stamps("person", "person:sam"))
     store = SqlitePlanStore(path=path, now=_fixed_now)
     try:
         with pytest.raises(PlanningError, match="no write may carry"):
             await store.claim_activation_effect(
-                _acted("e1").model_copy(update={"home": sams}), match=None
+                _acted("e1").model_copy(update={"score": sams}), match=None
             )
         with pytest.raises(PlanningError, match="no write may carry"):
             await store.write_observation(
-                _observed().model_copy(update={"home": sams}), expected_revision=0
+                _observed().model_copy(update={"score": sams}), expected_revision=0
             )
     finally:
         store.close()
@@ -1983,10 +1995,6 @@ async def test_an_issuer_no_store_could_have_written_refuses_the_write(
 def _spawned(task_id: str) -> TaskSpawn:
     """A spawn due now, set in a conversation."""
     return TaskSpawn(
-        placement=OWNERS_SCORE,
-        mark=OWNERS_MARK,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
         id=task_id,
         person="person:owner",
         author=ScheduledTaskAuthor.ASSISTANT,
@@ -1997,6 +2005,7 @@ def _spawned(task_id: str) -> TaskSpawn:
         instruction="check back on it",
         set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
         set_at=_AT,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 
@@ -2247,12 +2256,13 @@ async def test_a_stored_request_that_no_longer_validates_names_none_of_its_argum
 
 
 @pytest.mark.integration
-async def test_an_effect_row_whose_home_columns_name_no_home_is_held_by_no_sight(
+async def test_an_effect_row_whose_score_derives_no_home_is_held_by_no_sight(
     tmp_path: Path,
 ) -> None:
-    """§5:3: the columns are the store's record of a row's home (the ruling on #3742).
+    """§5:3: the stored score is the store's record of a row's home (the ruling on #3742,
+    ADR-0417 §9:2).
 
-    An effect of the sight's own activation whose columns an outside writer cleared is
+    An effect of the sight's own activation whose score an outside writer cleared is
     held by no binding, its own activation's included: none gives it back and a finish
     through any is refused as for a record never written. Unbound, the row is refused as
     corrupt, as before.
@@ -2267,7 +2277,7 @@ async def test_an_effect_row_whose_home_columns_name_no_home_is_held_by_no_sight
             assert claimed is ActivationEffectClaim.CLAIMED
         with sqlite3.connect(path) as conn:
             conn.execute(
-                "UPDATE activation_effects SET home_kind = NULL, home_id = NULL "
+                "UPDATE activation_effects SET data = json_set(data, '$.score', 'no score') "
                 "WHERE id = 'e-cleared'"
             )
         with pytest.raises(PlanningError):
@@ -2291,7 +2301,7 @@ async def test_the_owners_sight_holds_no_effect_with_no_home_in_either_mode(
 ) -> None:
     """ADR-0385 §3:3, §3:5 with ADR-0383 §5:3: the owner's sight from none sees no such row.
 
-    Bound to the owner's sight, in either mode, an effect whose home columns an outside
+    Bound to the owner's sight, in either mode, an effect whose stored score an outside
     writer cleared is given back by no read, a finish naming it is refused as for a
     record never written, and no count event is written; the effect beside it is held.
     """
@@ -2305,7 +2315,7 @@ async def test_the_owners_sight_holds_no_effect_with_no_home_in_either_mode(
             assert claimed is ActivationEffectClaim.CLAIMED
         with sqlite3.connect(path) as conn:
             conn.execute(
-                "UPDATE activation_effects SET home_kind = NULL, home_id = NULL "
+                "UPDATE activation_effects SET data = json_set(data, '$.score', 'no score') "
                 "WHERE id = 'e-cleared'"
             )
         bound = store.bound(Sight.of_owners_act(None))
@@ -2366,10 +2376,6 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
         await _asked(store, _request("q-owner", person=OWNER_PERSON_ID, hotel="the Ritz"))
         spawned = await store.write_scheduled_task(
             TaskSpawn(
-                placement=OWNERS_SCORE,
-                mark=OWNERS_MARK,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
                 id="t-bob",
                 person="person:bob",
                 author=ScheduledTaskAuthor.ASSISTANT,
@@ -2380,6 +2386,7 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
                 instruction="do it",
                 set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
                 set_at=_fixed_now(),
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             _effect("spawn-bob", activation="act-1", values="c" * 64).model_copy(
                 update={"capability": "spawn"}
@@ -2391,10 +2398,6 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
         assert spawned.answer is TaskWriteAnswer.WRITTEN
         owner_task = await store.write_scheduled_task(
             TaskSpawn(
-                placement=OWNERS_SCORE,
-                mark=OWNERS_MARK,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
                 id="t-owner",
                 person=OWNER_PERSON_ID,
                 author=ScheduledTaskAuthor.ASSISTANT,
@@ -2405,6 +2408,7 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
                 instruction="do it",
                 set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
                 set_at=_fixed_now(),
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             _effect("spawn-owner", activation="act-1", values="d" * 64).model_copy(
                 update={"capability": "spawn"}
@@ -2451,7 +2455,10 @@ async def test_a_row_of_the_own_activation_whose_home_is_unreadable_is_neither_r
         assert claimed is ActivationEffectClaim.CLAIMED
         await _asked(store, _request("q-own", activation=OWN_ACTIVATION))
         with sqlite3.connect(path) as conn:
-            conn.execute("UPDATE activation_effects SET home_id = '' WHERE id = 'e-own'")
+            conn.execute(
+                "UPDATE activation_effects SET data = json_remove(data, '$.score') "
+                "WHERE id = 'e-own'"
+            )
             conn.execute("UPDATE approval_requests SET person = '  ' WHERE id = 'q-own'")
         own = store.bound(SIGHTS["unidentified-senders-work"])
         # The request's own effect record, of a home it can read, is still held.
@@ -2482,7 +2489,7 @@ async def test_no_record_a_binding_does_not_hold_reaches_a_json_function_that_ca
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
         broken = _effect("e-broken", activation="act-s").model_copy(
-            update={"home": RecordHome.shared()}
+            update={"score": home_stamps(RecordHome.shared())}
         )
         assert (
             await store.claim_activation_effect(broken, match=None) is ActivationEffectClaim.CLAIMED
@@ -2541,7 +2548,8 @@ async def test_a_home_held_as_text_that_is_not_utf8_is_no_home_to_its_own_activa
         await _asked(store, _request("q-own", activation=OWN_ACTIVATION))
         with sqlite3.connect(path) as conn:
             conn.execute(
-                "UPDATE activation_effects SET home_id = CAST(x'80' AS TEXT) WHERE id = 'e-own'"
+                "UPDATE activation_effects "
+                "SET data = json_set(data, '$.score', CAST(x'80' AS TEXT)) WHERE id = 'e-own'"
             )
             conn.execute(
                 "UPDATE approval_requests SET person = CAST(x'80' AS TEXT) WHERE id = 'q-own'"
@@ -2605,31 +2613,28 @@ async def test_a_key_check_fetches_nothing_of_a_row_the_binding_does_not_hold(
 ) -> None:
     """§7:11: a part or a ticket key spent by a row not held refuses, and none of it is read.
 
-    A shared effect spending a part, and one spending the owner's ticket, whose home ids
-    an outside writer made text that is not UTF-8: through a binding over the owner's
-    domain, a claim of the same part answers ``ALREADY_USED`` and one under the ticket
-    ``USED``, rather than failing on the withheld row's columns.
+    A shared effect spending a part, and one spending the owner's ticket, which a binding
+    over the owner's domain does not hold (ADR-0417 §9:2 derives their home from the score;
+    a score that derives none does not decode, so carries no key either): through a
+    binding over the owner's domain, a claim of the same part answers ``ALREADY_USED`` and
+    one under the ticket ``USED``, rather than failing on the withheld rows.
     """
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
         part = QuestionPart(round="q-shared", part=1)
         spent = _effect("e-spent", activation="act-s").model_copy(
-            update={"home": RecordHome.shared(), "part": part}
+            update={"score": home_stamps(RecordHome.shared()), "part": part}
         )
         assert (
             await store.claim_activation_effect(spent, match=None) is ActivationEffectClaim.CLAIMED
         )
         await _approved(store, "q-owner")
         ticket = _spending_ticket("e-ticket", "q-owner").model_copy(
-            update={"home": RecordHome.shared()}
+            update={"score": home_stamps(RecordHome.shared())}
         )
         assert await store.claim_ticket_call(ticket, match=None) is TicketClaim.CLAIMED
         with sqlite3.connect(path) as conn:
-            conn.execute(
-                "UPDATE activation_effects SET home_id = CAST(x'41' || x'80' AS TEXT) "
-                "WHERE id IN ('e-spent', 'e-ticket')"
-            )
             conn.execute(
                 "UPDATE approval_requests SET data = json_set(data, '$.ticket', 'held', "
                 "'$.spent_by', json('null')) WHERE id = 'q-owner'"
@@ -2665,7 +2670,7 @@ async def test_every_key_a_statement_reads_from_a_record_is_the_decoders(
     try:
         await store.claim_activation_effect(
             _effect("e-shared", activation="act-s").model_copy(
-                update={"home": RecordHome.shared()}
+                update={"score": home_stamps(RecordHome.shared())}
             ),
             match=None,
         )
@@ -2730,7 +2735,9 @@ async def test_a_bound_observation_write_fetches_no_column_of_a_record_it_does_n
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
-        shared = _observed("activation:act-s").model_copy(update={"home": RecordHome.shared()})
+        shared = _observed("activation:act-s").model_copy(
+            update={"score": home_stamps(RecordHome.shared())}
+        )
         await store.write_observation(shared, expected_revision=0)
         with sqlite3.connect(path) as conn:
             conn.execute(

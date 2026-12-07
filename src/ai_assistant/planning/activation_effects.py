@@ -33,7 +33,7 @@ from ai_assistant.core.types import (
     people_set_may_be_written,
     plan_record_people_sets,
     plan_record_said,
-    stored_said,
+    stored_record_judged,
 )
 
 if TYPE_CHECKING:
@@ -118,17 +118,21 @@ def refuse_unwritable_people(
 
 
 def refuse_unwritable_said(
-    record: ObservationRecord | ScheduledTask | ApprovalRequest | TaskSpawn, *, what: str
+    record: ActivationEffect | ObservationRecord | ScheduledTask | ApprovalRequest | TaskSpawn,
+    *,
+    what: str,
 ) -> None:
-    """Refuse a record carrying a say or a level no write may carry (ADR-0395 §2:5, §4:1).
+    """Refuse a record storing a score, or a say and a level, no write may carry.
 
-    Every member that mints or writes a task, a request or an observation record calls it
-    on what its caller handed, before the record is revalidated and before any I/O, so the
-    refusal writes nothing and no text spelling a level is read as the level it spells:
-    the record's own say and level, a task's by its spawn, and each framed memory's on an
-    observation record, as :func:`~ai_assistant.core.types.plan_record_said` gives them.
-    Which a write may carry is :func:`~ai_assistant.core.types.stored_said`'s alone, read
-    off each one's stored fields. A record built round validation in no shape a record has
+    ADR-0395 §2:5, §4:1, and ADR-0417 §10:1 for a score. Every member that mints or writes
+    an effect, a task, a request or an observation record calls it on what its caller
+    handed, before the record is revalidated and before any I/O, so the refusal writes
+    nothing and no mapping or text spelling a score or a level is read as the value it
+    spells: the record's own score, a task's by its spawn, each finding's on an observation
+    record and each framed memory's say and level, as
+    :func:`~ai_assistant.core.types.plan_record_said` gives them. Which a write may carry is
+    :func:`~ai_assistant.core.types.stored_record_judged`'s alone, read off each one's
+    stored fields. A record built round validation in no shape a record has
     (its findings or framed memories not a sequence of them) is refused here too, as the
     revalidation that follows would refuse it. The message names the record and never a
     person, and reads none of its fields.
@@ -138,16 +142,16 @@ def refuse_unwritable_said(
         what: What the record is, for the message.
 
     Raises:
-        PlanningError: If any say or level it carries is one no write may carry, or its
-            shape cannot be walked.
+        PlanningError: If any score, say or level it stores is one no write may carry, or
+            its shape cannot be walked.
     """
     try:
         for one in plan_record_said(record):
-            stored_said(one)
+            stored_record_judged(one)
     except (AttributeError, TypeError, ValueError) as exc:
         msg = (
-            f"{what} carries a say or a level no write may carry, or is in no shape a "
-            f"record has (ADR-0395 §2:5); nothing is written"
+            f"{what} carries a score, a say or a level no write may carry, or is in no "
+            f"shape a record has (ADR-0395 §2:5, ADR-0417 §10:1); nothing is written"
         )
         raise PlanningError(msg) from exc
 
@@ -175,6 +179,9 @@ def revalidated_claim(effect: object) -> ActivationEffect:
     if not isinstance(effect, ActivationEffect):
         msg = f"a claim writes an ActivationEffect, and {type(effect).__name__} is not one"
         raise PlanningError(msg)
+    # ADR-0417 §10:1: the score is judged on the caller's own stored field, before the
+    # revalidation below could read a mapping or text spelling one as the score it spells.
+    refuse_unwritable_said(effect, what="the activation effect to claim")
     try:
         record = ActivationEffect.model_validate(effect.model_dump())
     except ValidationError as exc:
