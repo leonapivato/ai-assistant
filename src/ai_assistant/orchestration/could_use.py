@@ -685,6 +685,7 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
     asked: Collection[str] = (),
     owner_of: Callable[[str], Awaitable[str | None]] | None = None,
     requesters: frozenset[str] = frozenset(),
+    texts: bool | None = None,
 ) -> CouldUse:
     """The connections a work's authority could use (ADR-0368 §8:2, ADR-0381 §6:3).
 
@@ -712,6 +713,8 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
         owner_of: Whose own place a place is, for a place a search reaches
             (:attr:`CouldUse.owner_of`); ``None`` reads none.
         requesters: The persons among the activation's requesters, as the check reads them.
+        texts: Whether the work's first round offered ``send_text``, where it was briefed;
+            ``None`` weighs it as :func:`capabilities_it_could_use` would offer it now.
 
     Returns:
         What the work could use, and what it may not be shown.
@@ -747,9 +750,10 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
     # As :func:`capabilities_it_could_use` offers ``send_text`` once the check decides: a
     # reply into a place, or a text into a person's own, that could run, or a connection
     # taking a text that could be used.
-    texts = bool(own) or any(
-        TEXT_CAPABILITY in acted_on[key][0] for key in usable if key in acted_on
-    )
+    if texts is None:
+        texts = bool(own) or any(
+            TEXT_CAPABILITY in acted_on[key][0] for key in usable if key in acted_on
+        )
     return CouldUse(
         connections=frozenset(usable),
         own=frozenset(own),

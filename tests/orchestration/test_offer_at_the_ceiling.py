@@ -709,3 +709,29 @@ async def test_a_join_after_the_first_round_keeps_the_owners_own_place_shown() -
     _, later, _ = await _narrowed(state, working, (household,))
 
     assert later == first
+
+
+async def test_a_search_reads_whether_send_text_was_offered_at_the_first_round() -> None:
+    """ADR-0368 §8:1: a work's tools are fixed at its first round. The hub listing the
+    line's chat alone, ``reply`` and ``to_self`` allowing, ``send_text`` is offered and a
+    search finds an older own conversation as ``to_self``; ``reply``'s rows removed before
+    the next round leave the tool offered, so the search still finds it, ``to_self`` still
+    allowing it."""
+    household = CallKind(capability=_TEXT, name="to_household")
+    contact = CallKind(capability=_TEXT, name="to_contact")
+    reply = CallKind(capability=_TEXT, name="reply")
+    older = "conversation:c-older"
+    state, working = _owners(decides=True)
+    line_alone = (_HAD[0],)
+    first, _, _ = await _narrowed(state, working, (household, contact), had=line_alone)
+    assert first is not None
+    assert _TEXT in first
+    assert working.could_show is not None
+    assert await working.could_show.finds(older)
+    working.work = cast("PlanningWork", object())  # its first round is briefed
+
+    await _narrowed(state, working, (household, contact, reply), had=line_alone)
+
+    assert working.could_show is not None
+    assert working.could_show.texts
+    assert await working.could_show.finds(older)
