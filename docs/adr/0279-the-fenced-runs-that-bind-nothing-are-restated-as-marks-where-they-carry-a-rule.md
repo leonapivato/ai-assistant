@@ -1,6 +1,6 @@
 # 279. The fenced runs that bind nothing are restated as marks where they carry a rule
 
-- Status: Partially superseded by ADR-0320 (§2:1–§2:8)
+- Status: Partially superseded by ADR-0320 (§2:1–§2:8) and ADR-0432 (§3:1 to §3:4, in what they rule of `unguard`, from the build's last lane: `AssistantEngine` has no `unguard` member)
 - Date: 2026-09-26
 - Authorization: on 2026-09-26 the owner answered "do your recommendations" to the
   dispatcher's recommendation on #2563, which was to write a new ADR restating the
@@ -15,6 +15,7 @@
   so it owes both review lenses. It changes no Protocol, no `core` type, no code and
   no `PROTOCOL_VERSION`: every clause below describes what `main` already carries.
 - Partially superseded: 2026-10-14 by ADR-0320 — §2:1–§2:8. They governed the `RoutingRecorder` and `RoutingTrail` Protocols, with `RoutedOperationRecord` and `RoutingTrailError`; §3's `guard` and `unguard` stand. Every other clause stands. What they governed was removed by the residue lanes, which merge ahead of ADR-0320 (ADR-0320 §1:2). This replacement takes effect on ratification of ADR-0320. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
+- Partially superseded: 2026-12-07 by [ADR-0432](0432-unguard-retires-with-the-builds-last-lane-and-nothing-replaces-it.md) — §3:1 to §3:4, in what they rule of `unguard`, from the build's last lane: `AssistantEngine` has no `unguard` member, that lane removing it (ADR-0432 §2:1, §4:2). What §3:1 to §3:4 rule of `guard` is not this record's. §3:5 and every other clause stand. This replacement takes effect on ratification of ADR-0432. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
