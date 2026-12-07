@@ -134,13 +134,12 @@ from ai_assistant.core.types import (
     SuggestionKind,
     SuggestionState,
     checked_stamps,
-    derived_placement,
     describe_untrusted,
     encodable_text,
     home_say,
     home_score,
+    privacy_score,
     profile_score,
-    rule_score,
     said_taken_together,
     scores_together,
 )
@@ -1858,7 +1857,7 @@ class SqlitePersonModelStore:
             # in this step, so the change and its part narrow with it (ADR-0390 §5:5).
             # Accepting is no review (ADR-0395 §3:6): the hub adds no speaker to the say and
             # level the person block chooses fields by (ADR-0410 §3:1).
-            named = scores_together(found.score, rule_score(derived_placement(score)))
+            named = scores_together(found.score, privacy_score(score))
             if proposed.kind is SuggestionKind.FIELD:
                 assert proposed.field is not None  # noqa: S101 — the type requires it
                 # §3:2: every write is validated, an accepted suggestion's included, against

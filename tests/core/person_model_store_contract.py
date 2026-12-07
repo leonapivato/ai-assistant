@@ -62,6 +62,7 @@ from ai_assistant.core.types import (
     derived_level,
     derived_reach,
     derived_say,
+    privacy_score,
     scores_together,
 )
 from ai_assistant.testing import OWNERS_SCORE
@@ -88,6 +89,8 @@ EPISODE: Final = "activation:act-1"
 #: The hub's score, and a score of Unknown's voice at anyone (ADR-0417 §4), beside the owner's.
 HUB_SCORE: Final = Score.of(HUB_STAMP)
 A_STRANGERS: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+#: An entity other than the hub, as a viewer (ADR-0417 §3:1).
+_PROVIDER: Final = "entity:provider"
 #: The owner at normal, seen by anyone.
 OWNERS_SCORE_ANYONE: Final = Score.of(
     Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
@@ -1187,22 +1190,45 @@ class PersonModelStoreContract:
         model = await owner(store)
         (change,) = model.changes
         (accepted,) = (await store.export()).suggestions
-        named = scores_together(
-            A_STRANGERS,
-            Score.of(
-                Stamp(
-                    speaker=HUB_ENTITY_ID,
-                    viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID)),
-                    sureness=Sureness.NORMAL,
-                )
-            ),
-        )
+        named = scores_together(A_STRANGERS, privacy_score(OWNERS_STAMPS))
         assert change.suggestion_id == accepted.id
         assert accepted.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
         assert change.score == named
         assert model.profile.part(ProfileField.ADDRESS) == ProfilePart(
             field=ProfileField.ADDRESS, score=named
         )
+
+    async def test_an_acceptance_s_entity_viewers_reach_the_change_and_its_part(
+        self, store: PersonModelStore
+    ) -> None:
+        """ADR-0390 §5:5, ADR-0417 §3:1: the hub's stamp the change and its part take carries
+        the acceptance's privacy whole, an entity among its viewers kept, and no other."""
+        recorded = await store.record_suggestion(
+            OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
+        )
+        assert recorded.record_id is not None
+        with_provider = Score.of(
+            Stamp(
+                speaker=OWNER_PERSON_ID,
+                viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, _PROVIDER)),
+                sureness=Sureness.NORMAL,
+            )
+        )
+
+        await store.accept_suggestion(
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=with_provider
+        )
+
+        model = await owner(store)
+        (change,) = model.changes
+        part = model.profile.part(ProfileField.ADDRESS)
+        assert part is not None
+        hub = Stamp(
+            speaker=HUB_ENTITY_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, _PROVIDER)),
+            sureness=Sureness.NORMAL,
+        )
+        assert change.score == part.score == scores_together(A_STRANGERS, Score.of(hub))
 
     @pytest.mark.parametrize(
         ("suggested", "accepting"),
