@@ -52,8 +52,12 @@ the build holds none, so a later work reading it is lowered less.
 
 **Words** are ADR-0417's and ADR-0431's: the format step, the last lane, the build, a derived
 value, a consumer lane (ADR-0417 §14's fourth item). A **re-run episode** is ADR-0404 §2:1's. A
-work **stands at none** at a write where its own score at that write derives the level none
-(ADR-0417 §9). A bare section reference, such as §2:1, is to this decision.
+work **stands at none** at a write where the level its state holds at that write is none: the
+level `said_now` reads from the fold ADR-0395 §5:1 keeps, which takes the work's sureness, its
+joined inputs' and a tap's in (ADR-0402 §2:2, §3:1) and which ADR-0417 §6's note leaves built. It
+is not read from a union of stamps: an activation's union holding the owner at normal beside
+Unknown derives normal (ADR-0417 §9) while its work stands at none. A bare section reference, such
+as §2:1, is to this decision.
 
 ## Decision
 
@@ -88,12 +92,13 @@ no person's stamp, and that no write drops a stamp an earlier write stored.
 
 ### 3. A work at none
 
-> **Normative.** At a write at which its work stands at none, what the write adds from the
-> episode's parts holds every person's stamp as Unknown at that stamp's viewers (ADR-0417 §2:3, "A
-> built person at `none` is held as Unknown").
+> **Normative.** At a write at which its work stands at none, the level its state holds at that
+> write being none as the fold ADR-0395 §5:1 keeps it and never as a level derived from a union of
+> stamps, what the write adds from the episode's parts holds every person's stamp as Unknown at that
+> stamp's viewers (ADR-0417 §2:3, "A built person at `none` is held as Unknown").
 
-> **Normative.** A work that is the hub's alone does not stand at none, and its episode takes its
-> parts in whole.
+> **Normative.** A work that is the hub's alone, whose state holds `LOWERS_NOTHING`, does not stand
+> at none, and its episode takes its parts in whole.
 
 > **Normative.** No write of an episode drops or re-holds a stamp an earlier write of it stored, and
 > none moves its derived home toward the shared things (ADR-0417 §4:5, ADR-0414 §5:8, ADR-0431
