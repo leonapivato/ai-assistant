@@ -216,6 +216,7 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     converted_score,
+    episode_taken_with_its_parts,
     reach_score,
     rests_on_recorded_external_content,
     rule_score,
@@ -620,6 +621,16 @@ _OWNERS_FACTS: Final = WorkFacts(
 )
 
 
+def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
+    """``episode`` with its parts' scores taken into its own (ADR-0417 §4:13, §6)."""
+    processing = episode.processing_record
+    if processing is None:
+        return episode
+    return episode.model_copy(
+        update={"score": episode_taken_with_its_parts(episode.score, processing)}
+    )
+
+
 def _activation_episode(moment: Moment) -> EpisodicMemory:
     """An ended activation's episode, with its processing record (ADR-0275)."""
     channel = _CHANNEL
@@ -928,7 +939,7 @@ def _pinned_memory(episode: EpisodicMemory, moment: Moment) -> Memory:
 async def _write_memory(directory: Path, moment: Moment) -> None:
     traces = _traces(directory)
     store = _memory(directory, traces)
-    episode = _activation_episode(moment)
+    episode = _with_its_parts(_activation_episode(moment))
     try:
         await store.add(
             _memory_record(
@@ -976,8 +987,8 @@ async def _write_memory(directory: Path, moment: Moment) -> None:
             )
         )
         await store.add(episode)
-        await store.add(_joined_episode(moment))
-        await store.add(_taken_over_episode(moment))
+        await store.add(_with_its_parts(_joined_episode(moment)))
+        await store.add(_with_its_parts(_taken_over_episode(moment)))
         await store.add(_pinned_memory(episode, moment))
         chunk = await store.walk_records(_WALK, limit=2)
         if chunk.position is not None:

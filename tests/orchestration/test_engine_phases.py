@@ -119,8 +119,10 @@ from ai_assistant.core.types import (
     RiskLevel,
     RoundResponse,
     Say,
+    Score,
     SendOutcome,
     StageOutcome,
+    Stamp,
     StoryActor,
     StoryChange,
     StoryEffectState,
@@ -137,6 +139,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     TranscriptMessage,
     UserMessage,
+    Viewers,
     WholeTextReply,
     WorkAuthority,
     WorkFacts,
@@ -1793,7 +1796,11 @@ async def test_both_runs_outside_records_go_into_one_digest_answering_the_meanin
             outcome=DigestOutcome.ANSWERED,
             evidence=(EvidenceItem(text="The appointment is at three now.", source="M1"),),
             recorded_at=AT,
-            score=reach_score(None),
+            # Ruling A5: the work's say and level when the pass ran (the owner at normal),
+            # converted with its shown (anyone).
+            score=Score.of(
+                Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+            ),
         ),
     )
     labels = {one.id: one.label for one in record.labels}
