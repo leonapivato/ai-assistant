@@ -1,6 +1,6 @@
 # 434. For the length of the build an episode's score takes in no stamp of a version its re-run replaced, and no person's stamp while its work stands at none
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0435 (§3:3, and §2:1 and §4:1, each in the addition alone, for as long as this decision holds: a write of a re-run episode also leaves out every stamp of its first pass's run of recall, an episode takes a run of recall in from the first write whose record holds a version of understanding recorded after that run, and in place of §3:3, at a write at which its work stands at none the write's score is built as every write's is and holds besides, for each person the stored episode's score holds, one stamp of that person at that person's lowest sureness with the write's own privacy as viewers)
 - Date: 2026-12-07
 - Scope: one ruling for the episode in ADR-0417's format step (#4021), holding for the length of
   the build alone. It states its status and scope (§1); a re-run episode (§2); a work at none (§3);
@@ -19,6 +19,7 @@
 - **Partially supersedes** ADR-0417 (§4:13 and the law §4's closing paragraph names for it, and
   §6's table, the `EpisodicMemory` row's *What goes into it* cell, in *Its parts' scores*, each for
   an episode), for the length of this decision, as §4 and §6 record.
+- Partially superseded: 2026-12-07 by [ADR-0435](0435-a-re-run-episode-leaves-out-its-first-passs-run-of-recall-too-and-a-write-at-none-keeps-each-stored-person-at-its-own-viewers.md) — §3:3 is replaced, and §2:1 and §4:1 are completed: a write of a re-run episode takes into its score no stamp of anything its first pass's run was shown, that pass's run of recall among it, beside the versions its re-run replaced and their referents; an episode takes a run of recall in from the first write whose record holds a version of understanding recorded after that run, as the build counts it; and at a write at which its work stands at none the write's score is built as every write's is, §3:1 applied, and holds besides, for each person the stored episode's score holds, one stamp of that person at that person's lowest sureness in it with the write's own privacy as viewers, the person added where ADR-0417 §4:3 forces it; no write takes a person out of an episode's score or moves its derived home toward the shared things, and what viewers a write's stamps carry is as built for every write (ADR-0435 §2, §3). §4's one case stands for say, level and home, its privacy the build's at every write. Every other clause stands. This replacement takes effect on ratification of ADR-0435. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
