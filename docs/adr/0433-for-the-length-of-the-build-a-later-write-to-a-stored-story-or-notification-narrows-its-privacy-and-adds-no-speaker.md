@@ -1,6 +1,6 @@
 # 433. For the length of the build a later write to a stored story or notification narrows its privacy and adds no speaker
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: one ruling for the story store's and the notification store's moves in ADR-0417's format
   step (#4021), holding for the length of the build alone. It states its status and scope (§1);
