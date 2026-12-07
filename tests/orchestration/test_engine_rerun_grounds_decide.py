@@ -419,7 +419,7 @@ SEEN_BY_NO_ONE: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()
 
 
 async def test_a_re_run_episode_s_mark_is_the_pushed_tree_s_its_first_pass_shown_narrower() -> None:
-    """The coordinator's rulings on PR #4021 (issuecomment-7495122718), point 2: the episode's
+    """ADR-0434 §2: the episode's
     score takes in no stamp of the version its re-run replaced, and the first pass's privacy
     stays in its score as built (ADR-0404 §4:2): the writer meets the mark the first pass
     held at the finding into the score it gives the episode beside its parts.

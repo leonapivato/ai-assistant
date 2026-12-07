@@ -188,7 +188,7 @@ async def test_a_tap_at_none_carries_an_unidentified_senders_authority_once_it_d
 
     # ADR-0417 §9's note: a person at none comes back a stranger.
     assert (episode.say, episode.level) == (Say.a_stranger(), Sureness.NONE)
-    # The coordinator's rulings on PR #4021 (issuecomment-7495122718), point 3: the work
+    # ADR-0434 §3:1: the work
     # stands at none, so its episode takes its trigger in with every person's stamp held as
     # Unknown at the same viewers (ADR-0417 §2:3): its derived home stays the work's, the
     # shared things (ADR-0402 §2:2, ADR-0431 §2:3), though the trigger, kept whole, carries
@@ -357,7 +357,7 @@ async def test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none(
 ) -> None:
     """ADR-0402 §3:1, while the check counts (from the switch a work carrying none writes no
     request, §2): the work a tap at none started stands at none, asks again, and takes the
-    second tap's outcome over. The coordinator's rulings on PR #4021 (issuecomment-7495122718),
+    second tap's outcome over. ADR-0434 §3:1,
     point 3: while the work stands at none its episode takes each part in with every
     person's stamp held as Unknown at the same viewers (ADR-0417 §2:3), so the owner's
     stamps its trigger carries, and a second tap's at normal its joined input carries, raise
@@ -431,7 +431,7 @@ async def test_a_work_falling_to_none_after_its_episode_stored_the_owner_keeps_t
     """ADR-0402 §3:1, once the check decides: the owner's work at normal asks, and its
     episode is written with the owner's stamp; it then takes a tap at none over, which
     lowers its sureness to none, so it stands at none (its state's level, ADR-0395 §5:1).
-    The coordinator's ruling 3 completed (PR #4021 issuecomment-7495364425): no write of
+    ADR-0434 §3:3: no write of
     the episode drops or re-holds a stamp an earlier write stored, and none moves its home
     toward the shared things (ADR-0417 §4:5, ADR-0431 §2:4); what a write adds from then
     holds every person's stamp as Unknown. So this one case comes back changed, as the

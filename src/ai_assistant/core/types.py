@@ -4104,11 +4104,10 @@ def _held_as_unknown(part: object) -> object:
 def episode_taken_parts(
     processing: EpisodeProcessingRecord, *, at_none: bool
 ) -> tuple[object, ...]:
-    """What an episode's score takes in of its parts (the coordinator's rulings on PR #4021).
+    """What an episode's score takes in of its parts (ADR-0434 §2, §3).
 
     Each part's score (:func:`episode_part_scores`) but two ways, for the length of the
-    build (ADR-0417 §4:13 gives way here, the coordinator's rulings comment on PR #4021,
-    issuecomment-7495122718):
+    build (ADR-0417 §4:13 gives way here, ADR-0434 §4:1):
 
     - in a re-run episode (:func:`is_rerun_episode`), no version its re-run replaced, nor
       any of that version's referents, nor the first pass's run of recall, which the
@@ -4253,7 +4252,7 @@ def _episode_holds_its_parts(whole: object, processing: EpisodeProcessingRecord)
     Each stamp of each part :func:`episode_taken_parts` gives is in ``whole``, a person's
     either as it is or held as Unknown at its viewers: a write while the work stood at none
     takes it so, and a write before then stored it whole, which no later write drops
-    (the coordinator's rulings on PR #4021, issuecomment-7495122718 and -7495364425).
+    (ADR-0434 §3:1, §3:3).
     """
     if not isinstance(whole, Score):
         return False

@@ -472,9 +472,9 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
 
 
-# --- what an episode takes in: the coordinator's rulings on PR #4021, points 2 and 3 ---
+# --- what an episode takes in: ADR-0434 §2 and §3 ---
 #
-# The coordinator's rulings on PR #4021 (issuecomment-7495122718): a re-run episode takes in
+# ADR-0434 §2:1: a re-run episode takes in
 # no stamp of a version its re-run replaced (ADR-0404 §2:1), and a work standing at none
 # takes its parts in with every person's stamp held as Unknown (ADR-0417 §2:3).
 
@@ -613,7 +613,7 @@ def test_the_write_gate_takes_a_rerun_episode_holding_exactly_what_it_takes_in(
     lacking: str,
 ) -> None:
     """The write's judgment (ADR-0417 §2:5, §4:13) is stamp inclusion of what the episode
-    takes in (the coordinator's rulings on PR #4021, point 2): a re-run episode holding
+    takes in (ADR-0434 §2): a re-run episode holding
     exactly those parts' stamps, and none of what it left out, is written; one lacking a
     taken part's stamp is refused."""
     processing = _rerun_record(later=True)
@@ -689,8 +689,8 @@ def _owners_parts_record() -> EpisodeProcessingRecord:
 
 
 def test_a_work_at_none_takes_its_parts_viewers_and_no_persons_stamp() -> None:
-    """ADR-0417 §2:3 ("a built person at none is held as Unknown"), the coordinator's
-    rulings on PR #4021, point 3: at a write at which the work stands at none (the level
+    """ADR-0417 §2:3 ("a built person at none is held as Unknown"), ADR-0434
+    §3:1: at a write at which the work stands at none (the level
     its state holds, which the writer passes as ``at_none``), the episode takes each part's
     stamps in with every person's held as Unknown at the same viewers. So its derived say,
     level and home stay the work's (ADR-0395 §5:6, ADR-0402 §2:2), the parts' viewers
@@ -732,7 +732,7 @@ def test_a_work_at_none_takes_its_parts_viewers_and_no_persons_stamp() -> None:
 
 
 def test_the_hub_alone_is_not_at_none_and_takes_its_parts_whole() -> None:
-    """The coordinator's rulings on PR #4021, point 3: the hub alone (``LOWERS_NOTHING``)
+    """ADR-0434 §3:2: the hub alone (``LOWERS_NOTHING``)
     is not at none, so its episode takes each part's score in whole (ADR-0417 §4:13)."""
     processing = _owners_parts_record()
     hubs = Score.of(HUB_STAMP)
@@ -763,8 +763,7 @@ def test_the_hub_alone_is_not_at_none_and_takes_its_parts_whole() -> None:
 def test_the_write_gate_takes_a_persons_part_stamp_whole_or_as_unknown_at_its_viewers(
     instead: Stamp, *, written: bool
 ) -> None:
-    """ADR-0417 §2:3, §4:13 and the coordinator's rulings on PR #4021, point 3 and its
-    completion (issuecomment-7495364425): an episode's score holds each person's stamp of
+    """ADR-0417 §2:3, §4:13 and ADR-0434 §3:1, §3:3: an episode's score holds each person's stamp of
     each part it takes in either whole, as a write before its work stood at none stored
     it, which no later write drops, or held as Unknown at that stamp's viewers, as a write
     at none takes it. Held as Unknown at any other viewers, the part's stamp is missing

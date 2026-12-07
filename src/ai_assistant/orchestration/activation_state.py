@@ -1215,8 +1215,8 @@ class ActivationState:
 
         The level its state holds as the fold ADR-0395 §5:1 keeps it (:meth:`said_now`),
         never one derived from a union of stamps; the hub's own work, holding
-        :data:`~ai_assistant.core.types.LOWERS_NOTHING`, does not (the coordinator's
-        rulings on PR #4021, issuecomment-7495122718).
+        :data:`~ai_assistant.core.types.LOWERS_NOTHING`, does not (ADR-0434 §3:1,
+        §3:2).
         """
         return self.said_now()[1] is Sureness.NONE
 
@@ -1227,8 +1227,8 @@ class ActivationState:
         as well.
         A write at which the work stands at none (:meth:`episode_at_none`) takes its parts'
         persons' stamps as Unknown, so it would otherwise drop a person's stamp an earlier
-        write stored; it drops and re-holds none (ADR-0417 §4:5, ADR-0431 §2:4; the
-        coordinator's rulings on PR #4021, issuecomment-7495364425): its score is taken
+        write stored; it drops and re-holds none (ADR-0417 §4:5, ADR-0431 §2:4,
+        ADR-0434 §3:3): its score is taken
         together with the one the last write was built with, held here as
         :meth:`episode_said` holds its say. Every other write is built whole as before, so
         the freezing write still scores the episode at the mark where the open writes
