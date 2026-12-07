@@ -35,6 +35,7 @@ from ai_assistant.core.types import (
     CapabilityEffect,
     CapabilityResult,
     EpisodicMemory,
+    InputSender,
     LabelKind,
     MemorySource,
     PeopleSet,
@@ -55,6 +56,7 @@ from ai_assistant.core.types import (
     StoryMember,
     StoryMemberKind,
     StoryNoteAuthor,
+    Sureness,
     ToolCall,
     ToolFailureKind,
     ToolOutcome,
@@ -1712,6 +1714,63 @@ async def test_a_start_whose_episode_is_of_another_home_starts_nothing() -> None
 
     _refused_as_another_home(result)
     assert (await stories.stories()).stories == ()
+
+
+#: A sender no one has identified: a work of theirs has the owner's domain as its home
+#: (ADR-0383 §4:1), while the score it writes with has no speaker but a stranger, from
+#: which a story's home derives the shared things (ADR-0417 §9:2).
+_UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+
+
+@pytest.fixture
+def _unidentified_work() -> Iterator[None]:
+    """A work of an unidentified sender's is running in place of the owner's."""
+    token = CURRENT_ACTIVATION.set(ActivationScope(_admitted(_UNIDENTIFIED)))
+    try:
+        yield
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+
+
+@pytest.mark.usefixtures("_unidentified_work")
+async def test_a_start_judges_its_episode_against_the_home_its_score_derives() -> None:
+    """ADR-0383 §4:7: a story's members are of the story's home, not of the work's.
+
+    The work's home is the owner's domain, the story it starts the shared things, the home
+    its score derives: an episode of the shared things starts it, one of the owner's is
+    refused ``another_home`` with nothing written.
+    """
+    stories, memory = await _stores_with_shared(_EPISODE)
+    started = await _calls(stories=stories, memory=memory).run(
+        _call(START_STORY, {NOTES_ARGUMENT: ["A trip."]})
+    )
+    assert started.outcome is ToolOutcome.SUCCEEDED
+    (story,) = (await stories.stories()).stories
+    assert story.home == RecordHome.shared()
+
+    stories, memory = await _stores()
+    refused = await _calls(stories=stories, memory=memory).run(
+        _call(START_STORY, {NOTES_ARGUMENT: ["A trip."]})
+    )
+    _refused_as_another_home(refused)
+    assert (await stories.stories()).stories == ()
+
+
+@pytest.mark.usefixtures("_unidentified_work")
+async def test_a_group_judges_its_stories_against_the_home_its_score_derives() -> None:
+    """ADR-0383 §4:7: the larger story is of the home its score derives, not the work's.
+
+    The work's home is the owner's domain, the larger story the shared things': grouping
+    an owner's story under it is refused, and nothing is written.
+    """
+    stories, memory = await _stores()
+    trip = await _story(stories)
+    calls = _calls(stories=stories, memory=memory)
+
+    result = await calls.run(_call(GROUP_STORY, {STORIES_ARGUMENT: [trip]}))
+
+    assert result.outcome is ToolOutcome.FAILED
+    assert [one.story_id for one in (await stories.stories()).stories] == [trip]
 
 
 async def test_a_link_into_a_story_of_another_home_links_nothing() -> None:

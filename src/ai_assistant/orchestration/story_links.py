@@ -79,6 +79,7 @@ from ai_assistant.core.types import (
     StoryRefusal,
     StoryRefusalReason,
     converted_score,
+    derived_home,
     rule_score,
 )
 from ai_assistant.orchestration.disclosure import admits_owner_placed, admitted_to_understanding
@@ -829,7 +830,8 @@ class _Writes:
         Refused, with nothing written, where an earlier episode the start would hold has
         no record in the memory store bound to the run's sight, ``unknown_activation`` as
         a story call refuses one (ADR-0289 §4); or where one held is of another home than
-        the activation's, ``another_home`` (ADR-0383 §4:7). An earlier episode the sight
+        the story's, the one its minting score derives (ADR-0417 §9), which need not be
+        the work's, ``another_home`` (ADR-0383 §4:7). An earlier episode the sight
         does not see is one with no record (§8:2), so a start never writes one of another
         home it cannot judge, and its refusal is the one a never-written episode gets
         (§4:8). The activation's own episode is not checked: it is the work's own record
@@ -839,7 +841,9 @@ class _Writes:
         if (unknown := await unknown_activation(self._memory, earlier)) is not None:
             self.refused.append(unknown)
             return
-        if await of_another_home(self._memory, members, self._home) is not None:
+        # ADR-0383 §4:7: the members are of the story's home, the one its minting score
+        # derives (ADR-0417 §9), which need not be the work's.
+        if await of_another_home(self._memory, members, derived_home(self._minting)) is not None:
             self.refused.append(StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME))
             return
         outcome = await self._stories.create(

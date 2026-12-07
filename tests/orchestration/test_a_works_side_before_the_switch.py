@@ -121,6 +121,19 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory, FrozenJson, Sight
     from ai_assistant.orchestration.activation_state import ActivationState
 
+#: The interim of the coordinator's ruling on story membership, lifted by the memory store's move.
+_UNTIL_MEMORY_MOVES: Final = pytest.mark.xfail(
+    strict=True,
+    raises=(AssertionError, pytest.fail.Exception),
+    reason=(
+        "ADR-0383 §4:7 judged against the home a story's minting score derives (ADR-0417 "
+        "§9): until the memory store's format step an episode keeps the work's built home, "
+        "so a work with no voice but a stranger's starts no story of its own episode; the "
+        "memory store's move lifts this mark"
+    ),
+)
+
+
 _MODES: Final = pytest.mark.parametrize(
     "mode", [SightMode.COUNT, SightMode.WITHHOLD], ids=["count", "withhold"]
 )
@@ -274,6 +287,7 @@ async def test_the_owners_start_inside_a_larger_story_then_writes_its_place_alon
     }
 
 
+@_UNTIL_MEMORY_MOVES
 async def test_an_unidentified_senders_start_lands_whole() -> None:
     """§3:1, §3:2: under a withholding store its start is one write, done whole, in the
     home its score derives (ADR-0417 §9:2); the work reads nothing of the story back, and a later
@@ -308,7 +322,11 @@ async def test_an_unidentified_senders_start_lands_whole() -> None:
     assert later.outcome is ToolOutcome.FAILED
 
 
-@pytest.mark.parametrize("sender", [None, UNIDENTIFIED], ids=["owners", "unidentified"])
+@pytest.mark.parametrize(
+    "sender",
+    [None, pytest.param(UNIDENTIFIED, marks=_UNTIL_MEMORY_MOVES)],
+    ids=["owners", "unidentified"],
+)
 async def test_a_refused_first_note_refuses_the_start_whole(sender: Any) -> None:
     """§3:1: a note the store would refuse (here one past the cap) refuses the
     start, and nothing is written: no story, no position moved, and no create made. The

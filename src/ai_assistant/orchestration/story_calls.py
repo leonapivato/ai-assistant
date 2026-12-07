@@ -172,6 +172,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
     converted_score,
+    derived_home,
     home_may_be_written,
     rule_score,
 )
@@ -1038,14 +1039,16 @@ class StoryCalls:
         own = StoryMember(kind=StoryMemberKind.ACTIVATION, id=activation)
         home = self._home()
         await self._episode_held(held, own)
-        if home_may_be_written(home):
-            # A home no write may carry is the store's to refuse first (ADR-0383 §2:3).
-            await self._same_home(held, [own], home)
         # ADR-0417 §6's rows: the story and its first notes, each a record this work
         # writes, carry the work's score when written: what the call contributes, for the
         # home's people of the story it starts. The story's home is derived from it.
         placement = self._score(home)
         score = converted_score(*self._said(call), placement)
+        if home_may_be_written(home):
+            # A home no write may carry is the store's to refuse first (ADR-0383 §2:3).
+            # ADR-0383 §4:7: the member is of the story's home, the one its score derives
+            # (ADR-0417 §9), which need not be the work's.
+            await self._same_home(held, [own], derived_home(score))
         created = await held.stories.create(
             [own],
             score=score,

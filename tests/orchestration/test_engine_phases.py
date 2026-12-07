@@ -250,6 +250,19 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.understanding import Windows
     from ai_assistant.testing import FakePlanStore
 
+#: The interim of the coordinator's ruling on story membership, lifted by the memory store's move.
+_UNTIL_MEMORY_MOVES: Final = pytest.mark.xfail(
+    strict=True,
+    raises=(AssertionError, pytest.fail.Exception),
+    reason=(
+        "ADR-0383 §4:7 judged against the home a story's minting score derives (ADR-0417 "
+        "§9): until the memory store's format step an episode keeps the work's built home, "
+        "so a work with no voice but a stranger's starts no story of its own episode; the "
+        "memory store's move lifts this mark"
+    ),
+)
+
+
 _PHONE: Final = ChatDevice(device_id="phone", access=DeviceAccess.READ_WRITE)
 
 #: How long a case waits for the reader to settle before it fails, rather than hangs.
@@ -4143,6 +4156,7 @@ async def test_an_event_runs_the_phases_in_a_place_that_takes_no_message() -> No
     assert _classified(episode) == (ProcessingStatus.COMPLETED, ProcessingReason.RETURNED)
 
 
+@_UNTIL_MEMORY_MOVES
 async def test_an_event_remembers_starts_a_story_and_notes_it() -> None:
     """ADR-0309 §5:5: an event's planning still remembers and keeps its stories.
 

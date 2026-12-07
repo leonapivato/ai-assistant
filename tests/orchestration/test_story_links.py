@@ -1004,6 +1004,48 @@ async def test_a_start_holding_an_earlier_episode_of_another_home_starts_nothing
     assert [header.story_id for header in (await stories.stories()).stories] == [trip]
 
 
+@pytest.mark.parametrize(
+    ("earlier_home", "starts"),
+    [(RecordHome.shared(), True), (RecordHome.owners(), False)],
+    ids=["of-the-story-s-home", "of-the-work-s-home"],
+)
+async def test_a_start_judges_its_episodes_against_the_home_its_minting_score_derives(
+    earlier_home: RecordHome, *, starts: bool
+) -> None:
+    """ADR-0383 §4:7: a story's members are of the story's home, not of the work's.
+
+    A work of the owner's domain whose say is a stranger's alone mints a story whose
+    score derives the shared things (ADR-0417 §9:2): an earlier episode of the shared
+    things starts it, one of the owner's domain is refused ``another_home`` before
+    anything is written.
+    """
+    stories = _stories()
+    memory = await memory_of(episode("a-1").model_copy(update={"home": earlier_home}))
+
+    decision = await _stage(stories, memory).record(
+        [activation("a-1")],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
+        said=(Say.a_stranger(), Sureness.NONE),
+    )
+
+    assert decision.outcome is StageOutcome.DONE
+    if starts:
+        assert decision.started is not None
+        assert decision.refused == ()
+        header = await stories.header(decision.started)
+        assert header is not None
+        assert header.home == RecordHome.shared()
+    else:
+        assert decision.started is None
+        assert [(one.reason, one.story_id) for one in decision.refused] == [
+            (StoryRefusalReason.ANOTHER_HOME, None)
+        ]
+        assert (await stories.stories()).stories == ()
+
+
 async def test_a_start_of_earlier_episodes_of_its_own_home_starts_as_before() -> None:
     stories = _stories()
     memory = await memory_of(episode("a-1"))

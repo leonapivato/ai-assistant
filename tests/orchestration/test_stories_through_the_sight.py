@@ -89,6 +89,19 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import FrozenJson, Sight, ToolDefinition, ToolResult
     from ai_assistant.orchestration.activation_state import ActivationState
 
+#: The interim of the coordinator's ruling on story membership, lifted by the memory store's move.
+_UNTIL_MEMORY_MOVES: Final = pytest.mark.xfail(
+    strict=True,
+    raises=(AssertionError, ValueError, pytest.fail.Exception),
+    reason=(
+        "ADR-0383 §4:7 judged against the home a story's minting score derives (ADR-0417 "
+        "§9): until the memory store's format step an episode keeps the work's built home, "
+        "so a work with no voice but a stranger's starts no story of its own episode; the "
+        "memory store's move lifts this mark"
+    ),
+)
+
+
 _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 _OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
 _OWNER_WEAK: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
@@ -373,6 +386,7 @@ async def test_the_hub_check_naming_the_owners_story_says_what_one_never_written
     assert reasons[0] == reasons[1] == "the story named is not there"
 
 
+@_UNTIL_MEMORY_MOVES
 async def test_a_start_by_an_unidentified_senders_work_lands_in_its_works_home_whole() -> None:
     """ADR-0388 §3:1, §3:2: the story it creates is in the home its score derives (ADR-0417
     §9:2) and not its own (§7:4), and its first notes are written with it in the one
