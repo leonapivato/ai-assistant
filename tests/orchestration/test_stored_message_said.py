@@ -29,9 +29,9 @@ from ai_assistant.core.types import (
     Say,
     Sureness,
     TranscriptMessage,
+    Viewers,
     converted_score,
-    privacy_score,
-    scores_together,
+    narrowed_to,
 )
 from ai_assistant.orchestration.conversations import WIDEST_STAMPS, shipped_score
 from ai_assistant.orchestration.engine import _chat_recorded
@@ -180,12 +180,16 @@ def test_a_message_is_measured_at_the_widest_score_a_write_carries() -> None:
         LOWERS_NOTHING,
     )
     widest = len(WIDEST_STAMPS.model_dump_json())
+    # A reply is narrowed to the replied message's privacy (ruling A1, `narrowed_to`):
+    # in this build a message's is anyone or the owner alone.
+    replied = (Viewers.anyone(), Viewers.named((OWNER_PERSON_ID,)))
     for say, level, placement in product(says, levels, (Placement(), OWNERS_SCORE)):
         score = converted_score(say, level, placement)
-        for carried in (score, scores_together(score, privacy_score(score))):
+        for carried in (score, *(narrowed_to(score, one) for one in replied)):
             assert len(carried.model_dump_json()) <= widest
     for home, placement in product(
         (RecordHome.owners(), RecordHome.shared()), (Placement(), OWNERS_SCORE)
     ):
         shipped = shipped_score(home, placement)
-        assert len(scores_together(shipped, privacy_score(shipped)).model_dump_json()) <= widest
+        for one in replied:
+            assert len(narrowed_to(shipped, one).model_dump_json()) <= widest

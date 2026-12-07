@@ -62,7 +62,7 @@ from ai_assistant.core.types import (
     derived_level,
     derived_reach,
     derived_say,
-    privacy_score,
+    privacy_of,
     scores_together,
 )
 from ai_assistant.testing import OWNERS_SCORE
@@ -1176,8 +1176,9 @@ class PersonModelStoreContract:
     ) -> None:
         """ADR-0417 §4:14, ADR-0395 §3:6, ADR-0390 §5:5, ADR-0419 §2:2: the change names the
         suggestion, so it carries the suggestion's score as recorded, accepting being no
-        review, with the hub's stamp whose viewers are the acceptance's privacy, and so does
-        the field's part; the suggestion takes the acceptance's."""
+        review, narrowed to the acceptance's privacy under the suggestion's own speakers
+        (ruling A1), and so does the field's part; the suggestion takes the acceptance's.
+        Their privacy is the owner alone: the hub is not added beside them."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
         )
@@ -1190,10 +1191,14 @@ class PersonModelStoreContract:
         model = await owner(store)
         (change,) = model.changes
         (accepted,) = (await store.export()).suggestions
-        named = scores_together(A_STRANGERS, privacy_score(OWNERS_STAMPS))
+        named = Score.of(
+            Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
+            Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,))),
+        )
         assert change.suggestion_id == accepted.id
         assert accepted.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
         assert change.score == named
+        assert privacy_of(change.score) == Viewers.named((OWNER_PERSON_ID,))
         assert model.profile.part(ProfileField.ADDRESS) == ProfilePart(
             field=ProfileField.ADDRESS, score=named
         )
@@ -1201,8 +1206,9 @@ class PersonModelStoreContract:
     async def test_an_acceptance_s_entity_viewers_reach_the_change_and_its_part(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0390 §5:5, ADR-0417 §3:1: the hub's stamp the change and its part take carries
-        the acceptance's privacy whole, an entity among its viewers kept, and no other."""
+        """ADR-0390 §5:5, ADR-0417 §3:1: the stamp the change and its part take under the
+        suggestion's speaker (ruling A1) carries the acceptance's privacy whole, an entity
+        among its viewers kept, and no other."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
         )
@@ -1223,28 +1229,54 @@ class PersonModelStoreContract:
         (change,) = model.changes
         part = model.profile.part(ProfileField.ADDRESS)
         assert part is not None
-        hub = Stamp(
-            speaker=HUB_ENTITY_ID,
-            viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, _PROVIDER)),
-            sureness=Sureness.NORMAL,
-        )
-        assert change.score == part.score == scores_together(A_STRANGERS, Score.of(hub))
+        viewers = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, _PROVIDER))
+        narrowed = Stamp(speaker=UNKNOWN, viewers=viewers)
+        assert change.score == part.score == scores_together(A_STRANGERS, Score.of(narrowed))
+        assert privacy_of(change.score) == privacy_of(part.score) == viewers
 
     @pytest.mark.parametrize(
-        ("suggested", "accepting"),
+        ("suggested", "accepting", "privacy"),
         [
-            pytest.param(A_STRANGERS, OWNERS_STAMPS, id="anyone-accepted-as-the-owner-s"),
-            pytest.param(OWNERS_SCORE_ANYONE, OWNERS_STAMPS, id="owner-anyone-accepted-narrow"),
-            pytest.param(OWNERS_STAMPS, OWNERS_SCORE_ANYONE, id="narrow-accepted-as-anyone-s"),
+            pytest.param(
+                A_STRANGERS,
+                OWNERS_STAMPS,
+                Viewers.named((OWNER_PERSON_ID,)),
+                id="anyone-accepted-as-the-owner-s",
+            ),
+            pytest.param(
+                OWNERS_SCORE_ANYONE,
+                OWNERS_STAMPS,
+                Viewers.named((OWNER_PERSON_ID,)),
+                id="owner-anyone-accepted-narrow",
+            ),
+            pytest.param(
+                OWNERS_STAMPS,
+                OWNERS_SCORE_ANYONE,
+                Viewers.named((OWNER_PERSON_ID,)),
+                id="narrow-accepted-as-anyone-s",
+            ),
+            pytest.param(
+                A_STRANGERS,
+                Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one())),
+                Viewers.no_one(),
+                id="anyone-accepted-as-no-one-s",
+            ),
+            pytest.param(
+                A_STRANGERS,
+                Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.named((_PROVIDER,)))),
+                Viewers.named((_PROVIDER,)),
+                id="anyone-accepted-as-an-entity-s-alone",
+            ),
         ],
     )
     async def test_an_acceptance_leaves_no_change_or_part_wider_than_its_suggestion(
-        self, store: PersonModelStore, suggested: Score, accepting: Score
+        self, store: PersonModelStore, suggested: Score, accepting: Score, privacy: Viewers
     ) -> None:
         """ADR-0390 §5:5: the acceptance narrows the suggestion, and the change and part
         that name it narrow in the same step, so neither is left seen by anyone the
-        accepted suggestion is not; and no speaker is added to the say and level they are
-        read by (ADR-0395 §3:6, ADR-0410 §3:1)."""
+        accepted suggestion is not, the hub not added (ruling A1): their privacy is the
+        accepted suggestion's exactly, no one and an entity alone included; and no speaker
+        is added to the say and level they are read by (ADR-0395 §3:6, ADR-0410 §3:1)."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=suggested
         )
@@ -1259,7 +1291,9 @@ class PersonModelStoreContract:
         (accepted,) = (await store.export()).suggestions
         part = model.profile.part(ProfileField.ADDRESS)
         assert part is not None
+        assert privacy_of(accepted.score) == privacy
         for written in (change.score, part.score):
+            assert privacy_of(written) == privacy
             assert derived_reach(written) == derived_reach(accepted.score)
             assert derived_say(written) == derived_say(suggested)
             assert derived_level(written) == derived_level(suggested)

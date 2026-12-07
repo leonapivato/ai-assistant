@@ -29,7 +29,7 @@ from hashlib import sha256
 from itertools import pairwise
 from math import isfinite
 from threading import Lock
-from typing import Annotated, Any, Final, Literal, Self, assert_never, cast
+from typing import Annotated, Any, Final, Literal, Self, assert_never
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -16423,8 +16423,8 @@ class TranscriptMessage(DerivesHome, DerivesPlacement, DerivesSaid):
     field, and one the size bound admitted then is one every read can still return.
 
     **Every entry carries its score** (ADR-0417 §6's row): the one the :class:`NewMessage`
-    it was written from carried, taken together, where it replies to a standing message,
-    with that message's privacy (ADR-0390 §5:5, :func:`privacy_score`). **Its home,
+    it was written from carried, narrowed, where it replies to a standing message, to
+    that message's privacy (ADR-0390 §5:5, :func:`narrowed_to`). **Its home,
     placement, say and level are derived from it** (§9:2), never stored or sent: the home
     is the domain the message landed in (ADR-0383 §3, ADR-0386 §4:2), the message's own
     and not its conversation's, and no write changes it (ADR-0383 §4:6). A deleted
@@ -31625,59 +31625,85 @@ def with_hubs_stamp(score: Score) -> Score:
     return scores_together(score, Score.of(HUB_STAMP))
 
 
-def privacy_score(score: Score) -> Score:
-    """The hub's stamp with ``score``'s privacy as its viewers (ADR-0417 §4:9, §4:11).
+def speakers_under(score: Score, viewers: Viewers) -> Score:
+    """One stamp of each speaker in ``score``, with ``viewers`` (ADR-0414 §5:4, §5:5).
 
-    The score a write gives a record it narrows to another record's privacy, adding no
-    speaker but the hub: :func:`privacy_of`'s viewers, entities and persons alike, with
-    ``entity:hub`` added where they are named and lack it (§4:3). Taken together with a
-    record's score it leaves the record seen by no one ``score`` is not seen by, and its
-    derived say, level and home as they were (ADR-0390 §5:5).
+    Each at that speaker's own sureness in ``score`` (:func:`lowest_sureness`, none for
+    Unknown), and with ``viewers``, the speaker added where they are named and lack it
+    (ADR-0417 §4:3). It names exactly the speakers ``score`` names, so taken together with
+    a score holding them it adds no speaker and lowers no one's sureness: with anyone as
+    ``viewers`` it is what a write takes from ``score`` for who spoke alone, leaving the
+    privacy it is taken into as it was.
 
     Args:
-        score: The score whose privacy the stamp carries.
+        score: The score whose speakers the stamps are of.
+        viewers: Their viewers; they name no group (§3:7).
 
     Returns:
-        The score.
+        The score of those stamps.
 
     Raises:
-        TypeError: If ``score`` is not a score.
+        TypeError: If ``score`` is not a score, or ``viewers`` not :class:`Viewers`.
+        ValueError: If ``viewers`` name a group, which no stamp's viewers name (§3:7).
     """
-    viewers = _naming(privacy_of(score), HUB_ENTITY_ID)
-    return Score.of(Stamp(speaker=HUB_ENTITY_ID, viewers=viewers, sureness=Sureness.NORMAL))
+    held, given = _a_score(score), _a_viewers(viewers)
+    stamps: list[Stamp] = []
+    for speaker in holders_of(held):
+        sureness = lowest_sureness(held, speaker)
+        named = given if isinstance(speaker, Unknown) else _naming(given, speaker)
+        stamps.append(Stamp(speaker=speaker, viewers=named, sureness=sureness))
+    return Score(stamps=tuple(stamps))
 
 
-def said_anew[R: EpisodicMemory | Memory](
-    record: R,
-    *,
-    say: SayField | None = None,
-    level: LevelField | None = None,
-    placement: Placement | None = None,
-) -> R:
-    """``record`` with a say, a level or a placement of its own, the rest as it derives them.
+def narrowed_to(score: Score, viewers: Viewers) -> Score:
+    """``score`` narrowed to ``viewers``: a stamp under each speaker it holds (§4:5, §4:9).
 
-    For a write that changed a stored memory record's built say, level or placement by a
-    copy before ADR-0417's format step: its new score is §9:3's conversion of the three,
-    each taken from what ``record`` derives where not given (§9:2), so a copy changes
-    what it changed and derives the rest as before, save the values §9's note lists. The
-    home is not converted (§9's note): it is derived from the new score.
+    ADR-0414 §5:4 and §5:5's shape, as the coordinator ruled it for the format step: for
+    each speaker already in ``score``, one stamp of that speaker at its own lowest
+    sureness, with ``viewers`` (:func:`speakers_under`), taken together with ``score``. No
+    speaker is added and no sureness lowered, so the derived say, level and home stay as
+    they were, and no stamp is dropped (ADR-0414 §5:8). Its privacy is ``score``'s met with
+    ``viewers`` wherever a valid score can hold that: where one speaker alone that is not
+    Unknown holds the score, §4:3 keeps that speaker among its named viewers, so a hub
+    stamp's privacy names ``entity:hub`` beside ``viewers`` (ADR-0417 §4's closing
+    paragraph).
 
     Args:
-        record: The episode or memory.
-        say: Its new say, or ``None`` to keep the one it derives.
-        level: Its new level, or ``None`` to keep the one it derives.
-        placement: Its new placement, or ``None`` to keep the one it derives.
+        score: The record's own score.
+        viewers: The viewers it is narrowed to: another record's :func:`privacy_of`.
+
+    Returns:
+        The narrowed score.
+
+    Raises:
+        TypeError: As :func:`speakers_under` raises it.
+        ValueError: As :func:`speakers_under` raises it.
+    """
+    return scores_together(score, speakers_under(score, viewers))
+
+
+def score_taken_in[R: BaseModel](record: R, contribution: Score) -> R:
+    """``record`` with ``contribution`` taken into its score (ADR-0417 §4:5, ADR-0414 §5:8).
+
+    A write that changes a stored record adds to its score and never drops or rebuilds a
+    stamp it holds: its new score is :func:`scores_together` of the stored score and what
+    the write contributes.
+
+    Args:
+        record: The stored record; it has a ``score``.
+        contribution: What the write adds.
 
     Returns:
         The copy.
+
+    Raises:
+        TypeError: If ``record`` holds no score, or ``contribution`` is not one.
     """
-    score = converted_score(
-        record.say if say is None else say,
-        record.level if level is None else level,
-        record.placement if placement is None else placement,
-    )
-    copied: object = record.model_copy(update={"score": score})
-    return cast("R", copied)
+    stored: object = getattr(record, "score", None)
+    if not isinstance(stored, Score):
+        msg = f"a record holding a score is expected, not {describe_untrusted(record)}"
+        raise TypeError(msg)
+    return record.model_copy(update={"score": scores_together(stored, contribution)})
 
 
 # --- ADR-0393 §2:3's refusals, on stamps and viewers (ADR-0417 §10) ----------------------

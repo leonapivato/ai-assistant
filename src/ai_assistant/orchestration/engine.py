@@ -192,11 +192,10 @@ from ai_assistant.core.types import (
     profile_field,
     profile_value,
     rule_score,
-    said_anew,
-    said_folded,
     said_score,
     said_taken_together,
     score_of,
+    score_taken_in,
     secret_value,
     start_level_arguments,
     story_members,
@@ -4363,12 +4362,14 @@ class Engine:
             return standing
         acted = Placement(reach=reach, set_by=PlacementSetter.OWNER_ACT, set_at=self._placed_at())
         # ADR-0395 §3:5: the owner's own act writes the owner's say and lowers nothing,
-        # folded into the record's.
-        say, level = said_folded(record, Say.owner(), LOWERS_NOTHING)
+        # taken into the record's score (ADR-0417 §4:5). Reached by no derived placement
+        # (ADR-0431 §4:1): a union widens no reach, and what the act becomes over stamps
+        # is a later decision's (ADR-0431 §8).
+        owners = converted_score(Say.owner(), LOWERS_NOTHING, Placement())
         await memory.write_atomic(
             [
                 MemoryWrite(
-                    record=said_anew(record, placement=acted, say=say, level=level),
+                    record=score_taken_in(record, owners),
                     mode=MemoryWriteMode.IF_UNCHANGED,
                     expected_revision=record.revision,
                 )

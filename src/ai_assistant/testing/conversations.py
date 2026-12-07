@@ -125,8 +125,8 @@ from ai_assistant.core.types import (
     derived_placement,
     describe_untrusted,
     home_may_be_written,
-    privacy_score,
-    scores_together,
+    narrowed_to,
+    privacy_of,
     seen_by_score,
     stored_record_judged,
 )
@@ -1443,7 +1443,7 @@ class FakeConversationStore:
                 # ADR-0390 §5:5: a reply's score is narrowed to the privacy of the message
                 # it replies to, where that message stands, as the durable store does.
                 score=(
-                    scores_together(message.score, privacy_score(replied.score))
+                    narrowed_to(message.score, privacy_of(replied.score))
                     if isinstance(replied, TranscriptMessage)
                     else message.score
                 ),

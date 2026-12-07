@@ -54,7 +54,6 @@ from ai_assistant.core.types import (
     ConflictRelation,
     DataTier,
     EpisodicMemory,
-    LevelField,
     Memory,
     MemoryDecisionKind,
     MemoryIngestResult,
@@ -66,18 +65,19 @@ from ai_assistant.core.types import (
     MemorySupport,
     MemoryWrite,
     MemoryWriteMode,
-    SayField,
+    Score,
     SituationLabel,
     SupportDirection,
     SupportOrigin,
     TraceKind,
     TraceRecordSet,
     Validity,
+    Viewers,
     names_not_given,
     part_episode,
     record_band,
-    said_anew,
-    said_folded,
+    score_taken_in,
+    speakers_under,
     stamped_support,
 )
 from ai_assistant.memory import traces
@@ -777,8 +777,8 @@ def _ended(target: MemoryRecord, successor: Memory, now: datetime) -> Memory:
         msg = f"cannot retire {target.id!r}: {exc}"
         raise MemoryStoreError(msg) from exc
     # ADR-0395 §3:5: the write that ends it folds the successor's say and level into its own.
-    say, level = said_folded(ended, successor.say, successor.level)
-    return said_anew(ended, say=say, level=level)
+    # The successor's speakers at anyone (ADR-0417 §4:5): the fold narrows no privacy.
+    return score_taken_in(ended, speakers_under(successor.score, Viewers.anyone()))
 
 
 #: How many of a channel's episode numbers one read takes, its bound (ADR-0283 §3:5).
@@ -990,14 +990,9 @@ def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Mem
     if fault is not None:
         msg = f"cannot reinforce {target.id!r}: {fault}"
         raise MemoryStoreError(msg)
-    # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels.
-    say, level = said_folded(target, incoming.say, incoming.level)
-    return said_anew(
-        folded,
-        placement=target.placement.folded_with(incoming.placement),
-        say=say,
-        level=level,
-    )
+    # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels, and
+    # ADR-0217 §3 the placements' meet: the incoming score taken in (ADR-0417 §4:5).
+    return score_taken_in(folded, incoming.score)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1033,7 +1028,7 @@ class _Retiring:
             memory as ``against``.
         at: The operation's instant: one clock reading, checked and applied alike.
         by: The writer that wrote the new memory's create.
-        said: The new memory's say and level, which the write folds into the retired
+        said: The new memory's score, whose speakers the write folds into the retired
             memory's (ADR-0395 §3:5).
     """
 
@@ -1041,7 +1036,7 @@ class _Retiring:
     cited: MemorySupport
     at: datetime
     by: MemoryWriterName
-    said: tuple[SayField, LevelField]
+    said: Score
 
     def applied(self, successor: str | None) -> Memory:
         """The retired memory once the operation is applied, naming ``successor``.
@@ -1058,8 +1053,7 @@ class _Retiring:
             msg = f"refusing to retire {retired.id!r}: {exc}"
             raise MemoryStoreError(msg) from exc
         # ADR-0395 §3:5: the write folds the proposal's say and level into the memory's.
-        say, level = said_folded(applied, *self.said)
-        return said_anew(applied, say=say, level=level)
+        return score_taken_in(applied, speakers_under(self.said, Viewers.anyone()))
 
     def write(self, successor: str | None) -> MemoryWrite:
         """The retired memory's write, conditional on the revision it was read at (§5:4)."""
@@ -1987,7 +1981,7 @@ class MemoryIngestor:
             cited=cited,
             at=self._now_utc(),
             by=proposed.operations[0].by,
-            said=(proposed.say, proposed.level),
+            said=proposed.score,
         )
         retiring.applied(proposed.id)
         return retiring

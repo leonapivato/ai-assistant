@@ -40,9 +40,9 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     UtcInstant,
     encodable_text,
+    narrowed_to,
     people_set_may_be_written,
-    privacy_score,
-    scores_together,
+    privacy_of,
     stored_record_judged,
 )
 
@@ -592,7 +592,7 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             score=(
                 spawn.score
                 if replaced is None
-                else scores_together(spawn.score, privacy_score(replaced.score))
+                else narrowed_to(spawn.score, privacy_of(replaced.score))
             ),
             when=when,
             places=spawn.places if replaced is None else replaced.places,

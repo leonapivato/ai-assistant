@@ -83,7 +83,8 @@ from ai_assistant.core.types import (
     SuggestionState,
     checked_stamps,
     encodable_text,
-    privacy_score,
+    narrowed_to,
+    privacy_of,
     scores_together,
 )
 from ai_assistant.testing._home_count import count_homes
@@ -700,7 +701,7 @@ class FakePersonModelStore:
         # suggestion's score as recorded (ADR-0417 §4:14, ADR-0395 §3:6) with the hub's
         # stamp whose viewers are the acceptance's privacy: it narrows with the suggestion
         # in the same step (ADR-0390 §5:5), and the hub adds no speaker.
-        named = scores_together(found.score, privacy_score(score))
+        named = narrowed_to(found.score, privacy_of(score))
         if proposed.kind is SuggestionKind.FIELD:
             assert proposed.field is not None  # noqa: S101 — the type requires it
             # §3:2: validated again, as every field write is, against the bound held now.

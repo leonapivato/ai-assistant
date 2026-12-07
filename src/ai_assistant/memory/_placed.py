@@ -65,10 +65,12 @@ from ai_assistant.core.types import (
     RoundMessagePart,
     SupportDirection,
     SupportOrigin,
+    Viewers,
     origin_standing,
     part_episode,
-    said_anew,
-    said_folded,
+    privacy_of,
+    score_taken_in,
+    speakers_under,
     standing_rank,
 )
 from ai_assistant.memory._operations import applied_operation
@@ -731,15 +733,21 @@ def _narrowed(write: _Write, folds: Sequence[str], proposed: Memory) -> None:
     """
     for memory_id in folds:
         folded = write.records[memory_id]
-        write.records[memory_id] = said_anew(
-            folded, placement=folded.placement.folded_with(proposed.placement)
+        # ADR-0417 §4:5: the narrowing is a stamp under each speaker the memory holds,
+        # at the proposal's privacy (`narrowed_to`); no stamp it holds is dropped.
+        write.records[memory_id] = score_taken_in(
+            folded, speakers_under(folded.score, privacy_of(proposed.score))
         )
 
 
 def _said_into(after: Memory, proposed: Memory) -> Memory:
-    """``after`` with the proposal's say and level folded into its own (ADR-0395 §3:5)."""
-    say, level = said_folded(after, proposed.say, proposed.level)
-    return said_anew(after, say=say, level=level)
+    """``after`` with the proposal's say and level folded into its own (ADR-0395 §3:5).
+
+    The proposal's speakers at their own surenesses, at anyone (:func:`speakers_under`),
+    taken into the memory's score (ADR-0417 §4:5): the fold adds who spoke and lowers no
+    one, and leaves the privacy to :func:`_narrowed`.
+    """
+    return score_taken_in(after, speakers_under(proposed.score, Viewers.anyone()))
 
 
 def placed_write(

@@ -39,9 +39,9 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     UnderstandingProducer,
     WholeTextReply,
+    converted_score,
     reach_score,
     rule_score,
-    said_anew,
     said_score,
 )
 from ai_assistant.orchestration import cut
@@ -177,9 +177,11 @@ def _said(activation_id: str, say: SayField, level: LevelField) -> EpisodicMemor
     """An activation's episode carrying ``say`` at ``level``.
 
     ADR-0417 §9's note: its home is derived from who speaks, so one whose say names no
-    person is the shared things'.
+    person is the shared things'. Its score is §9:3's conversion of the three, built in
+    the test: no stored record is rescored.
     """
-    return said_anew(episode(activation_id, placement=OWNER_ONLY), say=say, level=level)
+    built = episode(activation_id, placement=OWNER_ONLY)
+    return built.model_copy(update={"score": converted_score(say, level, built.placement)})
 
 
 def _as_logged(event: Mapping[str, Any]) -> dict[str, Any]:
