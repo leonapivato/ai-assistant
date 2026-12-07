@@ -1,6 +1,6 @@
 # 425. A chat is its person's own because it is theirs, and every chat the hub holds is the owner's
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: an amending decision. On 2026-12-07 (UTC) the owner read ADR-0424 against what they
   meant and ruled on a question it left open: whose a chat is. It records the ruling (§2), what a
