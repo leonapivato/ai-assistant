@@ -1,0 +1,431 @@
+{
+ "before-adr-0383": {
+  "label": 3,
+  "notification_interruptions": {
+   "columns": [
+    "spent_at"
+   ],
+   "rows": [
+    [
+     1795683600000000
+    ]
+   ]
+  },
+  "notification_preferences": {
+   "columns": [
+    "id",
+    "value"
+   ],
+   "rows": [
+    [
+     1,
+     "{\"reaches\":[{\"notification_class\":\"calendar\",\"reach\":\"interrupt\"}],\"quiet_windows\":[],\"interruption_budget\":3,\"budget_window\":\"P1D\"}"
+    ]
+   ]
+  },
+  "notifications": {
+   "columns": [
+    "id",
+    "candidate_key",
+    "candidate",
+    "kind",
+    "reason",
+    "failed",
+    "ruled_at",
+    "reconsider_at",
+    "admitted_at",
+    "retention",
+    "dismissed_at",
+    "dropped_at",
+    "home_kind",
+    "home_id",
+    "placement",
+    "say",
+    "level"
+   ],
+   "rows": [
+    [
+     "note-1",
+     "dentist",
+     "{\"candidate_key\":\"dentist\",\"producer\":\"upcoming\",\"notification_class\":\"calendar\",\"summary\":\"About dentist.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":\"2026-12-26T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "interrupt",
+     "perishable",
+     "[]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-2",
+     "parcel",
+     "{\"candidate_key\":\"parcel\",\"producer\":\"upcoming\",\"notification_class\":\"delivery\",\"summary\":\"About parcel.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":null,\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "perishable",
+     "[\"perishable\", \"reach_interrupt\"]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-3",
+     "bill",
+     "{\"candidate_key\":\"bill\",\"producer\":\"upcoming\",\"notification_class\":\"finance\",\"summary\":\"About bill.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":\"2026-12-26T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "reach_interrupt",
+     "[\"reach_interrupt\"]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     1795683600000000,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ]
+   ]
+  }
+ },
+ "before-adr-0393": {
+  "label": 3,
+  "notification_interruptions": {
+   "columns": [
+    "spent_at"
+   ],
+   "rows": [
+    [
+     1795942800000000
+    ]
+   ]
+  },
+  "notification_preferences": {
+   "columns": [
+    "id",
+    "value"
+   ],
+   "rows": [
+    [
+     1,
+     "{\"reaches\":[{\"notification_class\":\"calendar\",\"reach\":\"interrupt\"}],\"quiet_windows\":[],\"interruption_budget\":3,\"budget_window\":\"P1D\"}"
+    ]
+   ]
+  },
+  "notifications": {
+   "columns": [
+    "id",
+    "candidate_key",
+    "candidate",
+    "kind",
+    "reason",
+    "failed",
+    "ruled_at",
+    "reconsider_at",
+    "admitted_at",
+    "retention",
+    "dismissed_at",
+    "dropped_at",
+    "home_kind",
+    "home_id",
+    "placement",
+    "say",
+    "level"
+   ],
+   "rows": [
+    [
+     "note-1",
+     "dentist",
+     "{\"candidate_key\":\"dentist\",\"producer\":\"upcoming\",\"notification_class\":\"calendar\",\"summary\":\"About dentist.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":\"2026-12-26T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "interrupt",
+     "perishable",
+     "[]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-2",
+     "parcel",
+     "{\"candidate_key\":\"parcel\",\"producer\":\"upcoming\",\"notification_class\":\"delivery\",\"summary\":\"About parcel.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":null,\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "perishable",
+     "[\"perishable\", \"reach_interrupt\"]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-3",
+     "bill",
+     "{\"candidate_key\":\"bill\",\"producer\":\"upcoming\",\"notification_class\":\"finance\",\"summary\":\"About bill.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":\"2026-12-26T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "reach_interrupt",
+     "[\"reach_interrupt\"]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     1795683600000000,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-4",
+     "boiler",
+     "{\"candidate_key\":\"boiler\",\"producer\":\"upcoming\",\"notification_class\":\"household\",\"summary\":\"About boiler.\",\"detail\":null,\"noticed_at\":\"2026-11-29T08:55:00Z\",\"expires_at\":\"2026-12-29T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "reach_interrupt",
+     "[\"reach_interrupt\"]",
+     1795942800000000,
+     null,
+     1795942800000000,
+     604800000000,
+     null,
+     null,
+     "shared",
+     null,
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-5",
+     "renewal",
+     "{\"candidate_key\":\"renewal\",\"producer\":\"upcoming\",\"notification_class\":\"calendar\",\"summary\":\"About renewal.\",\"detail\":null,\"noticed_at\":\"2026-11-29T08:56:00Z\",\"expires_at\":\"2026-12-29T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "interrupt",
+     "perishable",
+     "[]",
+     1795942800000000,
+     null,
+     1795942800000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ]
+   ]
+  }
+ },
+ "before-adr-0395": {
+  "label": 3,
+  "notification_interruptions": {
+   "columns": [
+    "spent_at"
+   ],
+   "rows": [
+    [
+     1796029200000000
+    ]
+   ]
+  },
+  "notification_preferences": {
+   "columns": [
+    "id",
+    "value"
+   ],
+   "rows": [
+    [
+     1,
+     "{\"reaches\":[{\"notification_class\":\"calendar\",\"reach\":\"interrupt\"}],\"quiet_windows\":[],\"interruption_budget\":3,\"budget_window\":\"P1D\"}"
+    ]
+   ]
+  },
+  "notifications": {
+   "columns": [
+    "id",
+    "candidate_key",
+    "candidate",
+    "kind",
+    "reason",
+    "failed",
+    "ruled_at",
+    "reconsider_at",
+    "admitted_at",
+    "retention",
+    "dismissed_at",
+    "dropped_at",
+    "home_kind",
+    "home_id",
+    "placement",
+    "say",
+    "level"
+   ],
+   "rows": [
+    [
+     "note-1",
+     "dentist",
+     "{\"candidate_key\":\"dentist\",\"producer\":\"upcoming\",\"notification_class\":\"calendar\",\"summary\":\"About dentist.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":\"2026-12-26T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "interrupt",
+     "perishable",
+     "[]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-2",
+     "parcel",
+     "{\"candidate_key\":\"parcel\",\"producer\":\"upcoming\",\"notification_class\":\"delivery\",\"summary\":\"About parcel.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":null,\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "perishable",
+     "[\"perishable\", \"reach_interrupt\"]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     1796029200000000,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-3",
+     "bill",
+     "{\"candidate_key\":\"bill\",\"producer\":\"upcoming\",\"notification_class\":\"finance\",\"summary\":\"About bill.\",\"detail\":null,\"noticed_at\":\"2026-11-26T08:55:00Z\",\"expires_at\":\"2026-12-26T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "reach_interrupt",
+     "[\"reach_interrupt\"]",
+     1795683600000000,
+     null,
+     1795683600000000,
+     604800000000,
+     1795683600000000,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-4",
+     "boiler",
+     "{\"candidate_key\":\"boiler\",\"producer\":\"upcoming\",\"notification_class\":\"household\",\"summary\":\"About boiler.\",\"detail\":null,\"noticed_at\":\"2026-11-29T08:55:00Z\",\"expires_at\":\"2026-12-29T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "reach_interrupt",
+     "[\"reach_interrupt\"]",
+     1795942800000000,
+     null,
+     1795942800000000,
+     604800000000,
+     null,
+     null,
+     "shared",
+     null,
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-5",
+     "renewal",
+     "{\"candidate_key\":\"renewal\",\"producer\":\"upcoming\",\"notification_class\":\"calendar\",\"summary\":\"About renewal.\",\"detail\":null,\"noticed_at\":\"2026-11-29T08:56:00Z\",\"expires_at\":\"2026-12-29T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "interrupt",
+     "perishable",
+     "[]",
+     1795942800000000,
+     null,
+     1795942800000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-6",
+     "flight",
+     "{\"candidate_key\":\"flight\",\"producer\":\"upcoming\",\"notification_class\":\"calendar\",\"summary\":\"About flight.\",\"detail\":null,\"noticed_at\":\"2026-11-30T08:55:00Z\",\"expires_at\":\"2026-12-30T09:00:00Z\",\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "interrupt",
+     "perishable",
+     "[]",
+     1796029200000000,
+     null,
+     1796029200000000,
+     604800000000,
+     null,
+     null,
+     "person",
+     "person:owner",
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-11-30T09:00:00Z\"}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ],
+    [
+     "note-7",
+     "package",
+     "{\"candidate_key\":\"package\",\"producer\":\"upcoming\",\"notification_class\":\"delivery\",\"summary\":\"About package.\",\"detail\":null,\"noticed_at\":\"2026-11-30T08:55:00Z\",\"expires_at\":null,\"confidence\":0.8,\"sensitivity\":\"personal\",\"references\":[],\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"lowers_nothing\"}",
+     "hold",
+     "perishable",
+     "[\"perishable\", \"reach_interrupt\"]",
+     1796029200000000,
+     null,
+     1796029200000000,
+     604800000000,
+     null,
+     null,
+     "shared",
+     null,
+     "{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-11-30T09:00:00Z\"}",
+     "{\"people\":[\"person:owner\"],\"stranger\":false}",
+     "\"lowers_nothing\""
+    ]
+   ]
+  }
+ }
+}
