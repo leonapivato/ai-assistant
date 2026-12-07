@@ -96,6 +96,8 @@ from ai_assistant.core.types import (
     Validity,
     WholeTextReply,
     belief_summary,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing import FakeEmbedder, FakeMemoryPolicy, FakeMemoryStore
 from ai_assistant.testing.activation import ended_pass
@@ -109,7 +111,13 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.parties import line_input
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    message_score,
+    messages_level,
+    messages_say,
+    rescored,
+)
 from sight_equivalence import OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
@@ -159,14 +167,13 @@ def _address(name: str) -> str:
 def _episode(name: str, text: str = "") -> EpisodicMemory:
     """An episode the store holds, so a support pointing into it resolves (ADR-0328 §4:7)."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=_address(name),
         content=text or f"what was said in {name}",
         occurred_at=_SAID_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_SAID_AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -180,14 +187,14 @@ def _forwarded(name: str, account: int) -> EpisodicMemory:
                 text="Ana works at Santa Maria Hospital.",
                 sent_at=_SAID_AT,
                 forwarded_from=ClaimedAuthor(name="someone", account_id=account),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         )
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=_address(name),
         content="forwarded",
         occurred_at=_SAID_AT,
@@ -204,16 +211,13 @@ def _forwarded(name: str, account: int) -> EpisodicMemory:
                 reply=WholeTextReply(),
                 parties=parties,
                 messages=messages,
-                say=messages_say(messages),
-                level=messages_level(messages),
+                score=said_score(messages_say(messages), messages_level(messages)),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_SAID_AT),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -226,8 +230,9 @@ def _scheduled(name: str) -> EpisodicMemory:
     schedule = ChannelIdentity(channel_type="task_scheduler", instance_id="schedule")
     parties, _ = declared_input(schedule, carries_outside_mark=True)
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=_address(name),
         content="checked the listing",
         occurred_at=_SAID_AT,
@@ -243,16 +248,13 @@ def _scheduled(name: str) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=parties,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_SAID_AT),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -272,7 +274,11 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
     said = texts or (f"what was said in {name}",)
     parties, messages = line_input(
         tuple(
-            RecordedInputMessage(text=one, sent_at=_SAID_AT, say=OWNERS_SAY, level=LOWERS_NOTHING)
+            RecordedInputMessage(
+                text=one,
+                sent_at=_SAID_AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+            )
             for one in said
         )
     )
@@ -280,8 +286,9 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
         parties = (by,)
         messages = tuple(one.model_copy(update={"party": by}) for one in messages)
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=_address(name),
         content=" ".join(said),
         occurred_at=_SAID_AT,
@@ -298,16 +305,13 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
                 reply=WholeTextReply(),
                 parties=parties,
                 messages=messages,
-                say=messages_say(messages),
-                level=messages_level(messages),
+                score=said_score(messages_say(messages), messages_level(messages)),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_SAID_AT),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -1547,10 +1551,10 @@ class PlacedWriterContract:
         home is refused before any ruling, with nothing written and no partial fold; the
         same placement against a memory of its own home is written."""
         store = await self._world("owner", "later")
-        await store.add(_episode("theirs").model_copy(update={"home": RecordHome.shared()}))
+        await store.add(rescored(_episode("theirs"), home=RecordHome.shared()))
         await store.add(
-            memory("m-theirs", "Ana lives in Lisbon", _said("theirs")).model_copy(
-                update={"home": RecordHome.shared()}
+            rescored(
+                memory("m-theirs", "Ana lives in Lisbon", _said("theirs")), home=RecordHome.shared()
             )
         )
         ours = await self._hold(
@@ -1584,7 +1588,7 @@ class PlacedWriterContract:
         """ADR-0383 §4:7: a label suggested by an episode of another home names it, and is
         refused with nothing written; one suggested by its own home's episode is kept."""
         store = await self._world("owner")
-        await store.add(_episode("theirs").model_copy(update={"home": RecordHome.shared()}))
+        await store.add(rescored(_episode("theirs"), home=RecordHome.shared()))
         writer = make_placed_writer(
             store, FakeMemoryPolicy(), labels=(_BOUNDS, FakeEmbedder(dimensions=256))
         )
@@ -1889,7 +1893,11 @@ class PlacedWriterContract:
             ),
         )
 
-        assert (await _all(store))["m-porto"].placement == porto.placement.folded_with(narrow)
+        # A setter ``PROPOSED`` and its instant come back ``DERIVED`` with none (ADR-0417
+        # §9's note), so the fold's meet is read back as its reach, set by derivation.
+        meet = porto.placement.folded_with(narrow)
+        folded = Placement(reach=meet.reach, set_by=PlacementSetter.DERIVED)
+        assert (await _all(store))["m-porto"].placement == folded
         assert (await _all(store))["m-porto"].placement.reach == PeopleSet.owner()
 
     async def test_a_confirmed_supersede_on_a_stale_placement_writes_nothing(
@@ -2786,6 +2794,7 @@ def _with_round(name: str, *, text: str, query: str) -> EpisodicMemory:
                                     call_id="c1", name="search_web", arguments={"query": query}
                                 ),
                             ),
+                            score=reach_score(None),
                         ),
                     )
                 }
@@ -2839,14 +2848,14 @@ async def _sight_world(mode: SightMode = SightMode.WITHHOLD) -> FakeMemoryStore:
     whose work's sights :data:`SIGHTS` holds is the owner's.
     """
     store = FakeMemoryStore(now=lambda: _AT, sight_mode=mode)
-    shared = {"home": RecordHome.shared()}
+    shared = RecordHome.shared()
     await store.add(_on_line("owner"))
-    await store.add(_on_line("theirs").model_copy(update=shared))
+    await store.add(rescored(_on_line("theirs"), home=shared))
     await store.add(_on_line(OWN_ACTIVATION))
     await store.add(_on_line("later"))
     await store.add(memory("m-ours", "Ana lives in Lisbon", _said("owner")))
     await store.add(
-        memory("m-theirs", "Ana lives in Lisbon", _said("theirs")).model_copy(update=shared)
+        rescored(memory("m-theirs", "Ana lives in Lisbon", _said("theirs")), home=shared)
     )
     return store
 
@@ -2887,8 +2896,8 @@ def _bound_call(name: str, held: Mapping[str, Memory]) -> _BoundCall:
         )
         return _BoundCall(lambda writer: writer.write_labels(change))
 
-    shared_porto = memory("m-porto", "Ana lives in Porto", _said("theirs")).model_copy(
-        update={"home": RecordHome.shared()}
+    shared_porto = rescored(
+        memory("m-porto", "Ana lives in Porto", _said("theirs")), home=RecordHome.shared()
     )
     two = memory("m-porto", "Ana lives in Porto", _said("later"), _said(OWN_ACTIVATION))
     calls = {

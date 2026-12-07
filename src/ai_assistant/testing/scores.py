@@ -22,7 +22,7 @@ which is what §9's conversion makes of :data:`OWNERS_SAY`, ``LOWERS_NOTHING`` a
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
@@ -46,7 +46,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from ai_assistant.core.types import (
+        EpisodicMemory,
         LevelField,
+        Memory,
         NewMessage,
         RecordedInputMessage,
         SayField,
@@ -193,7 +195,7 @@ def message_score(
     raise ValueError(msg)
 
 
-def rescored[M: (NewMessage, TranscriptMessage)](
+def rescored[M: NewMessage | TranscriptMessage | EpisodicMemory | Memory](
     message: M,
     *,
     home: RecordHome | None = None,
@@ -203,9 +205,10 @@ def rescored[M: (NewMessage, TranscriptMessage)](
 ) -> M:
     """``message`` with the built fields named changed, the others as it derives them.
 
-    For a test that copied a message with a home, a placement, a say or a level of its own
-    before the format step: its new score is :func:`message_score`'s for the four, each
-    taken from ``message`` where not named (ADR-0417 §9:2).
+    For a test that copied a message, an episode or a memory with a home, a placement, a
+    say or a level of its own before the format step: its new score is
+    :func:`message_score`'s for the four, each taken from ``message`` where not named
+    (ADR-0417 §9:2).
 
     Args:
         message: The message.
@@ -223,7 +226,8 @@ def rescored[M: (NewMessage, TranscriptMessage)](
         say=message.say if say is None else say,
         level=message.level if level is None else level,
     )
-    return message.model_copy(update={"score": score})
+    copied: object = message.model_copy(update={"score": score})
+    return cast("M", copied)
 
 
 def stored_home_stamps(kind: object, home_id: object) -> str:

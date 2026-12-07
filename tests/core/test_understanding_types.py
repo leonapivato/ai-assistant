@@ -32,6 +32,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     UnderstandingReferent,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
@@ -52,6 +54,8 @@ def _understanding(**overrides: object) -> ActivationUnderstanding:
         "recorded_at": _NOW,
         "producer": UnderstandingProducer.INTERPRETATION,
         "meaning": "book the dentist appointment",
+        # A version stores its score from ADR-0417's format step (§6, §9:1).
+        "score": reach_score(None),
     }
     fields.update(overrides)
     return ActivationUnderstanding.model_validate(fields)
@@ -69,8 +73,7 @@ def _record(**overrides: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         "status": ProcessingStatus.COMPLETED,
         "reason": ProcessingReason.RETURNED,
@@ -321,8 +324,9 @@ def test_a_recorded_understanding_carries_no_label_and_no_retired_field() -> Non
         "continues",
         # ADR-0351 §5:10: the relay mark this version records on the trigger's input.
         "relayed",
-        # ADR-0394 §3:2: the meet of the people of every block the run was shown.
-        "shown",
+        # ADR-0394 §3:2's shown, the meet of the people of every block the run was
+        # shown, derived from ADR-0417's format step from the score it stores (§9:2).
+        "score",
     }
     for retired in ("meaning_ground", "references", "relationships", "unresolved", "answers"):
         with pytest.raises(ValidationError):

@@ -27,7 +27,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory import InMemoryMemoryStore
 from ai_assistant.memory._walk import mint_position
 from ai_assistant.testing.memories import memory, remembered_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -55,14 +55,13 @@ def _semantic(record_id: str, content: str, *, expires_at: datetime | None = Non
 
 def _episode(record_id: str, content: str) -> MemoryRecord:
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         provenance=_provenance(),
         occurred_at=_WHEN,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -109,8 +108,8 @@ async def test_search_orders_by_relevance_and_scores() -> None:
     results = (await store.search("coffee tea")).records
 
     assert [r.id for r in results] == ["both", "one"]
-    assert results[0].score == 1.0  # both query terms matched
-    assert results[1].score == 0.5  # one of two terms matched
+    assert results[0].relevance == 1.0  # both query terms matched
+    assert results[1].relevance == 0.5  # one of two terms matched
 
 
 async def test_search_filters_by_kind() -> None:

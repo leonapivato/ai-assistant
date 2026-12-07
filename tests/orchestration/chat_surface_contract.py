@@ -64,12 +64,13 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UnderstandingOmission,
     UserMessage,
+    said_score,
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -141,7 +142,14 @@ def conversation_episode(
     running = status is None
     reason, rule = (None, None) if status is None else _STATUS_REASON[status]
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
+            if running
+            else Placement(),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=f"activation:{activation_id}",
         content="",
         occurred_at=at,
@@ -157,19 +165,13 @@ def conversation_episode(
                 context=ChannelContext(),
                 reply=None,
                 parties=OWNERS_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=status,
             reason=reason,
             understanding_omitted=None if running else UnderstandingOmission.NOT_REACHED,
             stages=() if running or rule is None else ended_pass(at, rule),
         ),
-        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
-        if running
-        else Placement(),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

@@ -81,6 +81,7 @@ from ai_assistant.core.types import (
     derived_level,
     derived_placement,
     derived_say,
+    said_score,
 )
 from ai_assistant.orchestration.acting import (
     ActedOutcome,
@@ -114,25 +115,12 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import StoryStore
     from ai_assistant.core.types import EpisodicMemory, FrozenJson, Sight
     from ai_assistant.orchestration.activation_state import ActivationState
-
-#: The interim of the coordinator's ruling on story membership, lifted by the memory store's move.
-_UNTIL_MEMORY_MOVES: Final = pytest.mark.xfail(
-    strict=True,
-    raises=(AssertionError, pytest.fail.Exception),
-    reason=(
-        "ADR-0383 §4:7 judged against the home a story's minting score derives (ADR-0417 "
-        "§9): until the memory store's format step an episode keeps the work's built home, "
-        "so a work with no voice but a stranger's starts no story of its own episode; the "
-        "memory store's move lifts this mark"
-    ),
-)
-
 
 _MODES: Final = pytest.mark.parametrize(
     "mode", [SightMode.COUNT, SightMode.WITHHOLD], ids=["count", "withhold"]
@@ -186,11 +174,20 @@ class _Start:
         self.calls = StoryCalls(stores=holder(memory=self.memory, stories=cast_stories(seen)))
         self.larger = ""
 
-    async def seed(self) -> Self:
+    async def seed(self, *, own_home: RecordHome | None = None) -> Self:
+        """Seed the stores; ``own_home`` is the home the running work's own episode derives.
+
+        ADR-0417 §9's note: an episode's home is derived from who speaks in it, so the
+        episode of a work with no voice but a stranger's or an unidentified device's is
+        the shared things'; the owner's work's is the owner's domain.
+        """
+        own = episode(WORK_ACTIVATION, open_=True)
+        if own_home is not None:
+            own = rescored(own, home=own_home)
         await self.memory.write_atomic(
             [
                 MemoryWrite(record=one, mode=MemoryWriteMode.INSERT_IF_ABSENT)
-                for one in (episode("a-earlier"), episode(WORK_ACTIVATION, open_=True))
+                for one in (episode("a-earlier"), own)
             ]
         )
         made = await self.stories.create(
@@ -287,12 +284,11 @@ async def test_the_owners_start_inside_a_larger_story_then_writes_its_place_alon
     }
 
 
-@_UNTIL_MEMORY_MOVES
 async def test_an_unidentified_senders_start_lands_whole() -> None:
     """§3:1, §3:2: under a withholding store its start is one write, done whole, in the
     home its score derives (ADR-0417 §9:2); the work reads nothing of the story back, and a later
     note naming it is answered as one naming a story never written (§8:2)."""
-    world = await _Start(SightMode.WITHHOLD).seed()
+    world = await _Start(SightMode.WITHHOLD).seed(own_home=RecordHome.shared())
     with work_of(UNIDENTIFIED):
         result = await world.calls.run(_start())
         after = world.after_the_create()
@@ -324,7 +320,7 @@ async def test_an_unidentified_senders_start_lands_whole() -> None:
 
 @pytest.mark.parametrize(
     "sender",
-    [None, pytest.param(UNIDENTIFIED, marks=_UNTIL_MEMORY_MOVES)],
+    [None, UNIDENTIFIED],
     ids=["owners", "unidentified"],
 )
 async def test_a_refused_first_note_refuses_the_start_whole(sender: Any) -> None:
@@ -336,7 +332,9 @@ async def test_a_refused_first_note_refuses_the_start_whole(sender: Any) -> None
     A validated call cannot carry such a note, its schema bounding each, so the call is
     built round that validation: this pins the runner's own guard.
     """
-    world = await _Start(SightMode.WITHHOLD).seed()
+    world = await _Start(SightMode.WITHHOLD).seed(
+        own_home=None if sender is None else RecordHome.shared()
+    )
     before = await world.stories.position()
     made = _start()
     parameters = {
@@ -414,11 +412,12 @@ def test_a_join_into_a_work_with_no_facts_never_widens_its_sight(
         channel=_LINE,
         messages=(
             RecordedInputMessage(
-                text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and Saturday",
+                sent_at=AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     state.take_inputs((joined,), merged=("act-other",))
@@ -438,12 +437,13 @@ def _taken_from(opened: EpisodicMemory, taken: str) -> EpisodicMemory:
         channel=_LINE,
         messages=(
             RecordedInputMessage(
-                text="and Saturday", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and Saturday",
+                sent_at=AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from=taken,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     return opened.model_copy(
         update={"processing_record": record.model_copy(update={"joined": (joined,)})}
@@ -458,7 +458,7 @@ async def test_a_work_with_no_facts_holds_only_its_own_records(
     state = _unrecorded(monkeypatch)
     sight = _sight(state)
     memory = FakeMemoryStore(now=lambda: AT, sight_mode=SightMode.WITHHOLD)
-    own = episode(WORK_ACTIVATION, open_=True).model_copy(update={"home": state.home})
+    own = rescored(episode(WORK_ACTIVATION, open_=True), home=state.home)
     await memory.write_atomic(
         [
             MemoryWrite(record=one, mode=MemoryWriteMode.INSERT_IF_ABSENT)
@@ -494,8 +494,8 @@ async def test_a_work_with_no_facts_writes_its_own_episodes_takeover_lineage(
     state = _unrecorded(monkeypatch)
     sight = _sight(state)
     memory = FakeMemoryStore(now=lambda: AT, sight_mode=SightMode.WITHHOLD)
-    own = episode(WORK_ACTIVATION, open_=True).model_copy(update={"home": state.home})
-    other = episode("a-other", open_=True).model_copy(update={"home": state.home})
+    own = rescored(episode(WORK_ACTIVATION, open_=True), home=state.home)
+    other = rescored(episode("a-other", open_=True), home=state.home)
     await memory.add(episode("a-gone"))
     assert await memory.delete(address("a-gone")) is True
     await memory.add(own)

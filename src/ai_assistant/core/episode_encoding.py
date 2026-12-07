@@ -1042,11 +1042,7 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
         before.stages, before.stages_elided, after.stages, after.stages_elided, head=_stage_head
     ):
         return False
-    if (
-        _widens(before.floor, after.floor)
-        or _widens(before.mark, after.mark)
-        or _drops_a_relay_mark(before, after)
-    ) or (
+    if (_widens(before.floor, after.floor) or _drops_a_relay_mark(before, after)) or (
         after.rounds[: len(before.rounds)] != before.rounds
         or after.labels[: len(before.labels)] != before.labels
         or after.digests[: len(before.digests)] != before.digests
@@ -1074,8 +1070,6 @@ def episode_extends(stored: EpisodicMemory, revision: EpisodicMemory) -> bool:
             "digests": after.digests,
             "joined": after.joined,
             "call_records": after.call_records,
-            "floor": after.floor,
-            "mark": after.mark,
             "status": after.status,
             "reason": after.reason,
             "ended_at": after.ended_at,

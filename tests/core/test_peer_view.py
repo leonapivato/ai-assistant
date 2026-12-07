@@ -64,10 +64,12 @@ from ai_assistant.core.types import (
     WholeTextReply,
     parties_are_outside,
     parties_are_persons_own,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
 
 _NOW = datetime(2026, 10, 26, 12, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -87,8 +89,7 @@ def _trigger(parties: tuple[SupportHolder, ...] = OWNERS_WORDS, text: str = "fin
         context=ChannelContext(),
         reply=WholeTextReply() if own else None,
         parties=parties,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -98,6 +99,7 @@ def _understanding(version: int, meaning: str) -> ActivationUnderstanding:
         recorded_at=_NOW,
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=meaning,
+        score=reach_score(None),
     )
 
 
@@ -109,6 +111,7 @@ def _round(index: int, text: str = "", *, notes: str | None = None, marked: bool
         text=text,
         notes=notes,
         notes_marked=marked,
+        score=reach_score(None),
     )
 
 
@@ -143,7 +146,9 @@ def _record(*, frozen: bool = False, **fields: Any) -> EpisodeProcessingRecord:
 def _episode(record: EpisodeProcessingRecord, *, external: bool = False) -> EpisodicMemory:
     is_open = record.is_open
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=_OWNER_ONLY, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=f"activation:{record.activation_id}",
         content="" if is_open else "find flights to Lisbon",
         provenance=Provenance(
@@ -153,10 +158,7 @@ def _episode(record: EpisodeProcessingRecord, *, external: bool = False) -> Epis
             derived_from_external=external,
         ),
         occurred_at=_NOW,
-        placement=_OWNER_ONLY,
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -240,21 +242,18 @@ def _joined(*parties: SupportHolder | None, relayed: bool = False) -> tuple[Join
                     text="only direct",
                     sent_at=_NOW,
                     party=first,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
                 RecordedInputMessage(
                     text="under 400",
                     sent_at=_NOW,
                     party=second,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             taken_over_from="act-older",
             relayed=relayed,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
 
@@ -338,6 +337,7 @@ def test_a_running_referent_s_excerpt_is_never_shown() -> None:
                 kind="running", id="activation:act-booking", source="c-1", excerpt=excerpt
             ),
         ),
+        score=reach_score(None),
     )
     for frozen in (False, True):
         view = _peer(_episode(_record(frozen=frozen, understanding=(cited,))))
@@ -368,6 +368,7 @@ def _found() -> EpisodeProcessingRecord:
                 outcome=DigestOutcome.ANSWERED,
                 evidence=(EvidenceItem(text="TAP 9:40, 312 EUR", source="R1"),),
                 recorded_at=_NOW,
+                score=reach_score(None),
             ),
         ),
     )
@@ -475,6 +476,7 @@ def _calling(
         text=text,
         notes="the 9:40 is cheapest",
         calls=(*_texts(*call_ids), *calls),
+        score=reach_score(None),
     )
     return _episode(_record(rounds=(planned,), call_records=entries, frozen=frozen))
 
@@ -717,14 +719,13 @@ def test_another_activations_effect_is_refused() -> None:
 
 def test_an_episode_with_no_processing_record_has_no_peer_view() -> None:
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="harness-row",
         content="The user asked: what is on today?",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     with pytest.raises(ValueError, match="has a processing record"):
         _peer(episode)

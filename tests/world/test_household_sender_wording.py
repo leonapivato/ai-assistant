@@ -207,7 +207,9 @@ async def test_a_person_the_system_knows_but_does_not_serve_is_never_named() -> 
         work = await home.say_unstored(phone, "Can I borrow the canoe?")
 
     assert not work.stored
-    assert work.episode.home == RecordHome.person(sam.id)
+    # ADR-0417 §9's note: the episode's speakers do not include the owner, so the home it
+    # derives is the shared things.
+    assert work.episode.home == RecordHome.shared()
     assert work.replies == ()
     assert work.reads == (None, None)
     heard = _heard(work)

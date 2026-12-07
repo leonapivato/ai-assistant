@@ -58,6 +58,7 @@ from ai_assistant.core.types import (
     UserConfirmation,
     YesToQuestion,
     label_prefix,
+    reach_score,
 )
 from ai_assistant.testing import OWNERS_SCORE, with_phase_declaration
 from ai_assistant.testing.memories import memory, remembered_support
@@ -236,9 +237,11 @@ def test_an_asked_call_names_each_replaced_assertion_once() -> None:
 
 def test_a_rounds_asked_calls_are_its_parts_one_to_n_in_order() -> None:
     """§2:6: each exact line is numbered, and its number is that call's part."""
-    round_ = PlanningRound(id="q-round", recorded_at=_AT, text="May I?", asked=(_asked(1),))
+    round_ = PlanningRound(
+        id="q-round", recorded_at=_AT, text="May I?", asked=(_asked(1),), score=reach_score(None)
+    )
     assert round_.asked[0].part == 1
-    assert PlanningRound(id="r", recorded_at=_AT).asked == ()
+    assert PlanningRound(id="r", recorded_at=_AT, score=reach_score(None)).asked == ()
 
     for parts in ((2,), (1, 1), (2, 1), (1, 3)):
         with pytest.raises(ValidationError, match="parts 1 to n"):
@@ -246,6 +249,7 @@ def test_a_rounds_asked_calls_are_its_parts_one_to_n_in_order() -> None:
                 id="q-round",
                 recorded_at=_AT,
                 asked=tuple(_asked(part, values=_values()) for part in parts),
+                score=reach_score(None),
             )
 
 
@@ -256,6 +260,7 @@ def test_a_round_carrying_asked_calls_survives_its_json() -> None:
         recorded_at=_AT,
         text="Shall I send it?",
         asked=(_asked(1), _asked(2, deliberate_repeat=True, replaces=("m-1",))),
+        score=reach_score(None),
     )
 
     dumped = round_.model_dump_json()

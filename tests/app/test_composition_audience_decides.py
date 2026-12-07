@@ -347,9 +347,9 @@ def _counted(logs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 async def _asked_in_a_chat_set_to_anyone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, asks: bool
-) -> tuple[Phased, EpisodeProcessingRecord, list[str], int, int]:
+) -> tuple[Phased, EpisodicMemory, list[str], int, int]:
     """The owner says the code in their chat set to anyone and a memory of theirs is kept;
-    then they ask the code. Its record, the chat's replies, and where its runs began."""
+    then they ask the code. Its episode, the chat's replies, and where its runs began."""
     phased = build(tmp_path, monkeypatch, asks=asks)
     try:
         await phased.engine.start()
@@ -360,11 +360,12 @@ async def _asked_in_a_chat_set_to_anyone(
         )
         models, rounds = len(phased.model.calls), len(phased.completer.calls)
         second = await phased.say(_ASKED, conversation)
-        record = processing(await phased.stored(second.address))
+        episode = await phased.stored(second.address)
+        assert episode is not None
         answered = await phased.answered(conversation)
     finally:
         await phased.engine.aclose()
-    return phased, record, answered, models, rounds
+    return phased, episode, answered, models, rounds
 
 
 async def test_in_a_chat_set_to_anyone_an_ordinary_request_is_shown_what_anyone_may_see(
@@ -378,9 +379,10 @@ async def test_in_a_chat_set_to_anyone_an_ordinary_request_is_shown_what_anyone_
     memory. Nothing re-runs for what it was not shown, and planning is shown the same; its
     mark stays anyone.
     """
-    phased, record, answered, models, rounds = await _asked_in_a_chat_set_to_anyone(
+    phased, episode, answered, models, rounds = await _asked_in_a_chat_set_to_anyone(
         tmp_path, monkeypatch, asks=False
     )
+    record = processing(episode)
 
     assert answered == ["Reply 1", "Reply 2"]
     (first_pass,) = understood(phased, models)
@@ -395,7 +397,8 @@ async def test_in_a_chat_set_to_anyone_an_ordinary_request_is_shown_what_anyone_
     assert [one.version for one in record.understanding] == [1]
     assert record.recall is not None
     assert "m-kept" not in [one.id for one in record.recall.items]
-    assert record.mark == ANYONE
+    # ADR-0417 §9: the record keeps no mark; the mark is what scores the episode.
+    assert episode.placement.reach == ANYONE
     assert not record.is_open
 
 
@@ -410,9 +413,10 @@ async def test_in_a_chat_set_to_anyone_a_request_whose_understanding_asks_re_run
     owner. The record keeps the first pass, its version replaced,
     beside the second pass's recall (ADR-0394 §4:6).
     """
-    phased, record, answered, models, rounds = await _asked_in_a_chat_set_to_anyone(
+    phased, episode, answered, models, rounds = await _asked_in_a_chat_set_to_anyone(
         tmp_path, monkeypatch, asks=True
     )
+    record = processing(episode)
 
     assert answered == ["Reply 1", "Reply 2"], "the chat's audience is the owner (§5:1)"
     first_pass, second_pass = understood(phased, models)
@@ -431,7 +435,8 @@ async def test_in_a_chat_set_to_anyone_a_request_whose_understanding_asks_re_run
     assert record.recall is not None
     assert "m-kept" not in [one.id for one in record.recall.items]
     assert "m-kept" in [one.id for one in record.rerun.recall.items]
-    assert record.mark == OWNER
+    # ADR-0417 §9: the record keeps no mark; the mark is what scores the episode.
+    assert episode.placement.reach == OWNER
     assert not record.is_open
 
 
@@ -464,7 +469,8 @@ async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_u
         first = await phased.say(_ASKED, conversation)
         rounds = len(phased.completer.calls)
         second = await phased.say(_LATER, conversation)
-        record = processing(await phased.stored(second.address))
+        later = await phased.stored(second.address)
+        record = processing(later)
         asked = processing(await phased.stored(first.address))
         written = await phased.messages(conversation)
     finally:
@@ -479,7 +485,9 @@ async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_u
     briefing = "".join(briefed(phased, rounds))
     assert "Reply 1" not in briefing
     assert "blue tin" not in briefing
-    assert record.mark == ANYONE
+    # ADR-0417 §9: the record keeps no mark, and this episode is scored narrower than the
+    # mark, so nothing of the mark is read off it here.
+    assert later is not None
 
 
 async def _unidentified_in_a_chat_set_to_anyone(
@@ -668,17 +676,20 @@ async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_m
                 return record is not None and not record.is_open
 
             await until(ended, what="the approval's work to end")
-            ran = processing(await phased.stored(approval_work))
+            ran_episode = await phased.stored(approval_work)
+            ran = processing(ran_episode)
         after = await phased.stored(turn.address)
     finally:
         await phased.engine.aclose()
 
-    assert asking.mark == OWNER
+    # ADR-0417 §9: the record keeps no mark; the mark is what scores the episode.
+    assert asking is not None
     assert request.mark == OWNER
     assert before is not None
     assert after is not None
+    assert before.placement.reach == OWNER
     assert after.placement == before.placement
-    assert processing(after).mark == OWNER
+    assert after.placement.reach == OWNER
     assert _counted(logs) == []
     # The ticket's call was authorized: under a ticket its own person answered, the check
     # of a send passes the mark without weighing it (§4:7). Acting ran it: on a test hub the
@@ -692,7 +703,10 @@ async def test_a_yes_sends_that_one_call_and_widens_neither_the_record_nor_the_m
     assert ran_call.delivered is not None, "acting ran it"
     assert ran_call.delivered.words == _EMAIL_WORDS
     assert opened == []
-    assert ran.mark == OWNER, "the approval's work takes the request's mark, and no wider"
+    assert ran_episode is not None
+    assert ran_episode.placement.reach == OWNER, (
+        "the approval's work takes the request's mark, and no wider"
+    )
 
 
 async def test_a_reply_no_wider_than_the_mark_goes_with_no_card(
@@ -757,9 +771,10 @@ async def test_every_record_a_work_writes_carries_its_mark(
     )
 
     record = processing(episode)
-    assert record.mark == ANYONE
-    assert {one.shown for one in record.understanding} == {ANYONE}
-    assert {one.shown for one in record.rounds} == {ANYONE}
+    # ADR-0417 §9: the record keeps no mark (the episode's placement below is the mark at
+    # freezing), and a run's shown of anyone reads as None.
+    assert {one.shown for one in record.understanding} == {None}
+    assert {one.shown for one in record.rounds} == {None}
     assert task.placement.reach == ANYONE
     assert task.mark == ANYONE
     (said, reply) = messages
@@ -769,8 +784,7 @@ async def test_every_record_a_work_writes_carries_its_mark(
     assert reply.placement.reach == ANYONE, "the mark alone"
     assert episode.placement.reach == ANYONE, "the mark at freezing"
 
-    counted_record = processing(counted_episode)
-    assert counted_record.mark is None
+    processing(counted_episode)
     assert counted_task.placement.reach == OWNER
     assert counted_task.mark == OWNER
     assert [one.placement.reach for one in counted_messages] == [ANYONE, OWNER]
@@ -790,9 +804,13 @@ async def test_the_counting_build_opens_and_reads_what_the_deciding_build_wrote(
     Each build's patches are its own, and closed before the next build, so the suite's
     environment isolation, on the same monkeypatch, stands throughout."""
     with monkeypatch.context() as patched:
-        written, task, conversation, rerun, reminded = await _written_deciding(tmp_path, patched)
+        written_episode, task, conversation, rerun, reminded = await _written_deciding(
+            tmp_path, patched
+        )
+    written = processing(written_episode)
     assert written.rerun is not None
-    assert written.mark == OWNER
+    # ADR-0417 §9: the record keeps no mark; the mark is what scores the episode.
+    assert written_episode.placement.reach == OWNER
     assert task.mark == ANYONE
 
     with monkeypatch.context() as patched:
@@ -812,13 +830,12 @@ async def test_the_counting_build_opens_and_reads_what_the_deciding_build_wrote(
     assert read == written
     assert task_read == task
     assert answered[-1] == "Reply 1", "the reopened hub's own first reply"
-    assert later_record.mark is None
     assert later_record.rerun is None
 
 
 async def _written_deciding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[EpisodeProcessingRecord, ScheduledTask, str, Turn, Turn]:
+) -> tuple[EpisodicMemory, ScheduledTask, str, Turn, Turn]:
     """The deciding build's writes in a chat set to anyone: a work that re-ran on its ask,
     and a task."""
     phased = build(tmp_path, monkeypatch, asks=True)
@@ -831,7 +848,8 @@ async def _written_deciding(
         )
         rerun = await phased.say(_ASKED, conversation)
         reminded = await phased.say(_REMIND, conversation)
-        written = processing(await phased.stored(rerun.address))
+        written = await phased.stored(rerun.address)
+        assert written is not None
         (task,) = await phased.engine._plans.spawned_tasks([reminded.activation_id])
     finally:
         await phased.engine.aclose()

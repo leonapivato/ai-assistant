@@ -36,6 +36,7 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     UnderstandingProducer,
     WholeTextReply,
+    reach_score,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.authorizer import Verdict
@@ -162,6 +163,7 @@ def _first_pass_shown(state: ActivationState, *blocks: Block, linked: Say | None
             recorded_at=AT,
             producer=UnderstandingProducer.INTERPRETATION,
             meaning="a meaning",
+            score=reach_score(None),
         ),
         limit=4,
     )

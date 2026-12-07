@@ -39,13 +39,15 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     UnderstandingReferent,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.payloads import canonical_payload
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -66,8 +68,9 @@ class EpisodeInspectionSubject:
 
 def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content='exact café 🍵\\"' * 100,
         occurred_at=INSPECTION_AT,
@@ -85,8 +88,7 @@ def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=ProcessingStatus.FAILED,
             reason=ProcessingReason.PROCESSING_FAILED,
@@ -95,8 +97,6 @@ def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
         )
         if activation
         else None,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -214,6 +214,7 @@ class EpisodeInspectionContract:
                 ),
             ),
             unclear=(UnclearPoint(gap="which day", readings=("Friday", "Saturday")),),
+            score=reach_score(None),
         )
         record = base.model_copy(
             update={
@@ -260,6 +261,7 @@ class EpisodeInspectionContract:
                 ProposedCall(call_id="c1", name="search_memory", arguments={"query": "q"}),
                 ProposedCall(call_id="c2", name="read_story", arguments={"story": "S1"}),
             ),
+            score=reach_score(None),
         )
         showed = CallShowed(
             parts=(

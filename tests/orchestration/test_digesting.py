@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     PlanningLabel,
     ReplyFailure,
     Role,
+    reach_score,
 )
 from ai_assistant.orchestration import digesting
 from ai_assistant.orchestration.digesting import (
@@ -266,6 +267,7 @@ async def test_an_answer_keeps_each_item_under_the_results_r_label() -> None:
             EvidenceItem(text="open until then", source="R1"),
         ),
         recorded_at=_AT,
+        score=reach_score(None),
     )
     assert digested.labels == (PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result:1"),)
     assert digested.result_id == "result:1"
@@ -421,7 +423,11 @@ async def test_a_call_that_raises_fails_the_digest() -> None:
         digested = await _digest(stage)
 
     assert digested.digest == ActivationDigest(
-        result="R1", question=_QUESTION, outcome=DigestOutcome.FAILED, recorded_at=_AT
+        result="R1",
+        question=_QUESTION,
+        outcome=DigestOutcome.FAILED,
+        recorded_at=_AT,
+        score=reach_score(None),
     )
     assert digested.labels == (PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result:1"),)
     assert recorder.recorded == [(digested.digest, digested.labels)]
@@ -815,6 +821,7 @@ async def test_recalls_items_take_the_records_own_labels_and_name_no_result() ->
         outcome=DigestOutcome.ANSWERED,
         evidence=(EvidenceItem(text="moved to three", source="M2"),),
         recorded_at=_AT,
+        score=reach_score(None),
     )
     # A record no item names takes no label.
     assert digested.labels == (PlanningLabel(label="M2", kind=LabelKind.MEMORY, id="second-run"),)
@@ -919,6 +926,7 @@ async def test_a_result_held_by_id_is_fetched_and_read_under_its_r_label() -> No
         outcome=DigestOutcome.ANSWERED,
         evidence=(EvidenceItem(text="moved to three", source="M1"),),
         recorded_at=_AT,
+        score=reach_score(None),
     )
     assert digested.labels == (
         PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result:7"),

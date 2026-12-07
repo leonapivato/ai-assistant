@@ -320,7 +320,9 @@ async def test_a_second_person_writing_from_their_linked_device_fails_safe() -> 
         work = await home.say_unstored(phone, "What's on today?")
 
     assert not work.stored
-    assert work.episode.home == RecordHome.person(sam.id)
+    # ADR-0417 §9's note: the episode's speakers do not include the owner, so the home it
+    # derives is the shared things.
+    assert work.episode.home == RecordHome.shared()
     assert {(one["stage"], one["reason"]) for one in work.losses} >= {("episode", "failed")}
     assert work.senders == (sam.at(Sureness.NORMAL),)
     assert work.facts == _theirs(sam, Sureness.NORMAL)

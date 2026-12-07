@@ -32,6 +32,8 @@ from ai_assistant.core.types import (
     ToolOutcome,
     TranscriptMessage,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.authorizer import CallVerdict, RoundAuthorization, Verdict
 from ai_assistant.orchestration.conversations import conversation_channel
@@ -138,7 +140,9 @@ def test_each_item_carries_the_id_understandings_referent_names_it_by() -> None:
 
 
 def _planned(*calls: ProposedCall, refused: tuple[RefusedCall, ...] = ()) -> PlannedRound:
-    planning_round = PlanningRound(id="round:1", recorded_at=_AT, calls=calls)
+    planning_round = PlanningRound(
+        id="round:1", recorded_at=_AT, calls=calls, score=reach_score(None)
+    )
     return PlannedRound(
         round=planning_round,
         labels=(),
@@ -204,6 +208,7 @@ def test_a_digest_is_shown_under_the_thing_its_source_label_names() -> None:
             outcome=DigestOutcome.ANSWERED,
             evidence=(EvidenceItem(text="at nine", source="R1"),),
             recorded_at=_AT,
+            score=reach_score(None),
         ),
         labels=(),
         recorded=True,
@@ -603,13 +608,11 @@ def test_a_taken_offers_messages_join_the_place_window_in_the_order_sent() -> No
                     text=text,
                     sent_at=at.replace(minute=minute),
                     position=position,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             taken_over_from=came_from,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         )
 
     working.take_joined(
@@ -657,35 +660,34 @@ def test_a_take_in_a_later_round_lands_among_the_messages_it_came_between() -> N
                     text=text,
                     sent_at=at.replace(minute=minute),
                     position=n,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 )
                 for text, minute, n in messages
             ),
             taken_over_from="offering",
-            say=messages_say(
-                tuple(
-                    RecordedInputMessage(
-                        text=text,
-                        sent_at=at.replace(minute=minute),
-                        position=n,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
+            score=said_score(
+                messages_say(
+                    tuple(
+                        RecordedInputMessage(
+                            text=text,
+                            sent_at=at.replace(minute=minute),
+                            position=n,
+                            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                        )
+                        for text, minute, n in messages
                     )
-                    for text, minute, n in messages
-                )
-            ),
-            level=messages_level(
-                tuple(
-                    RecordedInputMessage(
-                        text=text,
-                        sent_at=at.replace(minute=minute),
-                        position=n,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
+                ),
+                messages_level(
+                    tuple(
+                        RecordedInputMessage(
+                            text=text,
+                            sent_at=at.replace(minute=minute),
+                            position=n,
+                            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                        )
+                        for text, minute, n in messages
                     )
-                    for text, minute, n in messages
-                )
+                ),
             ),
         )
 
@@ -739,13 +741,11 @@ def test_a_take_follows_the_mediums_positions_where_the_clock_went_back() -> Non
                 text="actually three bedrooms",
                 sent_at=datetime(2026, 10, 21, 9, 1, tzinfo=UTC),
                 position=2,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from="offering",
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     working.take_joined((correction,), place, taken={"offering"})

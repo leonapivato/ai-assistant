@@ -52,6 +52,7 @@ from ai_assistant.testing import (
     FakePlaceSettingsStore,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -119,7 +120,7 @@ class _Chat:
         weak, which the episode window shows a later work as ``P1`` (ADR-0395 §3's row for
         what a work writes; ADR-0398 §4's note)."""
         held = episode(SEARCHED, text="camping trip at Riverside", placement=OWNER_ONLY)
-        await self.store.add(held.model_copy(update={"say": Say.owner(), "level": Sureness.WEAK}))
+        await self.store.add(rescored(held, say=Say.owner(), level=Sureness.WEAK))
         return self
 
     async def turn(self) -> EpisodicMemory:

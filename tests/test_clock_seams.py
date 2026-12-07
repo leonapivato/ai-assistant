@@ -111,6 +111,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
     ToolResult,
+    reach_score,
 )
 from ai_assistant.memory import (
     InMemoryMemoryStore,
@@ -199,7 +200,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import HELD_EPISODE, memory
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score, placed_home_stamps
 from ai_assistant.tools.builtin import CurrentTime
 
 if TYPE_CHECKING:
@@ -249,16 +250,18 @@ async def _held_episode(store: InMemoryMemoryStore | FakeMemoryStore) -> None:
     """The episode a proposal's support points into (ADR-0328 §4:7)."""
     await store.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=HELD_EPISODE,
             content="the user said they drink coffee",
             provenance=Provenance(
                 source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AWARE
             ),
             occurred_at=_AWARE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
 
@@ -428,7 +431,9 @@ async def _authorizing_stage(now: Clock) -> None:
     ).authorize(
         RoundToAuthorize(
             activation_id="act-1",
-            round=PlanningRound(id="r-1", recorded_at=_AWARE, calls=(planned,)),
+            round=PlanningRound(
+                id="r-1", recorded_at=_AWARE, calls=(planned,), score=reach_score(None)
+            ),
             working=WorkingRecord(),
             calls=(CallToAuthorize(planned),),
         ),
@@ -540,7 +545,11 @@ async def _phase_path(now: Clock) -> None:
         round_limit=1,
     )
     working.planned(
-        PlannedRound(round=PlanningRound(id="r-1", recorded_at=_AWARE), labels=(), recorded=True)
+        PlannedRound(
+            round=PlanningRound(id="r-1", recorded_at=_AWARE, score=reach_score(None)),
+            labels=(),
+            recorded=True,
+        )
     )
     working.latest.authorization = RoundAuthorization(activation_id="act-1", round_id="r-1")
     result = await path.stages()[2].run(_PhasePass(working))

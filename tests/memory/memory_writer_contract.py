@@ -239,7 +239,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, rescored
 from sight_equivalence import OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
@@ -453,14 +453,13 @@ def _episodic(record_id: str, content: str) -> MemoryRecord:
     mints) purely to prove a ``SUPERSEDE`` does not clobber it.
     """
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         occurred_at=_WHEN,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -1586,13 +1585,23 @@ class MemoryWriterContract:
         store = FakeMemoryStore(now=_after_close)
         await _cite(store)
         await store.add(_episodic(_OTHER_CITED, "a second exchange"))
-        target = _preference(
-            "existing", "prefers concise emails, an older note", evidence=(_OTHER_CITED,)
-        ).model_copy(update={"say": Say.owner(), "level": Sureness.NORMAL})
+        target = rescored(
+            _preference(
+                "existing", "prefers concise emails, an older note", evidence=(_OTHER_CITED,)
+            ),
+            say=Say.owner(),
+            level=Sureness.NORMAL,
+        )
         await store.add(target)
-        proposed = _preference(
-            "new", source=MemorySource.OBSERVED, last_updated=datetime(2026, 2, 1, tzinfo=UTC)
-        ).model_copy(update={"say": Say.owner_with_a_stranger(), "level": Sureness.NONE})
+        proposed = rescored(
+            _preference(
+                "new", source=MemorySource.OBSERVED, last_updated=datetime(2026, 2, 1, tzinfo=UTC)
+            ),
+            # A person at ``none`` comes back a stranger (ADR-0417 §9's note), so the
+            # lower level the correction carries is ``weak``.
+            say=Say.owner_with_a_stranger(),
+            level=Sureness.WEAK,
+        )
         writer = make_writer(
             store, FakeMemoryPolicy(MemoryDecisionKind.SUPERSEDE), id_factory=_scripted("corrected")
         )
@@ -1601,9 +1610,9 @@ class MemoryWriterContract:
 
         retained = {record.id: record for record in await _memories(store)}
         ended = retained["existing"]
-        assert (ended.say, ended.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        assert (ended.say, ended.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
         corrected = retained["corrected"]
-        assert (corrected.say, corrected.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+        assert (corrected.say, corrected.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
 
     @pytest.mark.parametrize(
         "proposal_window",
@@ -4615,11 +4624,7 @@ class MemoryWriterContract:
     async def _two_homes_store(self) -> FakeMemoryStore:
         """The observer's three episodes, the owner's, and one of the shared things."""
         store = await self._observer_store()
-        await store.add(
-            _episodic(_SHARED_CITED, "an exchange of the shared things").model_copy(
-                update=_SHARED_HOME
-            )
-        )
+        await store.add(_shared(_episodic(_SHARED_CITED, "an exchange of the shared things")))
         return store
 
     async def test_ingest_of_a_memory_resting_on_an_episode_of_another_home_is_refused(
@@ -4637,7 +4642,7 @@ class MemoryWriterContract:
 
         assert policy.calls == []
         assert await _snapshot(store) == before
-        own = crossing.model_copy(update=_SHARED_HOME)
+        own = _shared(crossing)
         result = await make_writer(store, policy).ingest(_proposal(own))
         assert result.record_id == "new"
         written = await store.get("new")
@@ -4652,9 +4657,7 @@ class MemoryWriterContract:
         refused before any ruling, the policy not asked and nothing written. Asked in an
         episode of the memory's own home, the policy rules."""
         store = await self._two_homes_store()
-        await store.add(
-            _episodic("activation:act-asked-shared", "a question").model_copy(update=_SHARED_HOME)
-        )
+        await store.add(_shared(_episodic("activation:act-asked-shared", "a question")))
         await store.add(_episodic("activation:act-asked-ours", "a question"))
         before = await _snapshot(store)
         policy = FakeMemoryPolicy(MemoryDecisionKind.REJECT)
@@ -4688,10 +4691,12 @@ class MemoryWriterContract:
             if kind is MemoryDecisionKind.REINFORCE
             else "prefers concise emails, an older note"
         )
-        for home, refused in ((_SHARED_HOME, True), ({}, False)):
+        for shared, refused in ((True, True), (False, False)):
             store = await self._two_homes_store()
-            target = _preference("existing", wording, evidence=(_SHARED_CITED if home else _CITED,))
-            await store.add(target.model_copy(update=home))
+            target = _preference(
+                "existing", wording, evidence=(_SHARED_CITED if shared else _CITED,)
+            )
+            await store.add(_shared(target) if shared else target)
             before = await _snapshot(store)
             writer = make_writer(store, FakeMemoryPolicy(kind))
 
@@ -4716,7 +4721,7 @@ class MemoryWriterContract:
         any ruling, nothing written; retiring one of its own home lands."""
         store = await self._two_homes_store()
         theirs = await self._stored(
-            store, _preference("theirs", evidence=(_SHARED_CITED,)).model_copy(update=_SHARED_HOME)
+            store, _shared(_preference("theirs", evidence=(_SHARED_CITED,)))
         )
         ours = await self._stored(store, _preference("ours", evidence=(_THIRD_CITED,)))
         before = await _snapshot(store)
@@ -4744,12 +4749,16 @@ class MemoryWriterContract:
         store = await self._two_homes_store()
         ours = await self._stored(
             store,
-            _preference("ours", evidence=(_THIRD_CITED,)).model_copy(
-                update={"say": Say.owner(), "level": Sureness.NORMAL}
+            rescored(
+                _preference("ours", evidence=(_THIRD_CITED,)),
+                say=Say.owner(),
+                level=Sureness.NORMAL,
             ),
         )
-        new = _preference("new", _DISAGREEING, evidence=(_OTHER_CITED,)).model_copy(
-            update={"say": Say.owner_with_a_stranger(), "level": Sureness.WEAK}
+        new = rescored(
+            _preference("new", _DISAGREEING, evidence=(_OTHER_CITED,)),
+            say=Say.owner_with_a_stranger(),
+            level=Sureness.WEAK,
         )
 
         await make_writer(store, FakeMemoryPolicy(MemoryDecisionKind.ACCEPT)).ingest(
@@ -4771,8 +4780,8 @@ class MemoryWriterContract:
         before = await _snapshot(store)
         writer = make_writer(store, FakeMemoryPolicy())
 
-        def change(home: Mapping[str, RecordHome]) -> MemoryChange:
-            episode = _SHARED_CITED if home else _OTHER_CITED
+        def change(shared: bool) -> MemoryChange:
+            episode = _SHARED_CITED if shared else _OTHER_CITED
             other = _preference("other", _DISAGREEING, evidence=(episode,))
             if name == "support":
                 support = said_support(episode, when=_WHEN, added_at=_WHEN)
@@ -4784,7 +4793,8 @@ class MemoryWriterContract:
                 )
                 return MemoryChange(memory=read, operation=operation, support=support)
             create = other.operations[0].model_copy(update={"replaces": ("existing",)})
-            successor = other.model_copy(update={"operations": (create,), **home})
+            successor = other.model_copy(update={"operations": (create,)})
+            successor = _shared(successor) if shared else successor
             operation = MemoryOperation(
                 kind=MemoryOperationKind.END,
                 cites=read.supports[0].points_at,
@@ -4795,10 +4805,10 @@ class MemoryWriterContract:
             return MemoryChange(memory=read, operation=operation, successor=successor)
 
         with pytest.raises(CrossHomeWriteError):
-            await writer.apply(change(_SHARED_HOME))
+            await writer.apply(change(True))
 
         assert await _snapshot(store) == before
-        await writer.apply(change({}))
+        await writer.apply(change(False))
         assert await _snapshot(store) != before
 
     async def test_record_use_naming_an_episode_of_another_home_is_refused(
@@ -4923,11 +4933,7 @@ class MemoryWriterContract:
         assert not [event for event in events if event["event"] == "sight_counted"]
         with structlog.testing.capture_logs() as events:
             landed = await writer.bound(SIGHTS["run-over-the-shared-things"]).ingest(
-                _proposal(
-                    _preference("counted", evidence=(_SHARED_CITED,)).model_copy(
-                        update=_SHARED_HOME
-                    )
-                )
+                _proposal(_shared(_preference("counted", evidence=(_SHARED_CITED,))))
             )
         assert landed.record_id == "counted"
         counted = [event for event in events if event["event"] == "sight_counted"]
@@ -4956,7 +4962,7 @@ class MemoryWriterContract:
         own = await twice.ingest(_proposal(_preference("own", evidence=(_OWN_EPISODE,))))
         with pytest.raises(ValueError, match="meet"):
             owners.bound(SIGHTS["run-over-the-shared-things"])
-        shared = _preference("unbound", evidence=(_SHARED_CITED,)).model_copy(update=_SHARED_HOME)
+        shared = _shared(_preference("unbound", evidence=(_SHARED_CITED,)))
         unbound = await writer.ingest(_proposal(shared))
 
         assert (landed.record_id, own.record_id, unbound.record_id) == ("seen", "own", "unbound")
@@ -5018,15 +5024,9 @@ class MemoryWriterContract:
         """
         store = FakeMemoryStore(now=_after_close, sight_mode=SightMode.WITHHOLD)
         await _cite(store)
-        await store.add(
-            _episodic(_SHARED_CITED, "an exchange of the shared things").model_copy(
-                update=_SHARED_HOME
-            )
-        )
+        await store.add(_shared(_episodic(_SHARED_CITED, "an exchange of the shared things")))
         ours = await self._stored(store, _preference("m-ours"))
-        restating = _proposal(
-            _preference("new", evidence=(_SHARED_CITED,)).model_copy(update=_SHARED_HOME)
-        )
+        restating = _proposal(_shared(_preference("new", evidence=(_SHARED_CITED,))))
 
         unbound_policy = FakeMemoryPolicy(MemoryDecisionKind.REINFORCE)
         with pytest.raises(CrossHomeWriteError):
@@ -5057,18 +5057,10 @@ class MemoryWriterContract:
         """
         store = FakeMemoryStore(now=_after_close, sight_mode=SightMode.WITHHOLD)
         await _cite(store)
-        await store.add(
-            _episodic(_SHARED_CITED, "an exchange of the shared things").model_copy(
-                update=_SHARED_HOME
-            )
-        )
-        ours = await self._stored(
-            store, _preference("m-ours").model_copy(update={"placement": Placement()})
-        )
+        await store.add(_shared(_episodic(_SHARED_CITED, "an exchange of the shared things")))
+        ours = await self._stored(store, rescored(_preference("m-ours"), placement=Placement()))
         assert ours.placement.reach.is_anyone
-        restating = _proposal(
-            _preference("new", evidence=(_SHARED_CITED,)).model_copy(update=_SHARED_HOME)
-        )
+        restating = _proposal(_shared(_preference("new", evidence=(_SHARED_CITED,))))
         policy = FakeMemoryPolicy(MemoryDecisionKind.REINFORCE)
         result = await make_writer(store, policy).bound(SIGHTS["work-for-no-one"]).ingest(restating)
 
@@ -5098,7 +5090,7 @@ class MemoryWriterContract:
         sight = SIGHTS["run-over-the-owners-domain"]
         world, holding_only = await _sight_world(), await _sight_world()
         for store in (world, holding_only):
-            await store.add(_episodic(_ASKED_SHARED, "a question").model_copy(update=_SHARED_HOME))
+            await store.add(_shared(_episodic(_ASKED_SHARED, "a question")))
         await _keep_only_what_it_sees(holding_only, sight)
         befores = [await _snapshot(world), await _snapshot(holding_only)]
 
@@ -5222,7 +5214,7 @@ class MemoryWriterContract:
         sight = SIGHTS["run-over-the-owners-domain"]
         world, twin = await _sight_world(SightMode.COUNT), await _sight_world(SightMode.COUNT)
         for store in (world, twin):
-            await store.add(_episodic(_ASKED_SHARED, "a question").model_copy(update=_SHARED_HOME))
+            await store.add(_shared(_episodic(_ASKED_SHARED, "a question")))
 
         async def writes(store: FakeMemoryStore, writer: MemoryWriter) -> list[str]:
             done: list[str] = []
@@ -5952,8 +5944,14 @@ _THIRD_CITED = "third-cited-episode"
 #: the cases of ADR-0383 §4:7.
 _SHARED_CITED = "shared-cited-episode"
 
-#: A record's home as the shared things, as a model update (ADR-0383 §2:1).
-_SHARED_HOME: Mapping[str, RecordHome] = {"home": RecordHome.shared()}
+
+def _shared[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` as a record of the shared things (ADR-0383 §2:1), its score so derived.
+
+    The shared things derive from a score the owner does not speak in (ADR-0417 §9's
+    derivations), so the copy's say is a stranger's at ``none`` (§9's note).
+    """
+    return rescored(record, home=RecordHome.shared())
 
 
 def _entry(
@@ -6081,14 +6079,10 @@ async def _sight_world(mode: SightMode = SightMode.WITHHOLD) -> FakeMemoryStore:
     """
     store = FakeMemoryStore(now=_after_close, sight_mode=mode)
     await _cite(store)
-    await store.add(
-        _episodic(_SHARED_CITED, "an exchange of the shared things").model_copy(update=_SHARED_HOME)
-    )
+    await store.add(_shared(_episodic(_SHARED_CITED, "an exchange of the shared things")))
     await store.add(_episodic(_OWN_EPISODE, "the work's own exchange"))
     await store.add(_preference("m-ours", evidence=(_CITED,)))
-    await store.add(
-        _preference("m-theirs", evidence=(_SHARED_CITED,)).model_copy(update=_SHARED_HOME)
-    )
+    await store.add(_shared(_preference("m-theirs", evidence=(_SHARED_CITED,))))
     return store
 
 
@@ -6139,7 +6133,6 @@ def _bound_call(name: str, read: Mapping[str, Memory]) -> _BoundCall:
     accept, reinforce = MemoryDecisionKind.ACCEPT, MemoryDecisionKind.REINFORCE
     supersede = MemoryDecisionKind.SUPERSEDE
     ours, theirs = read["m-ours"], read["m-theirs"]
-    shared = _SHARED_HOME
 
     def ingest(proposal: MemoryUpdateProposal) -> Callable[[MemoryWriter], Awaitable[object]]:
         return lambda writer: writer.ingest(proposal)
@@ -6174,13 +6167,7 @@ def _bound_call(name: str, read: Mapping[str, Memory]) -> _BoundCall:
         "install-ours": _BoundCall(accept, ingest(_proposal(_preference("new", _UNRELATED)))),
         "install-theirs": _BoundCall(
             accept,
-            ingest(
-                _proposal(
-                    _preference("new", _UNRELATED, evidence=(_SHARED_CITED,)).model_copy(
-                        update=shared
-                    )
-                )
-            ),
+            ingest(_proposal(_shared(_preference("new", _UNRELATED, evidence=(_SHARED_CITED,))))),
         ),
         "install-on-its-own-episode": _BoundCall(
             accept, ingest(_proposal(_preference("new", _UNRELATED, evidence=(_OWN_EPISODE,))))
@@ -6190,20 +6177,12 @@ def _bound_call(name: str, read: Mapping[str, Memory]) -> _BoundCall:
         ),
         "reinforce-theirs": _BoundCall(
             reinforce,
-            ingest(
-                _proposal(_preference("new", evidence=(_SHARED_CITED,)).model_copy(update=shared))
-            ),
+            ingest(_proposal(_shared(_preference("new", evidence=(_SHARED_CITED,))))),
         ),
         "supersede-ours": _BoundCall(supersede, ingest(_proposal(new))),
         "supersede-theirs": _BoundCall(
             supersede,
-            ingest(
-                _proposal(
-                    _preference("new", _DISAGREEING, evidence=(_SHARED_CITED,)).model_copy(
-                        update=shared
-                    )
-                )
-            ),
+            ingest(_proposal(_shared(_preference("new", _DISAGREEING, evidence=(_SHARED_CITED,))))),
         ),
         "retire-ours": _BoundCall(accept, ingest(_retiring(new, ours, MemoryOperationKind.END))),
         "retire-theirs": _BoundCall(

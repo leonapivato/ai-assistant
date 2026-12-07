@@ -76,7 +76,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -85,12 +85,14 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.disclosure import TurnSupply
 
 _STAMPED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=AT)
+#: ``_STAMPED`` as a stored episode derives it: its instant does not come back (ADR-0417 §9).
+_STAMPED_STORED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
 _UNBOUNDED: Final = UnboundedAudienceSupply(speakable_attested_sources=frozenset())
 
 
 def _stamped(record: Memory) -> Memory:
     """``record``, already stamped: ADR-0204 §2's second term, as ADR-0217 §1:3 carries it."""
-    return record.model_copy(update={"placement": _STAMPED})
+    return rescored(record, placement=_STAMPED)
 
 
 async def _frozen_with(
@@ -285,7 +287,7 @@ async def test_end_to_end_an_outside_fact_recall_kept_places_the_episode() -> No
     await _say(harness, conversation, "when?")
     frozen = await _settled(harness, conversation, seeded=frozenset({"activation:past"}))
 
-    assert frozen.placement == _STAMPED
+    assert frozen.placement == _STAMPED_STORED
 
 
 # --- what its calls returned, digested ones included -------------------------------------
@@ -317,7 +319,7 @@ async def test_a_memory_searchs_records_place_the_episode(
     await _say(harness, conversation, "when is the dentist?")
     frozen = await _settled(harness, conversation, seeded=frozenset(one.id for one in records))
 
-    assert frozen.placement == placed
+    assert frozen.placement == placed.model_copy(update={"set_at": None})
 
 
 async def test_a_quick_question_over_nothing_leaves_the_episode_for_its_home_s_people() -> None:
@@ -330,7 +332,7 @@ async def test_a_quick_question_over_nothing_leaves_the_episode_for_its_home_s_p
     await _say(harness, conversation, "hi")
     frozen = await _settled(harness, conversation)
 
-    assert frozen.placement == _STAMPED
+    assert frozen.placement == _STAMPED_STORED
     assert frozen.placement != Placement()
 
 
@@ -528,4 +530,4 @@ async def test_the_value_is_taken_over_every_round() -> None:
     remembered = [one.round for one in effects if one.capability == "remember_fact"]
     assert remembered == rounds
     assert [one.id for one in await harness.memory.export() if isinstance(one, Memory)] == ["said"]
-    assert frozen.placement == _STAMPED
+    assert frozen.placement == _STAMPED_STORED

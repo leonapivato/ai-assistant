@@ -122,6 +122,7 @@ from ai_assistant.core.types import (
     Role,
     label_prefix,
     people_meet,
+    reach_score,
 )
 from ai_assistant.orchestration.activation_state import active_state
 from ai_assistant.orchestration.cut import (
@@ -944,7 +945,7 @@ class DigestingStage:
                 question=question,
                 outcome=DigestOutcome.FAILED,
                 recorded_at=self._now(),
-                shown=shown,
+                score=reach_score(shown),
             )
         else:
             digest = ActivationDigest(
@@ -956,7 +957,7 @@ class DigestingStage:
                     for one in kept
                 ),
                 recorded_at=self._now(),
-                shown=shown,
+                score=reach_score(shown),
             )
         recorded = await self._record(digest, tuple(taken))
         return Digested(

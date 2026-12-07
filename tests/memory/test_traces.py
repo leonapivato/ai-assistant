@@ -65,7 +65,7 @@ from ai_assistant.testing.memories import (
     remembered_support,
     said_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -187,14 +187,13 @@ def _semantic(
 def _episode(record_id: str, content: str) -> EpisodicMemory:
     """An episode: since ADR-0328 the one other kind the store holds (§2:1)."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         occurred_at=_WHEN,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

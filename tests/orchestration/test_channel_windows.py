@@ -62,6 +62,7 @@ from ai_assistant.core.types import (
     TelegramIntakeKind,
     ToolOutcome,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import active_state
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -271,8 +272,7 @@ async def _line_window(mode: SightMode, sight: Sight) -> tuple[TranscriptWindow,
                     text="Book the table",
                     sent_at=AT,
                     position=20,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             channel=channel,

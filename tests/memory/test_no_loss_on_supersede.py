@@ -56,7 +56,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -170,16 +170,18 @@ async def _store(*episodes: str) -> InMemoryMemoryStore:
     for episode in episodes:
         await store.add(
             EpisodicMemory(
-                placement=Placement(),
-                home=RecordHome.owners(),
+                score=message_score(
+                    home=RecordHome.owners(),
+                    placement=Placement(),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
                 id=episode,
                 content=f"the exchange {episode} records",
                 occurred_at=_WHEN,
                 provenance=Provenance(
                     source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN
                 ),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
             )
         )
     return store

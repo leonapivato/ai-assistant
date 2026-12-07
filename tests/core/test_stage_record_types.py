@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     UnderstandingOmission,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
@@ -61,8 +62,7 @@ def _record(**overrides: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         "status": ProcessingStatus.COMPLETED,
         "reason": ProcessingReason.RETURNED,

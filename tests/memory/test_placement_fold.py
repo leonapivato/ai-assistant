@@ -55,7 +55,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory import InMemoryMemoryStore, MemoryIngestor
 from ai_assistant.testing import FakeMemoryPolicy, FakeMemoryWriter, FakeTraceSink
 from ai_assistant.testing.memories import derived_support, memory, memory_in_band
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from ai_assistant.core.clock import Clock
@@ -93,6 +93,23 @@ _UNGUARDED: Final = Placement(
 #: What ADR-0217 §9's decode produces for a record written under ADR-0204: narrowed,
 #: by the derivation, at an instant nobody recorded.
 _LEGACY: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
+
+#: What every narrowed placement above reads back as from ADR-0417's format step: a
+#: stored record derives its placement from its score, a setter ``OWNER_ACT`` or
+#: ``PROPOSED`` and an instant coming back ``DERIVED`` and none (§9's note).
+_NARROWED: Final = Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)
+
+
+def _read_back(placement: Placement) -> Placement:
+    """``placement`` as a stored record derives it (ADR-0417 §9's derivations and note).
+
+    Its reach, set by derivation at no instant where narrower than anyone, and the
+    default otherwise.
+    """
+    if placement.reach.is_anyone:
+        return Placement()
+    return Placement(reach=placement.reach, set_by=PlacementSetter.DERIVED)
+
 
 #: The band each arm's target stands in, and therefore the discriminator that says
 #: which arm a case actually took. Since ADR-0328 there is one fold — the proposal's
@@ -175,14 +192,16 @@ async def _seeded(target: Memory) -> InMemoryMemoryStore:
     store = InMemoryMemoryStore(now=_fixed_now)
     await store.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=_EPISODE,
             content="the exchange the proposal stands on",
             occurred_at=_WHEN,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
     await store.add(target)
@@ -320,48 +339,53 @@ async def test_a_supersession_writes_the_proposals_placement_beside_a_retained_t
     assert {"target", _CORRECTION} <= set(stored), "two records, at distinct ids"
     retained = stored["target"]
     assert retained.validity.valid_until is not None, "the target is retained, not edited"
-    assert retained.placement == target
+    assert retained.placement == _read_back(target)
     correction = stored[_CORRECTION]
     assert correction.validity.valid_until is None, "the correction is live"
-    assert correction.placement == incoming
+    assert correction.placement == _read_back(incoming)
 
 
 # --- ADR-0217 §3: the setter propagates, and it is not the fold's -----------
 
 
+# From ADR-0417's format step a stored record derives its placement from its score, so
+# each expected survivor is as it reads back (§9's note): a setter ``OWNER_ACT`` or
+# ``PROPOSED`` and an instant come back ``DERIVED`` and none, and an unguarded record
+# (anyone, by the owner's act) comes back anyone with no setter, which a narrower side
+# then narrows. The fold still mints no instant of its own.
 @pytest.mark.parametrize(
     ("target", "incoming", "expected"),
     [
-        pytest.param(_DEFAULT, _PROPOSED, _PROPOSED, id="a proposal narrows an unnarrowed record"),
-        pytest.param(_DEFAULT, _DERIVED, _DERIVED, id="a derivation narrows it as DERIVED"),
+        pytest.param(_DEFAULT, _PROPOSED, _NARROWED, id="a proposal narrows an unnarrowed record"),
+        pytest.param(_DEFAULT, _DERIVED, _NARROWED, id="a derivation narrows it as DERIVED"),
         pytest.param(
             _GUARDED,
             _PROPOSED,
-            _GUARDED,
+            _NARROWED,
             id="an act outranks a proposal at the same reach",
         ),
         pytest.param(
             _DERIVED,
             _GUARDED.model_copy(update={"set_at": _EARLY}),
-            _DERIVED,
+            _NARROWED,
             id="a derivation outranks an act at the same reach",
         ),
         pytest.param(
             _UNGUARDED,
             _PROPOSED,
-            _UNGUARDED,
+            _NARROWED,
             id="an unguarded record is not re-narrowed by a proposal",
         ),
         pytest.param(
             _UNGUARDED,
             _DERIVED,
-            _DERIVED,
+            _NARROWED,
             id="a derivation is eligible against an act, and an act does not lift one",
         ),
         pytest.param(
             _GUARDED,
             _DEFAULT,
-            _GUARDED,
+            _NARROWED,
             id="a duplicate does not dilute a guard",
         ),
         pytest.param(

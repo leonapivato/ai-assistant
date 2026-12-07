@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     canonical_senders,
     converted_score,
     forward_party,
+    said_score,
 )
 from ai_assistant.orchestration import channel_kinds
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
@@ -157,8 +158,7 @@ def _line_message(
         forwarded_from=forward,
         party=party,
         sender=sender,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -290,8 +290,7 @@ def _trigger(row: Row) -> RecordedChannelTrigger:
         parties=row.parties,
         messages=row.messages,
         senders=row.senders,
-        say=messages_say(row.messages),
-        level=messages_level(row.messages),
+        score=said_score(messages_say(row.messages), messages_level(row.messages)),
     )
 
 
@@ -714,8 +713,7 @@ async def test_a_chat_batch_of_two_senders_attributes_each_message_by_its_own_re
             position=1,
             party=OWNER,
             sender=owners,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
             text="And the canoe?",
@@ -723,8 +721,7 @@ async def test_a_chat_batch_of_two_senders_attributes_each_message_by_its_own_re
             position=2,
             party=UNKNOWN,
             sender=strangers,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     window = TranscriptWindow(
@@ -843,12 +840,10 @@ async def test_a_later_round_names_the_sender_of_an_input_taken_in_since() -> No
                 position=9,
                 party=OWNER,
                 sender=weak,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     later = replace(
         given,
@@ -874,7 +869,9 @@ def _call(call_id: str, name: str) -> ProposedCall:
 def test_an_input_no_person_sent_names_no_sender_whatever_its_messages_record() -> None:
     """§5:6: an approval's outcome is no one's, alone and beside the owner's message."""
     outcome = RecordedInputMessage(
-        text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+        text="Approved.",
+        sent_at=AT,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     approval = channel_kinds.SentInput("approvals", (), messages=(outcome,))
     alone = channel_kinds.sender_line([approval], named=lambda _: MAREN, origin="the approvals")
@@ -902,11 +899,12 @@ async def test_an_approval_taken_in_is_framed_as_no_ones_words_in_both() -> None
         channel=ChannelIdentity(channel_type="approvals", instance_id="approvals"),
         messages=(
             RecordedInputMessage(
-                text="Approved.", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="Approved.",
+                sent_at=AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     model = FakeStructuredCompleter(json.dumps({"understanding": "Asks about the canoe."}))
     stage = UnderstandingStage(
@@ -955,8 +953,7 @@ async def test_a_message_deleted_before_planning_lends_its_sender_to_no_other() 
             position=1,
             party=OWNER,
             sender=machine,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
             text="And lock up.",
@@ -964,8 +961,7 @@ async def test_a_message_deleted_before_planning_lends_its_sender_to_no_other() 
             position=2,
             party=OWNER,
             sender=phone,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     # The trigger records the batch's one sender, as admission does: the owner, marked.

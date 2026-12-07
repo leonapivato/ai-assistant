@@ -63,6 +63,7 @@ from ai_assistant.testing.scores import (
     OWNERS_STAMPS,
     STRANGERS_STAMPS,
     message_score,
+    rescored,
     stored_home_stamps,
 )
 
@@ -142,8 +143,9 @@ class _World:
         """Set the home columns of the rows ``where`` names, outside the store (§5:3)."""
         conn: sqlite3.Connection = self.memory._conn if table == "records" else self.chat._conn
         kind, home_id = home
-        if table == "messages":
-            # ADR-0417 §9:2: a message keeps a score and no home; the home is derived.
+        if table in {"messages", "records"}:
+            # ADR-0417 §9:2: a message and a record keep a score and no home; the home is
+            # derived.
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
                 (stored_home_stamps(kind, home_id), *args),
@@ -525,29 +527,24 @@ async def test_every_write_act_writes_what_it_wrote_over_the_stores_unbound(
 
 
 @_MODES
-async def test_forgetting_a_conversation_forgets_the_owners_episodes_on_its_place_alone(
+async def test_forgetting_a_conversation_forgets_the_episodes_on_its_place_the_owner_sees(
     mode: SightMode, worlds: list[_World]
 ) -> None:
-    """§5:4: read and forgotten by the owner's sight from the owner's domain, so the
-    episodes of another person's domain, of no home and of the shared things on the place
-    are neither found nor destroyed."""
+    """ADR-0431 §2:5, for the length of the build: read and forgotten by the owner's sight
+    from none, which sees the owner's domain and the shared things, so the shared things'
+    episode on the place is forgotten with the owner's, and the episodes of another
+    person's domain and of no home are neither found nor destroyed."""
     world = await _opened(mode, others=True)
     worlds.append(world)
-    await world.memory.add(
-        _episode(_OWN, "e-shared").model_copy(update={"home": RecordHome.shared()})
-    )
+    await world.memory.add(rescored(_episode(_OWN, "e-shared"), home=RecordHome.shared()))
 
     with capture_logs() as logs:
         assert await world.engine.forget_conversation(_OWN) is True
         assert await world.engine.forget_conversation(_OWN) is False
 
     left = {row[0] for row in world.memory._conn.execute("SELECT id FROM records")}
-    assert {"activation:e-1", "activation:e-2"}.isdisjoint(left)
-    assert {
-        f"activation:e-own-{_SAM}",
-        f"activation:e-own-{_NO_HOME}",
-        "activation:e-shared",
-    } <= left
+    assert {"activation:e-1", "activation:e-2", "activation:e-shared"}.isdisjoint(left)
+    assert {f"activation:e-own-{_SAM}", f"activation:e-own-{_NO_HOME}"} <= left
     assert _counted(logs) == []
 
 

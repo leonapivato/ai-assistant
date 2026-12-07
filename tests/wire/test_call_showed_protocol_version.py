@@ -43,10 +43,12 @@ from ai_assistant.core.types import (
     ShownText,
     UnderstandingOmission,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -86,6 +88,7 @@ def _episode() -> EpisodicMemory:
             ProposedCall(call_id="c0", name="search_memory", arguments={"query": "Riverside"}),
             ProposedCall(call_id="c1", name="text", arguments={"words": "Booked."}),
         ),
+        score=reach_score(None),
     )
     record = EpisodeProcessingRecord(
         activation_id="act-1",
@@ -98,8 +101,7 @@ def _episode() -> EpisodicMemory:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
@@ -134,16 +136,15 @@ def _episode() -> EpisodicMemory:
         ),
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:act-1",
         content="book Riverside for Friday",
         occurred_at=_AT,
         outcome="Booked.",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

@@ -64,6 +64,8 @@ from ai_assistant.core.types import (
     ToolResult,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration import acting
 from ai_assistant.orchestration.authorizer import (
@@ -92,7 +94,7 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
 from ai_assistant.tools.send_email import EMAIL
 
 if TYPE_CHECKING:
@@ -174,20 +176,23 @@ def _episode(activation_id: str) -> EpisodicMemory:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement(
+                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=f"activation:{activation_id}",
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         occurred_at=_AT,
-        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -292,7 +297,10 @@ def _round(
 ) -> RoundToAuthorize:
     """The holder's round, each call handed on with the ticket it runs, where it runs one."""
     planning_round = PlanningRound(
-        id="round:y", recorded_at=_AT, calls=tuple(call for call, _ in calls)
+        id="round:y",
+        recorded_at=_AT,
+        calls=tuple(call for call, _ in calls),
+        score=reach_score(None),
     )
     return RoundToAuthorize(
         activation_id=_HOLDER,

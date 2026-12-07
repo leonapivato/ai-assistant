@@ -20,6 +20,8 @@ from understanding_support import OWNERS_SIGHT
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    EpisodicMemory,
+    Memory,
     MessageAuthor,
     PeopleSet,
     Placement,
@@ -35,6 +37,7 @@ from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.task_scheduler import ActivationEntry, StillLive, TaskListing
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import NO_ONES_STAMPS
 
 pytestmark = pytest.mark.anyio
 
@@ -42,6 +45,13 @@ ANYONE: Final = PeopleSet.anyone()
 OWNER: Final = PeopleSet.owner()
 NO_ONE: Final = PeopleSet.no_one()
 NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+
+
+def _no_ones[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` below every cut: ADR-0417 §9's note converts a person's reach of no one
+    to that person alone, so a record of no one is stamped :data:`NO_ONES_STAMPS`."""
+    copied: object = record.model_copy(update={"score": NO_ONES_STAMPS})
+    return copied  # type: ignore[return-value]  # a copy of ``record``, of its own type
 
 
 def _of(blocks: tuple[Block, ...]) -> list[tuple[BlockKind, PeopleSet, bool]]:
@@ -74,7 +84,7 @@ async def test_a_records_digest_read_each_memory_by_its_score(
     stage, _ = _stage(_Provider(lambda _: _reply()))
     records = (
         memory("m-1", "Riverside has space.", placement=OWNERS_SCORE),
-        memory("m-2", "Sunday is free.", placement=NO_ONES),
+        _no_ones(memory("m-2", "Sunday is free.")),
     )
 
     async def fetch() -> tuple[Any, ...]:

@@ -33,9 +33,11 @@ from ai_assistant.core.types import (
     levels_kept,
     said_folded,
     said_kept,
+    said_score,
     said_taken_together,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import LevelField, SayField
@@ -199,14 +201,14 @@ def test_a_write_folding_anyone_into_the_owners_record_keeps_its_level() -> None
     held = memory("m1", "c", say=_OWNER, level=Sureness.NORMAL)
     folded = said_folded(held, _STRANGER, Sureness.NONE)
     assert folded == (_BOTH, Sureness.NORMAL)
-    assert said_kept(held, held.model_copy(update={"say": folded[0], "level": folded[1]}))
+    assert said_kept(held, rescored(held, say=folded[0], level=folded[1]))
 
 
 def test_a_write_naming_the_owner_into_anyones_record_takes_the_owners_level() -> None:
     held = memory("m1", "c", say=_STRANGER, level=Sureness.NONE)
     folded = said_folded(held, _OWNER, Sureness.NORMAL)
     assert folded == (_BOTH, Sureness.NORMAL)
-    assert said_kept(held, held.model_copy(update={"say": folded[0], "level": folded[1]}))
+    assert said_kept(held, rescored(held, say=folded[0], level=folded[1]))
 
 
 def test_the_owners_own_act_over_a_record_adds_the_owner_and_lowers_nothing() -> None:
@@ -227,15 +229,21 @@ def test_the_owners_own_act_over_a_record_adds_the_owner_and_lowers_nothing() ->
 def test_what_a_fold_gives_is_always_kept(stored: _Said, written: _Said) -> None:
     held = memory("m1", "c", say=stored[0], level=stored[1])
     say, level = said_folded(held, *written)
-    assert said_kept(held, held.model_copy(update={"say": say, "level": level}))
+    assert said_kept(held, rescored(held, say=say, level=level))
     assert levels_kept(stored, (say, level))
 
 
 def test_a_person_named_at_none_is_never_raised() -> None:
-    """A person at none counts as anyone (§2:2); no write raises them over it."""
+    """A person at none counts as anyone (§2:2); no write raises them over it.
+
+    From ADR-0417's format step a person at none is stored as Unknown and comes back a
+    stranger (§9's note): anyone's voice, which bounds no level. The person named at
+    the lowest level a stamp holds, ``weak``, is never raised over it."""
     held = memory("m1", "c", say=_BOTH, level=Sureness.NONE)
-    assert not said_kept(held, held.model_copy(update={"level": Sureness.NORMAL}))
-    assert said_folded(held, _OWNER, Sureness.NORMAL) == (_BOTH, Sureness.NONE)
+    assert (held.say, held.level) == (_STRANGER, Sureness.NONE)
+    weak = memory("m2", "c", say=_BOTH, level=Sureness.WEAK)
+    assert not said_kept(weak, rescored(weak, level=Sureness.NORMAL))
+    assert said_folded(weak, _OWNER, Sureness.NORMAL) == (_BOTH, Sureness.WEAK)
 
 
 def test_a_level_spelt_as_text_is_never_kept() -> None:
@@ -246,7 +254,11 @@ def test_a_level_spelt_as_text_is_never_kept() -> None:
 
 
 def _message(say: SayField, level: LevelField) -> RecordedInputMessage:
-    return RecordedInputMessage(text="hello", sent_at=_AT, say=say, level=level)
+    return RecordedInputMessage(
+        text="hello",
+        sent_at=_AT,
+        score=said_score(say, level),
+    )
 
 
 def _trigger(
@@ -260,8 +272,7 @@ def _trigger(
         reply=WholeTextReply(),
         parties=None,
         messages=messages,
-        say=say,
-        level=level,
+        score=said_score(say, level),
     )
 
 
@@ -272,7 +283,10 @@ def test_the_owners_note_with_a_forward_is_the_owner_at_normal_with_anyone() -> 
     trigger = _trigger(messages, _BOTH, Sureness.NORMAL)
     assert (trigger.say, trigger.level) == (_BOTH, Sureness.NORMAL)
     joined = JoinedInput(
-        joined_at=_AT, channel=_LINE, messages=messages, say=_BOTH, level=Sureness.NORMAL
+        joined_at=_AT,
+        channel=_LINE,
+        messages=messages,
+        score=said_score(_BOTH, Sureness.NORMAL),
     )
     assert (joined.say, joined.level) == (_BOTH, Sureness.NORMAL)
 
@@ -283,7 +297,12 @@ def test_an_input_folded_the_old_way_is_refused() -> None:
     with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
         _trigger(messages, _BOTH, Sureness.NONE)
     with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
-        JoinedInput(joined_at=_AT, channel=_LINE, messages=messages, say=_BOTH, level=Sureness.NONE)
+        JoinedInput(
+            joined_at=_AT,
+            channel=_LINE,
+            messages=messages,
+            score=said_score(_BOTH, Sureness.NONE),
+        )
 
 
 def test_a_forward_alone_is_anyone_at_none() -> None:

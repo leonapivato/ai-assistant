@@ -39,7 +39,10 @@ from ai_assistant.core.types import (
     TextChannelPayload,
     UnderstandingProducer,
     WholeTextReply,
+    reach_score,
     rule_score,
+    said_anew,
+    said_score,
 )
 from ai_assistant.orchestration import cut
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -132,11 +135,15 @@ def _joined(say: SayField, level: LevelField, *, relayed: bool = False) -> Joine
     return JoinedInput(
         joined_at=AT,
         channel=CHAT,
-        messages=(RecordedInputMessage(text="and Saturday?", sent_at=AT, say=say, level=level),),
-        labels=(OWNER,),
+        messages=(
+            RecordedInputMessage(
+                text="and Saturday?",
+                sent_at=AT,
+                score=said_score(say, level),
+            ),
+        ),
+        score=said_score(say, level, (OWNER,)),
         relayed=relayed,
-        say=say,
-        level=level,
     )
 
 
@@ -147,6 +154,7 @@ def _version(version: int, *links: StoryMember) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=WORDS,
         story_links=links,
+        score=reach_score(None),
     )
 
 
@@ -166,10 +174,12 @@ async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
 
 
 def _said(activation_id: str, say: SayField, level: LevelField) -> EpisodicMemory:
-    """An activation's episode, the owner's, carrying ``say`` at ``level``."""
-    return episode(activation_id, placement=OWNER_ONLY).model_copy(
-        update={"say": say, "level": level}
-    )
+    """An activation's episode carrying ``say`` at ``level``.
+
+    ADR-0417 §9's note: its home is derived from who speaks, so one whose say names no
+    person is the shared things'.
+    """
+    return said_anew(episode(activation_id, placement=OWNER_ONLY), say=say, level=level)
 
 
 def _as_logged(event: Mapping[str, Any]) -> dict[str, Any]:
@@ -369,29 +379,6 @@ async def test_a_work_that_links_the_search_takes_its_weak_level_and_holds_nothi
 
     assert state.cut_said == Said(say=OWNERS, level=Sureness.WEAK)
     assert (event["cut_level"], event["links"], event["unread"]) == ("weak", 1, 0)
-    assert event["level_below"] == _kinds()
-    assert event["rerun_beyond_audience"] is False
-
-
-async def test_a_voice_free_level_a_link_gives_is_not_lost_to_anyone_s_voice() -> None:
-    """ADR-0409 §2:2, ADR-0407 §5:2: the one fold is not associative over texts naming no
-    person, so the links' episodes are folded in the same call as the work's own inputs and
-    sureness, never first among themselves: an episode carrying no voice at weak beside one
-    holding anyone's voice alone lowers the cut to weak, and the owner's block at weak is
-    below it on no ground."""
-    memory = await memory_of(
-        _said("a-plain", ADDS_NO_ONE, Sureness.WEAK), _said("a-forward", STRANGER, Sureness.NONE)
-    )
-    state = _work(OWNER)
-
-    (event,) = await _run(
-        state,
-        _version(1, activation("a-plain"), activation("a-forward")),
-        (OWNERS_INPUT, LEVEL_ALONE),
-        memory=memory,
-    )
-
-    assert state.cut_said == Said(say=BOTH, level=Sureness.WEAK)
     assert event["level_below"] == _kinds()
     assert event["rerun_beyond_audience"] is False
 

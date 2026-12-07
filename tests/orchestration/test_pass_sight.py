@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -103,7 +104,10 @@ def _joining(sender: InputSender) -> JoinedInput:
         id_factory=lambda: _ID,
         messages=(
             RecordedInputMessage(
-                text="and Saturday", sent_at=AT, sender=sender, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and Saturday",
+                sent_at=AT,
+                sender=sender,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
     )
@@ -111,8 +115,9 @@ def _joining(sender: InputSender) -> JoinedInput:
         joined_at=AT,
         channel=_LINE,
         messages=line.trigger.messages,
-        say=messages_say(line.trigger.messages),
-        level=messages_level(line.trigger.messages),
+        score=said_score(
+            messages_say(line.trigger.messages), messages_level(line.trigger.messages)
+        ),
     )
 
 

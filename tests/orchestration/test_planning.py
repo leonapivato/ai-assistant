@@ -86,6 +86,8 @@ from ai_assistant.core.types import (
     WholeTextReply,
     band_of,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.planning import (
@@ -133,7 +135,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 from ai_assistant.testing.searching import DEFAULT_SEARCH_ORIGIN, FAKE_WEB_SEARCH
 
 if TYPE_CHECKING:
@@ -311,6 +313,7 @@ def _understanding(**fields: Any) -> ActivationUnderstanding:
         "recorded_at": _AT,
         "producer": UnderstandingProducer.INTERPRETATION,
         "meaning": "the user wants a table for two tonight",
+        "score": reach_score(None),
     }
     values.update(fields)
     return ActivationUnderstanding(**values)
@@ -327,8 +330,7 @@ def _recorded_trigger(
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=parties,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 
@@ -359,16 +361,15 @@ def _episode(
         rounds=tuple(rounds),
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=episode_id,
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         occurred_at=_AT - timedelta(days=1),
         outcome=outcome,
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -381,7 +382,7 @@ def _external(record: EpisodicMemory) -> EpisodicMemory:
 
 
 def _earlier(round_id: str = "round:earlier", **fields: Any) -> PlanningRound:
-    values: dict[str, Any] = {"id": round_id, "recorded_at": _AT}
+    values: dict[str, Any] = {"id": round_id, "recorded_at": _AT, "score": reach_score(None)}
     values.update(fields)
     return PlanningRound(**values)
 
@@ -1048,6 +1049,7 @@ def _relayed(record: EpisodicMemory) -> EpisodicMemory:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="The user passed on an email from the dentist.",
         relayed=True,
+        score=reach_score(None),
     )
     return record.model_copy(
         update={
@@ -1614,6 +1616,7 @@ def _with_evidence(episode: EpisodicMemory, text: str) -> EpisodicMemory:
         outcome=DigestOutcome.ANSWERED,
         evidence=(EvidenceItem(text=text, source="R1"),),
         recorded_at=_AT,
+        score=reach_score(None),
     )
     return episode.model_copy(
         update={"processing_record": record.model_copy(update={"digests": (digest,)})}

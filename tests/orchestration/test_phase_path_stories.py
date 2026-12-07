@@ -44,6 +44,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     UnderstandingReferent,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.lookups import OLDER_NOTES_PAGE
@@ -305,6 +306,7 @@ def _citing(*story_ids: str) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="the trip depends on the car",
         meaning_referents=(first, *rest),
+        score=reach_score(None),
     )
 
 

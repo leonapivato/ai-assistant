@@ -54,6 +54,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import EntryInput, InProgressEntry
@@ -72,7 +74,7 @@ from ai_assistant.orchestration.understanding import (
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, default_prompt
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_STAMPS, messages_level, messages_say
+from ai_assistant.testing.scores import OWNERS_STAMPS, message_score, messages_level, messages_say
 from ai_assistant.testing.structured import FakeStructuredCompleter
 
 if TYPE_CHECKING:
@@ -134,8 +136,7 @@ def _trigger(
         reply=None,
         parties=parties,
         messages=messages,
-        say=messages_say(messages),
-        level=messages_level(messages),
+        score=said_score(messages_say(messages), messages_level(messages)),
     )
 
 
@@ -206,12 +207,14 @@ def _episode(  # noqa: PLR0913 — one knob per field a case varies
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning=meaning,
                 relayed=relayed,
+                score=reach_score(None),
             ),
         )
     )
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=episode_id,
         content=text,
         occurred_at=at,
@@ -229,8 +232,7 @@ def _episode(  # noqa: PLR0913 — one knob per field a case varies
                     context=ChannelContext(),
                     reply=WholeTextReply(),
                     parties=parties,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 )
             ),
             facts=recorded_facts(trigger),
@@ -240,8 +242,6 @@ def _episode(  # noqa: PLR0913 — one knob per field a case varies
             understanding_omitted=None if understood else UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(at),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -589,13 +589,11 @@ async def test_an_input_taken_in_from_other_work_is_framed_as_its_own_kind_and_t
                 text="for four",
                 sent_at=AT - timedelta(minutes=1),
                 party=OWNER,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from="a-older",
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     message = await _rendered(joined=(joined,))
@@ -623,14 +621,12 @@ async def test_a_joined_input_is_received_where_its_relay_mark_counts_and_only_t
                 text="Trip forms are due Friday.",
                 sent_at=AT - timedelta(minutes=2),
                 party=OWNER,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from="a-older",
         relayed=True,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     sam = SupportHolder.source("5", claimed=True)
     beside = JoinedInput(
@@ -642,21 +638,18 @@ async def test_a_joined_input_is_received_where_its_relay_mark_counts_and_only_t
                 sent_at=AT - timedelta(minutes=1),
                 forwarded_from=ClaimedAuthor(name="Sam", account_id=5),
                 party=sam,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             RecordedInputMessage(
                 text="say yes",
                 sent_at=AT - timedelta(minutes=1),
                 party=OWNER,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from="a-other",
         relayed=True,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     message = await _rendered(joined=(pasted, beside))
@@ -684,8 +677,7 @@ async def test_a_stimulus_message_carries_at_from_its_sent_at_in_the_calls_zone(
         text="Book Luigi's",
         sent_at=AT - timedelta(minutes=20),
         party=OWNER,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     message = await _rendered(
@@ -707,8 +699,7 @@ async def test_a_message_sent_long_before_the_activation_shows_its_own_time() ->
         text="remind me tomorrow to call the dentist",
         sent_at=AT - timedelta(hours=16, minutes=47),
         party=OWNER,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     joined = JoinedInput(
         joined_at=AT,
@@ -718,12 +709,10 @@ async def test_a_message_sent_long_before_the_activation_shows_its_own_time() ->
                 text="at 6",
                 sent_at=AT - timedelta(hours=16, minutes=46),
                 party=OWNER,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     message = await _rendered(

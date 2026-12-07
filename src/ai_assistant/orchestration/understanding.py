@@ -159,6 +159,7 @@ from ai_assistant.core.types import (
     UnderstandingReferent,
     parties_are_outside,
     parties_are_persons_own,
+    reach_score,
     relay_mark_counts,
 )
 from ai_assistant.orchestration.bound_stores import Bound
@@ -2956,6 +2957,9 @@ def _resolved(  # noqa: PLR0913 — the reply, what each label kind resolves to,
         story_links=tuple(links),
         continues=tuple(continues),
         relayed=proposal.relayed or relayed,
+        # ADR-0417 §6's row: the version's score; its shown is recorded by the work's
+        # state once ADR-0393 §4:4 has ended, and none is until then.
+        score=reach_score(None),
     )
 
 

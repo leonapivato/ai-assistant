@@ -47,9 +47,10 @@ from ai_assistant.core.types import (
     RecordedSpeechInput,
     StageOutcome,
     UnderstandingOmission,
+    converted_score,
     home_score,
-    rule_score,
     score_of,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_state import EpisodeProgress
 from ai_assistant.orchestration.controller import StageRecord
@@ -614,7 +615,7 @@ class ActivationWriter:
                     occurred_at=episode.occurred_at,
                     # ADR-0393 §4:4, §4:5: the work changes the conversation, which is
                     # met with the score the work's records carry, its episode's.
-                    score=rule_score(episode.placement),
+                    score=episode.score,
                 )
                 is not None
             )
@@ -668,7 +669,6 @@ class ActivationWriter:
         said = state.episode_said()
         episode = EpisodicMemory(
             id=progress.address,
-            home=state.home,
             content="",
             occurred_at=now,
             outcome=None,
@@ -680,11 +680,12 @@ class ActivationWriter:
                 last_updated=now,
                 derived_from_external=bool(state.derived_from_external),
             ),
-            placement=_scored(state, progress, now, frozen=False, withheld=False),
             # ADR-0395 §5:6: the work's say and level at this write, folded with what
-            # the episode already carries, so it never rises.
-            say=said[0],
-            level=said[1],
+            # the episode already carries, so it never rises; one score with the
+            # placement, and the hub's stamp, hub code writing it (ADR-0417 §6's row).
+            score=with_hubs_stamp(
+                converted_score(*said, _scored(state, progress, now, frozen=False, withheld=False))
+            ),
             processing_record=state.open_processing(),
         )
         _bounded(episode, payload_limit)
@@ -703,7 +704,6 @@ class ActivationWriter:
         said = state.episode_said()
         episode = EpisodicMemory(
             id=progress.address,
-            home=state.home,
             content="",
             occurred_at=now,
             outcome=state.response,
@@ -718,16 +718,20 @@ class ActivationWriter:
             # ADR-0393 §4:4: until the mark is kept, every record a work writes is scored
             # for its home's people, whatever the derivation found of its supply; from
             # then, the mark at freezing, which ADR-0204's stamp meets (ADR-0394 §5:1).
-            placement=_scored(
-                state,
-                progress,
-                now,
-                frozen=True,
-                withheld=facts is not None and facts.supplied_withheld,
+            # ADR-0395 §5:6: as every write of the episode, its first included; one score
+            # with the placement, and the hub's stamp (ADR-0417 §6's row).
+            score=with_hubs_stamp(
+                converted_score(
+                    *said,
+                    _scored(
+                        state,
+                        progress,
+                        now,
+                        frozen=True,
+                        withheld=facts is not None and facts.supplied_withheld,
+                    ),
+                )
             ),
-            # ADR-0395 §5:6: as every write of the episode, its first included.
-            say=said[0],
-            level=said[1],
             processing_record=processing,
         )
         # ADR-0284 §7:1: one rule sets every processing-record episode's search text,
@@ -856,7 +860,7 @@ class OpenEpisodes:
             episode_id=stored.id,
             occurred_at=stored.occurred_at,
             # ADR-0393 §4:4, §4:5: met with the score the work's records carry.
-            score=rule_score(stored.placement),
+            score=stored.score,
         )
 
 
@@ -956,7 +960,7 @@ def _expected(stored: MemoryRecord | None, progress: EpisodeProgress) -> Episodi
 def _carries(stored: MemoryRecord, expected: EpisodicMemory) -> bool:
     """Whether the stored record is exactly ``expected``, its store-authored fields aside."""
     return (
-        stored.model_copy(update={"revision": expected.revision, "score": expected.score})
+        stored.model_copy(update={"revision": expected.revision, "relevance": expected.relevance})
         == expected
     )
 

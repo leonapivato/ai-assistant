@@ -44,6 +44,7 @@ from ai_assistant.core.types import (
     TicketClaim,
     TicketState,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import (
@@ -193,7 +194,7 @@ def _round(
     }
     return RoundToAuthorize(
         activation_id="act-holder",
-        round=PlanningRound(id="round:1", recorded_at=_AT, calls=calls),
+        round=PlanningRound(id="round:1", recorded_at=_AT, calls=calls, score=reach_score(None)),
         working=WorkingRecord(),
         call_messages=messages,
         tickets=tickets,

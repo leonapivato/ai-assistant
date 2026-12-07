@@ -67,7 +67,6 @@ from ai_assistant.memory._episode_format import (
     inspect_existing,
 )
 from ai_assistant.memory._episode_guard import is_open
-from ai_assistant.memory._sight import home_columns
 from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory.sqlite_store import (
     _ADAPTER,
@@ -149,7 +148,7 @@ _LEGACY_SOURCE_COLUMNS: Final = "rowid, id, kind, data, NULL"
 #: so the two cannot come to disagree about what a rebuilt row carries.
 _DESTINATION_COLUMNS: Final = (
     "rowid, id, kind, data, expires_at, valid_until, valid_from, about_person, revision, "
-    "occurred_at, channel_type, channel_instance, is_open, band, home_kind, home_id"
+    "occurred_at, channel_type, channel_instance, is_open, band, score"
 )
 
 #: The named columns of :data:`_DESTINATION_COLUMNS` — ``rowid`` is implicit and is
@@ -453,9 +452,8 @@ def _derived(
     int,
     str,
     str,
-    str | None,
 ]:
-    """The lifecycle, window, subject, instant, channel, open, band and home columns.
+    """The lifecycle, window, subject, instant, channel, open, band and score columns.
 
     Kept in this shape — read off the decoded model, not re-parsed from the JSON —
     so it cannot drift from ``SqliteMemoryStore._persist_record``, which is the
@@ -513,7 +511,8 @@ def _derived(
         # ADR-0328 §7:11's derivation, which ``search`` binds before its cut: a rebuild
         # that left it ``NULL`` would drop every record out of every band-scoped read.
         str(record_band(record)),
-        *home_columns(record.home),
+        # ADR-0417 §9:1: the record's score, as the store writes it beside the record.
+        record.score.model_dump_json(),
     )
 
 
@@ -1227,12 +1226,11 @@ def _insert(
         instance,
         open_episode,
         band,
-        home_kind,
-        home_id,
+        score,
     ) = _derived(record)
     work.execute(
         f"INSERT INTO records({_DESTINATION_COLUMNS}) "  # noqa: S608 — a module-level literal, never caller data
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             rowid,
             record_id,
@@ -1248,8 +1246,7 @@ def _insert(
             instance,
             open_episode,
             band,
-            home_kind,
-            home_id,
+            score,
         ),
     )
     # An open episode carries no vector (ADR-0286 §12:5), as the store wrote it.

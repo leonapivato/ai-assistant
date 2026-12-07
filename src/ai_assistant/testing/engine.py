@@ -94,7 +94,6 @@ from ai_assistant.core.types import (
     NewMessage,
     NotificationDelivery,
     PendingCandidate,
-    PeopleSet,
     PermissionDecision,
     PersonModelExport,
     Placement,
@@ -1599,9 +1598,9 @@ class FakeAssistantEngine:
 
         The same two refusals the real engine makes, and for the same reasons: a
         ``DERIVED`` setter is not lifted by an act (§3's closing clause), and an act
-        that would change neither the reach nor the setter writes nothing — which is
-        what makes it idempotent in the strict sense that the second call returns
-        exactly the first's value, the instant included.
+        that would change neither the reach nor a setter a score can hold writes
+        nothing (ADR-0431 §4:1) — which is what makes it idempotent in the strict sense
+        that the second call returns exactly the first's value.
 
         **There is no conditional write here and none is owed.** ADR-0219 §2's mode
         closes a window between two writers on one store; this engine is a dict and
@@ -1615,17 +1614,15 @@ class FakeAssistantEngine:
         self.calls.append((method, {"record_id": named}))
         if named not in self.beliefs_held:
             return self._checked(None, method)
-        standing = self.placements.get(named, Placement())
-        if standing.set_by is PlacementSetter.DERIVED:
-            return self._checked(standing, method)
-        reach = PeopleSet.anyone()
-        if standing.reach == reach and standing.set_by is PlacementSetter.OWNER_ACT:
-            return self._checked(standing, method)
-        acted = Placement(
-            reach=reach, set_by=PlacementSetter.OWNER_ACT, set_at=self.placement_clock()
-        )
-        self.placements[named] = acted
-        return self._checked(acted, method)
+        # ADR-0431 §4:1, for the length of the build: the placement is read as a score
+        # derives it (ADR-0417 §9), setter ``DERIVED`` and no instant where narrower than
+        # anyone, and no setter at anyone, whatever setter a test seeded. The first is
+        # left; at anyone the act would change neither the reach nor a setter a score
+        # can hold, so it writes nothing and answers the standing placement.
+        seeded = self.placements.get(named, Placement())
+        if seeded.reach.is_anyone:
+            return self._checked(Placement(), method)
+        return self._checked(Placement(reach=seeded.reach, set_by=PlacementSetter.DERIVED), method)
 
     # --- the notification surface (ADR-0130 §7, §9) -----------------------
     # Backed by the canonical :class:`FakeNotificationStore` and
@@ -2868,14 +2865,15 @@ class FakeAssistantEngine:
             record_id=record_id,
         )
         memory = Memory(
-            home=RecordHome.owners(),
             id=record_id,
             content=content,
-            placement=Placement() if placement is None else placement,
             # ADR-0395 §3: a seeded record, read at the owner's say, weak where it rests
-            # on outside content.
-            say=Say.owner(),
-            level=Sureness.WEAK if rests_on_outside_content else LOWERS_NOTHING,
+            # on outside content; one score (ADR-0417 §6's row).
+            score=converted_score(
+                Say.owner(),
+                Sureness.WEAK if rests_on_outside_content else LOWERS_NOTHING,
+                Placement() if placement is None else placement,
+            ),
             supports=(support,),
             operations=(
                 MemoryOperation(
@@ -2919,16 +2917,15 @@ class FakeAssistantEngine:
         """
         held = episode_view(
             EpisodicMemory(
-                home=RecordHome.owners(),
                 id=record_id,
                 content=content,
                 occurred_at=occurred_at,
                 provenance=Provenance(
                     source=MemorySource.OBSERVED, confidence=0.9, last_updated=occurred_at
                 ),
-                placement=Placement() if placement is None else placement,
-                say=Say.owner(),
-                level=LOWERS_NOTHING,
+                score=converted_score(
+                    Say.owner(), LOWERS_NOTHING, Placement() if placement is None else placement
+                ),
             )
         )
         self.beliefs_held[record_id] = held

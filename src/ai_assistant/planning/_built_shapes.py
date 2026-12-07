@@ -75,6 +75,15 @@ FINDING_BUILT_FIELDS: Final[Mapping[str, TypeAdapter[Any]]] = {
     "supply": TypeAdapter(Placement | None),
 }
 
+#: A framed memory's built fields as the base build stored them in a finding, each by its
+#: type (ADR-0417 §6's ``Memory`` row); its relevance was stored under ``score``.
+MEMORY_BUILT_FIELDS: Final[Mapping[str, TypeAdapter[Any]]] = {
+    "home": TypeAdapter(RecordHome),
+    "placement": TypeAdapter(Placement),
+    "say": TypeAdapter(SayField),
+    "level": TypeAdapter(LevelField),
+}
+
 #: The score a record read here is given in place of its built fields, as its JSON: read
 #: for nothing, since the steps read the record's other fields alone.
 _READ_FOR_NOTHING: Final = Score.of(HUB_STAMP).model_dump(mode="json")
@@ -171,7 +180,33 @@ def observation_at_base(record: Mapping[str, Any]) -> ObservationRecord:
         for finding in findings:
             if isinstance(finding, dict):
                 kept, _ = _set_aside(finding, FINDING_BUILT_FIELDS, required=False)
+                kept = _framed_at_base(kept)
                 finding = {**kept, "score": _READ_FOR_NOTHING}  # noqa: PLW2901 — the finding as read
             read.append(finding)
         held["findings"] = read
     return ObservationRecord.model_validate_json(json.dumps({**held, "score": _READ_FOR_NOTHING}))
+
+
+def _framed_at_base(finding: dict[str, Any]) -> dict[str, Any]:
+    """``finding`` with each framed memory read as the base build stored it.
+
+    A framed memory's built fields are judged by their base types and set aside, its
+    relevance, stored under ``score`` at the base, moved to ``relevance``, and it is given
+    the score read for nothing (ADR-0417 §6's ``Memory`` row, §9:1).
+
+    Raises:
+        ValueError: If a framed memory's built field is no value of its base type.
+    """
+    framed = finding.get("framed")
+    if not isinstance(framed, list):
+        return finding
+    read: list[object] = []
+    for one in framed:
+        memory = one.get("memory") if isinstance(one, dict) else None
+        if isinstance(one, dict) and isinstance(memory, dict):
+            relevance = {"relevance": memory["score"]} if "score" in memory else {}
+            unscored = {name: value for name, value in memory.items() if name != "score"}
+            kept, _ = _set_aside(unscored, MEMORY_BUILT_FIELDS, required=False)
+            one = {**one, "memory": {**kept, **relevance, "score": _READ_FOR_NOTHING}}  # noqa: PLW2901 — the framed memory as read
+        read.append(one)
+    return {**finding, "framed": read}

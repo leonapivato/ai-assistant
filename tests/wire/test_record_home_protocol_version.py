@@ -28,7 +28,7 @@ from ai_assistant.core.types import (
     RecordHome,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 from ai_assistant.wire import envelope
 from ai_assistant.wire.codec import encode_projection, project
 
@@ -63,32 +63,40 @@ def test_the_log_carries_an_entry_naming_this_decision_and_its_ground() -> None:
 
 def _records() -> tuple[MemoryRecord, ...]:
     episode = EpisodicMemory(
-        placement=Placement(),
+        score=message_score(
+            home=RecordHome.shared(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="e1",
-        home=RecordHome.shared(),
         content="the house wifi was reset",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     return episode, memory("m1", "The user is vegetarian.")
 
 
 @pytest.mark.parametrize("record", _records(), ids=["episode", "memory"])
 def test_a_records_home_round_trips_through_the_codec(record: MemoryRecord) -> None:
-    """ADR-0383 §2:2: the kind and the identifier both cross, and read back whole."""
+    """ADR-0383 §2:2: the kind and the identifier both cross, and read back whole.
+
+    From ADR-0417's format step the home is derived from the record's score and never
+    sent (§9:2): the score crosses, and the home read back is the one sent."""
     sent: dict[str, object] = json.loads(encode_projection(project(record)))
 
-    assert sent["home"] == record.home.model_dump(mode="json")
-    assert _RECORD.validate_python(sent) == record
+    assert "home" not in sent
+    assert sent["score"] == record.score.model_dump(mode="json")
+    received = _RECORD.validate_python(sent)
+    assert received == record
+    assert received.home == record.home
 
 
 @pytest.mark.parametrize("record", _records(), ids=["episode", "memory"])
 def test_a_record_sent_without_a_home_is_refused(record: MemoryRecord) -> None:
-    """§5:4: a peer at the earlier version sends no home, which this version refuses."""
-    sent: dict[str, object] = json.loads(encode_projection(project(record)))
-    del sent["home"]
+    """§5:4: a peer at the earlier version sends no home, which this version refuses.
 
-    with pytest.raises(ValidationError, match="home"):
+    From ADR-0417's format step the home is derived from the score (§9:2), so a record
+    sent without the score it derives a home from is refused."""
+    sent: dict[str, object] = json.loads(encode_projection(project(record)))
+    del sent["score"]
+
+    with pytest.raises(ValidationError, match="score"):
         _RECORD.validate_python(sent)

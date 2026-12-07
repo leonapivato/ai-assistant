@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     WholeTextReply,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.matters import held_inputs
@@ -75,8 +76,7 @@ def _sent(text: str, sender: InputSender, *, forward: bool = False) -> RecordedI
         sent_at=_AT,
         sender=sender,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=7) if forward else None,
-        say=_OWNER,
-        level=LOWERS_NOTHING,
+        score=said_score(_OWNER, LOWERS_NOTHING),
     )
 
 
@@ -132,8 +132,7 @@ def _joined(sender: InputSender, *, forward: bool = False) -> JoinedInput:
         joined_at=_AT + timedelta(seconds=5),
         channel=_LINE,
         messages=messages,
-        say=state.trigger.say,
-        level=state.trigger.level,
+        score=said_score(state.trigger.say, state.trigger.level),
     )
 
 
@@ -164,8 +163,7 @@ def test_the_episode_keeps_what_its_earlier_writes_carried() -> None:
     state.trigger = state.trigger.model_copy(
         update={
             "messages": (),
-            "say": _OWNER,
-            "level": Sureness.STRONG,
+            "score": said_score(_OWNER, Sureness.STRONG, state.trigger.labels),
         }
     )
     assert state.said_now() == (_OWNER, Sureness.NONE), "its sureness stays as recorded"
@@ -182,9 +180,14 @@ def test_an_approvals_outcome_offered_to_the_work_that_asked_adds_no_one() -> No
         said=(_OWNER, LOWERS_NOTHING),
         activation_id="7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
     )
-    assert (outcome.trigger.say, outcome.trigger.level) == (_OWNER, LOWERS_NOTHING)
+    # ADR-0417 §9's note: LOWERS_NOTHING beside a person comes back normal.
+    assert (outcome.trigger.say, outcome.trigger.level) == (_OWNER, Sureness.NORMAL)
     outcome.input_messages = (
-        RecordedInputMessage(text="approved", sent_at=_AT, say=ADDS_NO_ONE, level=LOWERS_NOTHING),
+        RecordedInputMessage(
+            text="approved",
+            sent_at=_AT,
+            score=said_score(ADDS_NO_ONE, LOWERS_NOTHING),
+        ),
     )
     asking = _admitted(_LINE, messages=(_sent("send it", OWNER_SENDER),))
 

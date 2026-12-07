@@ -51,6 +51,7 @@ from ai_assistant.core.types import (
     StorySummaryDraft,
     StorySummaryLine,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
@@ -149,6 +150,7 @@ def _evidenced(episode_id: str) -> EpisodicMemory:
         outcome=DigestOutcome.ANSWERED,
         evidence=(EvidenceItem(text="The appointment is Friday at 3pm.", source="R1"),),
         recorded_at=_AT,
+        score=reach_score(None),
     )
     return past.model_copy(
         update={

@@ -97,7 +97,7 @@ from ai_assistant.readers import CALENDAR_READER_NAME
 from ai_assistant.secret_store import backend as secret_store_module
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeTraceSink, evaluation_trace
 from ai_assistant.testing.memories import HELD_EPISODE, memory
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score
 from ai_assistant.tools import InMemoryToolRegistry
 from ai_assistant.tools.egress import SmtpEgressTransport, StreamOutboundTransport
 from ai_assistant.tools.egress_binder import EgressBindingSeam
@@ -2424,8 +2424,12 @@ async def test_the_conflict_probe_asks_the_store_for_the_reported_figure() -> No
     # (ADR-0328 §4:7).
     await store.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=HELD_EPISODE,
             content="the user said they drink oat milk",
             provenance=Provenance(
@@ -2434,8 +2438,6 @@ async def test_the_conflict_probe_asks_the_store_for_the_reported_figure() -> No
                 last_updated=datetime(2026, 8, 9, tzinfo=UTC),
             ),
             occurred_at=datetime(2026, 8, 9, tzinfo=UTC),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
     await writer.ingest(

@@ -52,7 +52,7 @@ from ai_assistant.memory import health as health_module
 from ai_assistant.memory.health import MAX_K, StoreHealthReader, StoreHealthReport
 from ai_assistant.testing import FakeTraceSink
 from ai_assistant.testing.memories import memory_in_band
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -147,15 +147,14 @@ async def _write(store: SqliteMemoryStore, records: Sequence[MemoryRecord]) -> N
 def _episode(record_id: str, content: str, *, validity: Validity | None = None) -> MemoryRecord:
     """One episode, so a case can decompose a store by more than one kind (ADR-0328 §2:1)."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=content,
         occurred_at=_NOW,
         validity=validity if validity is not None else Validity(),
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_NOW),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

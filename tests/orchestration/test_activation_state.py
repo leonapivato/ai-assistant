@@ -51,6 +51,8 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     WholeTextReply,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -96,8 +98,7 @@ def test_admission_records_the_parties_each_kind_declares() -> None:
         position=1,
         party=SupportHolder.person("sam"),
         sender=OWNER_SENDER,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     forward = RecordedInputMessage(
         text="Ana moved to Porto.",
@@ -105,8 +106,7 @@ def test_admission_records_the_parties_each_kind_declares() -> None:
         position=2,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=77),
         sender=OWNER_SENDER,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     def admitted(target: ChannelTarget, **extra: object) -> RecordedChannelTrigger:
@@ -151,15 +151,22 @@ def test_record_preserves_exact_admitted_material_and_reversed_wall_clock() -> N
 def test_the_rounds_labels_and_digests_recorded_reach_the_open_and_the_frozen_record() -> None:
     """ADR-0307 §2:3, §5:7 and ADR-0308 §5:2: each appended in the order recorded."""
     state = _admitted()
-    first = PlanningRound(id="round:1", recorded_at=_AT, text="Looking.")
+    first = PlanningRound(id="round:1", recorded_at=_AT, text="Looking.", score=reach_score(None))
     result = PlanningLabel(label="R1", kind=LabelKind.RESULT, id="result:1")
     digest = ActivationDigest(
-        result="R1", question="when", outcome=DigestOutcome.FAILED, recorded_at=_AT
+        result="R1",
+        question="when",
+        outcome=DigestOutcome.FAILED,
+        recorded_at=_AT,
+        score=reach_score(None),
     )
     state.recorded_round(first, ())
     state.recorded_digest(digest, (result,))
     state.recorded_round(
-        PlanningRound(id="round:2", follows="round:1", recorded_at=_AT, text="Nine."), ()
+        PlanningRound(
+            id="round:2", follows="round:1", recorded_at=_AT, text="Nine.", score=reach_score(None)
+        ),
+        (),
     )
     for record in (state.open_processing(), state.processing(_AT, None)):
         assert [one.id for one in record.rounds] == ["round:1", "round:2"]
@@ -293,6 +300,7 @@ def _version(version: int) -> ActivationUnderstanding:
         recorded_at=_AT,
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=f"reading {version}",
+        score=reach_score(None),
     )
 
 

@@ -192,7 +192,9 @@ from ai_assistant.core.types import (
     profile_field,
     profile_value,
     rule_score,
+    said_anew,
     said_folded,
+    said_score,
     said_taken_together,
     score_of,
     secret_value,
@@ -4339,6 +4341,16 @@ class Engine:
         records reach ``ANYONE`` as an **act** — which is what makes the record an
         ineligible side against a later proposal in §3's fold, rather than a
         placement a model may narrow by duplication.
+
+        **For the length of the build** (ADR-0431 §4:1) the placement is derived from the
+        record's score (ADR-0417 §9), whose setter is ``DERIVED`` where it is narrower
+        than anyone and none at anyone, and no score holds ``OWNER_ACT``. So the first
+        refusal leaves every record narrower than anyone, and on a record at anyone the
+        act would change neither the reach nor a setter a score can hold: it writes
+        nothing, folds no say into the record, and answers the standing placement, each
+        call the same. No record is widened by ``unguard`` while no setter is stored; the
+        write below is reached by no derived placement, and what the act becomes over
+        stamps is left to a later decision (ADR-0431 §8).
         """
         record = await memory.get(record_id)
         if record is None:
@@ -4347,7 +4359,7 @@ class Engine:
         if standing.set_by is PlacementSetter.DERIVED:
             return standing
         reach = PeopleSet.anyone()
-        if standing.reach == reach and standing.set_by is PlacementSetter.OWNER_ACT:
+        if standing.reach == reach:
             return standing
         acted = Placement(reach=reach, set_by=PlacementSetter.OWNER_ACT, set_at=self._placed_at())
         # ADR-0395 §3:5: the owner's own act writes the owner's say and lowers nothing,
@@ -4356,9 +4368,7 @@ class Engine:
         await memory.write_atomic(
             [
                 MemoryWrite(
-                    record=record.model_copy(
-                        update={"placement": acted, "say": say, "level": level}
-                    ),
+                    record=said_anew(record, placement=acted, say=say, level=level),
                     mode=MemoryWriteMode.IF_UNCHANGED,
                     expected_revision=record.revision,
                 )
@@ -4854,11 +4864,13 @@ class Engine:
         Counted however the walk ends, since one that failed part-way may still have
         destroyed the episode the state was read from.
 
-        ADR-0385 §5:4: it acts on the owner's domain alone, reading and forgetting
-        through the memory store bound to the owner's sight from that domain, so it
-        forgets that domain's episodes on the place and none of another home.
+        ADR-0431 §2:5, for the length of the build: an episode's home is derived from its
+        score (ADR-0417 §9), so an episode on the place may derive the shared things
+        where the build kept it in the owner's domain. It reads and forgets through the
+        memory store bound to the owner's sight from none, which sees both homes, so it
+        forgets each episode on the place whichever home it derives.
         """
-        memory = self._stores.memory(self._owners_sight(RecordHome.owners()))
+        memory = self._stores.memory(self._owners_sight(None))
         try:
             return await self._conversations.forget(conversation_id, memory=memory)
         finally:
@@ -7959,7 +7971,7 @@ class Engine:
         # §3:1), so the asking work's say and level take it in.
         offered = (ADDS_NO_ONE, LOWERS_NOTHING) if tap is None else said
         state.input_messages = (
-            RecordedInputMessage(text=text, sent_at=self._now(), say=offered[0], level=offered[1]),
+            RecordedInputMessage(text=text, sent_at=self._now(), score=said_score(*offered)),
         )
         self._approval_inputs[activation_id] = request
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
@@ -10214,7 +10226,6 @@ def _chat_recorded(message: TranscriptMessage, sender: InputSender | None) -> Re
     them (ADR-0395 §3:1): one decision, so the stored message and the recorded one carry
     the same.
     """
-    say, level = message.say, message.level
     return RecordedInputMessage(
         text=message.text,
         sent_at=message.written_at,
@@ -10223,8 +10234,8 @@ def _chat_recorded(message: TranscriptMessage, sender: InputSender | None) -> Re
         sender=sender,
         device_id=message.device_id,
         came_through=message.came_through,
-        say=say,
-        level=level,
+        # ADR-0417 §6's row: a person's message's score, as the transcript holds it.
+        score=message.score,
     )
 
 

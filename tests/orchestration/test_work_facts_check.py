@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.work_facts import check_runs_for, started, tap_runs_for
@@ -93,8 +94,7 @@ _OCCURRENCE: Final = RecordedChannelTrigger(
     context=ChannelContext(),
     reply=WholeTextReply(),
     parties=declared_input(SCHEDULE, ())[0],
-    say=OWNERS_SAY,
-    level=LOWERS_NOTHING,
+    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
 )
 
 

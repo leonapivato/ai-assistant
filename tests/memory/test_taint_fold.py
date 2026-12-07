@@ -45,7 +45,7 @@ from ai_assistant.core.types import (
 from ai_assistant.memory import InMemoryMemoryStore, MemoryIngestor
 from ai_assistant.testing import FakeMemoryPolicy, FakeMemoryWriter, FakeTraceSink
 from ai_assistant.testing.memories import derived_support, memory, message_support, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from ai_assistant.core.clock import Clock
@@ -144,14 +144,16 @@ async def _fold(
     store = InMemoryMemoryStore(now=_fixed_now)
     await store.add(
         EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=_EPISODE,
             content="the exchange the memories rest on",
             occurred_at=_WHEN,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.6, last_updated=_WHEN),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     )
     target = _target(outside=outside_target, band=band)

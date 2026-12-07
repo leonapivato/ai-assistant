@@ -1071,8 +1071,8 @@ class StoryTidyUp:
                     or record.id in own
                     or is_open_episode(record)
                     # Affirmatively at or above: a NaN score is not, and no score is not.
-                    or record.score is None
-                    or not record.score >= self._threshold
+                    or record.relevance is None
+                    or not record.relevance >= self._threshold
                 ):
                     continue
                 activation = activation_of(record)

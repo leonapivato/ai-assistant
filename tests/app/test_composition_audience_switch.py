@@ -303,8 +303,8 @@ def _instantless(
 def _shown_and_marks(episode: EpisodicMemory) -> list[PeopleSet | None]:
     record = episode.processing_record
     assert record is not None
+    # ADR-0417 §9: the processing record keeps no mark; the mark scores the episode.
     return [
-        record.mark,
         *(one.shown for one in record.understanding),
         *(one.shown for one in record.rounds),
         *(one.shown for one in record.digests),
@@ -349,11 +349,13 @@ async def test_the_owners_work_in_their_own_chat_is_the_counting_builds(
     assert normalized(deciding) == normalized(counted)
     assert _instantless(deciding.messages) == _instantless(counted.messages)
     assert record.rerun is None, "it did not re-run"
-    assert frozen(deciding, exclude=frozenset({"mark", "shown"})) == frozen(
-        counted, exclude=frozenset({"mark", "shown"})
+    # ADR-0417 §9: a run stores the score its shown is derived from.
+    assert frozen(deciding, exclude=frozenset({"mark", "shown", "score"})) == frozen(
+        counted, exclude=frozenset({"mark", "shown", "score"})
     )
     assert set(_shown_and_marks(counted.episode)) == {None}
     assert set(_shown_and_marks(deciding.episode)) == {OWNER}
+    assert deciding.episode.placement.reach == OWNER, "the mark the episode is scored at"
 
 
 # --- what does not turn on ------------------------------------------------------------------
@@ -450,8 +452,9 @@ async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
 
     assert normalized(deciding.run) == normalized(counted.run)
     assert _instantless(deciding.run.messages) == _instantless(counted.run.messages)
-    assert frozen(deciding.run, exclude=frozenset({"mark", "shown"})) == frozen(
-        counted.run, exclude=frozenset({"mark", "shown"})
+    # ADR-0417 §9: a run stores the score its shown is derived from.
+    assert frozen(deciding.run, exclude=frozenset({"mark", "shown", "score"})) == frozen(
+        counted.run, exclude=frozenset({"mark", "shown", "score"})
     )
     assert [one["outcome"] for one in _events(deciding.logs, SAY_CHECK_COUNTED)] == [
         one["outcome"] for one in _events(counted.logs, SAY_CHECK_COUNTED)

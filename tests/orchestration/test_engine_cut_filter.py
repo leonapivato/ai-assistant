@@ -38,6 +38,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import engine as engine_module
 from ai_assistant.orchestration.activation_state import (
@@ -151,6 +152,7 @@ def _version(version: int, *, relayed: bool) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="hello",
         relayed=relayed,
+        score=reach_score(None),
     )
 
 

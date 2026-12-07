@@ -26,6 +26,7 @@ from ai_assistant.core.types import (
     RecordedCall,
     RecordHome,
     ToolCall,
+    reach_score,
 )
 from ai_assistant.orchestration.acting import (
     ActedCall,
@@ -107,7 +108,9 @@ def _entry_of(
     )
     working.planned(
         PlannedRound(
-            round=PlanningRound(id="round-1", recorded_at=_AT, calls=(call,)),
+            round=PlanningRound(
+                id="round-1", recorded_at=_AT, calls=(call,), score=reach_score(None)
+            ),
             labels=(),
             recorded=True,
             calls=(PlannedCall(call),),

@@ -75,7 +75,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory.sqlite_store import _VEC_KNN_MAX_K
 from ai_assistant.testing.memories import memory, remembered_support, sourced_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -684,15 +684,17 @@ def _materialise(draft: Draft) -> MemoryRecord:
     provenance = draft.provenance
     if draft.kind is MemoryKind.EPISODIC:
         return EpisodicMemory(
-            placement=Placement(),
-            home=RecordHome.owners(),
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
             id=draft.record_id,
             content=content,
             provenance=provenance,
             occurred_at=provenance.last_updated,
             validity=draft.validity,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
         )
     when = provenance.last_updated
     support = (

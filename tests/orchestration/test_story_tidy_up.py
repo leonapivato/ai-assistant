@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     UnclearPoint,
     UnderstandingProducer,
     converted_score,
+    reach_score,
     rule_score,
 )
 from ai_assistant.orchestration import story_tidy_up
@@ -73,7 +74,7 @@ from ai_assistant.testing import (
     default_prompt,
     prompt_from,
 )
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 from ai_assistant.testing.structured import FakeStructuredCompleter, ScriptedReply
 
 if TYPE_CHECKING:
@@ -101,6 +102,7 @@ _UNDERSTOOD: Final = ActivationUnderstanding(
     producer=UnderstandingProducer.INTERPRETATION,
     meaning="Plans a camping trip to Riverside in October.",
     unclear=(UnclearPoint(gap="which weekend in October", readings=("the 18th",)),),
+    score=reach_score(None),
 )
 _SHOWN_THEN: Final = {
     "provisional": "what the assistant understood then, not an established fact",
@@ -327,7 +329,7 @@ async def test_the_version_carries_the_voices_of_what_its_lines_restate(
     stories = _stories()
     read = episode("a-1", text=_USER_INPUT)
     if carried == "episode":
-        read = read.model_copy(update={"say": Say.a_stranger(), "level": Sureness.NONE})
+        read = rescored(read, say=Say.a_stranger(), level=Sureness.NONE)
     memory = await memory_of(read)
     own, other = [
         await stories.create(
@@ -1486,7 +1488,7 @@ def test_its_bounds_are_positive_and_its_threshold_finite(
 
 def _of(home: RecordHome, record: EpisodicMemory) -> EpisodicMemory:
     """``record`` landed in ``home``: the shared things' where a work for no one wrote it."""
-    return record.model_copy(update={"home": home})
+    return rescored(record, home=home)
 
 
 async def _story_in(stories: FakeStoryStore, home: RecordHome, *activations: str) -> str:

@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
     YesToQuestion,
+    reach_score,
 )
 from ai_assistant.orchestration import acting, authorizer, person_calls, planning, remembering
 from ai_assistant.orchestration.message_tools import TEXT_CALL, TextArguments, text_arguments
@@ -148,7 +149,9 @@ async def test_a_stored_round_that_asked_reads_back_as_it_was() -> None:
     stored = episode("act-asked")
     processing = stored.processing_record
     assert processing is not None
-    planned = PlanningRound(id="round:1", recorded_at=_AT, text="Shall I?", asked=asked)
+    planned = PlanningRound(
+        id="round:1", recorded_at=_AT, text="Shall I?", asked=asked, score=reach_score(None)
+    )
     stored = stored.model_copy(
         update={"processing_record": processing.model_copy(update={"rounds": (planned,)})}
     )

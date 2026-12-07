@@ -263,7 +263,7 @@ class EpisodeLookUpReads:
         processing = record.processing_record
         if processing is not None and processing.is_open:
             return False
-        score = record.score
+        score = record.relevance
         return score is not None and score >= self._threshold
 
     # --- §9: the origin's older history ---

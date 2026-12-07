@@ -77,6 +77,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
@@ -510,6 +511,7 @@ async def _ticketed(
                 calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={}),),
                 notes="kept",
                 notes_marked=True,
+                score=reach_score(None),
             ),
             working=WorkingRecord(),
             calls=(

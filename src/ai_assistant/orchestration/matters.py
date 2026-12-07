@@ -97,6 +97,7 @@ from ai_assistant.core.types import (
     parties_are_assistants,
     parties_are_outside,
     parties_are_persons_own,
+    said_score,
     said_taken_together,
 )
 from ai_assistant.orchestration.defects import is_defect, log_defect
@@ -1515,10 +1516,9 @@ def held_inputs(state: ActivationState, *, at: datetime) -> tuple[JoinedInput, .
             messages=state.input_messages,
             taken_over_from=activation_id,
             relayed=relayed_by(state.understanding),
-            # ADR-0393 §5:2: the trigger's input keeps the labels its intake fixed.
-            labels=state.trigger.labels,
-            say=say,
-            level=level,
+            # ADR-0393 §5:2: the trigger's input keeps the labels its intake fixed, its
+            # say and level beside them as one score (ADR-0417 §6's memory rows).
+            score=said_score(say, level, state.trigger.labels),
         ),
         *(one.model_copy(update={"taken_over_from": activation_id}) for one in state.joined),
     )

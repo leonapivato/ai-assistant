@@ -183,8 +183,8 @@ async def test_search_orders_by_overlap_and_populates_scores() -> None:
     results = (await store.search("alpha beta")).records
 
     assert [r.id for r in results] == ["both", "one"]  # higher overlap first
-    assert results[0].score == 1.0  # both query terms matched
-    assert results[1].score == 0.5  # one of two matched
+    assert results[0].relevance == 1.0  # both query terms matched
+    assert results[1].relevance == 0.5  # one of two matched
 
 
 async def test_returned_records_cannot_be_mutated_to_reach_stored_state() -> None:

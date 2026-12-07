@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     ApprovalRequestState,
     ApprovalTap,
     ChannelIdentity,
+    Memory,
     PeopleSet,
     Placement,
     PlacementSetter,
@@ -57,7 +58,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS, placed_home_stamps
+from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS, placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory
@@ -73,8 +74,15 @@ CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
 NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_at=AT)
 
 
+def _no_ones[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` below every cut: ADR-0417 §9's note converts a person's reach of no one
+    to that person alone, so a record of no one is stamped :data:`NO_ONES_STAMPS`."""
+    copied: object = record.model_copy(update={"score": NO_ONES_STAMPS})
+    return copied  # type: ignore[return-value]  # a copy of ``record``, of its own type
+
+
 def _owners(record: EpisodicMemory) -> EpisodicMemory:
-    return record.model_copy(update={"placement": OWNERS_SCORE})
+    return rescored(record, placement=OWNERS_SCORE)
 
 
 async def _blocks(given: PlanningInputs) -> tuple[Block, ...]:
@@ -114,7 +122,7 @@ async def test_a_window_item_is_a_block_of_its_people_and_an_input_item_is_the_i
 
 async def test_each_episode_and_memory_shown_is_a_block_of_its_score() -> None:
     window = _owners(_episode("activation:a-1"))
-    fact = memory("m-1", "Eats no meat.", placement=NO_ONES)
+    fact = _no_ones(memory("m-1", "Eats no meat."))
     blocks = await _blocks(
         _inputs(episodes=(window,), recalled=(window, fact), understanding=_understanding())
     )
@@ -305,7 +313,7 @@ async def test_a_later_round_s_blocks_are_what_its_report_adds_a_result_s_as_fet
     stage, completer, _ = _stage(first, RoundResponse(text="done"))
     given = _inputs()
     planned = await stage.plan(given)
-    found = memory("m-found", "Riverside has space.", placement=NO_ONES)
+    found = _no_ones(memory("m-found", "Riverside has space."))
     item = PlaceItem(author=PlaceAuthor.USER, text="and then?", at=AT, people=scored(OWNER))
     later = replace(
         given,

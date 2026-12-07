@@ -44,7 +44,11 @@ from ai_assistant.core.types import (
     Sureness,
     UnderstandingOmission,
     UnderstandingProducer,
+    converted_score,
     home_people,
+    reach_score,
+    said_score,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_cleanup import drain_registered
 
@@ -179,8 +183,7 @@ class FakeActivation:
                 parties=declared_input(supplied.target)[0],
                 # ADR-0395 §3: an input that records no sender and no message is read as
                 # a stranger's at none, as the engine's admission reads one.
-                say=Say.a_stranger(),
-                level=Sureness.NONE,
+                score=said_score(Say.a_stranger(), Sureness.NONE),
             ),
             at=at,
             conversation_id=(
@@ -272,7 +275,6 @@ class FakeActivation:
         status, reason = self.status(failure)
         modality = self.trigger.payload.modality
         record = EpisodicMemory(
-            home=RecordHome.owners(),
             id=address,
             content="",
             outcome=self.response,
@@ -281,15 +283,20 @@ class FakeActivation:
             provenance=Provenance(
                 source=MemorySource.OBSERVED, confidence=0.9, last_updated=self.at
             ),
-            # ADR-0393 §4:4: a work's episode is scored for its home's people, derived.
-            placement=Placement(
-                reach=home_people(RecordHome.owners()),
-                set_by=PlacementSetter.DERIVED,
-                set_at=self.at,
+            # ADR-0393 §4:4: a work's episode is scored for its home's people, derived;
+            # ADR-0395 §5:6: the work's say and level, from its one input; one score,
+            # with the hub's stamp (ADR-0417 §6's row).
+            score=with_hubs_stamp(
+                converted_score(
+                    self.trigger.say,
+                    self.trigger.level,
+                    Placement(
+                        reach=home_people(RecordHome.owners()),
+                        set_by=PlacementSetter.DERIVED,
+                        set_at=self.at,
+                    ),
+                )
             ),
-            # ADR-0395 §5:6: the work's say and level, from its one input.
-            say=self.trigger.say,
-            level=self.trigger.level,
             processing_record=EpisodeProcessingRecord(
                 activation_id=self.activation_id,
                 started_at=self.at,
@@ -336,6 +343,7 @@ class FakeActivation:
                 recorded_at=self.at,
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="This fake engine understood the input as stated.",
+                score=reach_score(None),
             ),
         )
 

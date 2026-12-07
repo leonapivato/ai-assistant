@@ -16,6 +16,7 @@ from ai_assistant.core.types import (
     JoinedInput,
     RecordedInputMessage,
     SupportHolder,
+    said_score,
 )
 from ai_assistant.orchestration.outside_content import (
     carries_evidence,
@@ -80,13 +81,11 @@ def _joined(*, relayed: bool, party: SupportHolder | None = OWNERS_WORDS[0]) -> 
                 text="and the school's",
                 sent_at=_AT,
                 party=party,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         relayed=relayed,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 

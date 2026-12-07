@@ -47,7 +47,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, Unbound
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -847,7 +847,7 @@ async def test_earlier_episodes_in_no_story_start_one_story_with_the_activation(
 async def test_a_story_the_run_starts_takes_the_home_it_is_handed(home: RecordHome) -> None:
     """ADR-0383 §4:1, ADR-0386 §2:2: the home whom the activation's work is for gives."""
     stories = _stories()
-    memory = await memory_of(episode("a-1").model_copy(update={"home": home}))
+    memory = await memory_of(rescored(episode("a-1"), home=home))
 
     # ADR-0417 §6's row, §9:2: the story carries the work's score, its home derived, so a
     # work of the shared things holds no owner's voice.
@@ -982,9 +982,7 @@ async def test_a_start_holding_an_earlier_episode_of_another_home_starts_nothing
     the activation is still linked where the rest of its links go."""
     stories = _stories()
     trip = await _story(stories, activation("a-9"))
-    memory = await memory_of(
-        episode("a-1"), episode("s-1").model_copy(update={"home": RecordHome.shared()})
-    )
+    memory = await memory_of(episode("a-1"), rescored(episode("s-1"), home=RecordHome.shared()))
 
     decision = await _stage(stories, memory).record(
         [activation("a-1"), activation("s-1"), story(trip)],
@@ -1020,7 +1018,7 @@ async def test_a_start_judges_its_episodes_against_the_home_its_minting_score_de
     anything is written.
     """
     stories = _stories()
-    memory = await memory_of(episode("a-1").model_copy(update={"home": earlier_home}))
+    memory = await memory_of(rescored(episode("a-1"), home=earlier_home))
 
     decision = await _stage(stories, memory).record(
         [activation("a-1")],

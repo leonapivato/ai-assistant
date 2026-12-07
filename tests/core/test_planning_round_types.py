@@ -60,12 +60,14 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     WholeTextReply,
     label_prefix,
+    reach_score,
+    said_score,
 )
 from ai_assistant.testing import with_phase_declaration
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = _NOW + timedelta(seconds=30)
@@ -80,8 +82,11 @@ def _call(call_id: str = "c1", name: str = "web_search") -> ProposedCall:
 
 
 def _round(round_id: str = "r1", *, follows: str | None = None, **fields: object) -> PlanningRound:
+    # A round stores its score from ADR-0417's format step (§6, §9:1): anyone's, as an
+    # unset shown was, unless the case gives one.
     return PlanningRound.model_validate(
-        {"id": round_id, "follows": follows, "recorded_at": _NOW, **fields}
+        {"id": round_id, "follows": follows, "recorded_at": _NOW, "score": reach_score(None)}
+        | fields
     )
 
 
@@ -100,8 +105,7 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=OWNERS_WORDS,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     }
     values.update(fields)
@@ -130,16 +134,15 @@ def _frozen(record: EpisodeProcessingRecord) -> EpisodeProcessingRecord:
 
 def _episode(record: EpisodeProcessingRecord, *, outcome: str | None = None) -> EpisodicMemory:
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=_OWNER_ONLY, say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:activation",
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_NOW),
         occurred_at=_NOW,
         outcome=outcome,
         processing_record=record,
-        placement=_OWNER_ONLY,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

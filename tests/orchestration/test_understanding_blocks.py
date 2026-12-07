@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     WholeTextReply,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.cut import Block, BlockKind
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
@@ -66,9 +67,7 @@ def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=WholeTextReply(),
         parties=(),
-        labels=labels,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
     )
 
 
@@ -120,12 +119,12 @@ def test_the_work_s_own_inputs_are_one_block_each() -> None:
         channel=CHAT,
         messages=(
             RecordedInputMessage(
-                text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and Saturday?",
+                sent_at=AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        labels=(OWNER,),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
     )
     assert _blocks(trigger=_trigger(ANYONE), joined=(joined,)) == (
         Block(kind=BlockKind.INPUT, people=ANYONE),

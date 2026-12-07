@@ -46,6 +46,7 @@ from ai_assistant.core.types import (
     ProposedCall,
     RoundResponse,
     converted_viewers,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import AuthorizingStage
@@ -357,7 +358,9 @@ class _Planning:
         number = len(self.inputs)
         text = _ANSWER if number == 1 else ""
         return PlannedRound(
-            round=PlanningRound(id=f"round-{number}", recorded_at=_AT, text=text),
+            round=PlanningRound(
+                id=f"round-{number}", recorded_at=_AT, text=text, score=reach_score(None)
+            ),
             labels=(),
             recorded=False,
             message=text or None,

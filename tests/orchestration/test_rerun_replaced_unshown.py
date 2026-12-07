@@ -33,6 +33,7 @@ from ai_assistant.core.types import (
     RecallOutcome,
     UnclearPoint,
     UnderstandingProducer,
+    reach_score,
 )
 from ai_assistant.interfaces import episode_inspection
 from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
@@ -64,6 +65,7 @@ def _version(version: int, meaning: str, *, unclear: bool = False) -> Activation
         producer=UnderstandingProducer.INTERPRETATION,
         meaning=meaning,
         unclear=(UnclearPoint(gap=GAP, readings=("Riverside",)),) if unclear else (),
+        score=reach_score(None),
     )
 
 

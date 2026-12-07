@@ -44,6 +44,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     TranscriptMessage,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.story_links import Candidates, ShortView
@@ -122,6 +123,7 @@ def _round(
             AskedCall(part=part, tool=_tool(), values={"people": 4 + part})
             for part in range(1, asked + 1)
         ),
+        score=reach_score(None),
     )
 
 

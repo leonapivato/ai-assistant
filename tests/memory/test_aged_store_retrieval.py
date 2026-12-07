@@ -623,15 +623,15 @@ async def test_the_oracle_agrees_with_an_unfiltered_search(
         cutoff = ranked[limit - 1].distance
         scores: list[float] = []
         for record in got:
-            assert record.score is not None, "search populates a score on every row it returns"
+            assert record.relevance is not None, "search populates a score on every row it returns"
             assert oracle_distance[record.id] <= cutoff + _DISTANCE_TOLERANCE, (
                 f"{record.id} is not among the true nearest {limit} for topic {topic}"
             )
-            assert record.score == pytest.approx(
+            assert record.relevance == pytest.approx(
                 1.0 - oracle_distance[record.id], abs=_DISTANCE_TOLERANCE
             )
-            worst = max(worst, abs(record.score - (1.0 - oracle_distance[record.id])))
-            scores.append(record.score)
+            worst = max(worst, abs(record.relevance - (1.0 - oracle_distance[record.id])))
+            scores.append(record.relevance)
         assert scores == sorted(scores, reverse=True)
 
     report(

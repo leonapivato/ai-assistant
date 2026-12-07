@@ -1,0 +1,968 @@
+{
+  "export": [
+    {
+      "content": "The user's sister is called Ada.",
+      "expires_at": null,
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "id": "mem-said",
+      "involved": [
+        "person:owner"
+      ],
+      "kind": "memory",
+      "labels": [
+        {
+          "added_at": "2026-12-06T08:42:00Z",
+          "added_by": "observer",
+          "episode": "mem-episode-activation",
+          "text": "family"
+        }
+      ],
+      "level": "lowers_nothing",
+      "marks": [
+        "occasion"
+      ],
+      "open_questions": [],
+      "operations": [
+        {
+          "at": "2026-12-06T08:41:00Z",
+          "by": "remember",
+          "cites": {
+            "episode": "mem-episode-activation",
+            "message": null,
+            "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+        }
+      ],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-12-06T08:41:00Z",
+        "set_by": "derived"
+      },
+      "revision": 1,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "score": null,
+      "status": "current",
+      "subjects": [
+        "Ada"
+      ],
+      "supports": [
+        {
+          "about_when": null,
+          "added_at": "2026-12-06T08:41:00Z",
+          "added_by": "remember",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": {
+            "claimed": null,
+            "identifier": "person:owner",
+            "kind": "person",
+            "made": null
+          },
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+            "episode": "mem-episode-activation",
+            "message": null,
+            "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-12-06T08:40:00Z"
+        }
+      ],
+      "track_record": [],
+      "validity": {
+        "valid_from": null,
+        "valid_until": null
+      }
+    },
+    {
+      "content": "The user prefers mornings for appointments.",
+      "expires_at": null,
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "id": "mem-remembered",
+      "involved": null,
+      "kind": "memory",
+      "labels": [],
+      "level": "lowers_nothing",
+      "marks": [],
+      "open_questions": [],
+      "operations": [
+        {
+          "at": "2026-12-06T08:41:00Z",
+          "by": "remember",
+          "cites": {
+            "effect": "effect-upgrade",
+            "episode": "mem-episode-activation",
+            "part": "remember_call"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+        }
+      ],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-12-06T08:41:00Z",
+        "set_by": "derived"
+      },
+      "revision": 2,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "score": null,
+      "status": "current",
+      "subjects": null,
+      "supports": [
+        {
+          "about_when": null,
+          "added_at": "2026-12-06T08:41:00Z",
+          "added_by": "remember",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": {
+            "claimed": null,
+            "identifier": null,
+            "kind": "assistant_statement",
+            "made": "remember_call"
+          },
+          "how_sure": null,
+          "note": "",
+          "origin": "remembered",
+          "points_at": {
+            "effect": "effect-upgrade",
+            "episode": "mem-episode-activation",
+            "part": "remember_call"
+          },
+          "source_details": null,
+          "when": "2026-12-06T08:40:00Z"
+        }
+      ],
+      "track_record": [],
+      "validity": {
+        "valid_from": null,
+        "valid_until": null
+      }
+    },
+    {
+      "about_person": null,
+      "capture": {
+        "modality": "text"
+      },
+      "content": "The user moved to Lisbon.",
+      "expires_at": null,
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "id": "mem-episode",
+      "importance": 0.0,
+      "kind": "episodic",
+      "level": "lowers_nothing",
+      "occurred_at": "2026-12-04T09:00:00Z",
+      "outcome": null,
+      "participants": [],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-12-06T08:30:00Z",
+        "set_by": "derived"
+      },
+      "processing_record": null,
+      "provenance": {
+        "attestation": null,
+        "confidence": 0.6,
+        "derived_from_external": false,
+        "evidence": [],
+        "evidence_elided": 0,
+        "last_confirmed_at": null,
+        "last_updated": "2026-12-06T08:30:00Z",
+        "source": "observed"
+      },
+      "revision": 3,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "score": null,
+      "topics": [],
+      "validity": {
+        "valid_from": null,
+        "valid_until": null
+      }
+    },
+    {
+      "about_person": null,
+      "capture": {
+        "modality": "text"
+      },
+      "content": "The user asked when the dentist appointment is.",
+      "expires_at": null,
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "id": "mem-episode-activation",
+      "importance": 0.0,
+      "kind": "episodic",
+      "level": "lowers_nothing",
+      "occurred_at": "2026-12-06T08:40:00Z",
+      "outcome": null,
+      "participants": [],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-12-06T08:30:00Z",
+        "set_by": "derived"
+      },
+      "processing_record": {
+        "activation_id": "act-upgrade-1",
+        "call_records": [],
+        "digests": [],
+        "ended_at": "2026-12-06T08:40:00Z",
+        "facts": {
+          "authority": {
+            "kind": "senders",
+            "persons": [
+              "person:owner"
+            ],
+            "unidentified": false
+          },
+          "for_whom": {
+            "id": "person:owner",
+            "kind": "person"
+          },
+          "level": "normal"
+        },
+        "floor": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "joined": [],
+        "labels": [],
+        "mark": null,
+        "output_degraded": false,
+        "reason": "returned",
+        "recall": null,
+        "recall_second_run": null,
+        "rerun": null,
+        "rounds": [],
+        "schema_version": 12,
+        "stages": [
+          {
+            "due": "nothing_due",
+            "ended_at": "2026-12-06T08:40:00Z",
+            "outcome": "done",
+            "stage": "end",
+            "started_at": "2026-12-06T08:40:00Z"
+          }
+        ],
+        "stages_elided": 0,
+        "started_at": "2026-12-06T08:39:00Z",
+        "status": "completed",
+        "stories_position": null,
+        "taken_over_by": null,
+        "trigger": {
+          "channel": {
+            "channel_type": "conversation",
+            "instance_id": "upgrade-chat",
+            "kind": "channel"
+          },
+          "context": {
+            "history": [],
+            "reply_to": null
+          },
+          "kind": "channel_input",
+          "labels": [
+            {
+              "groups": [],
+              "kind": "named",
+              "people": [
+                "person:owner"
+              ]
+            }
+          ],
+          "level": "lowers_nothing",
+          "messages": [],
+          "parties": [
+            {
+              "claimed": null,
+              "identifier": "person:owner",
+              "kind": "person",
+              "made": null
+            }
+          ],
+          "payload": {
+            "modality": "text",
+            "text": "When is the dentist?"
+          },
+          "reply": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "senders": [
+            {
+              "level": "normal",
+              "links_unread": true,
+              "person": "person:owner"
+            }
+          ],
+          "target": {
+            "channel_type": "conversation",
+            "instance_id": "upgrade-chat",
+            "kind": "channel"
+          }
+        },
+        "understanding": [],
+        "understanding_elided": 0,
+        "understanding_omitted": "not_reached"
+      },
+      "provenance": {
+        "attestation": null,
+        "confidence": 0.6,
+        "derived_from_external": false,
+        "evidence": [],
+        "evidence_elided": 0,
+        "last_confirmed_at": null,
+        "last_updated": "2026-12-06T08:30:00Z",
+        "source": "observed"
+      },
+      "revision": 4,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "score": null,
+      "topics": [],
+      "validity": {
+        "valid_from": null,
+        "valid_until": null
+      }
+    },
+    {
+      "about_person": null,
+      "capture": {
+        "modality": "text"
+      },
+      "content": "The user booked Riverside for Saturday, for four.",
+      "expires_at": null,
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "id": "mem-episode-joined",
+      "importance": 0.0,
+      "kind": "episodic",
+      "level": "lowers_nothing",
+      "occurred_at": "2026-12-06T08:52:00Z",
+      "outcome": null,
+      "participants": [],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-12-06T08:30:00Z",
+        "set_by": "derived"
+      },
+      "processing_record": {
+        "activation_id": "act-upgrade-2",
+        "call_records": [],
+        "digests": [],
+        "ended_at": "2026-12-06T08:52:00Z",
+        "facts": null,
+        "floor": null,
+        "joined": [
+          {
+            "channel": {
+              "channel_type": "conversation",
+              "instance_id": "upgrade-chat",
+              "kind": "channel"
+            },
+            "facts": null,
+            "joined_at": "2026-12-06T08:51:10Z",
+            "labels": [],
+            "level": "lowers_nothing",
+            "messages": [
+              {
+                "forwarded_from": null,
+                "level": "lowers_nothing",
+                "party": {
+                  "claimed": null,
+                  "identifier": "person:owner",
+                  "kind": "person",
+                  "made": null
+                },
+                "position": null,
+                "say": {
+                  "people": [
+                    "person:owner"
+                  ],
+                  "stranger": false
+                },
+                "sender": null,
+                "sent_at": "2026-12-06T08:51:10Z",
+                "text": "Actually, Saturday"
+              }
+            ],
+            "relayed": false,
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "taken_over_from": null
+          },
+          {
+            "channel": {
+              "channel_type": "telegram",
+              "instance_id": "upgrade-line",
+              "kind": "channel"
+            },
+            "facts": null,
+            "joined_at": "2026-12-06T08:51:10Z",
+            "labels": [],
+            "level": "lowers_nothing",
+            "messages": [
+              {
+                "forwarded_from": null,
+                "level": "lowers_nothing",
+                "party": {
+                  "claimed": null,
+                  "identifier": "person:owner",
+                  "kind": "person",
+                  "made": null
+                },
+                "position": 12,
+                "say": {
+                  "people": [
+                    "person:owner"
+                  ],
+                  "stranger": false
+                },
+                "sender": null,
+                "sent_at": "2026-12-06T08:51:10Z",
+                "text": "for four"
+              }
+            ],
+            "relayed": false,
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "taken_over_from": "act-upgrade-line"
+          },
+          {
+            "channel": {
+              "channel_type": "conversation",
+              "instance_id": "upgrade-chat",
+              "kind": "channel"
+            },
+            "facts": null,
+            "joined_at": "2026-12-06T08:51:10Z",
+            "labels": [],
+            "level": "lowers_nothing",
+            "messages": [
+              {
+                "forwarded_from": null,
+                "level": "lowers_nothing",
+                "party": {
+                  "claimed": null,
+                  "identifier": "person:owner",
+                  "kind": "person",
+                  "made": null
+                },
+                "position": null,
+                "say": {
+                  "people": [
+                    "person:owner"
+                  ],
+                  "stranger": false
+                },
+                "sender": null,
+                "sent_at": "2026-12-06T08:51:10Z",
+                "text": "at seven"
+              }
+            ],
+            "relayed": false,
+            "say": {
+              "people": [
+                "person:owner"
+              ],
+              "stranger": false
+            },
+            "taken_over_from": "act-upgrade-line"
+          }
+        ],
+        "labels": [],
+        "mark": null,
+        "output_degraded": false,
+        "reason": "returned",
+        "recall": null,
+        "recall_second_run": null,
+        "rerun": null,
+        "rounds": [],
+        "schema_version": 12,
+        "stages": [
+          {
+            "due": "not_understood",
+            "ended_at": "2026-12-06T08:51:00Z",
+            "outcome": "done",
+            "stage": "understanding",
+            "started_at": "2026-12-06T08:51:00Z"
+          },
+          {
+            "due": "takeover_undecided",
+            "ended_at": "2026-12-06T08:51:10Z",
+            "outcome": "done",
+            "stage": "takeover",
+            "started_at": "2026-12-06T08:51:10Z"
+          },
+          {
+            "due": "not_understood",
+            "ended_at": "2026-12-06T08:51:10Z",
+            "outcome": "done",
+            "stage": "understanding",
+            "started_at": "2026-12-06T08:51:10Z"
+          },
+          {
+            "due": "nothing_due",
+            "ended_at": "2026-12-06T08:52:00Z",
+            "outcome": "done",
+            "stage": "end",
+            "started_at": "2026-12-06T08:52:00Z"
+          }
+        ],
+        "stages_elided": 0,
+        "started_at": "2026-12-06T08:51:00Z",
+        "status": "completed",
+        "stories_position": null,
+        "taken_over_by": null,
+        "trigger": {
+          "channel": {
+            "channel_type": "conversation",
+            "instance_id": "upgrade-chat",
+            "kind": "channel"
+          },
+          "context": {
+            "history": [],
+            "reply_to": null
+          },
+          "kind": "channel_input",
+          "labels": [],
+          "level": "lowers_nothing",
+          "messages": [],
+          "parties": [
+            {
+              "claimed": null,
+              "identifier": "person:owner",
+              "kind": "person",
+              "made": null
+            }
+          ],
+          "payload": {
+            "modality": "text",
+            "text": "Book Riverside for Friday"
+          },
+          "reply": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "senders": [],
+          "target": {
+            "channel_type": "conversation",
+            "instance_id": "upgrade-chat",
+            "kind": "channel"
+          }
+        },
+        "understanding": [
+          {
+            "continues": [],
+            "grounding_dropped": 0,
+            "meaning": "Book Riverside for Saturday, for four.",
+            "meaning_referents": [],
+            "producer": "interpretation",
+            "recorded_at": "2026-12-06T08:51:10Z",
+            "relayed": false,
+            "shown": null,
+            "story_links": [],
+            "unclear": [],
+            "version": 1
+          },
+          {
+            "continues": [
+              "act-upgrade-line"
+            ],
+            "grounding_dropped": 0,
+            "meaning": "Book Riverside for Saturday, for four.",
+            "meaning_referents": [],
+            "producer": "interpretation",
+            "recorded_at": "2026-12-06T08:51:10Z",
+            "relayed": false,
+            "shown": null,
+            "story_links": [],
+            "unclear": [],
+            "version": 2
+          },
+          {
+            "continues": [
+              "act-upgrade-line",
+              "act-upgrade-web"
+            ],
+            "grounding_dropped": 0,
+            "meaning": "Book Riverside for Saturday, for four.",
+            "meaning_referents": [],
+            "producer": "interpretation",
+            "recorded_at": "2026-12-06T08:51:10Z",
+            "relayed": false,
+            "shown": null,
+            "story_links": [],
+            "unclear": [],
+            "version": 3
+          }
+        ],
+        "understanding_elided": 0,
+        "understanding_omitted": null
+      },
+      "provenance": {
+        "attestation": null,
+        "confidence": 0.6,
+        "derived_from_external": false,
+        "evidence": [],
+        "evidence_elided": 0,
+        "last_confirmed_at": null,
+        "last_updated": "2026-12-06T08:30:00Z",
+        "source": "observed"
+      },
+      "revision": 5,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "score": null,
+      "topics": [],
+      "validity": {
+        "valid_from": null,
+        "valid_until": null
+      }
+    },
+    {
+      "about_person": null,
+      "capture": {
+        "modality": "text"
+      },
+      "content": "The user asked for Saturday, which the booking took in.",
+      "expires_at": null,
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "id": "mem-episode-taken-over",
+      "importance": 0.0,
+      "kind": "episodic",
+      "level": "lowers_nothing",
+      "occurred_at": "2026-12-06T08:51:10Z",
+      "outcome": null,
+      "participants": [],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-12-06T08:30:00Z",
+        "set_by": "derived"
+      },
+      "processing_record": {
+        "activation_id": "act-upgrade-taken",
+        "call_records": [],
+        "digests": [],
+        "ended_at": "2026-12-06T08:51:10Z",
+        "facts": null,
+        "floor": null,
+        "joined": [],
+        "labels": [],
+        "mark": null,
+        "output_degraded": false,
+        "reason": "stopped",
+        "recall": null,
+        "recall_second_run": null,
+        "rerun": null,
+        "rounds": [],
+        "schema_version": 12,
+        "stages": [
+          {
+            "due": "stopped",
+            "ended_at": "2026-12-06T08:51:10Z",
+            "outcome": "done",
+            "stage": "end",
+            "started_at": "2026-12-06T08:51:10Z"
+          }
+        ],
+        "stages_elided": 0,
+        "started_at": "2026-12-06T08:50:30Z",
+        "status": "interrupted",
+        "stories_position": null,
+        "taken_over_by": "act-upgrade-2",
+        "trigger": {
+          "channel": {
+            "channel_type": "conversation",
+            "instance_id": "upgrade-chat",
+            "kind": "channel"
+          },
+          "context": {
+            "history": [],
+            "reply_to": null
+          },
+          "kind": "channel_input",
+          "labels": [],
+          "level": "lowers_nothing",
+          "messages": [],
+          "parties": [
+            {
+              "claimed": null,
+              "identifier": "person:owner",
+              "kind": "person",
+              "made": null
+            }
+          ],
+          "payload": {
+            "modality": "text",
+            "text": "Actually, Saturday"
+          },
+          "reply": null,
+          "say": {
+            "people": [
+              "person:owner"
+            ],
+            "stranger": false
+          },
+          "senders": [],
+          "target": {
+            "channel_type": "conversation",
+            "instance_id": "upgrade-chat",
+            "kind": "channel"
+          }
+        },
+        "understanding": [],
+        "understanding_elided": 0,
+        "understanding_omitted": "not_reached"
+      },
+      "provenance": {
+        "attestation": null,
+        "confidence": 0.6,
+        "derived_from_external": false,
+        "evidence": [],
+        "evidence_elided": 0,
+        "last_confirmed_at": null,
+        "last_updated": "2026-12-06T08:30:00Z",
+        "source": "observed"
+      },
+      "revision": 6,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "score": null,
+      "topics": [],
+      "validity": {
+        "valid_from": null,
+        "valid_until": null
+      }
+    },
+    {
+      "content": "The user is vegetarian.",
+      "expires_at": null,
+      "home": {
+        "id": "person:owner",
+        "kind": "person"
+      },
+      "id": "mem-pinned",
+      "involved": null,
+      "kind": "memory",
+      "labels": [],
+      "level": "lowers_nothing",
+      "marks": [],
+      "open_questions": [],
+      "operations": [
+        {
+          "at": "2026-12-06T08:41:00Z",
+          "by": "remember",
+          "cites": {
+            "episode": "mem-episode-activation",
+            "message": null,
+            "part": "input"
+          },
+          "kind": "create",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+        },
+        {
+          "at": "2026-12-06T08:49:00Z",
+          "by": "observer",
+          "cites": {
+            "part": "pin",
+            "pin": "pin-upgrade"
+          },
+          "kind": "add_support",
+          "note": "",
+          "question": null,
+          "replaces": [],
+          "stops": null,
+          "successor": null
+        }
+      ],
+      "placement": {
+        "reach": {
+          "groups": [],
+          "kind": "named",
+          "people": [
+            "person:owner"
+          ]
+        },
+        "set_at": "2026-12-06T08:41:00Z",
+        "set_by": "derived"
+      },
+      "revision": 7,
+      "say": {
+        "people": [
+          "person:owner"
+        ],
+        "stranger": false
+      },
+      "score": null,
+      "status": "current",
+      "subjects": null,
+      "supports": [
+        {
+          "about_when": null,
+          "added_at": "2026-12-06T08:41:00Z",
+          "added_by": "remember",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": {
+            "claimed": null,
+            "identifier": "person:owner",
+            "kind": "person",
+            "made": null
+          },
+          "how_sure": null,
+          "note": "",
+          "origin": "user_message",
+          "points_at": {
+            "episode": "mem-episode-activation",
+            "message": null,
+            "part": "input"
+          },
+          "source_details": null,
+          "when": "2026-12-06T08:40:00Z"
+        },
+        {
+          "about_when": null,
+          "added_at": "2026-12-06T08:49:00Z",
+          "added_by": "observer",
+          "backs_as_worded": true,
+          "carries": null,
+          "direction": "for",
+          "holder": {
+            "claimed": null,
+            "identifier": "person:owner",
+            "kind": "person",
+            "made": null
+          },
+          "how_sure": "sure",
+          "note": "",
+          "origin": "pinned",
+          "points_at": {
+            "part": "pin",
+            "pin": "pin-upgrade"
+          },
+          "source_details": null,
+          "when": "2026-12-06T08:48:00Z"
+        }
+      ],
+      "track_record": [],
+      "validity": {
+        "valid_from": null,
+        "valid_until": null
+      }
+    }
+  ],
+  "written_by": "0fbb79a5e"
+}

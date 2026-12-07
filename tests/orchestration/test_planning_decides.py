@@ -21,6 +21,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     UNKNOWN,
     LabelKind,
+    Memory,
     PeopleSet,
     Placement,
     PlacementSetter,
@@ -50,7 +51,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import EpisodicMemory
@@ -63,6 +64,15 @@ OWNER: Final = PeopleSet.owner()
 NO_ONE: Final = PeopleSet.no_one()
 AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_at=AT)
+
+
+def _no_ones[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` below every cut: ADR-0417 §9's note converts a person's reach of no one
+    to that person alone, so a record of no one is stamped :data:`NO_ONES_STAMPS`."""
+    copied: object = record.model_copy(update={"score": NO_ONES_STAMPS})
+    return copied  # type: ignore[return-value]  # a copy of ``record``, of its own type
+
+
 #: A score whose privacy is no one (ADR-0417 §4:9): Unknown's stamp, viewers naming no one.
 #: A person's reach of no one converts to that person alone (§9's note), so a profile's
 #: part below every cut is stamped so in place of :data:`NO_ONES`.
@@ -115,7 +125,7 @@ def _story(**fields: Any) -> PlanningStory:
 
 
 def _owners(record: EpisodicMemory) -> EpisodicMemory:
-    return record.model_copy(update={"placement": OWNERS_SCORE})
+    return rescored(record, placement=OWNERS_SCORE)
 
 
 def _shown(planned: PlannedRound) -> Any:
@@ -157,7 +167,7 @@ async def test_a_window_item_below_the_cut_is_left_out_and_the_rest_shown() -> N
 
 async def test_a_memory_below_the_cut_takes_no_label_and_is_not_shown() -> None:
     kept = memory("m-1", "Eats no meat.", placement=OWNERS_SCORE)
-    left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
+    left = _no_ones(memory("m-2", "The door code is 4512."))
     window = _owners(_episode("activation:a-1"))
     planned, briefing, _ = await _planned(
         _deciding(episodes=(window,), recalled=(kept, left), understanding=_understanding())
@@ -170,7 +180,7 @@ async def test_a_memory_below_the_cut_takes_no_label_and_is_not_shown() -> None:
 
 
 async def test_recall_whose_every_record_is_kept_back_says_nothing_of_it() -> None:
-    left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
+    left = _no_ones(memory("m-2", "The door code is 4512."))
     _, briefing, _ = await _planned(_deciding(recalled=(left,)))
 
     assert "4512" not in briefing
@@ -179,7 +189,7 @@ async def test_recall_whose_every_record_is_kept_back_says_nothing_of_it() -> No
 
 async def test_a_cut_of_no_one_keeps_everything_back_from_nothing() -> None:
     """The coordinator's ruling: an unreadable cut stays no one's, and nothing is below it."""
-    left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
+    left = _no_ones(memory("m-2", "The door code is 4512."))
     given = _inputs(recalled=(left,), stories=PlanningStories(stories=(_story(),)))
 
     _, counting, _ = await _planned(given)
@@ -198,13 +208,13 @@ async def test_the_counting_mode_hands_planning_no_keeping_and_renders_everythin
     from ai_assistant.orchestration.say_check import SayCheckMode  # noqa: PLC0415
 
     assert keeping(_work(OWNER), CutMode.COUNT, say_check=SayCheckMode.COUNT) is None
-    left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
+    left = _no_ones(memory("m-2", "The door code is 4512."))
     _, plain, _ = await _planned(_inputs(recalled=(left,)))
     assert "4512" in plain
 
 
 async def test_the_deciding_mode_logs_what_its_cut_kept_back_by_kind_alone() -> None:
-    left = memory("m-2", "The door code is 4512.", placement=NO_ONES)
+    left = _no_ones(memory("m-2", "The door code is 4512."))
     with capture_logs() as logs:
         await _planned(_deciding(recalled=(left,)))
 
@@ -322,7 +332,7 @@ async def test_a_fetched_record_below_the_cut_is_shown() -> None:
         RoundResponse(calls=(_call("c1", "search_memories"),)), RoundResponse(text="done")
     )
     planned = await stage.plan(given)
-    found = memory("m-9", "The door code is 4512.", placement=NO_ONES)
+    found = _no_ones(memory("m-9", "The door code is 4512."))
     second = await stage.plan(
         replace(
             given,
@@ -424,7 +434,7 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
             KeptInMind(
                 memory=memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE), pinned=True
             ),
-            KeptInMind(memory=memory("m-gone", "A secret.", placement=NO_ONES), pinned=True),
+            KeptInMind(memory=_no_ones(memory("m-gone", "A secret.")), pinned=True),
         ),
         suggestions=(
             ShownSuggestion(
@@ -471,7 +481,7 @@ async def test_an_episode_and_a_standing_below_the_cut_are_left_out() -> None:
         merged_into=None,
         score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
-    hidden = _episode("activation:a-2").model_copy(update={"placement": NO_ONES})
+    hidden = _no_ones(_episode("activation:a-2"))
     story = _story(
         standing=StoryStanding(story=header),
         standing_from=built(NO_ONE),
@@ -636,7 +646,7 @@ async def test_a_short_view_records_only_the_notes_it_keeps() -> None:
 
 
 async def test_a_recalled_episode_kept_back_is_counted() -> None:
-    hidden = _episode("activation:a-7").model_copy(update={"placement": NO_ONES})
+    hidden = _no_ones(_episode("activation:a-7"))
     with capture_logs() as logs:
         await _planned(_deciding(recalled=(hidden,)))
     (event,) = [one for one in logs if one["event"] == RUN_DECIDED]

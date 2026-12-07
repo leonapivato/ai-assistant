@@ -267,7 +267,7 @@ SHOWN_RECORD_FORMAT: Final[int] = 31
 #: refuses a file at 32, whose records it would not read (ADR-0326 §5:3).
 SAID_RECORD_FORMAT: Final[int] = 32
 
-#: The memory store's label for ADR-0401's step. It advances to 33 for
+#: The memory store's label for ADR-0401's step. It advanced to 33 for
 #: ADR-0401's step (§3:1) under ADR-0407 §11's rule as ADR-0409 §5 replaces it, at the same
 #: label (ADR-0409 §6:1), which changes no shape: every record a file at 32 holds is given
 #: its home's people's say at normal, an episode's taken together with its own inputs',
@@ -279,17 +279,25 @@ SAID_RECORD_FORMAT: Final[int] = 32
 #: 33 (ADR-0326 §5:3, ADR-0401 §3's note).
 VOICES_RECORD_FORMAT: Final[int] = 33
 
-#: The memory store's own label, the one this build writes. It advances to 34 for
-#: ADR-0418 §10:2's own schema change: ``CheckOutcome.bar``, on each call entry's check in
-#: every episode with a processing record, admits ``confirmed``, the threshold of the row
-#: a shortfall falls short of, a stored requirement (ADR-0415 §4:1) and never a voice's
-#: sureness; and ``CheckOutcome.line`` names a row's identifier in the table store, as
-#: text it already held (ADR-0326 §2:3). A file at 33 is upgraded in place by the label
-#: alone, since no stored value changes: every outcome written at 33 validates unchanged,
-#: its bar one of the levels it held (§10's note). An older build, which serves 12 to 33,
-#: refuses a file at 34, whose outcomes it could not read once one holds ``confirmed``
-#: (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 34
+#: The memory store's label for ADR-0418 §10:2's own schema change, the last before
+#: ADR-0417's format step. It advanced to 34 for ``CheckOutcome.bar`` admitting
+#: ``confirmed`` and ``CheckOutcome.line`` naming a row's identifier in the table store, with
+#: no stored value changed. Its step left the tree with the store's older steps (ADR-0431
+#: §5:2), and a file at 34 is a file at an earlier label the format step drops whole (§5:1).
+BAR_RECORD_FORMAT: Final[int] = 34
+
+#: The memory store's own label, the one this build writes. It advances to 35 for
+#: ADR-0417's format step (§8:2; ADR-0431 §5:1): an episode and a memory each store one
+#: score in place of their home, score, say and level, and in an episode each recorded
+#: input and message one score in place of its say, level and labels, and each
+#: understanding version, round and digest one in place of its shown, the processing
+#: record holding neither floor nor mark (§6's rows, §9:1), the score in the ``score``
+#: column of a ``records`` row beside the record, where its home columns were. A file at
+#: any earlier label, 12 to 34, loses every record and is left as a store first created,
+#: with no earlier step run (§8:3, ADR-0428 §4:1), under the owner's ruling recorded on
+#: issue #3998; the older steps left the tree (ADR-0428 §2:3, §3; ADR-0431 §5:2). An older
+#: build, which serves 12 to 34, refuses a file at 35 (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 35
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -302,8 +310,8 @@ MEMORY_RECORD_FORMAT: Final[int] = 34
 #: read it to show those steps wrote neither (ADR-0326 §4:2).
 SCORE_RESERVED_NAMES: Final[tuple[str, str]] = ("say", "level")
 
-#: The memory store's labels a build opens: its own, and each it upgrades from, in
-#: order (ADR-0326 §4:5, §5:1).
+#: The memory store's labels a build opens: its own, and each earlier one, whose file
+#: the format step drops whole (ADR-0326 §4:5, §5:1; ADR-0428 §4:1).
 MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
     {
         EPISODE_RECORD_FORMAT,
@@ -328,6 +336,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         SHOWN_RECORD_FORMAT,
         SAID_RECORD_FORMAT,
         VOICES_RECORD_FORMAT,
+        BAR_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

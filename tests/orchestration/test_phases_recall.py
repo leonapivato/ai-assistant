@@ -58,7 +58,7 @@ from ai_assistant.testing import (
 )
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import remembered_support, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
@@ -283,14 +283,13 @@ async def test_recalls_own_budget_running_out_is_tolerated_and_understanding_run
 async def test_an_event_recalls_under_a_bounded_audience() -> None:
     text = "The thermostat entered eco mode at 18:00."
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="episode-eco",
         content=text,
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     harness = _harness(
         await _seeded(episode),
@@ -414,14 +413,13 @@ async def test_an_episode_the_window_holds_is_not_recalled() -> None:
     keeps the belief below it; the episode renders in the window alone."""
     text = "The thermostat entered eco mode at 18:00."
     episode = EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="episode-eco",
         content=text,
         occurred_at=AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
     fact = memory_record("fact-eco", text, remembered_support(when=AT, added_at=AT))
     model = FakeModelProvider(STATED_PROPOSAL)

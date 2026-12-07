@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     labels_floor,
     people_set_may_be_written,
     record_people_sets,
+    said_score,
 )
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import OWNERS_SAY
@@ -158,21 +159,24 @@ def _episode(**fields: Any) -> dict[str, Any]:
 def test_an_episode_without_a_score_is_refused() -> None:
     with pytest.raises(ValidationError, match="placement"):
         EpisodicMemory.model_validate(_episode())
+    # From ADR-0417's format step the placement is derived from the stored score, and its
+    # instant does not come back through the conversion (§9's note).
     assert EpisodicMemory.model_validate(_episode(placement=_derived(_OWNER))).placement == (
-        _derived(_OWNER)
+        _derived(_OWNER, None)
     )
 
 
 def test_a_memory_without_a_score_is_refused() -> None:
     held = memory("m1", "The user's sister is called Ada.").model_dump()
-    del held["placement"]
-    with pytest.raises(ValidationError, match="placement"):
+    # From ADR-0417's format step the record stores its score in place of its placement.
+    del held["score"]
+    with pytest.raises(ValidationError, match="score"):
         Memory.model_validate(held)
 
 
 def test_the_envelope_holds_no_default_for_the_score() -> None:
     for model in (EpisodicMemory, Memory):
-        assert model.model_fields["placement"].is_required()
+        assert model.model_fields["score"].is_required()
 
 
 def test_a_minted_record_keeps_its_own_default_of_anyone() -> None:
@@ -204,9 +208,7 @@ def _trigger(*labels: PeopleSet) -> RecordedChannelTrigger:
         context=ChannelContext(),
         reply=None,
         parties=None,
-        labels=labels,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
     )
 
 
@@ -216,26 +218,32 @@ def _joined(*labels: PeopleSet) -> JoinedInput:
         channel=_CHANNEL,
         messages=(
             RecordedInputMessage(
-                text="for four", sent_at=_LATER, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="for four",
+                sent_at=_LATER,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        labels=labels,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
     )
 
 
 def test_an_inputs_labels_are_a_set_held_in_one_order() -> None:
     trigger = _trigger(_OWNER, _ANYONE, _OWNER)
     assert trigger.labels == _trigger(_ANYONE, _OWNER).labels
-    assert len(trigger.labels) == 2
+    # From ADR-0417's format step an input stores its score and derives its labels as
+    # their one meet (§9:2).
+    assert trigger.labels == (_OWNER,)
 
 
 def test_an_inputs_floor_is_its_labels_meet() -> None:
+    # From ADR-0417's format step the labels are derived as their one meet (§9:2), anyone
+    # included (ADR-0431 §3:1, §3:2), so an input recorded with no label has the floor
+    # anyone, never none; and a person's reach of no one comes back that person alone
+    # (§9's note), the owner speaking here.
     assert _trigger(_ANYONE).floor == _ANYONE
     assert _trigger(_ANYONE, _OWNER).floor == _OWNER
-    assert _trigger(_ADA, _OWNER).floor == _NO_ONE
-    assert _trigger().floor is None
+    assert _trigger(_ADA, _OWNER).floor == _OWNER
+    assert _trigger().floor == _ANYONE
     assert _joined(_OWNER).floor == _OWNER
 
 
@@ -256,9 +264,10 @@ def _processing(
 
 
 def test_the_floor_is_the_meet_of_every_inputs_labels() -> None:
-    record = _processing(_trigger(_ANYONE), _joined(_OWNER), floor=_OWNER)
+    """From ADR-0417's format step the floor is derived and the mark is no field (§9:1)."""
+    record = _processing(_trigger(_ANYONE), _joined(_OWNER))
     assert record.floor == _OWNER
-    assert record.mark is None
+    assert "mark" not in EpisodeProcessingRecord.model_fields
 
 
 @pytest.mark.parametrize(
@@ -272,13 +281,17 @@ def test_the_floor_is_the_meet_of_every_inputs_labels() -> None:
 def test_a_floor_other_than_the_inputs_meet_is_refused(
     floor: PeopleSet | None, because: str
 ) -> None:
-    with pytest.raises(ValidationError, match="meet of its inputs' labels"):
+    """From ADR-0417's format step no floor is stored (§9:1): any floor given is refused,
+    and the floor is the inputs' labels' meet, derived (§9:2)."""
+    with pytest.raises(ValidationError, match="floor"):
         _processing(_trigger(_ANYONE), _joined(_OWNER), floor=floor)
+    assert _processing(_trigger(_ANYONE), _joined(_OWNER)).floor == _OWNER
     assert because
 
 
-def test_a_record_whose_inputs_record_no_label_has_no_floor() -> None:
-    assert _processing(_trigger()).floor is None
+def test_a_record_whose_inputs_record_no_label_has_the_floor_anyone() -> None:
+    """ADR-0431 §3:1, §3:2: every work has a floor, anyone where no input records a label."""
+    assert _processing(_trigger()).floor == _ANYONE
     with pytest.raises(ValidationError):
         _processing(_trigger(), floor=_OWNER)
 
@@ -291,34 +304,31 @@ def _open(processing: EpisodeProcessingRecord) -> EpisodicMemory:
 
 def test_the_floor_falls_only_at_a_join() -> None:
     """§5:3, §5:5: met again at each join, so an extension may narrow it, never widen it."""
-    before = _open(_processing(_trigger(_ANYONE), floor=_ANYONE))
-    joined = _open(_processing(_trigger(_ANYONE), _joined(_OWNER), floor=_OWNER))
+    before = _open(_processing(_trigger(_ANYONE)))
+    joined = _open(_processing(_trigger(_ANYONE), _joined(_OWNER)))
 
     assert episode_extends(before, joined)
     assert not episode_extends(joined, before)
 
 
 def test_a_mark_once_set_is_never_widened_or_dropped() -> None:
-    def with_mark(mark: PeopleSet | None) -> EpisodicMemory:
-        return _open(_processing(_trigger(_ANYONE), _joined(_OWNER), floor=_OWNER, mark=mark))
-
-    unset, anyone, owner = with_mark(None), with_mark(_ANYONE), with_mark(_OWNER)
-    assert episode_extends(unset, owner)
-    assert episode_extends(anyone, owner)
-    assert not episode_extends(owner, anyone)
-    assert not episode_extends(owner, unset)
+    """From ADR-0417's format step the processing record holds no mark (§9:1): the work's
+    mark is taken into the episode's score, so none is given or stored apart from it."""
+    for mark in (None, _ANYONE, _OWNER):
+        with pytest.raises(ValidationError, match="mark"):
+            _processing(_trigger(_ANYONE), _joined(_OWNER), mark=mark)
 
 
 # --- §2:3: every set a stored record carries -----------------------------------------
 
 
 def test_every_set_an_episode_carries_is_read_for_a_writer() -> None:
-    episode = _open(
-        _processing(_trigger(_ANYONE), _joined(_OWNER, _ANYONE), floor=_OWNER, mark=_OWNER)
-    )
-    # Its score, the trigger's label, the joined input's two in their one order, the
-    # floor and the mark.
-    assert record_people_sets(episode) == (_OWNER, _ANYONE, _ANYONE, _OWNER, _OWNER, _OWNER)
+    episode = _open(_processing(_trigger(_ANYONE), _joined(_OWNER, _ANYONE)))
+    # Its score, the trigger's label, the joined input's two as their one meet, and the
+    # floor. From ADR-0417's format step the labels are derived as their one meet, anyone
+    # included (ADR-0431 §3:1, §3:2), the floor is derived, and there is no mark (§9:1,
+    # §9:2).
+    assert record_people_sets(episode) == (_OWNER, _ANYONE, _OWNER, _OWNER)
 
 
 def test_a_set_naming_another_person_is_one_no_write_may_carry() -> None:

@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     StorySummaryDraft,
     StorySummaryLine,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import entry_of
@@ -37,7 +38,7 @@ from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -184,7 +185,9 @@ async def test_a_story_with_no_summary_carries_no_summary_score() -> None:
 
 def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
     state = _running("c-1", "5d1f0c2e-8a3b-4c7d-9e6f-1a2b3c4d5e6f", order=1)
-    state.trigger = state.trigger.model_copy(update={"labels": (ANYONE,)})
+    state.trigger = state.trigger.model_copy(
+        update={"score": said_score(state.trigger.say, state.trigger.level, (ANYONE,))}
+    )
     state.take_inputs(
         (
             JoinedInput(
@@ -192,12 +195,12 @@ def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
                 channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
                 messages=(
                     RecordedInputMessage(
-                        text="and Saturday?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                        text="and Saturday?",
+                        sent_at=AT,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
                 ),
-                labels=(OWNER,),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
             ),
         ),
         merged=(),
@@ -222,7 +225,10 @@ async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
         "act-a",
         (
             RecordedInputMessage(
-                text="Book Friday?", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="Book Friday?",
+                sent_at=AT,
+                position=20,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         rounds=(("round:1", "Shall I book Friday?"),),
@@ -233,9 +239,17 @@ async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
     await memory.add(
         labelled.model_copy(
             update={
-                "placement": OWNER_ONLY,
+                "score": rescored(labelled, placement=OWNER_ONLY).score,
                 "processing_record": processing.model_copy(
-                    update={"trigger": processing.trigger.model_copy(update={"labels": (ANYONE,)})}
+                    update={
+                        "trigger": processing.trigger.model_copy(
+                            update={
+                                "score": said_score(
+                                    processing.trigger.say, processing.trigger.level, (ANYONE,)
+                                )
+                            }
+                        )
+                    }
                 ),
             }
         )
@@ -265,19 +279,24 @@ async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
     assert [one.people for one in inputs] == [None]
 
 
-async def test_a_user_s_message_whose_input_recorded_no_label_takes_its_episode_s_score() -> None:
+async def test_a_user_s_message_whose_input_recorded_no_label_takes_its_derived_label() -> None:
+    """ADR-0431 §3:1, §3:2: an input's label is the one reach its score derives, anyone
+    where it was recorded with none, so its message takes that, not its episode's score."""
     memory = FakeMemoryStore(now=lambda: AT)
     channel = line_channel(REFERENCE, CHAT)
     unlabelled = _line_episode(
         "act-a",
         (
             RecordedInputMessage(
-                text="Book Friday?", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="Book Friday?",
+                sent_at=AT,
+                position=20,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         channel=channel,
     )
-    await memory.add(unlabelled.model_copy(update={"placement": OWNER_ONLY}))
+    await memory.add(rescored(unlabelled, placement=OWNER_ONLY))
 
     async def written(
         place: str, activations: Sequence[str], positions: Sequence[int] | None
@@ -295,7 +314,7 @@ async def test_a_user_s_message_whose_input_recorded_no_label_takes_its_episode_
         None if one.people is None else one.people.people
         for one in shown
         if isinstance(one, LineMessage)
-    ] == [OWNER]
+    ] == [ANYONE]
 
 
 async def test_a_stalled_version_log_read_scores_it_no_one_within_its_allowance(

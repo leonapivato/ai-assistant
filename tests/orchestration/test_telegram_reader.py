@@ -79,6 +79,8 @@ from ai_assistant.core.types import (
     TelegramUpdate,
     Unknown,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
@@ -346,8 +348,7 @@ async def test_a_text_from_the_owner_is_one_input_taken_in_and_then_confirmed() 
             position=55,
             party=SupportHolder.unknown(),
             # ADR-0395 §3's second row: no sender established yet, a stranger's at none.
-            say=Say.a_stranger(),
-            level=Sureness.NONE,
+            score=said_score(Say.a_stranger(), Sureness.NONE),
         ),
     )
     assert replace(taken, senders={55: OWNER_SENDER}).recorded == (
@@ -358,8 +359,7 @@ async def test_a_text_from_the_owner_is_one_input_taken_in_and_then_confirmed() 
             party=OWNERS_WORDS[0],
             sender=OWNER_SENDER,
             # ADR-0395 §3's first row: the owner's say at the sender's level.
-            say=OWNERS_SAY,
-            level=OWNER_SENDER.level,
+            score=said_score(OWNERS_SAY, OWNER_SENDER.level),
         ),
     )
     assert line.marked == [(10,)], "taken in by its activation as it was admitted"
@@ -659,7 +659,9 @@ def _line_episode(
                 update={
                     "trigger": processing.trigger.model_copy(update={"messages": channel_messages}),
                     "rounds": tuple(
-                        PlanningRound(id=round_id, recorded_at=AT, text=said)
+                        PlanningRound(
+                            id=round_id, recorded_at=AT, text=said, score=reach_score(None)
+                        )
                         for round_id, said in rounds
                     ),
                 }
@@ -679,8 +681,7 @@ async def test_the_window_is_the_lines_recent_episodes_and_a_reply_brings_its_qu
                     text="Book Friday?",
                     sent_at=AT,
                     position=20,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             rounds=(("round:1", "Shall I book Friday?"),),
@@ -697,8 +698,7 @@ async def test_the_window_is_the_lines_recent_episodes_and_a_reply_brings_its_qu
                         text="elsewhere",
                         sent_at=AT,
                         position=5,
-                        say=OWNERS_SAY,
-                        level=LOWERS_NOTHING,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
                 ),
                 channel=elsewhere,
@@ -746,7 +746,10 @@ async def test_the_window_shows_a_message_that_joined_an_earlier_activation() ->
         "act-a",
         (
             RecordedInputMessage(
-                text="book Riverside", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="book Riverside",
+                sent_at=AT,
+                position=20,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         channel=channel,
@@ -762,24 +765,24 @@ async def test_the_window_shows_a_message_that_joined_an_earlier_activation() ->
                     text="actually Saturday",
                     sent_at=AT,
                     position=21,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         JoinedInput(
             joined_at=AT,
             channel=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
             messages=(
                 RecordedInputMessage(
-                    text="for two", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    text="for two",
+                    sent_at=AT,
+                    position=3,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             taken_over_from="act-z",
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     await memory.add(
@@ -848,8 +851,7 @@ async def test_a_reply_to_the_last_part_of_a_long_message_finds_its_question_who
                     text="Tell me everything.",
                     sent_at=AT,
                     position=20,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             rounds=(("round:1", long_text),),
@@ -939,6 +941,7 @@ def _calling_episode(
                                 ProposedCall(call_id=one, name="text", arguments={"words": "x"})
                                 for one in calls
                             ),
+                            score=reach_score(None),
                         )
                         for round_id, calls in rounds
                     ),
@@ -982,8 +985,7 @@ async def test_the_window_shows_what_a_text_call_sent_and_an_older_rounds_text()
                     text="Book Friday?",
                     sent_at=AT,
                     position=10,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             rounds=(("round:1", "Shall I book Friday?"),),
@@ -998,8 +1000,7 @@ async def test_the_window_shows_what_a_text_call_sent_and_an_older_rounds_text()
                     text="And Saturday?",
                     sent_at=AT,
                     position=20,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             channel=channel,
@@ -1040,8 +1041,7 @@ async def test_a_rounds_messages_are_its_calls_sent_into_the_line_in_the_rounds_
                     text="Plan Saturday",
                     sent_at=AT,
                     position=20,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             channel=channel,
@@ -1088,8 +1088,7 @@ async def test_a_round_whose_messages_and_entries_do_not_pair_shows_none_of_them
                     text="Plan Saturday",
                     sent_at=AT,
                     position=20,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             channel=channel,
@@ -1698,7 +1697,10 @@ async def test_the_lines_window_shows_a_card_as_its_asking_activations_message()
         "act-ask",
         (
             RecordedInputMessage(
-                text="Book the table", sent_at=AT, position=20, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="Book the table",
+                sent_at=AT,
+                position=20,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         channel=channel,
@@ -1749,7 +1751,10 @@ async def test_the_lines_window_shows_a_card_the_hub_chat_asked_for_and_nothing_
         "act-ask",
         (
             RecordedInputMessage(
-                text="Book the table", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="Book the table",
+                sent_at=AT,
+                position=3,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         channel=_CONVERSATION,
@@ -1915,7 +1920,10 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
             "act-ask",
             (
                 RecordedInputMessage(
-                    text="Book both", sent_at=AT, position=3, say=OWNERS_SAY, level=LOWERS_NOTHING
+                    text="Book both",
+                    sent_at=AT,
+                    position=3,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
             channel=_CONVERSATION,

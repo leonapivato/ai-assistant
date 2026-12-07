@@ -49,6 +49,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.cut import (
@@ -107,6 +109,7 @@ def _meant(meaning: str) -> tuple[ActivationUnderstanding, ...]:
             recorded_at=AT,
             producer=UnderstandingProducer.INTERPRETATION,
             meaning=meaning,
+            score=reach_score(None),
         ),
     )
 
@@ -249,9 +252,12 @@ def test_after_the_first_pass_every_run_is_bounded_by_the_cut_as_it_stands() -> 
     )
 
 
-def test_a_work_with_no_floor_keeps_nothing_back() -> None:
-    """A pass built with no labels takes no cut and counts nothing, so bounds nothing."""
-    assert keeping(_work(senders=()), CutMode.DECIDE, say_check=SayCheckMode.COUNT) is None
+def test_a_work_with_no_labelled_input_is_bounded_by_its_derived_floor() -> None:
+    """ADR-0431 §3:1: a pass built with no labels still has a floor, the reach its score
+    derives, anyone here, and is bounded by it; only no work at all bounds nothing."""
+    assert keeping(_work(senders=()), CutMode.DECIDE, say_check=SayCheckMode.COUNT) == Keeping(
+        bound=ANYONE, against="floor", fetch_floor=ANYONE
+    )
     assert keeping(None, CutMode.DECIDE, say_check=SayCheckMode.COUNT) is None
 
 
@@ -549,12 +555,12 @@ async def test_the_work_s_own_inputs_are_never_kept_back() -> None:
         channel=CHAT,
         messages=(
             RecordedInputMessage(
-                text="and the surprise for Ada?", sent_at=AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and the surprise for Ada?",
+                sent_at=AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        labels=(OWNER,),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
     )
     blocks = understanding_blocks(
         trigger=None,

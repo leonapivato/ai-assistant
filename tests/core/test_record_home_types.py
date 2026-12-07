@@ -94,22 +94,26 @@ def test_a_write_may_carry_only_the_owners_domain_or_the_shared_things(
 
 
 def test_an_episode_and_a_memory_require_a_home() -> None:
-    """§5:4: no write can leave it out."""
+    """§5:4: no write can leave it out.
+
+    From ADR-0417's format step the home is derived from the record's score (§9:2), so
+    what no write can leave out is the score."""
     provenance = Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT)
-    with pytest.raises(ValidationError, match="home"):
+    with pytest.raises(ValidationError, match="score"):
         EpisodicMemory.model_validate(
             {"id": "e", "content": "c", "occurred_at": _AT, "provenance": provenance}
         )
     held = memory("m", "the user is vegetarian").model_dump()
-    held.pop("home")
-    with pytest.raises(ValidationError, match="home"):
+    held.pop("score")
+    with pytest.raises(ValidationError, match="score"):
         Memory.model_validate(held)
 
 
 def test_a_minted_record_carries_no_home() -> None:
     """ADR-0383 §3, as its 2026-11-26 note reads it: the home is the two stored kinds',
     not the envelope's, so a record no store holds has none."""
-    assert "home" in EpisodicMemory.model_fields
-    assert "home" in Memory.model_fields
+    # From ADR-0417's format step a stored kind derives its home from its score (§9:2).
+    assert "home" in EpisodicMemory.derived_fields()
+    assert "home" in Memory.derived_fields()
     assert "home" not in RecordEnvelope.model_fields
     assert "home" not in SemanticMemory.model_fields

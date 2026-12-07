@@ -95,7 +95,7 @@ class _Scripted(FakeMemoryStore):
             msg = "down"
             raise MemoryStoreError(msg)
         records = tuple(
-            record.model_copy(update={"score": score})
+            record.model_copy(update={"relevance": score})
             for record, score in self.answers.get(query, [])
             if record.band is band
         )

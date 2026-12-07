@@ -21,6 +21,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
@@ -59,6 +60,7 @@ async def test_a_story_store_handed_in_the_holder_alone_is_read_for_the_cut() ->
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="hello",
         story_links=(story(created.story_id),),
+        score=reach_score(None),
     )
 
     await engine._counted_run(state, version, (), deadline=asyncio.get_running_loop().time() + 30)
@@ -108,6 +110,7 @@ async def test_a_stalled_story_read_leaves_the_pass_its_time(
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="hello",
         story_links=(story(created.story_id),),
+        score=reach_score(None),
     )
     loop = asyncio.get_running_loop()
     deadline = loop.time() + 30

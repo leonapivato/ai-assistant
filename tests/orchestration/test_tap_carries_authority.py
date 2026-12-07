@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
@@ -134,8 +135,9 @@ def _outcome(
         RecordedInputMessage(
             text="approved",
             sent_at=_AT,
-            say=ADDS_NO_ONE if tap is None else said[0],
-            level=LOWERS_NOTHING if tap is None else said[1],
+            score=said_score(
+                ADDS_NO_ONE if tap is None else said[0], LOWERS_NOTHING if tap is None else said[1]
+            ),
         ),
     )
     return state
@@ -151,7 +153,10 @@ def _asking(level: Sureness = Sureness.NORMAL) -> ActivationState:
         id_factory=lambda: "3f2c1a9e-8b4d-4c6e-9f1a-2b3c4d5e6f70",
         messages=(
             RecordedInputMessage(
-                text="book it", sent_at=_AT, sender=held, say=_OWNER, level=LOWERS_NOTHING
+                text="book it",
+                sent_at=_AT,
+                sender=held,
+                score=said_score(_OWNER, LOWERS_NOTHING),
             ),
         ),
     )
@@ -330,7 +335,9 @@ def test_the_episode_of_an_approved_card_from_a_normal_work_is_not_at_none() -> 
     assert stored == (_OWNER, Sureness.NORMAL)
 
     later = _asking()
-    later.trigger = later.trigger.model_copy(update={"say": stored[0], "level": stored[1]})
+    later.trigger = later.trigger.model_copy(
+        update={"score": said_score(stored[0], stored[1], later.trigger.labels)}
+    )
     assert (later.say, later.level) == (_OWNER, Sureness.NORMAL)
 
 

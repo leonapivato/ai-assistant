@@ -59,10 +59,12 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     people_set_may_be_written,
+    reach_score,
     record_people_sets,
+    said_score,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,6 +81,18 @@ def _at(seconds: int) -> datetime:
     return _AT + timedelta(seconds=seconds)
 
 
+def _scored(fields: dict[str, Any]) -> dict[str, Any]:
+    """A run's fields with its score: the one given, or the one its ``shown`` converts to.
+
+    From ADR-0417's format step a run stores its score and derives its shown (§9:1,
+    §9:2): :func:`reach_score` of the shown a case names, anyone's where it names none.
+    """
+    if "score" in fields:
+        return fields
+    shown = fields.pop("shown", None)
+    return {**fields, "score": reach_score(shown)}
+
+
 def _version(version: int, seconds: int, **fields: Any) -> ActivationUnderstanding:
     return ActivationUnderstanding.model_validate(
         {
@@ -86,14 +100,14 @@ def _version(version: int, seconds: int, **fields: Any) -> ActivationUnderstandi
             "recorded_at": _at(seconds),
             "producer": UnderstandingProducer.INTERPRETATION,
             "meaning": f"meaning {version}",
-            **fields,
+            **_scored(fields),
         }
     )
 
 
 def _round(round_id: str, seconds: int, **fields: Any) -> PlanningRound:
     return PlanningRound.model_validate(
-        {"id": round_id, "recorded_at": _at(seconds), "notes": "looking", **fields}
+        {"id": round_id, "recorded_at": _at(seconds), "notes": "looking", **_scored(fields)}
     )
 
 
@@ -103,7 +117,7 @@ def _digest(seconds: int, **fields: Any) -> ActivationDigest:
             "question": "What is free?",
             "outcome": DigestOutcome.ANSWERED,
             "recorded_at": _at(seconds),
-            **fields,
+            **_scored(fields),
         }
     )
 
@@ -138,8 +152,7 @@ def _processing(**fields: Any) -> EpisodeProcessingRecord:
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=OWNERS_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             **fields,
         }
@@ -165,15 +178,17 @@ def _frozen(**fields: Any) -> EpisodeProcessingRecord:
 
 def _episode(processing: EpisodeProcessingRecord) -> EpisodicMemory:
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement(reach=_OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id="activation:act-1",
         content="",
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
         occurred_at=_AT,
         processing_record=processing,
-        placement=Placement(reach=_OWNER, set_by=PlacementSetter.DERIVED, set_at=_AT),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -210,9 +225,12 @@ def test_a_runs_shown_is_absent_by_default(run: str) -> None:
 @pytest.mark.parametrize("run", list(_RUNS))
 @pytest.mark.parametrize("shown", [_ANYONE, _OWNER, _NO_ONE], ids=["anyone", "owner", "no-one"])
 def test_a_runs_shown_round_trips(run: str, shown: PeopleSet) -> None:
+    """From ADR-0417's format step the run stores its score and derives its shown (§9:2),
+    never serialized: a shown of anyone reads as none, as a run that recorded none."""
     made = _RUNS[run](shown=shown)
     assert type(made).model_validate_json(made.model_dump_json()) == made
-    assert made.model_dump(mode="json")["shown"] == shown.model_dump(mode="json")
+    assert "shown" not in made.model_dump(mode="json")
+    assert made.shown == (None if shown.is_anyone else shown)
 
 
 @pytest.mark.parametrize("run", list(_RUNS))
@@ -220,7 +238,8 @@ def test_a_run_written_before_the_field_validates_unchanged(run: str) -> None:
     """§3:3: nothing is written before the deploy it names, so a run stored without the
     field reads back with none."""
     stored = _RUNS[run]().model_dump(mode="json")
-    del stored["shown"]
+    # From ADR-0417's format step no shown is stored (§9:1): it is derived (§9:2).
+    assert "shown" not in stored
     assert type(_RUNS[run]()).model_validate(stored).shown is None
 
 
@@ -383,8 +402,11 @@ def test_every_runs_shown_is_read_for_a_writer() -> None:
             digests=(_digest(3, shown=_SAM),),
         )
     )
-    # Its score, then each shown written: the versions', the rounds', the digests'.
-    assert record_people_sets(episode) == (_OWNER, _ANYONE, _OWNER, _SAM)
+    # Its score, its trigger's label and its floor, then each shown written: the
+    # versions', the rounds', the digests'. From ADR-0417's format step a shown of anyone
+    # is derived as none written (§9:2), and the trigger, recorded with no label, derives
+    # the label and the floor anyone (ADR-0431 §3:1, §3:2).
+    assert record_people_sets(episode) == (_OWNER, _ANYONE, _ANYONE, _OWNER, _SAM)
     assert not all(people_set_may_be_written(one) for one in record_people_sets(episode))
 
 

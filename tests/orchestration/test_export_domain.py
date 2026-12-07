@@ -99,6 +99,7 @@ from ai_assistant.testing.scores import (
     home_stamps,
     message_score,
     placed_home_stamps,
+    rescored,
     stored_home_stamps,
 )
 
@@ -176,7 +177,7 @@ class _World:
         """Set the home columns of the rows ``where`` names, outside the store (§5:3)."""
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
-        if table in {"notifications", "stories", "messages"}:
+        if table in {"notifications", "stories", "messages", "records"}:
             # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
@@ -312,7 +313,7 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     A memory, a story, a conversation with one message, an effect record and an
     observation record, and a held notification. The ids each store minted, by part.
     """
-    await world.memory.add(memory(f"m-{name}", f"about {name}", home=home))
+    await world.memory.add(rescored(memory(f"m-{name}", f"about {name}"), home=home))
     story = await world.stories.create(
         [act(f"a-{name}")],
         actor=StoryActor.OWNER,

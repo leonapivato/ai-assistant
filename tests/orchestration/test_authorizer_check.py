@@ -60,6 +60,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     Unknown,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
@@ -783,7 +784,7 @@ def _texts(
     )
     return RoundToAuthorize(
         activation_id="act-1",
-        round=PlanningRound(id="round:1", recorded_at=_AT, calls=calls),
+        round=PlanningRound(id="round:1", recorded_at=_AT, calls=calls, score=reach_score(None)),
         working=WorkingRecord(),
         input_place=_INPUT,
         call_messages=tuple(
@@ -907,7 +908,7 @@ def _approvals_texts(
     )
     return RoundToAuthorize(
         activation_id="act-approval",
-        round=PlanningRound(id="round:1", recorded_at=_AT, calls=calls),
+        round=PlanningRound(id="round:1", recorded_at=_AT, calls=calls, score=reach_score(None)),
         working=WorkingRecord(),
         call_messages=tuple(
             RoundMessage("booked", place, f"t{number}", audience=_OWNERS)
@@ -1083,7 +1084,9 @@ def _asking(subject: CheckSubject = _OWNER) -> RoundToAuthorize:
     )
     return RoundToAuthorize(
         activation_id="act-1",
-        round=PlanningRound(id="round:1", recorded_at=_AT, calls=(asking.call,)),
+        round=PlanningRound(
+            id="round:1", recorded_at=_AT, calls=(asking.call,), score=reach_score(None)
+        ),
         working=WorkingRecord(),
         calls=(asking,),
         input_place=_INPUT,
@@ -1183,6 +1186,7 @@ async def _run_ticket(
                 id="round:1",
                 recorded_at=_AT,
                 calls=(ProposedCall(call_id="run-1", name="run_approved", arguments={}),),
+                score=reach_score(None),
             ),
             working=WorkingRecord(),
             calls=(running,),

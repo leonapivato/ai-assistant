@@ -35,13 +35,15 @@ from ai_assistant.core.types import (
     StageEntry,
     StageOutcome,
     UnderstandingProducer,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration import planning, story_tidy_up, understanding
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.parties import (
     ASSISTANTS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _AT = datetime(2026, 10, 25, 8, tzinfo=UTC)
 _SCHEDULE = ChannelIdentity(channel_type="task_scheduler", instance_id="schedule")
@@ -52,8 +54,9 @@ _USERS = "the user just sent"
 def _scheduled_episode() -> EpisodicMemory:
     """A frozen episode of an activation the Task Scheduler started."""
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id="activation:step",
         content="",
         occurred_at=_AT,
@@ -70,8 +73,7 @@ def _scheduled_episode() -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=ASSISTANTS_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
@@ -81,6 +83,7 @@ def _scheduled_episode() -> EpisodicMemory:
                     recorded_at=_AT,
                     producer=UnderstandingProducer.INTERPRETATION,
                     meaning="Checking the apartment listing again.",
+                    score=reach_score(None),
                 ),
             ),
             stages=(
@@ -93,8 +96,6 @@ def _scheduled_episode() -> EpisodicMemory:
                 ),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

@@ -519,10 +519,9 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     a flag. The reference names a connection and is not its credential, which stays in
     the keyring, read by ``tools/`` alone.
 
-    **A record's home** (ADR-0383 §2:2). ``RecordHome``, on every ``EpisodicMemory`` and
-    ``Memory`` judged above, is a closed kind and a person's or a group's identity id,
-    set by code. It is not a credential, and no briefing renders it: it joins the
-    graph as a field of a record, never as text a model is shown.
+    **A record's home** (ADR-0383 §2:2). ``RecordHome`` and ``Placement`` left the graph
+    with ADR-0417's format step (§9:2): a record stores its ``Score`` and derives its home
+    and placement, so neither is a field any type walked here holds.
 
     **A score's reach** (ADR-0393 §4:1). ``PeopleSet``, the reach of every ``Placement``
     on a record judged above, is a closed kind and identity ids, set by code. It is not a
@@ -641,7 +640,6 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         # ADR-0352 §3:1-§3:6: what a stopped activation set up, of the listing's records.
         "StartingEntry",
         "StillLive",
-        "Placement",
         "PlannedCall",
         "PlannedRound",
         "PlanningInputs",
@@ -665,7 +663,6 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "RecordedMessageDevices",
         "RecordedSpeechInput",
         "RecordedTextInput",
-        "RecordHome",
         "RefusedCall",
         "RememberCallPart",
         "ReportedExtent",

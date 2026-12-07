@@ -50,6 +50,8 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     UnderstandingReferent,
+    reach_score,
+    said_score,
 )
 from ai_assistant.interfaces import cli, episode_inspection
 from ai_assistant.testing import FakeAssistantEngine, FakeMemoryStore
@@ -57,7 +59,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -81,8 +83,9 @@ def _record(
     elided: int = 0,
 ) -> EpisodicMemory:
     return EpisodicMemory(
-        placement=Placement(),
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
+        ),
         id=record_id,
         content=_CONTENT * 100,
         outcome="Recorded response" if response == "sent" else None,
@@ -102,8 +105,7 @@ def _record(
                     context=ChannelContext(),
                     reply=None,
                     parties=UNIDENTIFIED_WORDS,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
                 status=ProcessingStatus.COMPLETED,
                 reason=ProcessingReason.RETURNED,
@@ -113,8 +115,6 @@ def _record(
                 stages=ended_pass(_AT),
             )
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -385,6 +385,9 @@ def _version(number: int, **fields: object) -> ActivationUnderstanding:
             "recorded_at": _AT,
             "producer": UnderstandingProducer.INTERPRETATION,
             "meaning": "compare the two quotes",
+            # ADR-0417 §6: a run stores its score; a version written while ADR-0393 §4:4
+            # held recorded no shown, which reads anyone.
+            "score": reach_score(None),
             **fields,
         }
     )
@@ -888,23 +891,26 @@ def _open_record(record_id: str, **fields: object) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=UNIDENTIFIED_WORDS,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             **fields,
         }
     )
     assert processing.is_open
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement(
+                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=record_id,
         content="",
         occurred_at=_AT,
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=processing,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 

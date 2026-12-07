@@ -86,6 +86,7 @@ async def test_a_digest_handed_only_anyone_s_records_is_shown_anyone() -> None:
         async with asyncio.timeout(5):
             await asyncio.gather(_digest(stage, anyones), _digest(stage, owners))
 
+    # ADR-0417 §9: a run's shown of anyone reads as None.
     assert sorted(str(digest.shown) for digest, _ in recorder.recorded) == sorted(
-        [str(ANYONE), str(OWNER)]
+        [str(None), str(OWNER)]
     )

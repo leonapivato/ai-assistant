@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     WorkFor,
     WorkForKind,
     converted_score,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS
@@ -154,8 +155,7 @@ async def _line(
         position=7,
         forwarded_from=forwarded_from,
         sender=sender,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     return _admitted(_LINE, text, messages=(message,))
 
@@ -471,11 +471,12 @@ async def test_a_work_whose_senders_came_by_two_connections_meets_none() -> None
         channel=_EVENT,
         messages=(
             RecordedInputMessage(
-                text="a doorbell", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="a doorbell",
+                sent_at=_AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
     assert met_connection(line.trigger, (from_the_line, no_one)) == place_of(_LINE)
@@ -520,8 +521,7 @@ def _joining(sender: InputSender | None, *, forwarded: bool = False) -> JoinedIn
                 sent_at=_AT,
                 forwarded_from=author,
                 sender=sender,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
     )
@@ -529,8 +529,9 @@ def _joining(sender: InputSender | None, *, forwarded: bool = False) -> JoinedIn
         joined_at=_AT,
         channel=_LINE,
         messages=state.trigger.messages,
-        say=messages_say(state.trigger.messages),
-        level=messages_level(state.trigger.messages),
+        score=said_score(
+            messages_say(state.trigger.messages), messages_level(state.trigger.messages)
+        ),
     )
 
 
@@ -550,11 +551,12 @@ async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
         channel=THE_APPROVALS,
         messages=(
             RecordedInputMessage(
-                text="approved", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="approved",
+                sent_at=_AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
     assert joined(owners, approval) == owners
     nothing = _facts(_admitted(SCHEDULE, reply=False))
@@ -738,8 +740,7 @@ async def test_a_forward_an_unidentified_sender_sent_is_no_persons_work(
             position=7,
             forwarded_from=forward,
             sender=one,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         )
         return _admitted(_LINE, "see this", messages=(message,))
 
@@ -885,8 +886,7 @@ async def test_another_works_facts_never_join_as_this_ones(
                     sent_at=_AT,
                     position=1,
                     sender=weak,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
         )
@@ -1023,31 +1023,32 @@ async def test_the_mark_combines_on_a_trigger_as_on_its_messages() -> None:
     does, so the trigger's senders stay exactly its messages' (ADR-0368 §2:6)."""
     messages = (
         RecordedInputMessage(
-            text="one", sent_at=_AT, position=1, sender=_OWNER, say=OWNERS_SAY, level=LOWERS_NOTHING
+            text="one",
+            sent_at=_AT,
+            position=1,
+            sender=_OWNER,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
             text="two",
             sent_at=_AT,
             position=2,
             sender=_OWNER_UNREAD,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
             text="three",
             sent_at=_AT,
             position=3,
             sender=NO_LINK,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
             text="four",
             sent_at=_AT,
             position=4,
             sender=LINKS_UNREAD,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     state = _admitted(_LINE, "one two three four", messages=messages)
@@ -1058,8 +1059,7 @@ async def test_the_mark_combines_on_a_trigger_as_on_its_messages() -> None:
         joined_at=_AT,
         channel=_LINE,
         messages=messages,
-        say=messages_say(messages),
-        level=messages_level(messages),
+        score=said_score(messages_say(messages), messages_level(messages)),
     )
     assert joining.senders == state.trigger.senders
 
@@ -1079,8 +1079,7 @@ async def test_a_fault_off_the_hubs_machine_is_no_ones_and_on_it_the_owners() ->
                     text="hi",
                     sent_at=_AT,
                     sender=LINKS_UNREAD,
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
         )

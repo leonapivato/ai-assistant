@@ -19,6 +19,7 @@ from ai_assistant.core.types import (
     JoinedInput,
     RecordedInputMessage,
     TextChannelPayload,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS, AskedFrom, asked_from
@@ -50,12 +51,13 @@ def _joined(channel: ChannelIdentity, *, taken_from: str | None = None) -> Joine
         channel=channel,
         messages=(
             RecordedInputMessage(
-                text="and for four", sent_at=_AT, say=OWNERS_SAY, level=LOWERS_NOTHING
+                text="and for four",
+                sent_at=_AT,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
         ),
         taken_over_from=taken_from,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
 
 

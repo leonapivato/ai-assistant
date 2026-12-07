@@ -24,6 +24,10 @@ module is: ``FakeAssistantEngine.placement_clock`` is an unguarded attribute wit
 no ``checked_clock`` around it and no translation to mirror (ADR-0026 §7 covers the
 fakes, and this one has no clock *seam* — it has a stamp factory a case moves), so
 there is nothing on the fake for a shared arm to assert against.
+
+**For the length of the build** (ADR-0431 §4:1) ``unguard`` writes nothing, so no act
+reaches ``_placed_at``: the translation's own arms, a failed stamp and its retry, left
+with the write, and what stays pins that no reading is taken at all.
 """
 
 from __future__ import annotations
@@ -34,8 +38,6 @@ from typing import TYPE_CHECKING
 import pytest
 from test_engine import AT, Harness
 
-from ai_assistant.core.clock import ClockReadingError
-from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
     Memory,
     MemoryWrite,
@@ -161,7 +163,7 @@ async def wavering() -> AsyncIterator[tuple[Harness, FakeMemoryStore, _WaveringC
         await harness.engine.aclose()
 
 
-# --- the translation ---------------------------------------------------------
+# --- for the length of the build no act reaches the stamp (ADR-0431 §4:1) ----
 
 
 @pytest.mark.parametrize("act", _ACTS)
@@ -170,25 +172,15 @@ async def wavering() -> AsyncIterator[tuple[Harness, FakeMemoryStore, _WaveringC
     [reading for _, reading in _NON_CONFORMING],
     ids=[name for name, _ in _NON_CONFORMING],
 )
-async def test_a_non_conforming_reading_reaches_the_caller_as_the_write_s_own_error(
+async def test_an_act_on_the_default_placement_writes_nothing_and_never_reads_the_clock(
     wavering: tuple[Harness, FakeMemoryStore, _WaveringClock],
     reading: datetime,
     act: str,
 ) -> None:
-    """ADR-0217 §7's exhaustive ``Raises`` list, held to the one path that could
-    falsify it.
-
-    The act is one §7 says **writes** — the seeded placement is the default, which
-    both members change — so it reaches the stamp, and the stamp is the only thing
-    that fails. What arrives at the caller must be ``MemoryStoreError``: a
-    ``ClockReadingError`` leaking out would be a bare ``ValueError`` in the caller's
-    hands, and a ``TraceStoreError`` — ``Engine._now``'s translation, one stage over
-    — would be a third error on a surface that declares two.
-
-    The cause is asserted as well as the type, because ``raise ... from exc`` is what
-    keeps the diagnosis: an implementation that raised a fresh ``MemoryStoreError``
-    with the same text would satisfy the caller's ``except`` and destroy the
-    traceback that names the clock.
+    """ADR-0431 §4:1: for the length of the build ``unguard`` on a record at anyone
+    would change neither the reach nor a setter a score can hold, so it writes nothing
+    and answers the standing placement; it never reaches the stamp, so a non-conforming
+    reading is never read and raises nothing, and the revision does not move.
     """
     harness, store, clock = wavering
     await _seed(store, Placement())
@@ -196,11 +188,9 @@ async def test_a_non_conforming_reading_reaches_the_caller_as_the_write_s_own_er
     assert before is not None
 
     clock.reading = reading
-    with pytest.raises(MemoryStoreError) as caught:
-        await getattr(harness.engine, act)(_RECORD)
+    answered = await getattr(harness.engine, act)(_RECORD)
 
-    assert "Engine" in str(caught.value), "the diagnostic must name the seam that read"
-    assert isinstance(caught.value.__cause__, ClockReadingError)
+    assert answered == Placement()
     after = await store.get(_RECORD)
     assert after is not None
     assert after.placement == Placement()
@@ -208,70 +198,20 @@ async def test_a_non_conforming_reading_reaches_the_caller_as_the_write_s_own_er
 
 
 @pytest.mark.parametrize("act", _ACTS)
-async def test_a_failed_stamp_leaves_no_half_performed_act_behind(
+async def test_a_clock_failing_on_its_own_account_is_never_invoked_by_an_act_that_writes_nothing(
     wavering: tuple[Harness, FakeMemoryStore, _WaveringClock],
     act: str,
 ) -> None:
-    """The other half of the arm above, and the one that separates two failures.
-
-    An act that wrote and then failed to report is a placement the owner asked for,
-    got told did not happen, and now carries — the exact state ADR-0217 §7's
-    conditional write exists to keep out of the store. So the check is that the act
-    is still available afterwards and still *writes*: the record is acted on again
-    over a mended clock and the placement it then carries is the one that act makes,
-    which an implementation that had already written the first attempt could not
-    distinguish itself from by the stored value alone. The revision does the
-    distinguishing — ADR-0219 §1 stamps a fresh one on every write, so a store whose
-    revision moved during the failed act is a store that took a write.
-    """
-    harness, store, clock = wavering
-    await _seed(store, Placement())
-    before = await store.get(_RECORD)
-    assert before is not None
-
-    clock.reading = _NON_CONFORMING[0][1]
-    with pytest.raises(MemoryStoreError, match=r"\w"):
-        await getattr(harness.engine, act)(_RECORD)
-    during = await store.get(_RECORD)
-    assert during is not None
-    assert during.revision == before.revision
-
-    clock.reading = AT
-    placed = await getattr(harness.engine, act)(_RECORD)
-
-    assert placed is not None
-    assert placed.set_by is PlacementSetter.OWNER_ACT
-    assert placed.set_at == AT
-    after = await store.get(_RECORD)
-    assert after is not None
-    assert after.placement == placed
-    assert after.revision != before.revision
-
-
-@pytest.mark.parametrize("act", _ACTS)
-async def test_a_failure_of_the_clock_itself_is_not_relabelled_as_a_bad_reading(
-    wavering: tuple[Harness, FakeMemoryStore, _WaveringClock],
-    act: str,
-) -> None:
-    """ADR-0026 §2's reading/invocation boundary, at the seam that translates.
-
-    "The guard covers the reading, not the invocation": a clock that fails on its own
-    account propagates unwrapped, carrying its own type and cause. That only survives
-    a translating boundary if the boundary catches ``ClockReadingError`` and not bare
-    ``ValueError`` — and a provider that is simply down raises the latter. A boundary
-    that caught ``ValueError`` here would tell the owner their clock returned a bad
-    reading, which is a different and false diagnosis, and it would pass the arm
-    above unchanged.
+    """ADR-0431 §4:1: an act on the default placement writes nothing, so a clock that
+    fails on its own account is never invoked and its failure never reaches the caller.
     """
     harness, store, clock = wavering
     await _seed(store, Placement())
 
     clock.failure = ValueError("the clock provider is down")
-    with pytest.raises(ValueError, match="the clock provider is down") as caught:
-        await getattr(harness.engine, act)(_RECORD)
+    answered = await getattr(harness.engine, act)(_RECORD)
 
-    assert not isinstance(caught.value, ClockReadingError)
-    assert not isinstance(caught.value, MemoryStoreError)
+    assert answered == Placement()
     held = await store.get(_RECORD)
     assert held is not None
     assert held.placement == Placement()
@@ -300,7 +240,9 @@ async def test_an_act_that_writes_nothing_never_reads_the_clock_at_all(
     clock.reading = _NON_CONFORMING[0][1]
     answered = await getattr(harness.engine, act)(_RECORD)
 
-    assert answered == derived
+    # ADR-0417 §9's note: the stored placement's instant does not come back.
+    stored = derived.model_copy(update={"set_at": None})
+    assert answered == stored
     held = await store.get(_RECORD)
     assert held is not None
-    assert held.placement == derived
+    assert held.placement == stored

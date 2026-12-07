@@ -46,6 +46,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.cut import (
@@ -134,6 +136,7 @@ def _version(version: int, *, relayed: bool = False) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="a meaning",
         relayed=relayed,
+        score=reach_score(None),
     )
 
 
@@ -142,8 +145,7 @@ def _message(say: Say, level: Sureness, *, forwarded: bool = False) -> RecordedI
         text="a forward" if forwarded else "my words",
         sent_at=AT,
         forwarded_from=ClaimedAuthor(name="someone") if forwarded else None,
-        say=say,
-        level=level,
+        score=said_score(say, level),
     )
 
 
@@ -153,8 +155,7 @@ def _joined(say: Say, level: Sureness, *, relayed: bool = False) -> JoinedInput:
         channel=CHAT,
         messages=(_message(say, level),),
         relayed=relayed,
-        say=say,
-        level=level,
+        score=said_score(say, level),
     )
 
 
@@ -580,8 +581,7 @@ def _forwarding_work() -> ActivationState:
         parties=None,
         messages=(own, forward),
         # ADR-0407 §5:2: the forward's anyone's voice lowers no level the owner's words hold.
-        say=BOTH,
-        level=Sureness.NORMAL,
+        score=said_score(BOTH, Sureness.NORMAL),
     )
     return ActivationState(
         trigger=trigger, activation_id=WORK_ID, started_at=AT, conversation_id=None

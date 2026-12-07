@@ -275,6 +275,14 @@ _OWNERS_ACTS: Final[dict[str, Sight]] = {
 }
 
 
+def _stamped_round_validation(sureness: object) -> Score:
+    """The owner's score, its one stamp's sureness ``sureness`` past the stamp's validation."""
+    stamp = Stamp.model_construct(
+        speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=sureness
+    )
+    return Score.model_construct(stamps=(stamp,))
+
+
 class _CancellationOp(Protocol):
     """One locked ``PlanStore`` operation the ADR-0060 case drives (#370, #397).
 
@@ -6016,10 +6024,10 @@ class PlanStoreContract:
     @pytest.mark.parametrize(
         "change",
         [
-            {"level": "weak"},
-            {"level": "lowers_nothing"},
-            {"say": {"people": [OWNER_PERSON_ID], "stranger": False}},
-            {"say": "adds_no_one"},
+            {"score": _stamped_round_validation("weak")},
+            {"score": _stamped_round_validation("lowers_nothing")},
+            {"score": {"stamps": [{"speaker": OWNER_PERSON_ID, "viewers": {"kind": "anyone"}}]}},
+            {"score": "adds_no_one"},
         ],
         ids=[
             "a-level-spelled",
@@ -6033,7 +6041,8 @@ class PlanStoreContract:
     ) -> None:
         """ADR-0395 §2:5: a framed memory's say and level are judged on its own stored fields,
         so one built round validation is refused, writing nothing, never coerced and
-        stored."""
+        stored. From ADR-0417's format step the memory stores its score and derives its say
+        and level (§9:1, §9:2), so the field built round validation is the score."""
         before = await store.export()
         base = _observation("activation:refused", state=ObservationState.WAITING)
         first, pending = base.findings

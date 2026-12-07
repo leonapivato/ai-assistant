@@ -216,8 +216,10 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     converted_score,
+    reach_score,
     rests_on_recorded_external_content,
     rule_score,
+    said_score,
     stamped_support,
 )
 from ai_assistant.evaluation import SqliteTraceStore
@@ -246,7 +248,7 @@ from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.service.enrolment import ENROLMENTS_FILENAME, EnrolmentStore
 from ai_assistant.testing import with_phase_declaration
 from ai_assistant.testing.activation import ended_pass
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score, placed_home_stamps
 from ai_assistant.tools.booking import (
     CHARGED_AMOUNT_KEY,
     CHARGED_CURRENCY_KEY,
@@ -513,19 +515,14 @@ def _user_version_label(file: str) -> LabelReader:
 
 # --- ADR-0409 §5's step, as a label carry restates it ---------------------------------
 
+
 #: The owner's say, as a read-back holds it: every text this module's writers write.
 _OWNERS_SAY_READ: Final = to_json(Say(people=(OWNER_PERSON_ID,)))
+
 
 #: The levels ADR-0409 §5:1 gives a text naming a person normal from: below normal, at
 #: strong, or lowering nothing. A text at none is §5:2's, which no carry here restates.
 _GIVEN_NORMAL: Final = frozenset({"lowers_nothing", "weak", "normal", "strong"})
-
-#: The channel types whose message is read by its stored say and level alone, never by
-#: its party (ADR-0409 §5:2): the hub chat's, and an approval's outcome's.
-_READ_BY_SAY: Final = frozenset({"conversation", "approvals"})
-
-#: A source's report's channel type, an input ADR-0409 §5:3 gives anyone's voice.
-_A_SOURCES_REPORT: Final = "informational_event"
 
 
 def _not_restated(where: str, what: str) -> ValueError:
@@ -534,28 +531,6 @@ def _not_restated(where: str, what: str) -> ValueError:
         f"{where}: {what}; the label carry restates ADR-0409 §5's step for the owner's "
         "texts alone and does not say what the head's step makes of this one"
     )
-
-
-def _owners_at_normal(text: Json, where: str) -> Json:
-    """``text``, the owner's, at normal, as ADR-0409 §5:1 gives a text naming a person.
-
-    A text the base read back with neither a say nor a level (one before ADR-0395) is
-    left so, as the head may read back more.
-
-    Raises:
-        ValueError: If it is not an object, holds a say other than the owner's, holds a
-            level of none or no level, or holds one of the two fields without the other.
-    """
-    if not isinstance(text, dict):
-        raise _not_restated(where, "it is not a record")
-    if "say" not in text and "level" not in text:
-        return text
-    if text.get("say") != _OWNERS_SAY_READ:
-        raise _not_restated(where, f"it holds the say {json.dumps(text.get('say'))}")
-    level = text.get("level")
-    if not isinstance(level, str) or level not in _GIVEN_NORMAL:
-        raise _not_restated(where, f"it holds the level {json.dumps(level)}")
-    return {**text, "level": "normal"}
 
 
 # --- traces.db ------------------------------------------------------------------------
@@ -650,13 +625,17 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
     channel = _CHANNEL
     ended = moment.ago(minutes=20)
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=_scored(moment),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id="mem-episode-activation",
         content="The user asked when the dentist appointment is.",
         provenance=_provenance(moment),
         occurred_at=ended,
         # ADR-0393 §4:2: the score, required, so a later build reads one back.
-        placement=_scored(moment),
         processing_record=EpisodeProcessingRecord(
             activation_id="act-upgrade-1",
             started_at=moment.ago(minutes=21),
@@ -671,12 +650,9 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
                 # ADR-0368 §2:6: who sent it, so a later build reads a sender back.
                 senders=(_SENDER,),
                 # ADR-0393 §5:2: its message's label, so a later build reads one back.
-                labels=(PeopleSet.owner(),),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING, (PeopleSet.owner(),)),
             ),
             # ADR-0393 §5:3: the work's floor, its input's label.
-            floor=PeopleSet.owner(),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
@@ -684,8 +660,6 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
             # ADR-0368 §2:1 to §2:3: the three facts, so a later build reads them back.
             facts=_OWNERS_FACTS,
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -726,12 +700,17 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
             producer=UnderstandingProducer.INTERPRETATION,
             meaning="Book Riverside for Saturday, for four.",
             continues=continues,
+            score=reach_score(None),
         )
 
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=_scored(moment),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id="mem-episode-joined",
-        placement=_scored(moment),
         content="The user booked Riverside for Saturday, for four.",
         provenance=_provenance(moment),
         occurred_at=ended,
@@ -746,8 +725,7 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
@@ -771,12 +749,10 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                             text="Actually, Saturday",
                             sent_at=joined_at,
                             party=_OWNER,
-                            say=OWNERS_SAY,
-                            level=LOWERS_NOTHING,
+                            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                         ),
                     ),
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
                 JoinedInput(
                     joined_at=joined_at,
@@ -787,13 +763,11 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                             sent_at=joined_at,
                             position=12,
                             party=_OWNER,
-                            say=OWNERS_SAY,
-                            level=LOWERS_NOTHING,
+                            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                         ),
                     ),
                     taken_over_from="act-upgrade-line",
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
                 # ADR-0349 §7:7: an absorbed activation brings every input it holds, each
                 # naming it, so this one's second input stands beside its first.
@@ -805,18 +779,14 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
                             text="at seven",
                             sent_at=joined_at,
                             party=_OWNER,
-                            say=OWNERS_SAY,
-                            level=LOWERS_NOTHING,
+                            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                         ),
                     ),
                     taken_over_from="act-upgrade-line",
-                    say=OWNERS_SAY,
-                    level=LOWERS_NOTHING,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -830,9 +800,13 @@ def _taken_over_episode(moment: Moment) -> EpisodicMemory:
     """
     started, ended = moment.ago(minutes=9, seconds=30), moment.ago(minutes=8, seconds=50)
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=_scored(moment),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id="mem-episode-taken-over",
-        placement=_scored(moment),
         content="The user asked for Saturday, which the booking took in.",
         provenance=_provenance(moment),
         occurred_at=ended,
@@ -847,8 +821,7 @@ def _taken_over_episode(moment: Moment) -> EpisodicMemory:
                 context=ChannelContext(),
                 reply=None,
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             status=ProcessingStatus.INTERRUPTED,
             reason=ProcessingReason.STOPPED,
@@ -856,8 +829,6 @@ def _taken_over_episode(moment: Moment) -> EpisodicMemory:
             stages=(_stage(ControllerStage.END, ControllerRule.STOPPED, ended),),
             taken_over_by="act-upgrade-2",
         ),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -992,14 +963,16 @@ async def _write_memory(directory: Path, moment: Moment) -> None:
         )
         await store.add(
             EpisodicMemory(
-                home=RecordHome.owners(),
+                score=message_score(
+                    home=RecordHome.owners(),
+                    placement=_scored(moment),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
                 id="mem-episode",
                 content="The user moved to Lisbon.",
                 provenance=_provenance(moment),
                 occurred_at=moment.ago(days=2),
-                placement=_scored(moment),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
             )
         )
         await store.add(episode)
@@ -1328,124 +1301,16 @@ def _memory_scored_carry(records: Records) -> Records:
     return carried
 
 
-def _memory_voices_carry(records: Records) -> Records:
-    """ADR-0409 §5: what the head's step reads back from a memory store below label 33.
+def _memory_dropped_carry(records: Records) -> Records:
+    """ADR-0417 §8:3: what the head's upgrade of a shape-9 memory store reads back.
 
-    Every memory is its home's people's at normal (ADR-0407 §11:1), and every episode its
-    home's people at normal taken together with its trigger's and each joined input's
-    voices (§5:4). An input that records messages folds them (§5:3); one that records
-    none, the hub chat's trigger among them, names its people at normal. A message naming
-    a person is that person at normal (§5:1), read on the hub chat and on an approval's
-    outcome by its stored say and level alone, elsewhere by its party too (§5:2). This
-    module's writer writes every text as the owner's, so each becomes the owner's at
-    normal, and nothing but a level moves.
-
-    §5:2's words no person was established for, which the step gives anyone's voice alone
-    at none, are refused rather than restated, and the writer writes none: a forward, a
-    message whose party is not the owner's off the hub chat and an approval's outcome, a
-    message (or any text) at none, and a source's report; so are §5:4's relayed inputs,
-    which add anyone's voice to their episode, and a sender recorded at none. A text with
-    no voices, one before ADR-0395, is left as the base read it before any of its marks is
-    read, since the head reads back more than it: an episode, an input or a message of a
-    base before ADR-0351 holds no party either.
-
-    Raises:
-        ValueError: On a record that holds any of those, or a say other than the owner's.
+    Under the owner's ruling recorded on issue #3998 (§8:6), and with no earlier step run
+    (ADR-0428 §4:1), every table is dropped and the store left as first created: no
+    record, so no run sees one, the walk resumes over none, the channel holds no episode
+    and no record is searched for.
     """
-    carried: Records = {}
-    for key, value in records.items():
-        if not key.startswith("record/"):
-            carried[key] = value
-            continue
-        record = _owners_at_normal(value, key)
-        assert isinstance(record, dict)  # noqa: S101  # _owners_at_normal refuses all else
-        processing = record.get("processing_record")
-        if isinstance(processing, dict):
-            voiced = _memory_processing_voiced(key, processing, voiced=not _voiceless(record))
-            record = {**record, "processing_record": voiced}
-        elif processing is not None:
-            raise _not_restated(key, "its processing record is not a record")
-        carried[key] = record
-    return carried
-
-
-def _memory_processing_voiced(key: str, processing: dict[str, Json], *, voiced: bool) -> Json:
-    """An episode's processing record with its inputs' voices as ADR-0409 §5:3 gives them.
-
-    ``voiced`` is whether the episode holds voices; a relayed understanding version is
-    refused only where it does, as the step's fold then adds anyone's voice to it.
-    """
-    understanding = processing.get("understanding")
-    if (
-        voiced
-        and isinstance(understanding, list)
-        and any(isinstance(one, dict) and one.get("relayed") is True for one in understanding)
-    ):
-        raise _not_restated(key, "an understanding version marks its trigger relayed")
-    carried: dict[str, Json] = {
-        **processing,
-        "trigger": _memory_input_voiced(f"{key} trigger", processing.get("trigger")),
-    }
-    joined = processing.get("joined")
-    if isinstance(joined, list):
-        carried["joined"] = [
-            _memory_input_voiced(f"{key} joined[{index}]", one) for index, one in enumerate(joined)
-        ]
-    elif joined is not None:
-        raise _not_restated(key, "its joined inputs are not a list")
-    return carried
-
-
-def _voiceless(text: Json) -> bool:
-    """Whether ``text`` is a record holding neither a say nor a level (before ADR-0395)."""
-    return isinstance(text, dict) and "say" not in text and "level" not in text
-
-
-def _memory_input_voiced(where: str, stored: Json) -> Json:
-    """An input, the trigger or a joined one, with its messages' voices and its own."""
-    if not isinstance(stored, dict):
-        raise _not_restated(where, "it is not a record")
-    held = stored.get("channel") or stored.get("target")
-    channel = held.get("channel_type") if isinstance(held, dict) else None
-    if not _voiceless(stored):
-        if stored.get("relayed") is True:
-            raise _not_restated(where, "it is marked relayed")
-        if channel == _A_SOURCES_REPORT:
-            raise _not_restated(where, "it is a source's report")
-        senders = stored.get("senders")
-        if isinstance(senders, list) and any(
-            not isinstance(one, dict) or one.get("level") == "none" for one in senders
-        ):
-            raise _not_restated(where, "a sender of it is recorded at none")
-    voiced = _owners_at_normal(stored, where)
-    assert isinstance(voiced, dict)  # noqa: S101  # _owners_at_normal refuses all else
-    messages = voiced.get("messages")
-    if isinstance(messages, list):
-        voiced = {
-            **voiced,
-            "messages": [
-                _memory_message_voiced(f"{where} message[{index}]", one, channel)
-                for index, one in enumerate(messages)
-            ],
-        }
-    return voiced
-
-
-def _memory_message_voiced(where: str, message: Json, channel: Json) -> Json:
-    """A message an input holds, the owner's at normal, as ADR-0409 §5:1 and §5:2 give it."""
-    if not isinstance(message, dict):
-        raise _not_restated(where, "it is not a record")
-    if _voiceless(message):
-        return message
-    if message.get("forwarded_from") is not None:
-        raise _not_restated(where, "it is a forward")
-    owners = {"kind": "person", "identifier": OWNER_PERSON_ID}
-    party = message.get("party")
-    if channel not in _READ_BY_SAY and not (
-        isinstance(party, dict) and all(party.get(name) == value for name, value in owners.items())
-    ):
-        raise _not_restated(where, f"its party is {json.dumps(party)}")
-    return _owners_at_normal(message, where)
+    del records
+    return {**{key: [] for key in _MEMORY_SEEN_HOMES}, "walk": [], "channel": []}
 
 
 async def _read_memory(directory: Path) -> Records:
@@ -3106,6 +2971,33 @@ def _person_model_voices_carry(records: Records) -> Records:
     return carried
 
 
+def _owners_at_normal(text: Json, where: str) -> Json:
+    """``text``, the owner's, at normal, as ADR-0409 §5:1 gives a text naming a person.
+
+    A text the base read back with neither a say nor a level (one before ADR-0395) is
+    left so, as the head may read back more.
+
+    Raises:
+        ValueError: If it is not an object, holds a say other than the owner's, holds a
+            level of none or no level, or holds one of the two fields without the other.
+    """
+    if not isinstance(text, dict):
+        raise _not_restated(where, "it is not a record")
+    if "say" not in text and "level" not in text:
+        return text
+    if text.get("say") != _OWNERS_SAY_READ:
+        raise _not_restated(where, f"it holds the say {json.dumps(text.get('say'))}")
+    level = text.get("level")
+    if not isinstance(level, str) or level not in _GIVEN_NORMAL:
+        raise _not_restated(where, f"it holds the level {json.dumps(level)}")
+    return {**text, "level": "normal"}
+
+
+def _voiceless(text: Json) -> bool:
+    """Whether ``text`` is a record holding neither a say nor a level (before ADR-0395)."""
+    return isinstance(text, dict) and "say" not in text and "level" not in text
+
+
 def _person_model_record_voiced(where: str, record: Json) -> Json:
     """A change or a suggestion, the owner's at normal."""
     if _voiceless(record):
@@ -3521,7 +3413,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("memory.db",),
         _write_memory,
         _read_memory,
-        shape=9,
+        shape=10,
         carries={
             1: _memory_record_carry,
             2: _memory_placed_carry,
@@ -3531,11 +3423,9 @@ STORES: Final[tuple[Store, ...]] = (
             6: _memory_called_carry,
             7: _memory_seen_carry,
             8: _memory_scored_carry,
+            9: _memory_dropped_carry,
         },
         label=_record_format_label("memory.db"),
-        label_carries=(
-            LabelCarry(33, _memory_voices_carry, "ADR-0409 §5 (memory 32 to 33, ADR-0409 §6:1)"),
-        ),
     ),
     Store(
         "stories",

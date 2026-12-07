@@ -63,6 +63,7 @@ from ai_assistant.orchestration.task_scheduler import (
     spawning,
 )
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeMemoryStore, FakePlanStore
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -218,7 +219,7 @@ async def test_an_effect_that_goes_from_pending_to_failed_after_the_build_keeps_
     """
     world = _World()
     step = activation()
-    await world.memory.add(schedule_episode(step).model_copy(update={"placement": ANYONES}))
+    await world.memory.add(rescored(schedule_episode(step), placement=ANYONES))
     effect = await message(world.plans, step, CHAT)
 
     listing = await _listing(world)
@@ -241,7 +242,7 @@ async def test_an_effect_whose_place_the_entry_shows_counts_whatever_its_outcome
     is not."""
     world = _World()
     step = activation()
-    await world.memory.add(schedule_episode(step).model_copy(update={"placement": ANYONES}))
+    await world.memory.add(rescored(schedule_episode(step), placement=ANYONES))
     await message(world.plans, step, CHAT, outcome=ToolOutcome.SUCCEEDED)
     await message(world.plans, step, CHAT, outcome=ToolOutcome.FAILED)
     await message(world.plans, step, _OTHER_CHAT, outcome=ToolOutcome.FAILED)
@@ -317,8 +318,8 @@ async def test_a_listing_whose_entries_differ_in_people_is_their_meet() -> None:
     """Each entry carries its own records' people; the listing's are the meet of all."""
     world = _World()
     wide, narrow = activation(), activation()
-    await world.memory.add(schedule_episode(wide).model_copy(update={"placement": ANYONES}))
-    await world.memory.add(schedule_episode(narrow).model_copy(update={"placement": OWNERS_SCORE}))
+    await world.memory.add(rescored(schedule_episode(wide), placement=ANYONES))
+    await world.memory.add(rescored(schedule_episode(narrow), placement=OWNERS_SCORE))
 
     listing = await _listing(world)
 
@@ -335,9 +336,12 @@ async def test_a_task_entry_is_built_from_its_score_its_mark_and_the_parent_that
     world = _World()
     parent, unheld = activation(), activation()
     await world.memory.add(
-        conversation_episode(
-            CHAT.instance_id, f"activation:{parent}", occurred_at=AT - timedelta(days=2)
-        ).model_copy(update={"placement": ANYONES})
+        rescored(
+            conversation_episode(
+                CHAT.instance_id, f"activation:{parent}", occurred_at=AT - timedelta(days=2)
+            ),
+            placement=ANYONES,
+        )
     )
     described = await write_task(world.plans, parent, when=DueAt(at=AT + timedelta(hours=1)))
     on_its_own = await write_task(world.plans, unheld, when=DueAt(at=AT + timedelta(hours=2)))

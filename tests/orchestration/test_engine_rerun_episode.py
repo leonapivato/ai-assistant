@@ -58,6 +58,7 @@ from ai_assistant.testing import (
     FakePlaceSettingsStore,
 )
 from ai_assistant.testing.memories import memory
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -168,8 +169,13 @@ class _Chat:
         """The earlier work's episode, the owner's, in the window (OUT-09): the owner's say
         at weak by default, or as ``said`` gives it."""
         held = episode(SEARCHED, at=AT - at, text=SEARCH_WORDS, placement=OWNER_ONLY)
-        values = {"say": Say.owner(), "level": Sureness.WEAK} | said
-        await self.store.add(held.model_copy(update=values))
+        await self.store.add(
+            rescored(
+                held,
+                say=said.get("say", Say.owner()),
+                level=said.get("level", Sureness.WEAK),
+            )
+        )
         return self
 
     async def opened(self) -> str:
@@ -255,7 +261,7 @@ async def test_with_the_search_out_of_the_window_no_request_re_runs() -> None:
     chat = await _Chat().searched(at=timedelta(hours=2))
     for index in range(10):
         held = episode(f"own-{index}", at=AT - timedelta(hours=1), text=f"errand {index}")
-        await chat.store.add(held.model_copy(update={"say": Say.owner(), "level": Sureness.NORMAL}))
+        await chat.store.add(rescored(held, say=Say.owner(), level=Sureness.NORMAL))
 
     with capture_logs() as logs:
         stored = [await chat.turn(words) for words in REQUESTS]

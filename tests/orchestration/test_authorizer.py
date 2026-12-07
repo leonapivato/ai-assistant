@@ -64,6 +64,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     converted_score,
+    reach_score,
+    said_score,
 )
 from ai_assistant.orchestration import acting
 from ai_assistant.orchestration.acting import (
@@ -104,7 +106,7 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import message_score, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -191,8 +193,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
             context=ChannelContext(),
             reply=WholeTextReply(),
             parties=parties,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         understanding=tuple(understanding),
         rounds=tuple(rounds),
@@ -200,7 +201,14 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
         digests=tuple(digests),
     )
     return EpisodicMemory(
-        home=RecordHome.owners(),
+        score=message_score(
+            home=RecordHome.owners(),
+            placement=Placement(
+                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+            ),
+            say=OWNERS_SAY,
+            level=LOWERS_NOTHING,
+        ),
         id=episode_id,
         content="",
         provenance=Provenance(
@@ -210,10 +218,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
             derived_from_external=derived_from_external,
         ),
         occurred_at=_AT,
-        placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT),
         processing_record=record,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
     )
 
 
@@ -240,6 +245,7 @@ def _round(
         calls=calls,
         notes="kept" if notes_marked else None,
         notes_marked=notes_marked,
+        score=reach_score(None),
     )
     return RoundToAuthorize(
         activation_id=_ACTIVATION,
@@ -544,11 +550,14 @@ def _digest(outcome: DigestOutcome, *items: str) -> ActivationDigest:
         outcome=outcome,
         evidence=tuple(EvidenceItem(text=one, source="R1") for one in items),
         recorded_at=_AT,
+        score=reach_score(None),
     )
 
 
 def _marked_round(round_id: str = "round:0") -> PlanningRound:
-    return PlanningRound(id=round_id, recorded_at=_AT, notes="seen", notes_marked=True)
+    return PlanningRound(
+        id=round_id, recorded_at=_AT, notes="seen", notes_marked=True, score=reach_score(None)
+    )
 
 
 def _version(*, relayed: bool) -> ActivationUnderstanding:
@@ -558,6 +567,7 @@ def _version(*, relayed: bool) -> ActivationUnderstanding:
         producer=UnderstandingProducer.INTERPRETATION,
         meaning="a pasted email from the school",
         relayed=relayed,
+        score=reach_score(None),
     )
 
 
@@ -970,7 +980,9 @@ async def test_a_trail_that_does_not_hand_back_the_decision_stops_the_round() ->
 
 
 def test_a_round_hands_on_only_the_calls_it_proposed() -> None:
-    planning_round = PlanningRound(id="round:1", recorded_at=_AT, calls=(_call("c1", "lookup"),))
+    planning_round = PlanningRound(
+        id="round:1", recorded_at=_AT, calls=(_call("c1", "lookup"),), score=reach_score(None)
+    )
 
     with pytest.raises(ValueError, match="proposed"):
         RoundToAuthorize(
@@ -1204,6 +1216,7 @@ def _follow_up(*items: str) -> ActivationDigest:
         outcome=DigestOutcome.ANSWERED,
         evidence=tuple(EvidenceItem(text=one, source="R1") for one in items),
         recorded_at=_AT + timedelta(minutes=1),
+        score=reach_score(None),
     )
 
 
