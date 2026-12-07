@@ -1,6 +1,6 @@
 # 424. Every tool is the hub's and shown in every chat for now, and every place starts with the common providers among its viewers
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0425 (§3's note "A person's own place", §7's last item, the Consequences item on a default chat whose audience is one person, and §8's credit of that note: a default chat whose audience names one person is that person's own, and a `send_text` call into the owner's sorts `to_self`)
 - Date: 2026-12-06
 - Scope: an amending decision. On 2026-12-06 the owner read where ADR-0420 (privacy in use)
   differs from what they meant and changed two of its rules. It records the two changes (§2, §3),
@@ -23,6 +23,7 @@
   `set_starting_viewers` naming that group*; §10:1's first limb; §10:2 for a connection that is no
   chat; and the notes, steps, rows, ruling and Consequences §5 names), each in the scope §5 gives.
   It amends nothing else.
+- Partially superseded: 2026-12-07 by [ADR-0425](0425-a-chat-is-its-persons-own-because-it-is-theirs-and-every-chat-the-hub-holds-is-the-owners.md) — §3's note "A person's own place", §7's last item "A person's own default chat", the Consequences item *A default chat whose audience is one person is not that person's own place* to its end, and §8's *and a person's own place (§2's and §3's notes)* among this decision's own: whose a chat is, is a fact about the chat, read from neither how wide its audience is nor its starting viewers, and each conversation place and each Telegram place the hub holds is the owner's (ADR-0425 §2), so a default chat whose audience names one person is that person's own, a `send_text` call into the owner's sorts `to_self` (ADR-0418 §4:8, as written) and ADR-0411 §2:3 covers a text into it (ADR-0425 §4:1). §5's *ADR-0411 §2:2's other limbs* among what stands is read as ADR-0425 §3:1 leaves them. §3:1 to §3:5 and every other clause stand. This replacement takes effect on ratification of ADR-0425. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
