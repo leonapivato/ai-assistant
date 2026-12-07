@@ -69,6 +69,8 @@ from ai_assistant.core.types import (
     ApprovalRequest,
     ApprovalRequestWrite,
     ApprovalWriteAnswer,
+    Memory,
+    ObservationFinding,
     ObservationRecord,
     PeopleSet,
     PlanExport,
@@ -81,9 +83,10 @@ from ai_assistant.core.types import (
     Sureness,
     TaskWriteAnswer,
     TicketClaim,
-    checked_stamps,
     home_people,
     home_score,
+    plan_record_said,
+    stored_record_judged,
 )
 from ai_assistant.planning._built_shapes import task_at_base, task_text_at_base
 from ai_assistant.planning._home_columns import (
@@ -3518,8 +3521,7 @@ def _checked_task(path: str, row: Sequence[Any]) -> ScheduledTask:
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        task = ScheduledTask.model_validate_json(str(row[3]))
-        _checked_score(task)
+        task = _stored_record(ScheduledTask, str(row[3]))
     except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds a scheduled task that no longer validates: {exc}"
         raise PlanningError(msg) from exc
@@ -3669,8 +3671,7 @@ def _checked_request(path: str, row: Sequence[Any]) -> ApprovalRequest:
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        request = ApprovalRequest.model_validate_json(str(row[2]))
-        _checked_score(request)
+        request = _stored_record(ApprovalRequest, str(row[2]))
     except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds an approval request that no longer validates: {exc}"
         raise PlanningError(msg) from exc
@@ -3906,8 +3907,7 @@ def _checked_observation(path: str, row: Sequence[Any]) -> ObservationRecord:
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        record = ObservationRecord.model_validate_json(str(row[3]))
-        _checked_score(record)
+        record = _stored_record(ObservationRecord, str(row[3]))
     except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds an observation record that no longer validates: {exc}"
         raise PlanningError(msg) from exc
@@ -4079,8 +4079,7 @@ def _checked_activation_effect(path: str, row: Sequence[Any]) -> ActivationEffec
         PlanningError: If the blob does not validate, or disagrees with its columns.
     """
     try:
-        record = ActivationEffect.model_validate_json(str(row[2]))
-        _checked_score(record)
+        record = _stored_record(ActivationEffect, str(row[2]))
     except ValueError as exc:  # a ValidationError among them
         msg = f"the plan store holds an activation effect that no longer validates: {exc}"
         raise PlanningError(msg) from exc
@@ -4101,18 +4100,70 @@ def _checked_activation_effect(path: str, row: Sequence[Any]) -> ActivationEffec
     return record
 
 
-def _checked_score(record: ScoredRecord) -> None:
-    """Refuse a decoded record whose score no write may store (ADR-0417 §10:1).
+def _stored_record[R: (ActivationEffect, ObservationRecord, ScheduledTask, ApprovalRequest)](
+    model: type[R], text: str
+) -> R:
+    """A stored record's blob decoded as every read decodes it, its scores judged.
 
-    The one strict reading a read makes of a stored score, as
-    :func:`~ai_assistant.planning._home_columns.stored_score` makes it for the sight: a
-    score altered outside the store is corrupt, never read as anyone's.
+    **The stored shape is required first** (ADR-0417 §9:1): the record, and on an
+    observation record each finding and each memory a finding holds as framed, holds a
+    score and none of the built fields its type derives (:func:`_stores_scores`), so a
+    blob altered to hold a say, a level and a placement is refused rather than converted
+    by the constructor (§9:3), as the sight's reading of it
+    (:func:`~ai_assistant.planning._home_columns.stored_score`) finds no score there.
+    **Then every score it stores is judged as a write judges it** (§10:1): the record's
+    own and each nested one, as :func:`~ai_assistant.core.types.plan_record_said` gives
+    them, by :func:`~ai_assistant.core.types.stored_record_judged`; a score altered
+    outside the store is corrupt, never read as anyone's.
+
+    Args:
+        model: The record's type.
+        text: The stored blob.
+
+    Returns:
+        The decoded record.
 
     Raises:
-        ValueError: If the score is one :func:`~ai_assistant.core.types.checked_stamps`
-            refuses.
+        ValueError: If the blob holds no score, or a built field, where it stores a score,
+            does not validate, or stores a score no write may store.
     """
-    checked_stamps(record.score)
+    if not _stores_scores(model, json.loads(text)):
+        msg = "the record holds no score, or a built field, where it stores a score"
+        raise ValueError(msg)
+    record = model.model_validate_json(text)
+    try:
+        for one in plan_record_said(record):
+            stored_record_judged(one)
+    except TypeError as exc:
+        raise ValueError(str(exc)) from exc
+    return record
+
+
+def _holds_score(held: object, model: type[ScoredRecord]) -> bool:
+    """Whether ``held`` is an object holding a score and none of ``model``'s built fields."""
+    return (
+        isinstance(held, dict) and "score" in held and not model.derived_fields().intersection(held)
+    )
+
+
+def _stores_scores(model: type[ScoredRecord], held: object) -> bool:
+    """Whether a stored blob holds a score, and no built field, wherever §6 gives one.
+
+    The record itself, and on an observation record each finding and each memory a finding
+    holds as framed (ADR-0417 §6's plans row, §9:1). Findings or framed memories held in a
+    value of another shape are left to the decoder to refuse.
+    """
+    if not _holds_score(held, model) or not isinstance(held, dict):
+        return False
+    findings = held.get("findings", []) if model is ObservationRecord else []
+    for finding in findings if isinstance(findings, list) else []:
+        if not _holds_score(finding, ObservationFinding) or not isinstance(finding, dict):
+            return False
+        framed = finding.get("framed", [])
+        for one in framed if isinstance(framed, list) else []:
+            if not _holds_score(one.get("memory") if isinstance(one, dict) else None, Memory):
+                return False
+    return True
 
 
 __all__ = ["SqlitePlanStore"]

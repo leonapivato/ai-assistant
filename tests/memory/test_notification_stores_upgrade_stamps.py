@@ -117,6 +117,29 @@ def _rows(path: Path, tables: tuple[str, ...]) -> dict[str, list[tuple[Any, ...]
         }
 
 
+def _every_row(path: Path) -> dict[str, list[tuple[Any, ...]]]:
+    """Every row of every table the file holds, by the table, the file's own list of them."""
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        tables = [
+            str(name)
+            for (name,) in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        ]
+        return {
+            table: sorted(conn.execute(f'SELECT * FROM "{table}"').fetchall())  # noqa: S608 — names the file itself lists
+            for table in tables
+        }
+
+
+def _with_retired_records(path: Path) -> None:
+    """Plant a populated table no build of the store made, as a file altered by hand holds."""
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.execute("CREATE TABLE retired_records(id TEXT PRIMARY KEY, data TEXT)")
+        conn.execute("INSERT INTO retired_records VALUES ('r-1', 'a record no build reads')")
+        conn.commit()
+
+
 def _copy(tmp_path: Path, source: Path, name: str) -> Path:
     """A copy of a file an earlier build wrote, so the fixture itself never changes."""
     target = tmp_path / name
@@ -240,6 +263,53 @@ async def test_the_upgraded_files_are_as_each_store_first_creates_them(
 
     assert _schema(notifications) == _schema(fresh / "notifications.db")
     assert _schema(outbox) == _schema(fresh / "outbox.db")
+
+
+@pytest.mark.parametrize("earlier", list(_EARLIER_NOTIFICATIONS), ids=list(_EARLIER_NOTIFICATIONS))
+async def test_a_notification_file_holding_a_table_no_build_made_is_left_as_first_created(
+    tmp_path: Path, earlier: str
+) -> None:
+    """§8:3: the step drops every record the file holds, those of a populated table the
+    store never made among them, and leaves exactly a new store's schema and rows."""
+    source, _ = _EARLIER_NOTIFICATIONS[earlier]
+    path = _copy(tmp_path, source, "notifications.db")
+    _with_retired_records(path)
+    fresh = tmp_path / "fresh.db"
+    _store(fresh).close()
+
+    store = _store(path)
+    try:
+        exported = await store.export()
+    finally:
+        store.close()
+
+    assert exported == []
+    assert _label(path) == _NOTIFICATIONS_LABEL
+    assert _schema(path) == _schema(fresh)
+    assert _every_row(path) == _every_row(fresh)
+
+
+@pytest.mark.parametrize("earlier", list(_EARLIER_OUTBOXES), ids=list(_EARLIER_OUTBOXES))
+async def test_an_outbox_file_holding_a_table_no_build_made_is_left_as_first_created(
+    tmp_path: Path, earlier: str
+) -> None:
+    """§8:3: the step drops every entry the file holds, those of a populated table the
+    outbox never made among them, and leaves exactly a new outbox's schema and rows."""
+    source, _ = _EARLIER_OUTBOXES[earlier]
+    path = _copy(tmp_path, source, "outbox.db")
+    _with_retired_records(path)
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    with _outbox(fresh / "outbox.db", fresh / "notifications.db"):
+        pass
+
+    with _outbox(path, tmp_path / "notifications.db") as opened:
+        claimed = await opened.claim()
+
+    assert claimed is None
+    assert _label(path) == _OUTBOX_LABEL
+    assert _schema(path) == _schema(fresh / "outbox.db")
+    assert _every_row(path) == _every_row(fresh / "outbox.db")
 
 
 async def test_each_store_takes_a_read_and_a_write_after_a_reopen(

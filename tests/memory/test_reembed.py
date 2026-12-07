@@ -19,7 +19,7 @@ import sqlite3
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 import sqlite_vec
@@ -29,6 +29,7 @@ from memory_store_contract import (
     _on_channel,
     _open_episode,
 )
+from pydantic import TypeAdapter
 
 from ai_assistant.core.errors import (
     EmbeddingDeadlineExpiredError,
@@ -48,11 +49,15 @@ from ai_assistant.core.types import (
     Placement,
     Provenance,
     RecordHome,
+    Say,
     Score,
     Sight,
     SightMode,
     SituationLabel,
+    Stamp,
+    Sureness,
     Validity,
+    Viewers,
     derived_home,
 )
 from ai_assistant.memory import SqliteMemoryStore
@@ -744,6 +749,71 @@ async def test_an_undecodable_record_aborts_and_names_it(tmp_path: Path) -> None
         await Reembedder(store=store, embedder=HashingEmbedder(dimensions=_NEW)).run()
 
     assert _meta(store)["dimensions"] == str(_OLD)
+
+
+#: A score whose one stamp names a person other than the owner: one a constructor builds
+#: and no write may store (ADR-0417 §10:1).
+_SAMS_SCORE: Final = Score.of(
+    Stamp(speaker="person:sam", viewers=Viewers.named(("person:sam",)), sureness=Sureness.NORMAL)
+).model_dump_json()
+
+#: Rows a constructor reads but the store's reads refuse, each by the SQL that plants it
+#: over a stored record's text, with the record it is planted over.
+_STORAGE_INVALID: Final[dict[str, tuple[str, tuple[object, ...], str]]] = {
+    # ADR-0417 §9:1: the record's say, level and placement where it stores a score, as
+    # the constructor's conversion (§9:3) would read them.
+    "legacy-triple": (
+        "json_set(json_remove(data, '$.score'), '$.say', json(?), '$.level', ?, "
+        "'$.placement', json(?))",
+        (
+            Say.owner().model_dump_json(),
+            LOWERS_NOTHING.value,
+            Placement().model_dump_json(),
+        ),
+        "memory",
+    ),
+    "stamp-naming-sam": ("json_set(data, '$.score', json(?))", (_SAMS_SCORE,), "memory"),
+    # A part's score (§6:2), the record's own left as written.
+    "nested-stamp-naming-sam": (
+        "json_set(data, '$.processing_record.trigger.score', json(?))",
+        (_SAMS_SCORE,),
+        "episode",
+    ),
+}
+
+
+@pytest.mark.parametrize("planted", list(_STORAGE_INVALID))
+async def test_a_row_the_store_refuses_aborts_before_anything_is_replaced(
+    tmp_path: Path, planted: str
+) -> None:
+    """ADR-0417 §9:1, §10:1-§10:2: re-embedding decodes as the store's reads do.
+
+    A row a constructor would read (converting a say, a level and a placement, or
+    taking a stamp naming another person, the record's own or a part's) but the store's
+    reads refuse is refused by id before it is embedded or copied, and the live store is
+    neither replaced nor retagged."""
+    sql, params, kind = _STORAGE_INVALID[planted]
+    store = tmp_path / "memory.db"
+    planted_over = _record("a", "espresso") if kind == "memory" else _activation_episode("a")
+    await _seed(store, [planted_over, _record("b", "tea")])
+    conn = sqlite3.connect(str(store))
+    try:
+        conn.execute(f"UPDATE records SET data = {sql} WHERE id = 'a'", params)  # noqa: S608 — module literals
+        conn.commit()
+        (stored,) = conn.execute("SELECT data FROM records WHERE id = 'a'").fetchone()
+    finally:
+        conn.close()
+    # The row is one the record's constructor reads: only the store's checks refuse it.
+    assert TypeAdapter(MemoryRecord).validate_json(stored).id == "a"
+    with pytest.raises(MemoryStoreError):
+        SqliteMemoryStore._decode(stored)
+
+    with pytest.raises(MemoryStoreError, match="'a'"):
+        await Reembedder(store=store, embedder=HashingEmbedder(dimensions=_NEW)).run()
+
+    assert _meta(store)["dimensions"] == str(_OLD)
+    assert not (tmp_path / f"memory.db{BACKUP_SUFFIX}").exists()
+    assert _read(store, "SELECT data FROM records WHERE id = 'a'") == [(stored,)]
 
 
 class _WrongWidthEmbedder:

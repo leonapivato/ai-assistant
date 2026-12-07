@@ -39,10 +39,12 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ActivationEffect,
     ActivationEffectClaim,
+    ApprovalRequest,
     ApprovalRequestState,
     ApprovalWriteAnswer,
     ChannelIdentity,
     DueNow,
+    FramedMemory,
     InputPart,
     ObservationAttempt,
     ObservationAttemptEnd,
@@ -55,6 +57,7 @@ from ai_assistant.core.types import (
     OccurrenceState,
     QuestionPart,
     RecordHome,
+    ScheduledTask,
     ScheduledTaskAuthor,
     Score,
     Sight,
@@ -77,6 +80,7 @@ from ai_assistant.testing.cancellation import (
     ThreadSuspension,
     worker_finished_before_the_first_check,
 )
+from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import (
     OWNERS_SAY,
     OWNERS_STAMPS,
@@ -1931,6 +1935,108 @@ async def test_a_refused_score_writes_nothing_to_the_file(tmp_path: Path) -> Non
     assert _homes(path) == {}
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT * FROM meta ORDER BY key").fetchall() == before
+
+
+#: Where an observation record's finding holds its first framed memory.
+_FRAMED_MEMORY: Final = "$.findings[0].framed[0].memory"
+
+
+def _built_in_place_of_the_score(at: str) -> tuple[str, tuple[object, ...]]:
+    """SQL setting, at the object ``at`` of a row's blob, a say, a level and a placement in
+    place of its score, with its parameters: what a constructor converts (ADR-0417 §9:3)
+    and no stored record holds (§9:1)."""
+    return (
+        f"json_set(json_remove(data, '{at}.score'), '{at}.say', json(?), "
+        f"'{at}.level', ?, '{at}.placement', json(?))",
+        (OWNERS_SAY.model_dump_json(), LOWERS_NOTHING.value, OWNERS_SCORE.model_dump_json()),
+    )
+
+
+def _scored_for_sam(at: str) -> tuple[str, tuple[object, ...]]:
+    """SQL setting the score of the object ``at`` of a row's blob to Sam's own stamp: one a
+    constructor builds and no write may store (ADR-0417 §10:1)."""
+    return f"json_set(data, '{at}.score', json(?))", (stored_home_stamps("person", "person:sam"),)
+
+
+#: Rows a record's constructor reads but no write stores, by the table, the SQL planting
+#: it over the one row there, and whether a bound store that sees the owner's domain
+#: withholds the row (it holds no score it could derive a home from) rather than refusing it.
+_CONSTRUCTOR_COMPATIBLE: Final[dict[str, tuple[str, tuple[str, tuple[object, ...]], bool]]] = {
+    "an-observation-built-not-scored": ("observations", _built_in_place_of_the_score("$"), True),
+    "a-findings-score-for-sam": ("observations", _scored_for_sam("$.findings[0]"), False),
+    "a-framed-memorys-score-for-sam": ("observations", _scored_for_sam(_FRAMED_MEMORY), False),
+    "a-framed-memory-built-not-scored": (
+        "observations",
+        _built_in_place_of_the_score(_FRAMED_MEMORY),
+        False,
+    ),
+    "a-task-built-not-scored": ("scheduled_tasks", _built_in_place_of_the_score("$"), False),
+    "a-request-built-not-scored": ("approval_requests", _built_in_place_of_the_score("$"), False),
+}
+
+_MODELS: Final[dict[str, type[ObservationRecord | ScheduledTask | ApprovalRequest]]] = {
+    "observations": ObservationRecord,
+    "scheduled_tasks": ScheduledTask,
+    "approval_requests": ApprovalRequest,
+}
+
+
+def _framing() -> ObservationRecord:
+    """:func:`_observed`, its finding holding one memory framing kept of it."""
+    record = _observed()
+    framed = FramedMemory(memory=memory("m-1", "The user prefers window seats."))
+    finding = record.findings[0].model_copy(update={"framed": (framed,)})
+    return record.model_copy(update={"findings": (finding,)})
+
+
+async def _read_back(store: SqlitePlanStore, table: str) -> tuple[object, ...]:
+    """The one record of ``table`` the case wrote, read back by its own member."""
+    if table == "observations":
+        return await store.observations(["activation:act-1"])
+    if table == "scheduled_tasks":
+        return await store.scheduled_tasks(["t1"])
+    return await store.approval_requests(["q1"])
+
+
+@pytest.mark.parametrize("planted", list(_CONSTRUCTOR_COMPATIBLE))
+async def test_a_record_a_constructor_reads_but_no_write_stores_is_refused_on_every_read(
+    tmp_path: Path, planted: str
+) -> None:
+    """ADR-0417 §9:1, §10:1: the stored shape is required before the constructor converts,
+    and every score a record stores, a finding's and a framed memory's included, is judged
+    on the read as the write judges it.
+
+    Its own member's read and the export refuse it, unbound and bound alike. A record
+    holding no score at all is one no sight's statement finds a home for, so a bound store
+    withholds it, as the unbound decoder refuses it: the two read it alike, as no score."""
+    table, (sql, params), withheld = _CONSTRUCTOR_COMPATIBLE[planted]
+    path = tmp_path / "plans.db"
+    store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
+    try:
+        await store.write_observation(_framing(), expected_revision=0)
+        await _spawn_into(store, "t1")
+        await _asked(store, _request("q1"))
+        with sqlite3.connect(path) as conn:
+            conn.execute(f"UPDATE {table} SET data = {sql}", params)  # noqa: S608 — test literals
+            (stored,) = conn.execute(f"SELECT data FROM {table}").fetchone()  # noqa: S608 — test literals
+        # The row is one the record's constructor reads: only the store's checks refuse it.
+        _MODELS[table].model_validate_json(stored)
+
+        with pytest.raises(PlanningError, match="no longer validates"):
+            await _read_back(store, table)
+        with pytest.raises(PlanningError, match="no longer validates"):
+            await store.export()
+        owners = store.bound(SIGHTS["run-over-the-owners-domain"])
+        if withheld:
+            assert await _read_back(owners, table) == ()
+            assert (await owners.export()).observations == ()
+        else:
+            with pytest.raises(PlanningError, match="no longer validates"):
+                await _read_back(owners, table)
+            with pytest.raises(PlanningError, match="no longer validates"):
+                await owners.export()
+    finally:
+        store.close()
 
 
 async def test_the_budget_decodes_only_the_records_with_a_call_since(tmp_path: Path) -> None:

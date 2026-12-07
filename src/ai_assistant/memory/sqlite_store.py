@@ -559,10 +559,11 @@ def _drop_every_record(conn: sqlite3.Connection) -> None:
             )
         ]
 
+    # Each name a quoted identifier, its own quotes doubled, so any name SQLite holds drops.
     for table in tables("sql LIKE 'CREATE VIRTUAL TABLE%'"):
-        conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+        conn.execute(f'DROP TABLE IF EXISTS "{table.replace('"', '""')}"')
     for table in tables("1"):
-        conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+        conn.execute(f'DROP TABLE IF EXISTS "{table.replace('"', '""')}"')
     if conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
     ).fetchone():
@@ -1556,7 +1557,10 @@ class SqliteMemoryStore:
         Run inside the write's own transaction, after its records are written and before
         it commits, so the homes read are those the write would leave, the batch's own
         included, and a refusal rolls the whole write back. Each named record's home is
-        the one its row's stored score derives (ADR-0417 §9:2), chunked to the
+        the one the score its stored record holds derives (ADR-0417 §9:2), the record
+        decoded as every read decodes it (:meth:`_decode`), and its row's score column is
+        held to that score: a column altered apart from the record it stands beside is a
+        corrupt row, refused rather than judged (ADR-0431 §2:4). Chunked to the
         connection's bound-parameter limit.
         Bound and withholding, only rows this store holds are read, and a record the
         write itself writes is judged by the home it writes (ADR-0388 §2:3).
@@ -1564,16 +1568,18 @@ class SqliteMemoryStore:
         Raises:
             CrossHomeWriteError: A record names a record of another home.
             MemoryStoreError: A named record's stored home cannot be read: a corrupt
-                row, as :meth:`_decode` reports one.
+                row, as :meth:`_decode` reports one, or one whose score column is not the
+                score its record holds.
         """
         names = sorted(set().union(*(named_records(record) for record in records)))
         homes: dict[str, RecordHome] = {}
-        for record_id, stored in self._named_rows(conn, names, "score"):
-            home = score_home(stored)
-            if home is None:
-                msg = f"the score stored for {record_id!r} derives no home it could read"
+        for record_id, stored in self._named_rows(conn, names, "data, score"):
+            data, column = stored if isinstance(stored, tuple) else (stored, None)
+            held = self._decode(str(data))
+            if column != held.score.model_dump_json():
+                msg = f"the score column stored for {record_id!r} is not its record's score"
                 raise MemoryStoreError(msg)
-            homes[record_id] = home
+            homes[record_id] = held.home
         homes.update({record.id: record.home for record in records})
         refuse_crossing_names(records, homes.get)
 
@@ -1584,7 +1590,8 @@ class SqliteMemoryStore:
 
         Every row, unbound and bound in the counting mode; bound and withholding, the rows
         its sight sees (ADR-0383 §7:3). Chunked to the connection's bound-parameter limit,
-        less the sight's own parameters. ``column`` is module text, never a value.
+        less the sight's own parameters. ``column`` is module text, never a value; where
+        it names more than one column, the row's values are given as a tuple.
         """
         seen = self._seen()
         where, params = ("1", []) if seen is None else seen
@@ -1595,8 +1602,8 @@ class SqliteMemoryStore:
                 f"SELECT id, {column} FROM records "  # noqa: S608 — module text; values bound
                 f"WHERE id IN ({', '.join('?' * len(part))}) AND {where}"
             )
-            for record_id, value in conn.execute(sql, [*part, *params]):
-                yield str(record_id), value
+            for record_id, *values in conn.execute(sql, [*part, *params]):
+                yield str(record_id), values[0] if len(values) == 1 else tuple(values)
 
     def _unresolved(
         self, conn: sqlite3.Connection, records: Sequence[MemoryRecord]
