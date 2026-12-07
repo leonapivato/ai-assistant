@@ -1,0 +1,206 @@
+{
+ "activation_effects": {
+  "columns": [
+   "id",
+   "activation_id",
+   "claimed_seq",
+   "data",
+   "part_round",
+   "part_number",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "eff-call",
+    "act-old",
+    1,
+    "{\"id\":\"eff-call\",\"activation_id\":\"act-old\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":\"book_stay\",\"values_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"decision_id\":\"d-eff-call\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "eff-message",
+    "act-old",
+    2,
+    "{\"id\":\"eff-message\",\"activation_id\":\"act-old\",\"home\":{\"kind\":\"shared\",\"id\":null},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":null,\"values_digest\":null,\"decision_id\":null,\"place\":\"c-1\",\"position\":3,\"outcome\":\"succeeded\",\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "shared",
+    null
+   ],
+   [
+    "spawn-t-owner-rule",
+    "act-old",
+    3,
+    "{\"id\":\"spawn-t-owner-rule\",\"activation_id\":\"act-old\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"ae1e6aa3f819eaa9c7cffc68258f9c4ee54b5f0fe883b1fb02bf369b9c7aeca2\",\"decision_id\":\"d-spawn-t-owner-rule\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "spawn-t-owner-once",
+    "act-old",
+    4,
+    "{\"id\":\"spawn-t-owner-once\",\"activation_id\":\"act-old\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"a147a94a9c63b91a3c685bc9ea4eb6aef258dcf8567f4e09cd599f29e13b1b82\",\"decision_id\":\"d-spawn-t-owner-once\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "spawn-t-guest",
+    "act-guest",
+    5,
+    "{\"id\":\"spawn-t-guest\",\"activation_id\":\"act-guest\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"8e4b84ba468a5bca5b77ab729f1fc2dded294d14427ba5e73cc93b95f2066fc6\",\"decision_id\":\"d-spawn-t-guest\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "ask-r-owner-pending",
+    "act-old",
+    6,
+    "{\"id\":\"ask-r-owner-pending\",\"activation_id\":\"act-old\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":\"request_approval\",\"values_digest\":\"5c9ca4628bc475222f4982985eac750f5aba83ded77886a587d0ddecc823e72a\",\"decision_id\":\"d-ask-r-owner-pending\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null,\"request\":\"r-owner-pending\"}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "ask-r-owner-approved",
+    "act-ask",
+    7,
+    "{\"id\":\"ask-r-owner-approved\",\"activation_id\":\"act-ask\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":\"request_approval\",\"values_digest\":\"1dd50f6929e86d8f5052128f2051b656efd5e32bca632f5adcba6e4c4ff7175f\",\"decision_id\":\"d-ask-r-owner-approved\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null,\"request\":\"r-owner-approved\"}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "ask-r-guest",
+    "act-guest",
+    8,
+    "{\"id\":\"ask-r-guest\",\"activation_id\":\"act-guest\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"round\":\"r1\",\"capability\":\"request_approval\",\"values_digest\":\"5256c2e8a862a6aa2c3d1c7f9538893f47c127edc89afbd32188f9da99853a64\",\"decision_id\":\"d-ask-r-guest\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-01-01T00:00:00Z\",\"part\":null,\"request\":\"r-guest\"}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "approval_requests": {
+  "columns": [
+   "id",
+   "person",
+   "written_seq",
+   "data"
+  ],
+  "rows": [
+   [
+    "r-owner-pending",
+    "person:owner",
+    1,
+    "{\"id\":\"r-owner-pending\",\"person\":\"person:owner\",\"activation_id\":\"act-old\",\"round\":\"r1\",\"call\":{\"tool\":{\"id\":\"stays\",\"capability\":\"book_stay\",\"description\":\"Book a stay.\",\"risk_level\":\"high\",\"reversibility\":\"irreversible\",\"side_effecting\":true,\"reads\":[],\"writes\":[],\"discloses\":[],\"cost\":{\"basis\":\"free\",\"amount\":null,\"currency\":null},\"idempotency\":\"none\",\"effect\":\"world\",\"leaves_hub\":true,\"result\":\"no_outside_text\",\"outcome_can_be_unknown\":true,\"safe_to_repeat\":false,\"idempotency_window\":null,\"latency\":null,\"system_supplied\":[],\"parameters_schema\":{\"type\":\"object\",\"properties\":{\"hotel\":{\"type\":\"string\"}},\"required\":[\"hotel\"]}},\"values\":{\"hotel\":\"the Ritz\"},\"binding\":null,\"deliberate_repeat\":false,\"replaces\":[]},\"why\":\"You asked me to book the stay for the trip.\",\"written_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2026-01-02T00:00:00Z\",\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"state\":\"pending\",\"answer\":null,\"ticket\":null,\"spent_by\":null,\"cards\":[],\"pushed_to\":null}"
+   ],
+   [
+    "r-owner-approved",
+    "person:owner",
+    2,
+    "{\"id\":\"r-owner-approved\",\"person\":\"person:owner\",\"activation_id\":\"act-ask\",\"round\":\"r1\",\"call\":{\"tool\":{\"id\":\"stays\",\"capability\":\"book_stay\",\"description\":\"Book a stay.\",\"risk_level\":\"high\",\"reversibility\":\"irreversible\",\"side_effecting\":true,\"reads\":[],\"writes\":[],\"discloses\":[],\"cost\":{\"basis\":\"free\",\"amount\":null,\"currency\":null},\"idempotency\":\"none\",\"effect\":\"world\",\"leaves_hub\":true,\"result\":\"no_outside_text\",\"outcome_can_be_unknown\":true,\"safe_to_repeat\":false,\"idempotency_window\":null,\"latency\":null,\"system_supplied\":[],\"parameters_schema\":{\"type\":\"object\",\"properties\":{\"hotel\":{\"type\":\"string\"}},\"required\":[\"hotel\"]}},\"values\":{\"hotel\":\"the hotel of r-owner-approved\"},\"binding\":null,\"deliberate_repeat\":false,\"replaces\":[]},\"why\":\"You asked me to book the stay for the trip.\",\"written_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2026-01-02T00:00:00Z\",\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"state\":\"approved\",\"answer\":{\"who\":\"user_tap_on_telegram_card\",\"at\":\"2026-01-01T01:00:00Z\",\"person\":null,\"level\":null},\"ticket\":\"held\",\"spent_by\":null,\"cards\":[{\"place\":{\"kind\":\"channel\",\"channel_type\":\"telegram\",\"instance_id\":\"line\"},\"position\":7,\"token\":\"tok-1\"}],\"pushed_to\":null}"
+   ],
+   [
+    "r-guest",
+    "person:guest",
+    3,
+    "{\"id\":\"r-guest\",\"person\":\"person:guest\",\"activation_id\":\"act-guest\",\"round\":\"r1\",\"call\":{\"tool\":{\"id\":\"stays\",\"capability\":\"book_stay\",\"description\":\"Book a stay.\",\"risk_level\":\"high\",\"reversibility\":\"irreversible\",\"side_effecting\":true,\"reads\":[],\"writes\":[],\"discloses\":[],\"cost\":{\"basis\":\"free\",\"amount\":null,\"currency\":null},\"idempotency\":\"none\",\"effect\":\"world\",\"leaves_hub\":true,\"result\":\"no_outside_text\",\"outcome_can_be_unknown\":true,\"safe_to_repeat\":false,\"idempotency_window\":null,\"latency\":null,\"system_supplied\":[],\"parameters_schema\":{\"type\":\"object\",\"properties\":{\"hotel\":{\"type\":\"string\"}},\"required\":[\"hotel\"]}},\"values\":{\"hotel\":\"the Ritz\"},\"binding\":null,\"deliberate_repeat\":false,\"replaces\":[]},\"why\":\"You asked me to book the stay for the trip.\",\"written_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2026-01-02T00:00:00Z\",\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:guest\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:guest\"],\"groups\":[]},\"say\":{\"people\":[\"person:guest\"],\"stranger\":false},\"level\":\"lowers_nothing\",\"state\":\"pending\",\"answer\":null,\"ticket\":null,\"spent_by\":null,\"cards\":[],\"pushed_to\":null}"
+   ]
+  ]
+ },
+ "meta": {
+  "columns": [
+   "key",
+   "value"
+  ],
+  "rows": [
+   [
+    "schema_version",
+    "26"
+   ],
+   [
+    "observation_revision",
+    "2"
+   ]
+  ]
+ },
+ "observations": {
+  "columns": [
+   "episode_id",
+   "revision",
+   "last_call_us",
+   "data",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "activation:act-before-0393",
+    1,
+    1795856400000000,
+    "{\"episode\":\"activation:act-before-0393\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"state\":\"waiting\",\"attempts\":[{\"started_at\":\"2026-11-28T09:00:00Z\",\"calls\":[{\"step\":\"scout\",\"at\":\"2026-11-28T09:00:00Z\"}],\"end\":\"failed\"}],\"next_attempt_at\":\"2026-11-28T09:05:00Z\",\"findings\":[{\"id\":\"f-owner\",\"episode\":\"activation:act-before-0393\",\"claim\":\"The user's sister is called Ada.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":0}],\"candidate\":null,\"further_candidates\":[],\"relied_on\":null,\"supply\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":\"2026-11-28T09:00:00Z\"},\"written\":[],\"outcome\":null,\"annotations\":{\"subjects\":[],\"involved\":[],\"why\":\"\",\"situations\":[],\"narrowing\":{\"reach\":\"owner\",\"note\":\"family\"}},\"framed\":[{\"memory\":{\"id\":\"observed:1\",\"content\":\"a framed memory observed:1\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"proposed\",\"set_at\":\"2026-11-28T09:00:00Z\"},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null},{\"memory\":{\"id\":\"observed:2\",\"content\":\"a framed memory observed:2\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"anyone\",\"people\":[],\"groups\":[]},\"set_by\":null,\"set_at\":null},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null}]},{\"id\":\"f-anyone\",\"episode\":\"activation:act-before-0393\",\"claim\":\"The flight is delayed.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":1}],\"candidate\":null,\"further_candidates\":[],\"relied_on\":null,\"supply\":{\"reach\":{\"kind\":\"anyone\",\"people\":[],\"groups\":[]},\"set_by\":null,\"set_at\":null},\"written\":[],\"outcome\":null,\"annotations\":null,\"framed\":[{\"memory\":{\"id\":\"observed:3\",\"content\":\"a framed memory observed:3\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"anyone\",\"people\":[],\"groups\":[]},\"set_by\":\"owner_act\",\"set_at\":\"2026-11-28T09:00:00Z\"},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null},{\"memory\":{\"id\":\"observed:4\",\"content\":\"a framed memory observed:4\",\"score\":null,\"expires_at\":null,\"validity\":{\"valid_from\":null,\"valid_until\":null},\"revision\":0,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"kind\":\"memory\",\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"supports\":[{\"points_at\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"origin\":\"user_message\",\"direction\":\"for\",\"note\":\"\",\"backs_as_worded\":true,\"how_sure\":null,\"when\":\"2026-01-01T12:00:00Z\",\"about_when\":null,\"source_details\":null,\"added_at\":\"2026-11-28T09:00:00Z\",\"added_by\":\"observer\",\"carries\":null,\"holder\":null}],\"operations\":[{\"kind\":\"create\",\"cites\":{\"part\":\"input\",\"episode\":\"activation:act-before-0393\",\"message\":null},\"note\":\"\",\"at\":\"2026-11-28T09:00:00Z\",\"by\":\"observer\",\"replaces\":[],\"successor\":null,\"stops\":null,\"question\":null}],\"track_record\":[],\"open_questions\":[],\"status\":\"current\",\"labels\":[],\"marks\":[],\"subjects\":[],\"involved\":null},\"style\":false,\"pin\":false,\"state\":\"framed\",\"named\":[],\"answers\":null,\"unclear\":[],\"ruling\":null,\"kept\":[],\"asked\":false,\"refused\":null}]}],\"declines\":[],\"revision\":1}",
+    "person",
+    "person:owner"
+   ],
+   [
+    "activation:act-shared",
+    2,
+    1767225600000000,
+    "{\"episode\":\"activation:act-shared\",\"home\":{\"kind\":\"shared\",\"id\":null},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"state\":\"processed\",\"attempts\":[{\"started_at\":\"2026-01-01T00:00:00Z\",\"calls\":[{\"step\":\"scout\",\"at\":\"2026-01-01T00:00:00Z\"}],\"end\":\"finished\"}],\"next_attempt_at\":null,\"findings\":[{\"id\":\"f1\",\"episode\":\"activation:act-shared\",\"claim\":\"The user's sister is called Ada.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-shared\",\"message\":0}],\"candidate\":\"effect-remember\",\"further_candidates\":[],\"relied_on\":null,\"supply\":null,\"written\":[],\"outcome\":{\"at\":\"2026-01-01T00:00:00Z\",\"ruling\":\"accept\",\"writes\":[{\"memory\":\"memory-ada\",\"operations\":[\"create\",\"add_support\"],\"track_record\":null}],\"unwritten\":null,\"unclear\":[],\"asked\":[]},\"annotations\":null,\"framed\":[]},{\"id\":\"f2\",\"episode\":\"activation:act-shared\",\"claim\":\"The report said the flight is delayed.\",\"rests_on\":[{\"part\":\"evidence_item\",\"episode\":\"activation:act-shared\",\"digest\":0,\"item\":1}],\"candidate\":null,\"further_candidates\":[],\"relied_on\":null,\"supply\":null,\"written\":[],\"outcome\":{\"at\":\"2026-01-01T00:00:00Z\",\"ruling\":null,\"writes\":[],\"unwritten\":\"not_kept\",\"unclear\":[],\"asked\":[]},\"annotations\":null,\"framed\":[]}],\"declines\":[],\"revision\":2}",
+    "shared",
+    null
+   ]
+  ]
+ },
+ "scheduled_tasks": {
+  "columns": [
+   "id",
+   "person",
+   "parent",
+   "written_seq",
+   "data"
+  ],
+  "rows": [
+   [
+    "t-owner-rule",
+    "person:owner",
+    "act-old",
+    1,
+    "{\"id\":\"t-owner-rule\",\"person\":\"person:owner\",\"author\":\"person\",\"author_person\":\"person:owner\",\"setting_level\":\"normal\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"when\":{\"kind\":\"rule\",\"repeats\":\"daily\",\"days\":[],\"time_of_day\":\"07:00:00\",\"zone\":null,\"from_date\":null,\"until_date\":null},\"places\":[],\"instruction\":\"do the step t-owner-rule\",\"parent\":\"act-old\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-01-01T00:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-01-01T07:00:00Z\",\"state\":\"pending\",\"activations\":[],\"second_try\":false,\"ended_at\":null}]}"
+   ],
+   [
+    "t-owner-once",
+    "person:owner",
+    "act-old",
+    2,
+    "{\"id\":\"t-owner-once\",\"person\":\"person:owner\",\"author\":\"assistant\",\"author_person\":null,\"setting_level\":\"none\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\",\"when\":{\"kind\":\"now\"},\"places\":[],\"instruction\":\"do the step t-owner-once\",\"parent\":\"act-old\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-01-01T00:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-01-01T00:00:00Z\",\"state\":\"pending\",\"activations\":[],\"second_try\":false,\"ended_at\":null}]}"
+   ],
+   [
+    "t-guest",
+    "person:guest",
+    "act-guest",
+    3,
+    "{\"id\":\"t-guest\",\"person\":\"person:guest\",\"author\":\"assistant\",\"author_person\":null,\"setting_level\":\"none\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:guest\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:guest\"],\"groups\":[]},\"say\":{\"people\":[\"person:guest\"],\"stranger\":false},\"level\":\"lowers_nothing\",\"when\":{\"kind\":\"now\"},\"places\":[],\"instruction\":\"do the step t-guest\",\"parent\":\"act-guest\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-01-01T00:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-01-01T00:00:00Z\",\"state\":\"pending\",\"activations\":[],\"second_try\":false,\"ended_at\":null}]}"
+   ]
+  ]
+ },
+ "stopped_activations": {
+  "columns": [
+   "activation_id"
+  ],
+  "rows": []
+ }
+}

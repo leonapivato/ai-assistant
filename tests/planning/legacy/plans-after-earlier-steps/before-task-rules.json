@@ -1,0 +1,154 @@
+{
+ "activation_effects": {
+  "columns": [
+   "id",
+   "activation_id",
+   "claimed_seq",
+   "data",
+   "part_round",
+   "part_number",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "spawn-pending",
+    "act-before-1",
+    1,
+    "{\"id\":\"spawn-pending\",\"activation_id\":\"act-before-1\",\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"decision_id\":\"d-spawn-pending\",\"place\":null,\"position\":null,\"outcome\":\"succeeded\",\"reason\":null,\"claimed_at\":\"2026-10-24T12:00:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "spawn-done",
+    "act-before-1",
+    2,
+    "{\"id\":\"spawn-done\",\"activation_id\":\"act-before-1\",\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"decision_id\":\"d-spawn-done\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-10-24T12:00:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "spawn-step",
+    "act-before-2",
+    3,
+    "{\"id\":\"spawn-step\",\"activation_id\":\"act-before-2\",\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"decision_id\":\"d-spawn-step\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-10-24T12:00:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "spawn-waiting",
+    "act-before-1",
+    4,
+    "{\"id\":\"spawn-waiting\",\"activation_id\":\"act-before-1\",\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"decision_id\":\"d-spawn-waiting\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-10-24T12:00:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ],
+   [
+    "spawn-cancelled",
+    "act-before-1",
+    5,
+    "{\"id\":\"spawn-cancelled\",\"activation_id\":\"act-before-1\",\"round\":\"r1\",\"capability\":\"spawn\",\"values_digest\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"decision_id\":\"d-spawn-cancelled\",\"place\":null,\"position\":null,\"outcome\":null,\"reason\":null,\"claimed_at\":\"2026-10-24T12:00:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "approval_requests": {
+  "columns": [
+   "id",
+   "person",
+   "written_seq",
+   "data"
+  ],
+  "rows": []
+ },
+ "meta": {
+  "columns": [
+   "key",
+   "value"
+  ],
+  "rows": [
+   [
+    "schema_version",
+    "26"
+   ]
+  ]
+ },
+ "observations": {
+  "columns": [
+   "episode_id",
+   "revision",
+   "last_call_us",
+   "data",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": []
+ },
+ "scheduled_tasks": {
+  "columns": [
+   "id",
+   "person",
+   "parent",
+   "written_seq",
+   "data"
+  ],
+  "rows": [
+   [
+    "t-pending",
+    "person:owner",
+    "act-before-1",
+    1,
+    "{\"id\":\"t-pending\",\"person\":\"person:owner\",\"author\":\"person\",\"when\":{\"kind\":\"instant\",\"at\":\"2026-10-26T12:00:00Z\"},\"places\":[{\"kind\":\"channel\",\"channel_type\":\"telegram\",\"instance_id\":\"line\"}],\"instruction\":\"the step t-pending\",\"parent\":\"act-before-1\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-10-24T12:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-10-26T12:00:00Z\",\"state\":\"pending\",\"activations\":[],\"second_try\":false,\"ended_at\":null}],\"author_person\":\"person:owner\",\"setting_level\":\"normal\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}"
+   ],
+   [
+    "t-done",
+    "person:owner",
+    "act-before-1",
+    2,
+    "{\"id\":\"t-done\",\"person\":\"person:owner\",\"author\":\"person\",\"when\":{\"kind\":\"now\"},\"places\":[],\"instruction\":\"the step t-done\",\"parent\":\"act-before-1\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-10-24T12:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-10-24T12:00:00Z\",\"state\":\"done\",\"activations\":[\"act-before-2\"],\"second_try\":false,\"ended_at\":\"2026-10-24T12:00:00Z\"}],\"author_person\":\"person:owner\",\"setting_level\":\"normal\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}"
+   ],
+   [
+    "t-step",
+    "person:owner",
+    "act-before-2",
+    3,
+    "{\"id\":\"t-step\",\"person\":\"person:owner\",\"author\":\"assistant\",\"when\":{\"kind\":\"now\"},\"places\":[],\"instruction\":\"the step t-step\",\"parent\":\"act-before-2\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-10-24T12:00:00Z\",\"outside_content\":false,\"chain_length\":2,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-10-24T12:00:00Z\",\"state\":\"pending\",\"activations\":[\"act-before-3\"],\"second_try\":true,\"ended_at\":null}],\"author_person\":null,\"setting_level\":\"none\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}"
+   ],
+   [
+    "t-waiting",
+    "person:owner",
+    "act-before-1",
+    4,
+    "{\"id\":\"t-waiting\",\"person\":\"person:owner\",\"author\":\"person\",\"when\":{\"kind\":\"tasks_ending\",\"tasks\":[\"t-pending\"]},\"places\":[],\"instruction\":\"the step t-waiting\",\"parent\":\"act-before-1\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-10-24T12:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":null,\"state\":\"pending\",\"activations\":[],\"second_try\":false,\"ended_at\":null}],\"author_person\":\"person:owner\",\"setting_level\":\"normal\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}"
+   ],
+   [
+    "t-cancelled",
+    "person:owner",
+    "act-before-1",
+    5,
+    "{\"id\":\"t-cancelled\",\"person\":\"person:owner\",\"author\":\"person\",\"when\":{\"kind\":\"instant\",\"at\":\"2026-10-24T13:00:00Z\"},\"places\":[],\"instruction\":\"the step t-cancelled\",\"parent\":\"act-before-1\",\"set_in\":{\"kind\":\"channel\",\"channel_type\":\"conversation\",\"instance_id\":\"c-1\"},\"set_at\":\"2026-10-24T12:00:00Z\",\"outside_content\":false,\"chain_length\":1,\"occurrences\":[{\"number\":1,\"due_at\":\"2026-10-24T13:00:00Z\",\"state\":\"cancelled\",\"activations\":[],\"second_try\":false,\"ended_at\":\"2026-10-24T12:00:00Z\"}],\"author_person\":\"person:owner\",\"setting_level\":\"normal\",\"setting_connection\":null,\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"mark\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}"
+   ]
+  ]
+ },
+ "stopped_activations": {
+  "columns": [
+   "activation_id"
+  ],
+  "rows": [
+   [
+    "act-before-stopped"
+   ]
+  ]
+ }
+}

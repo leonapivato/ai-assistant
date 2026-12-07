@@ -1,0 +1,123 @@
+{
+ "activation_effects": {
+  "columns": [
+   "id",
+   "activation_id",
+   "claimed_seq",
+   "data",
+   "part_round",
+   "part_number",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "effect-legacy-remember",
+    "act-legacy-1",
+    1,
+    "{\"id\":\"effect-legacy-remember\",\"activation_id\":\"act-legacy-1\",\"round\":\"r1\",\"capability\":\"remember\",\"values_digest\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"decision_id\":\"d-legacy-remember\",\"place\":null,\"position\":null,\"outcome\":\"succeeded\",\"reason\":null,\"claimed_at\":\"2026-10-18T08:55:00Z\",\"part\":null,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null}}",
+    null,
+    null,
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "approval_requests": {
+  "columns": [
+   "id",
+   "person",
+   "written_seq",
+   "data"
+  ],
+  "rows": []
+ },
+ "meta": {
+  "columns": [
+   "key",
+   "value"
+  ],
+  "rows": [
+   [
+    "schema_version",
+    "26"
+   ],
+   [
+    "observation_revision",
+    "6"
+   ]
+  ]
+ },
+ "observations": {
+  "columns": [
+   "episode_id",
+   "revision",
+   "last_call_us",
+   "data",
+   "home_kind",
+   "home_id"
+  ],
+  "rows": [
+   [
+    "activation:act-legacy-1",
+    1,
+    1792314780000000,
+    "{\"episode\":\"activation:act-legacy-1\",\"state\":\"processed\",\"attempts\":[{\"started_at\":\"2026-10-18T09:00:00Z\",\"calls\":[{\"step\":\"scout\",\"at\":\"2026-10-18T09:00:00Z\"},{\"step\":\"commit\",\"at\":\"2026-10-18T09:01:00Z\"}],\"end\":\"failed\"},{\"started_at\":\"2026-10-18T09:10:00Z\",\"calls\":[{\"step\":\"commit\",\"at\":\"2026-10-18T09:10:00Z\"},{\"step\":\"commit\",\"at\":\"2026-10-18T09:11:00Z\"},{\"step\":\"commit\",\"at\":\"2026-10-18T09:12:00Z\"},{\"step\":\"commit\",\"at\":\"2026-10-18T09:13:00Z\"}],\"end\":\"finished\"}],\"next_attempt_at\":null,\"findings\":[{\"id\":\"f1\",\"episode\":\"activation:act-legacy-1\",\"claim\":\"The user's sister is called Ada.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-legacy-1\",\"message\":0}],\"candidate\":\"effect-legacy-remember\",\"relied_on\":null,\"outcome\":{\"at\":\"2026-10-18T09:10:00Z\",\"ruling\":\"accept\",\"writes\":[{\"memory\":\"memory-ada\",\"operations\":[\"create\",\"add_support\"],\"track_record\":null}],\"unwritten\":null}},{\"id\":\"f2\",\"episode\":\"activation:act-legacy-1\",\"claim\":\"The window-seat preference held up.\",\"rests_on\":[{\"part\":\"round_message\",\"episode\":\"activation:act-legacy-1\",\"round\":\"r1\"}],\"candidate\":null,\"relied_on\":\"memory-window-seat\",\"outcome\":{\"at\":\"2026-10-18T09:11:00Z\",\"ruling\":null,\"writes\":[{\"memory\":\"memory-window-seat\",\"operations\":[],\"track_record\":true}],\"unwritten\":null}},{\"id\":\"f3\",\"episode\":\"activation:act-legacy-1\",\"claim\":\"The user moved to Lisbon.\",\"rests_on\":[{\"part\":\"confirmation\",\"episode\":\"activation:act-legacy-1\",\"asking_activation\":\"act-legacy-ask\",\"question\":{\"round\":\"q1\",\"part\":1}}],\"candidate\":null,\"relied_on\":null,\"outcome\":{\"at\":\"2026-10-18T09:12:00Z\",\"ruling\":\"accept\",\"writes\":[{\"memory\":\"memory-lisbon\",\"operations\":[\"create\"],\"track_record\":null},{\"memory\":\"memory-porto\",\"operations\":[\"replace\"],\"track_record\":null}],\"unwritten\":null}},{\"id\":\"f4\",\"episode\":\"activation:act-legacy-1\",\"claim\":\"The report said the flight is delayed.\",\"rests_on\":[{\"part\":\"evidence_item\",\"episode\":\"activation:act-legacy-1\",\"digest\":0,\"item\":1}],\"candidate\":null,\"relied_on\":null,\"outcome\":{\"at\":\"2026-10-18T09:13:00Z\",\"ruling\":null,\"writes\":[],\"unwritten\":\"not_kept\"}},{\"id\":\"f5\",\"episode\":\"activation:act-legacy-1\",\"claim\":\"The user prefers trains to planes.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-legacy-1\",\"message\":1}],\"candidate\":null,\"relied_on\":null,\"outcome\":{\"at\":\"2026-10-18T09:13:00Z\",\"ruling\":\"ask_user\",\"writes\":[],\"unwritten\":\"asked\"}}],\"revision\":1,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}",
+    "person",
+    "person:owner"
+   ],
+   [
+    "activation:act-legacy-2",
+    3,
+    1792315260000000,
+    "{\"episode\":\"activation:act-legacy-2\",\"state\":\"waiting\",\"attempts\":[{\"started_at\":\"2026-10-18T09:20:00Z\",\"calls\":[{\"step\":\"scout\",\"at\":\"2026-10-18T09:20:00Z\"},{\"step\":\"commit\",\"at\":\"2026-10-18T09:21:00Z\"}],\"end\":\"failed\"}],\"next_attempt_at\":\"2026-10-18T09:25:00Z\",\"findings\":[{\"id\":\"f1\",\"episode\":\"activation:act-legacy-2\",\"claim\":\"The user drinks oat milk.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-legacy-2\",\"message\":null}],\"candidate\":null,\"relied_on\":null,\"outcome\":{\"at\":\"2026-10-18T09:21:00Z\",\"ruling\":\"reinforce\",\"writes\":[{\"memory\":\"memory-oat\",\"operations\":[\"add_support\"],\"track_record\":null}],\"unwritten\":null}},{\"id\":\"f2\",\"episode\":\"activation:act-legacy-2\",\"claim\":\"The user works from home on Fridays.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-legacy-2\",\"message\":2}],\"candidate\":null,\"relied_on\":null,\"outcome\":null}],\"revision\":3,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}",
+    "person",
+    "person:owner"
+   ],
+   [
+    "activation:act-legacy-3",
+    4,
+    1792315860000000,
+    "{\"episode\":\"activation:act-legacy-3\",\"state\":\"waiting\",\"attempts\":[{\"started_at\":\"2026-10-18T09:30:00Z\",\"calls\":[{\"step\":\"scout\",\"at\":\"2026-10-18T09:30:00Z\"},{\"step\":\"commit\",\"at\":\"2026-10-18T09:31:00Z\"}],\"end\":null}],\"next_attempt_at\":null,\"findings\":[{\"id\":\"f1\",\"episode\":\"activation:act-legacy-3\",\"claim\":\"The user's dog is called Rex.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-legacy-3\",\"message\":null}],\"candidate\":null,\"relied_on\":null,\"outcome\":null}],\"revision\":4,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}",
+    "person",
+    "person:owner"
+   ],
+   [
+    "activation:act-legacy-4",
+    5,
+    1792316520000000,
+    "{\"episode\":\"activation:act-legacy-4\",\"state\":\"stuck\",\"attempts\":[{\"started_at\":\"2026-10-18T09:40:00Z\",\"calls\":[{\"step\":\"commit\",\"at\":\"2026-10-18T09:40:00Z\"}],\"end\":\"failed\"},{\"started_at\":\"2026-10-18T09:41:00Z\",\"calls\":[{\"step\":\"commit\",\"at\":\"2026-10-18T09:41:00Z\"}],\"end\":\"failed\"},{\"started_at\":\"2026-10-18T09:42:00Z\",\"calls\":[{\"step\":\"commit\",\"at\":\"2026-10-18T09:42:00Z\"}],\"end\":\"failed\"}],\"next_attempt_at\":null,\"findings\":[{\"id\":\"f1\",\"episode\":\"activation:act-legacy-4\",\"claim\":\"The user is allergic to peanuts.\",\"rests_on\":[{\"part\":\"input\",\"episode\":\"activation:act-legacy-4\",\"message\":null}],\"candidate\":null,\"relied_on\":null,\"outcome\":null}],\"revision\":5,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}",
+    "person",
+    "person:owner"
+   ],
+   [
+    "activation:act-legacy-5",
+    6,
+    null,
+    "{\"episode\":\"activation:act-legacy-5\",\"state\":\"skipped\",\"attempts\":[{\"started_at\":\"2026-10-18T09:50:00Z\",\"calls\":[],\"end\":\"finished\"}],\"next_attempt_at\":null,\"findings\":[],\"revision\":6,\"home\":{\"kind\":\"person\",\"id\":\"person:owner\"},\"placement\":{\"reach\":{\"kind\":\"named\",\"people\":[\"person:owner\"],\"groups\":[]},\"set_by\":\"derived\",\"set_at\":null},\"say\":{\"people\":[\"person:owner\"],\"stranger\":false},\"level\":\"normal\"}",
+    "person",
+    "person:owner"
+   ]
+  ]
+ },
+ "scheduled_tasks": {
+  "columns": [
+   "id",
+   "person",
+   "parent",
+   "written_seq",
+   "data"
+  ],
+  "rows": []
+ },
+ "stopped_activations": {
+  "columns": [
+   "activation_id"
+  ],
+  "rows": [
+   [
+    "act-legacy-stopped"
+   ]
+  ]
+ }
+}
