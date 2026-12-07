@@ -3090,6 +3090,8 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``ScheduledTask`` and an ``ApprovalRequest`` a ``score`` and no ``placement``,
 #:     ``mark``, ``say`` or ``level``, refused alike. No ``PlanStore`` member a frame
 #:     reaches changes its signature (§12's plans row moves the minting inputs alone).
+#:     ``PlanExport``'s own label moves from 35 to 36 for the same records (ADR-0039
+#:     §10), a stored-record version riding this one step, not a second one.
 PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
