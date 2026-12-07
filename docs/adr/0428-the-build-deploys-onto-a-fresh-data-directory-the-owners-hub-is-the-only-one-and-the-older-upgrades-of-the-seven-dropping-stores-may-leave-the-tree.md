@@ -51,15 +51,15 @@ any read:
 | Outbox, `memory/notification_outbox.py` | `OUTBOX_SCHEMA_VERSION` 1 | an unlabelled file holding its `outbox` table |
 
 **What keeping them costs.** The format step's pull request,
-[#4021](https://github.com/leonapivato/ai-assistant/pull/4021), has moved five of these stores
-(the person model, notifications, the outbox, stories and plans), and conversations and memory are
-not started. Because §8:8 keeps every older step and runs the format step after them, each older
-step that decoded a record through a type the format step changes has to go on doing what it did
-at the base: the lane froze private copies of the base's shapes for them on its branch (its
-readings 25, 40 and 41: a frozen notification candidate for the notification and outbox steps, and
-built shapes for the plan store's) and pinned each older step's output in tests of its own, and
-its reading 41 says the memory store's step will need the same for a framed memory. All of that work exists only so that steps whose output the
-format step then drops, in the same transaction, keep running.
+[#4021](https://github.com/leonapivato/ai-assistant/pull/4021), has moved five of these stores (the
+person model, notifications, the outbox, stories and plans), and conversations and memory are not
+started. Because §8:8 keeps every older step and runs the format step after them, each older step
+that decoded a record through a type the format step changes has to go on doing what it did at the
+base: the lane froze private copies of the base's shapes for them on its branch (its readings 25,
+40 and 41: a frozen notification candidate for the notification and outbox steps, and built shapes
+for the plan store's) and pinned each older step's output in tests of its own, and its reading 41
+says the memory store's step will need the same for a framed memory. All of that work exists only
+so that steps whose output the format step then drops, in the same transaction, keep running.
 
 **Why removing them is safe here.** No build of `main` reaches a person's hub between the format
 step's merge and the build's last lane (ADR-0417 §9:5), and the owner has ruled that the build's
@@ -127,7 +127,10 @@ older upgrades start from.
 > the step's base writes.
 
 > **Normative.** ADR-0417 §8:7's test stands, over a file the store's code at the lane's base
-> wrote, and no test of a file at an earlier label is owed.
+> wrote; and the lane that removes a store's older steps also opens with its format step every
+> file at an earlier label of that store the tree keeps as a test fixture, each found open at the
+> new label holding what a store first created holds and no other record or table, and taking a
+> read and a write after a reopen.
 
 > **Normative.** A refusal raised by code that is not an older step of the store, whether of a
 > label newer than the store's code, of a label it never upgraded (one from before ADR-0309 §6:1's
@@ -169,7 +172,8 @@ that go are raised inside an older step.
 
 > **Normative.** Removing a store's older steps is allowed, not required: the five dropping stores
 > #4021 has moved keep theirs until a lane removes them, and the frozen base shapes and the
-> earlier-steps tests kept for them may leave with them.
+> earlier-steps tests kept for them may leave with them, the earlier-label fixtures staying as
+> §4:2's inputs.
 
 ### 6. What the upgrade check needs
 
@@ -268,13 +272,14 @@ refusals that remain standing as built, and the rule of §4:5 (§4:1 to §4:5); 
 stores and the identity store keep everything, that §8:9 stands, and that removal is allowed, not
 required (§5); what the upgrade check needs (§6); and who builds (§7).
 
-**This decision's own:** §1; what an older step is (§3:2); that a store's older steps leave
-together (§3:3); that §8:8's second limb binds a store that keeps them (§3:4); that no test of an
-earlier label is owed (§4:2's last limb); what §4:5's "cannot be read as that store's file at
-all" names (its parenthesis); that nothing an upgrade of the converting stores or the identity
-store calls leaves with another store's steps (§5:1's last limb); §6:1; §8's table and header
-note; the store-by-store table of §4, the memory store's embedder check under §4:5 among it; and
-every wording.
+**This decision's own:** §1; what an older step is (§3:2); that a store's older steps leave together
+(§3:3); that §8:8's second limb binds a store that keeps them (§3:4); that the lane removing a
+store's older steps tests its drop over every earlier-label fixture the tree keeps (§4:2's last
+limb); what §4:5's "cannot be read as that store's file at all" names (its parenthesis); that
+nothing an upgrade of the converting stores or the identity store calls leaves with another store's
+steps (§5:1's last limb); that the earlier-label fixtures stay (§5:3's last limb); §6:1; §8's table
+and header note; the store-by-store table of §4, the memory store's embedder check under §4:5 among
+it; and every wording.
 
 ## Consequences
 
