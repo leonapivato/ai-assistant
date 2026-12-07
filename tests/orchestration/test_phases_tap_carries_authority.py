@@ -59,13 +59,11 @@ from ai_assistant.core.types import (
     RoundResponse,
     Say,
     Sureness,
-    Viewers,
     WorkAuthority,
     WorkFacts,
     WorkFor,
     holders_of,
     lowest_sureness,
-    privacy_of,
 )
 from ai_assistant.orchestration.say_check import SayCheckMode
 
@@ -431,16 +429,17 @@ async def test_a_work_falling_to_none_after_its_episode_stored_the_owner_keeps_t
     """ADR-0402 §3:1, once the check decides: the owner's work at normal asks, and its
     episode is written with the owner's stamp; it then takes a tap at none over, which
     lowers its sureness to none, so it stands at none (its state's level, ADR-0395 §5:1).
-    ADR-0434 §3:3: no write of
-    the episode drops or re-holds a stamp an earlier write stored, and none moves its home
-    toward the shared things (ADR-0417 §4:5, ADR-0431 §2:4); what a write adds from then
-    holds every person's stamp as Unknown. So this one case comes back changed, as the
-    ruling lists it: where the build held none, the episode derives the owner with a
-    stranger at the owner's lowest sureness, nothing it held dropped, its home and privacy
-    the build's. The tree before the format step refused each write from the fall ("a
-    write never takes anyone out of a record's say"), ended capture and deleted the
-    episode; its last stored write is ``earlier``'s. Its other half, a work at none before
-    any write stored a person's stamp, is
+    The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: each write
+    from then is built whole, as every write is, and holds besides, for each person the
+    stored episode's score holds, one stamp of that person at their lowest sureness in it
+    with the write's own privacy as viewers. So no write takes the owner out or moves the
+    home toward the shared things (ADR-0431 §2:4): where the build held none, the episode
+    derives the owner with a stranger at the owner's stored lowest sureness, in the owner's
+    home, at the privacy the build gives that write (ADR-0434 §4's one case that comes back
+    changed). The tree before the format step refused each write from the fall ("a write
+    never takes anyone out of a record's say"), ended capture and deleted the episode; its
+    last stored write is ``earlier``'s. Its other half, a work at none before any write
+    stored a person's stamp, is
     :func:`test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none`."""
     taking = _TakesItOverAndEnds()
     harness = _checked_harness(_Planner(taking), _Rounds())
@@ -475,10 +474,9 @@ async def test_a_work_falling_to_none_after_its_episode_stored_the_owner_keeps_t
     (taken,) = processing.joined
     assert taken.facts is not None
     assert taken.facts.level is Sureness.NONE, "the work falls to none"
-    assert set(earlier.score.stamps) <= set(episode.score.stamps), "nothing stored is dropped"
+    assert OWNER_PERSON_ID in holders_of(episode.score), "no person is taken out"
     assert episode.home == earlier.home == RecordHome.owners()
-    assert (
-        privacy_of(episode.score) == privacy_of(earlier.score) == Viewers.named((OWNER_PERSON_ID,))
-    )
     assert episode.say == _BOTH
-    assert episode.level is lowest_sureness(episode.score, OWNER_PERSON_ID) is Sureness.NORMAL
+    stored = lowest_sureness(earlier.score, OWNER_PERSON_ID)
+    assert stored is Sureness.NORMAL
+    assert episode.level is lowest_sureness(episode.score, OWNER_PERSON_ID) is stored
