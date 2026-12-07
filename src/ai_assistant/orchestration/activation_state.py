@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     ControllerRule,
     EpisodeCaptureReport,
     EpisodeProcessingRecord,
+    IdentityKind,
     JoinedInput,
     PeopleSet,
     ProcessingReason,
@@ -38,6 +39,7 @@ from ai_assistant.core.types import (
     RecordedSpeechInput,
     RecordedTextInput,
     Say,
+    Score,
     Sight,
     SpeechChannelPayload,
     Sureness,
@@ -49,6 +51,7 @@ from ai_assistant.core.types import (
     converted_viewers,
     home_people,
     home_score,
+    identity_kind,
     labels_floor,
     people_meet,
     privacy_of,
@@ -110,7 +113,6 @@ if TYPE_CHECKING:
         ReplyCapability,
         SayField,
         ScheduledTask,
-        Score,
         StageEntry,
         ToolCall,
         WorkFacts,
@@ -1221,23 +1223,33 @@ class ActivationState:
         return self.said_now()[1] is Sureness.NONE
 
     def episode_score(self, built: Score) -> Score:
-        """The score a write of this work's episode stores, earlier stamps kept at none.
+        """The score a write of this work's episode stores: ``built``, no person taken out.
 
-        ``built``, and while the work stands at none, every stamp an earlier write stored
-        as well.
-        A write at which the work stands at none (:meth:`episode_at_none`) takes its parts'
-        persons' stamps as Unknown, so it would otherwise drop a person's stamp an earlier
-        write stored; it drops and re-holds none (ADR-0417 §4:5, ADR-0431 §2:4,
-        ADR-0434 §3:3): its score is taken
-        together with the one the last write was built with, held here as
-        :meth:`episode_said` holds its say. Every other write is built whole as before, so
-        the freezing write still scores the episode at the mark where the open writes
-        scored it at its home's people (ADR-0393 §4:4, §4:3).
+        Every write is built whole. At a write at which the work stands at none
+        (:meth:`episode_at_none`), which takes its parts' persons' stamps as Unknown, the
+        score holds besides, for each person the last write's score holds, one stamp of
+        that person at their lowest sureness in it with this write's own privacy as
+        viewers (:func:`~ai_assistant.core.types.speakers_under`, the person added where
+        ADR-0417 §4:3 forces it). So no write takes a person out of the episode's score or
+        moves its home toward the shared things (ADR-0431 §2:4), and the viewers at every
+        write are the build's: a work at none from its start holds no person, and its
+        writes are exactly ``built``, its freeze widening to the mark as built (the
+        coordinator's rulings on PR #4021, issuecomment-7496784198, in place of ADR-0434
+        §3:3).
         """
         held = self._episode_score
-        score = (
-            scores_together(held, built) if held is not None and self.episode_at_none() else built
-        )
+        score = built
+        if held is not None and self.episode_at_none():
+            persons = tuple(
+                one
+                for one in held.stamps
+                if isinstance(one.speaker, str)
+                and identity_kind(one.speaker) is IdentityKind.PERSON
+            )
+            if persons:
+                score = scores_together(
+                    built, speakers_under(Score(stamps=persons), privacy_of(built))
+                )
         self._episode_score = score
         return score
 

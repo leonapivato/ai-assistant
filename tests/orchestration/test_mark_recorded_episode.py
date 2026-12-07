@@ -30,13 +30,17 @@ from ai_assistant.core.types import (
     ControllerRule,
     ControllerStage,
     EpisodicMemory,
+    InputSender,
     Modality,
     PeopleSet,
     Placement,
     PlacementSetter,
     RecordHome,
+    Say,
+    Sureness,
     TextChannelPayload,
     WholeTextReply,
+    holders_of,
     home_score,
 )
 from ai_assistant.orchestration.activation_state import CaptureFacts, admit_channel
@@ -65,9 +69,15 @@ STORED_TODAYS: Final = TODAYS.model_copy(update={"set_at": None})
 
 
 async def _state(
-    wiring: Wiring, *, recorded: bool, withheld: bool = False, labels: tuple[PeopleSet, ...]
+    wiring: Wiring,
+    *,
+    recorded: bool,
+    withheld: bool = False,
+    labels: tuple[PeopleSet, ...],
+    sender: InputSender = OWNER_SENDER,
 ) -> ActivationState:
-    """A conversational work in an anyone-level chat, its mark recorded or not."""
+    """A conversational work in an anyone-level chat, its mark recorded or not, its input
+    sent by ``sender``, the owner unless given."""
     conversation = await wiring.conversations.start(score=OWNERS_STAMPS)
     state = admit_channel(
         ChannelInput(
@@ -78,7 +88,7 @@ async def _state(
         WholeTextReply(),
         clock=lambda: _AT,
         id_factory=lambda: _UUID,
-        senders=(OWNER_SENDER,),
+        senders=(sender,),
         labels=labels,
         records_mark=recorded,
     )
@@ -258,3 +268,36 @@ async def test_a_work_whose_input_records_no_label_freezes_its_episode_at_its_de
     assert frozen.placement == Placement()
     assert frozen.processing_record is not None
     assert state.frozen_mark == ANYONE
+
+
+async def test_a_work_at_none_from_its_start_freezes_at_its_mark_as_built() -> None:
+    """The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: a work
+    at none from its start (an unidentified sender's, ADR-0368 §3:4) holds no person, so
+    each write of its episode is exactly the one it builds. Open, the placeholder ADR-0286
+    §1:3 holds, its home's people; frozen, its mark, anyone, set in place of the
+    placeholder (ADR-0412 §6:1): exactly the privacy the tree before the format step gave
+    each write (head 14a5cad43, probed), the open writes' narrower viewers not kept. Its
+    say and level stay a stranger's at none, in the shared things (ADR-0434 §3:1)."""
+    wiring = Wiring()
+    unidentified = InputSender(person=None, level=Sureness.NONE)
+    state = await _state(wiring, recorded=True, labels=(ANYONE,), sender=unidentified)
+    await wiring.admit(state)
+    opened = await _stored(wiring)
+    await _first_pass(wiring, state, ANYONES_INPUT)
+    extended = await _round(wiring, state, ANYONES_MESSAGE)
+    frozen = await _frozen(wiring, state)
+
+    assert state.episode_at_none()
+    assert [one.placement.reach for one in (opened, extended, frozen)] == [OWNER, OWNER, ANYONE]
+    assert frozen.placement == Placement()
+    assert all(one.viewers.is_anyone for one in frozen.score.stamps)
+    for one in (opened, extended, frozen):
+        assert (one.say, one.level, one.home) == (
+            Say.a_stranger(),
+            Sureness.NONE,
+            RecordHome.shared(),
+        )
+        assert not any(
+            isinstance(speaker, str) and speaker.startswith("person:")
+            for speaker in holders_of(one.score)
+        )

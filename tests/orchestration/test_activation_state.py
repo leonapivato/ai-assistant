@@ -19,6 +19,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
+    HUB_ENTITY_ID,
     HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
@@ -47,6 +48,7 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedSpeechInput,
     RecordedTextInput,
+    RecordHome,
     Say,
     Score,
     SpeechChannelPayload,
@@ -64,9 +66,12 @@ from ai_assistant.core.types import (
     Unknown,
     Viewers,
     WholeTextReply,
+    derived_home,
+    holders_of,
+    lowest_sureness,
+    privacy_of,
     reach_score,
     said_score,
-    scores_together,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -748,26 +753,60 @@ def _joined_by(sender: InputSender) -> JoinedInput:
     )
 
 
-def test_a_work_falling_to_none_keeps_every_stamp_an_earlier_write_of_its_episode_stored() -> None:
-    """ADR-0434 §3:3:
-    the owner's work at normal writes its episode with the owner's stamp, then an input
-    whose identified sender stands at none joins it (``joined`` in ``work_facts``), so its
-    state holds none (ADR-0395 §5:1's fold, never a union of stamps). A write from then
-    takes its parts' persons' stamps as Unknown, and drops and re-holds none an earlier
-    write stored (ADR-0417 §4:5, ADR-0431 §2:4)."""
+_AN_ENTITY_ALONE = Viewers.named(("entity:provider",))
+#: What an earlier write stored, the owner at two surenesses: at normal for the owner alone
+#: and at weak for anyone, beside the hub's.
+_STORED_TWICE = Score.of(
+    HUB_STAMP,
+    Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER_ALONE, sureness=Sureness.NORMAL),
+    Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.WEAK),
+)
+
+
+@pytest.mark.parametrize(
+    ("viewers", "kept_at"),
+    [
+        (Viewers.anyone(), Viewers.anyone()),
+        (_OWNER_ALONE, _OWNER_ALONE),
+        (_AN_ENTITY_ALONE, Viewers.named(("entity:provider", OWNER_PERSON_ID))),
+    ],
+    ids=["anyone", "the-owner-alone", "an-entity-alone"],
+)
+def test_a_work_falling_to_none_takes_no_person_out_at_its_writes_own_privacy(
+    viewers: Viewers, kept_at: Viewers
+) -> None:
+    """The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: the
+    owner's work writes its episode with the owner's stamps, then an input whose identified
+    sender stands at none joins it (``joined`` in ``work_facts``), so its state holds none
+    (ADR-0395 §5:1's fold, never a union of stamps). A write from then is built whole, as
+    every write is, and holds besides, for each person the last write's score holds, one
+    stamp of that person at their lowest sureness in it with the write's own privacy as
+    viewers, the person added where ADR-0417 §4:3 forces it. So no person is taken out and
+    the home is not moved toward the shared things (ADR-0431 §2:4), and the privacy is the
+    one the build gives that write: the stored stamps' own viewers are not kept."""
     state = _line_work(OWNER_SENDER)
     assert not state.episode_at_none()
-    assert state.episode_score(_STORED) == _STORED
+    assert state.episode_score(_STORED_TWICE) == _STORED_TWICE
 
     state.take_inputs([_joined_by(_OWNER_AT_NONE)], merged=["act-0"])
 
     assert state.said_now()[1] is Sureness.NONE
     assert state.episode_at_none()
-    held = state.episode_score(_BUILT_AT_NONE)
-    assert held == scores_together(_STORED, _BUILT_AT_NONE)
-    assert set(_STORED.stamps) <= set(held.stamps)
-    # And every later write at none keeps them too.
-    assert set(_STORED.stamps) <= set(state.episode_score(_BUILT_AT_NONE).stamps)
+    built = Score.of(HUB_STAMP, Stamp(speaker=UNKNOWN, viewers=viewers))
+    held = state.episode_score(built)
+    kept = Stamp(speaker=OWNER_PERSON_ID, viewers=kept_at, sureness=Sureness.WEAK)
+    assert held == Score.of(*built.stamps, kept)
+    assert holders_of(held) == {HUB_ENTITY_ID, UNKNOWN, OWNER_PERSON_ID}
+    assert lowest_sureness(held, OWNER_PERSON_ID) is Sureness.WEAK
+    assert derived_home(held) == RecordHome.owners()
+    assert privacy_of(held) == privacy_of(built) == viewers
+    # The stored owner's stamp at normal for the owner alone is not kept whole.
+    stored = Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER_ALONE, sureness=Sureness.NORMAL)
+    assert stored not in held.stamps
+    # A later write at none keeps the person again, from the score the last write held.
+    again = state.episode_score(built)
+    assert OWNER_PERSON_ID in holders_of(again)
+    assert lowest_sureness(again, OWNER_PERSON_ID) is Sureness.WEAK
 
 
 def test_a_work_not_at_none_scores_each_write_as_built() -> None:
@@ -784,12 +823,16 @@ def test_a_work_not_at_none_scores_each_write_as_built() -> None:
     assert state.episode_score(wider) == wider
 
 
-def test_a_work_at_none_from_its_start_is_at_none_and_holds_nothing_earlier() -> None:
-    """Ruling 3 unchanged: a work at none from its start (a stranger's) stands at none, and
-    its first write is the one it builds."""
+def test_a_work_at_none_from_its_start_stores_exactly_each_write_it_builds() -> None:
+    """The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: a work
+    at none from its start (a stranger's) stands at none and holds no person, so each of
+    its writes is exactly the one it builds, a later wider one included: its freeze widens
+    to the mark as built, the open writes' narrower viewers not kept."""
     state = _line_work(_OWNER_AT_NONE)
     assert state.episode_at_none()
     assert state.episode_score(_BUILT_AT_NONE) == _BUILT_AT_NONE
+    wider = Score.of(HUB_STAMP, Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+    assert state.episode_score(wider) == wider
 
 
 def test_a_work_holding_lowers_nothing_does_not_stand_at_none() -> None:
