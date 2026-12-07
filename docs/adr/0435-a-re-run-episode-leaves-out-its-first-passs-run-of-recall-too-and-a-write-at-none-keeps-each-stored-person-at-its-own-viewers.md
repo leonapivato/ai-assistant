@@ -1,6 +1,6 @@
 # 435. A re-run episode leaves out its first pass's run of recall too, and a write at none keeps each stored person at its own viewers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: one ruling completing ADR-0434 for the episode in ADR-0417's format step (#4021), for
   exactly as long as ADR-0434 holds. It states its scope (§1); a run of recall (§2); a write at
