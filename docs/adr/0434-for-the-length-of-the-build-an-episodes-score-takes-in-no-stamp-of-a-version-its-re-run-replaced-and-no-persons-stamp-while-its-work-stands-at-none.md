@@ -1,6 +1,6 @@
 # 434. For the length of the build an episode's score takes in no stamp of a version its re-run replaced, and no person's stamp while its work stands at none
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: one ruling for the episode in ADR-0417's format step (#4021), holding for the length of
   the build alone. It states its status and scope (§1); a re-run episode (§2); a work at none (§3);
