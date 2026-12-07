@@ -126,6 +126,7 @@ from ai_assistant.testing.scores import (
     message_score,
     messages_level,
     messages_say,
+    recall_as_recorded,
     rescored,
 )
 from sight_equivalence import OWN_ACTIVATION, SIGHTS
@@ -211,7 +212,10 @@ def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
     return episode.model_copy(
         update={
             "score": episode_taken_with_its_parts(
-                episode.score, record, at_none=derived_level(episode.score) is Sureness.NONE
+                episode.score,
+                record,
+                at_none=derived_level(episode.score) is Sureness.NONE,
+                **recall_as_recorded(record),
             )
         }
     )

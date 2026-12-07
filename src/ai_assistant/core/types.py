@@ -4102,11 +4102,16 @@ def _held_as_unknown(part: object) -> object:
 
 
 def episode_taken_parts(
-    processing: EpisodeProcessingRecord, *, at_none: bool
+    processing: EpisodeProcessingRecord,
+    *,
+    at_none: bool,
+    recall_taken: bool,
+    second_recall_taken: bool,
+    rerun_recall_taken: bool,
 ) -> tuple[object, ...]:
     """What an episode's score takes in of its parts (ADR-0434 §2, §3).
 
-    Each part's score (:func:`episode_part_scores`) but two ways, for the length of the
+    Each part's score (:func:`episode_part_scores`) but three ways, for the length of the
     build (ADR-0417 §4:13 gives way here, ADR-0434 §4:1):
 
     - in a re-run episode (:func:`is_rerun_episode`), no version its re-run replaced, nor
@@ -4115,6 +4120,14 @@ def episode_taken_parts(
       pass's run was shown is met into any write of it"; ADR-0394 §4:6); every other
       write of a work's episode takes its first pass's in (ADR-0404 §2:2). The parts left
       out keep their own scores in the record (ADR-0404 §3:3);
+    - a run of recall is taken in from the first write at which the work's say, as the
+      build counts it (ADR-0395 §5:1), takes in what that run showed, and not before: from
+      the moment a run of the work is handed it, whether or not that run then records a
+      version (the coordinator's ruling on PR #4021, reading 93 corrected). The record
+      cannot say when that was, so the writer says it: ``recall_taken`` for the first
+      run (``recall``), ``second_recall_taken`` for the second (``recall_second_run``),
+      ``rerun_recall_taken`` for the re-run's (``rerun.recall``). A run not yet taken in
+      keeps its items' scores in the record;
     - while the work stands at none (``at_none``: the score the write gives the episode
       beside its parts derives the level none), each part's score with every person's
       stamp held as Unknown at the same viewers (ADR-0417 §2:3), so the episode's
@@ -4124,24 +4137,37 @@ def episode_taken_parts(
     Args:
         processing: The episode's processing record.
         at_none: Whether the work stands at none at that write.
+        recall_taken: Whether the work's say has taken in what its first run of recall
+            showed by that write.
+        second_recall_taken: Whether it has taken in what recall's second run showed.
+        rerun_recall_taken: Whether it has taken in what its re-run's run of recall
+            showed.
 
     Returns:
         The scores the episode takes in, in the order the record holds them.
     """
     left_out = _held_replaced(processing)
-    shown_recall = bool(processing.understanding) and not left_out
+    rerun = processing.rerun
     kept = processing.model_copy(
         update={
             "understanding": processing.understanding[left_out:],
-            "recall": processing.recall if shown_recall else None,
+            "recall": processing.recall if recall_taken and not left_out else None,
+            "recall_second_run": processing.recall_second_run if second_recall_taken else None,
+            "rerun": rerun if rerun is None or rerun_recall_taken else None,
         }
     )
     parts = episode_part_scores(kept)
     return tuple(_held_as_unknown(one) for one in parts) if at_none else parts
 
 
-def episode_taken_with_its_parts(
-    score: Score, processing: EpisodeProcessingRecord, *, at_none: bool
+def episode_taken_with_its_parts(  # noqa: PLR0913 — the score, the record, and what it takes in
+    score: Score,
+    processing: EpisodeProcessingRecord,
+    *,
+    at_none: bool,
+    recall_taken: bool,
+    second_recall_taken: bool,
+    rerun_recall_taken: bool,
 ) -> Score:
     """An episode's score: ``score`` taken together with its parts' (ADR-0417 §4:13, §6).
 
@@ -4151,13 +4177,18 @@ def episode_taken_with_its_parts(
     placement and the hub's stamp. ``at_none`` is whether the work stands at none at that
     write: the level its state holds as the fold ADR-0395 §5:1 keeps it, never one derived
     from a union of stamps; the hub's own work, whose state holds :data:`LOWERS_NOTHING`,
-    does not. What an earlier write of the episode stored is the writer's to keep
-    (no write drops or re-holds a stored stamp).
+    does not. ``recall_taken``, ``second_recall_taken`` and ``rerun_recall_taken`` are
+    whether the work's say has taken in what each run of recall showed by that write
+    (:func:`episode_taken_parts`). What an earlier write of the episode stored is the
+    writer's to keep (no write drops or re-holds a stored stamp).
 
     Args:
         score: The score the write gives the episode beside its parts.
         processing: Its processing record.
         at_none: Whether the work stands at none at that write.
+        recall_taken: Whether the say has taken in its first run of recall.
+        second_recall_taken: Whether the say has taken in recall's second run.
+        rerun_recall_taken: Whether the say has taken in its re-run's run of recall.
 
     Returns:
         The episode's score.
@@ -4166,7 +4197,14 @@ def episode_taken_with_its_parts(
         TypeError: If a part's score is not a score.
     """
     held = score
-    for part in episode_taken_parts(processing, at_none=at_none):
+    taken = episode_taken_parts(
+        processing,
+        at_none=at_none,
+        recall_taken=recall_taken,
+        second_recall_taken=second_recall_taken,
+        rerun_recall_taken=rerun_recall_taken,
+    )
+    for part in taken:
         held = scores_together(held, _a_score(part))
     return held
 
@@ -4216,8 +4254,9 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
     records messages holds every stamp of theirs (:func:`input_holds_its_messages`), and
     an episode's score every stamp of each of its parts' as its writes take them in
     (:func:`episode_taken_parts`, ADR-0417 §4:13; a person's held as Unknown at its
-    viewers counting as held): stamp inclusion, never a comparison of derived say and
-    level. The one
+    viewers counting as held; a run of recall's items' held or not, as the record cannot
+    say when the work's say took that run in): stamp inclusion, never a comparison of
+    derived say and level. The one
     judgment every memory store makes before it writes, so a record built round its
     validators is refused as one that failed them is.
 
@@ -4252,13 +4291,23 @@ def _episode_holds_its_parts(whole: object, processing: EpisodeProcessingRecord)
     Each stamp of each part :func:`episode_taken_parts` gives is in ``whole``, a person's
     either as it is or held as Unknown at its viewers: a write while the work stood at none
     takes it so, and a write before then stored it whole, which no later write drops
-    (ADR-0434 §3:1, §3:3).
+    (ADR-0434 §3:1, §3:3). A run of recall is taken in only from the write at which the
+    work's say took in what it showed (the coordinator's ruling on PR #4021, reading 93
+    corrected), which the record alone cannot tell: so an item's stamps of any run of
+    recall may be held or not, and every other part's must be.
     """
     if not isinstance(whole, Score):
         return False
     try:
         held = set(whole.stamps)
-        for part in episode_taken_parts(processing, at_none=False):
+        required = episode_taken_parts(
+            processing,
+            at_none=False,
+            recall_taken=False,
+            second_recall_taken=False,
+            rerun_recall_taken=False,
+        )
+        for part in required:
             if not isinstance(part, Score):
                 return False
             for one in part.stamps:
@@ -8912,10 +8961,11 @@ class EpisodicMemory(DerivesHome, DerivesPlacement, DerivesSaid, MemoryBase):
     placement are derived from it (§9:2, :class:`ScoredRecord`), never stored or sent; given
     a say, a level and a placement and no score it converts them (§9:3), and a home given
     beside them is not converted (§9's note). With a processing record, its writer takes
-    in every stamp of each of its parts' scores (§4:13, §6:2,
-    :func:`episode_taken_with_its_parts`), and every memory store refuses to write one
-    that does not hold them (:func:`said_may_be_written`): the write's judgment, as the
-    store's other judgments of the scores it holds are.
+    in the stamps of its parts' scores (§4:13, §6:2, as
+    :func:`episode_taken_with_its_parts` says), and every memory store refuses to write one
+    that does not hold them, a run of recall's items' excepted
+    (:func:`said_may_be_written`): the write's judgment, as the store's other judgments of
+    the scores it holds are.
     """
 
     # Its processing record's rounds keep the user's arguments, which the round keeps

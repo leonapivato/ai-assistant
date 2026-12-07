@@ -22,7 +22,7 @@ which is what §9's conversion makes of :data:`OWNERS_SAY`, ``LOWERS_NOTHING`` a
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final, TypedDict, cast
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     derived_home,
     derived_level,
     episode_taken_with_its_parts,
+    is_rerun_episode,
     said_taken_together,
     scores_together,
 )
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from ai_assistant.core.types import (
+        EpisodeProcessingRecord,
         JoinedInput,
         LevelField,
         Memory,
@@ -66,11 +68,13 @@ __all__ = [
     "OWNERS_SCORE",
     "OWNERS_STAMPS",
     "STRANGERS_STAMPS",
+    "RecallTaken",
     "home_stamps",
     "message_score",
     "messages_level",
     "messages_say",
     "placed_home_stamps",
+    "recall_as_recorded",
     "rescored",
     "stored_home_stamps",
     "with_its_parts",
@@ -200,6 +204,42 @@ def message_score(
     raise ValueError(msg)
 
 
+class RecallTaken(TypedDict):
+    """Which runs of recall an episode's write takes in, as its writer says it.
+
+    The keywords :func:`~ai_assistant.core.types.episode_taken_with_its_parts` takes beside
+    ``at_none``: whether the work's say has taken in what each run showed by that write.
+    """
+
+    recall_taken: bool
+    second_recall_taken: bool
+    rerun_recall_taken: bool
+
+
+def recall_as_recorded(processing: EpisodeProcessingRecord) -> RecallTaken:
+    """The runs of recall an ended work's say took in, as its record shows them handed.
+
+    For a test that builds a whole episode as its writer would have written it: the first
+    run where the record holds a version of understanding (recall's first run precedes
+    understanding's, whose run is handed it), the second where it holds a planning round
+    (planning's first round follows recall's second run and is handed it), and the
+    re-run's where it is a re-run episode (a version was recorded after it). The writer
+    itself says what was handed (the coordinator's ruling on PR #4021, reading 93
+    corrected); a test of a run handed and no version recorded says so itself.
+
+    Args:
+        processing: The episode's processing record.
+
+    Returns:
+        The three keywords.
+    """
+    return RecallTaken(
+        recall_taken=bool(processing.understanding),
+        second_recall_taken=bool(processing.rounds),
+        rerun_recall_taken=is_rerun_episode(processing),
+    )
+
+
 def rescored[M: NewMessage | TranscriptMessage | EpisodicMemory | Memory](
     message: M,
     *,
@@ -256,7 +296,10 @@ def rescored[M: NewMessage | TranscriptMessage | EpisodicMemory | Memory](
             "processing_record": processing,
             # The work stands at none where its own score, before its parts, derives none.
             "score": episode_taken_with_its_parts(
-                score, processing, at_none=derived_level(score) is Sureness.NONE
+                score,
+                processing,
+                at_none=derived_level(score) is Sureness.NONE,
+                **recall_as_recorded(processing),
             ),
         }
     )
@@ -331,7 +374,10 @@ def with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
         return episode
     try:
         score = episode_taken_with_its_parts(
-            episode.score, record, at_none=derived_level(episode.score) is Sureness.NONE
+            episode.score,
+            record,
+            at_none=derived_level(episode.score) is Sureness.NONE,
+            **recall_as_recorded(record),
         )
     except TypeError, ValueError:
         return episode

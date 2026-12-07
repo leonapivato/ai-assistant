@@ -79,12 +79,18 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import rescored
+from ai_assistant.testing.scores import RecallTaken, rescored
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import LevelField, SayField
 
 _AT: Final = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
+#: Every run of recall taken in: the work's say has taken in what each showed (the
+#: coordinator's ruling on PR #4021, reading 93 corrected), as at the freeze of a work
+#: whose every run was handed its records.
+_EVERY_RUN: Final = RecallTaken(
+    recall_taken=True, second_recall_taken=True, rerun_recall_taken=True
+)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="owner-line")
 _OWNER: Final = Say.owner()
 _STRANGER: Final = Say.a_stranger()
@@ -405,7 +411,7 @@ def test_an_episode_lacking_its_parts_stamps_is_refused_whatever_it_derives() ->
     lacking = EpisodicMemory.model_validate(_scored_episode(public, processing))
     assert (lacking.say, lacking.level) == (private.say, private.level)
     assert not said_may_be_written(lacking)
-    held = episode_taken_with_its_parts(public, processing, at_none=False)
+    held = episode_taken_with_its_parts(public, processing, at_none=False, **_EVERY_RUN)
     assert set(held.stamps) == {*public.stamps, *private.score.stamps}
     episode = EpisodicMemory.model_validate(_scored_episode(held, processing))
     assert said_may_be_written(episode)
@@ -417,7 +423,9 @@ def test_a_public_trigger_round_a_private_message_is_refused_inside_any_episode(
     private = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
     lying = _owners_trigger(private, _owners_own(Viewers.anyone()))
     processing = _processing(lying)
-    every = episode_taken_with_its_parts(Score.of(HUB_STAMP), processing, at_none=False)
+    every = episode_taken_with_its_parts(
+        Score.of(HUB_STAMP), processing, at_none=False, **_EVERY_RUN
+    )
     bypassed = EpisodicMemory.model_construct(
         **dict(EpisodicMemory.model_validate(_episode(say=_OWNER, level=Sureness.NORMAL)))
         | {"score": every, "processing_record": processing}
@@ -467,7 +475,7 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
     assert not said_may_be_written(
         EpisodicMemory.model_validate(_scored_episode(without, processing))
     )
-    held = episode_taken_with_its_parts(without, processing, at_none=False)
+    held = episode_taken_with_its_parts(without, processing, at_none=False, **_EVERY_RUN)
     assert {*read.stamps, *recalled.stamps} <= set(held.stamps)
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
 
@@ -522,6 +530,7 @@ _PARTS: Final = {
     for name in (
         *(f"{kind}{one}" for one in range(1, 6) for kind in ("v", "r")),
         "first-recall",
+        "second-recall",
         "rerun-recall",
     )
 }
@@ -556,7 +565,7 @@ def test_a_rerun_episode_takes_in_no_replaced_version_nor_its_first_passs_recall
     processing = _rerun_record(later=True)
     assert is_rerun_episode(processing)
 
-    taken = episode_taken_parts(processing, at_none=False)
+    taken = episode_taken_parts(processing, at_none=False, **_EVERY_RUN)
 
     assert taken == (
         _PRIVATE.score,
@@ -576,9 +585,11 @@ def test_a_record_holding_a_rerun_and_no_later_version_takes_its_first_passs_in(
     processing = _rerun_record(later=False)
     assert not is_rerun_episode(processing)
 
-    assert episode_taken_parts(processing, at_none=False) == episode_part_scores(processing)
+    assert episode_taken_parts(processing, at_none=False, **_EVERY_RUN) == episode_part_scores(
+        processing
+    )
     assert {_PARTS[one] for one in ("v1", "r1", "v2", "r2", "first-recall")} <= set(
-        episode_taken_parts(processing, at_none=False)
+        episode_taken_parts(processing, at_none=False, **_EVERY_RUN)
     )
 
 
@@ -587,7 +598,9 @@ def test_a_rerun_episodes_replaced_version_keeps_its_own_score_in_the_record() -
     recorded with, and the episode written holds it unchanged, though its own score takes
     in no stamp of it."""
     processing = _rerun_record(later=True)
-    score = episode_taken_with_its_parts(with_hubs_stamp(_PRIVATE.score), processing, at_none=False)
+    score = episode_taken_with_its_parts(
+        with_hubs_stamp(_PRIVATE.score), processing, at_none=False, **_EVERY_RUN
+    )
     episode = EpisodicMemory.model_validate(_scored_episode(score, processing))
 
     record = episode.processing_record
@@ -608,16 +621,20 @@ def test_a_rerun_episodes_replaced_version_keeps_its_own_score_in_the_record() -
     } & set(episode.score.stamps)
 
 
-@pytest.mark.parametrize("lacking", ["message", "v3", "r3", "rerun-recall"])
+@pytest.mark.parametrize("lacking", ["message", "v3", "r3"])
 def test_the_write_gate_takes_a_rerun_episode_holding_exactly_what_it_takes_in(
     lacking: str,
 ) -> None:
     """The write's judgment (ADR-0417 §2:5, §4:13) is stamp inclusion of what the episode
     takes in (ADR-0434 §2): a re-run episode holding
     exactly those parts' stamps, and none of what it left out, is written; one lacking a
-    taken part's stamp is refused."""
+    taken part's stamp is refused. A run of recall's item is no such part: the record
+    cannot say when the work's say took it in
+    (:func:`test_the_write_gate_takes_a_run_of_recall_held_or_not`)."""
     processing = _rerun_record(later=True)
-    held = episode_taken_with_its_parts(with_hubs_stamp(_PRIVATE.score), processing, at_none=False)
+    held = episode_taken_with_its_parts(
+        with_hubs_stamp(_PRIVATE.score), processing, at_none=False, **_EVERY_RUN
+    )
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
 
     missing = _PRIVATE.score if lacking == "message" else _PARTS[lacking]
@@ -655,7 +672,7 @@ def test_a_rerun_episode_counts_its_elided_versions_as_the_engine_does(
     )
     assert is_rerun_episode(processing) is (kept is not None)
 
-    taken = episode_taken_parts(processing, at_none=False)
+    taken = episode_taken_parts(processing, at_none=False, **_EVERY_RUN)
 
     if kept is None:
         assert taken == episode_part_scores(processing)
@@ -666,6 +683,110 @@ def test_a_rerun_episode_counts_its_elided_versions_as_the_engine_does(
         *(score for one in kept for score in (_PARTS[f"v{one}"], _PARTS[f"r{one}"])),
         _PARTS["rerun-recall"],
     )
+
+
+# --- a run of recall, from the write at which the work's say takes it in ---
+#
+# The coordinator's ruling on PR #4021 (reading 93 corrected): where a re-run episode does
+# not leave it out, an episode takes a run of recall into its score from the first write
+# at which the work's say, as the build counts it (ADR-0395 §5:1), takes in what that run
+# showed, and not before: the moment a run is handed it, whether or not it records a
+# version. The writer says which runs it has taken in.
+
+
+def _three_runs(*, understood: bool) -> EpisodeProcessingRecord:
+    """A work's record holding all three runs of recall, a version of understanding or none.
+
+    Its first run, ``recall``; recall's second run; and a re-run's, which with no version
+    recorded after it leaves the record no re-run episode's (ADR-0404 §2:2).
+    """
+    return _processing(
+        _owners_trigger(_PRIVATE, _PRIVATE.score),
+        understanding=(_version(1, _PARTS["v1"], _PARTS["r1"]),) if understood else (),
+        understanding_omitted=None if understood else UnderstandingOmission.FAILED,
+        recall=_run("i1", _PARTS["first-recall"]),
+        recall_second_run=_run("i3", _PARTS["second-recall"]),
+        rerun=ActivationRerun(recall=_run("i2", _PARTS["rerun-recall"]), replaced=1),
+    )
+
+
+@pytest.mark.parametrize("understood", [True, False], ids=["a-version", "no-version"])
+@pytest.mark.parametrize(
+    ("taken", "runs"),
+    [
+        pytest.param({}, (), id="none-yet"),
+        pytest.param({"recall_taken": True}, ("first-recall",), id="the-first"),
+        pytest.param({"second_recall_taken": True}, ("second-recall",), id="the-second"),
+        pytest.param({"rerun_recall_taken": True}, ("rerun-recall",), id="the-reruns"),
+        pytest.param(
+            dict(_EVERY_RUN), ("first-recall", "second-recall", "rerun-recall"), id="every-run"
+        ),
+    ],
+)
+def test_an_episode_takes_in_each_run_of_recall_its_works_say_has_taken_in(
+    taken: dict[str, bool], runs: tuple[str, ...], *, understood: bool
+) -> None:
+    """Each run of recall is taken in exactly where the writer says the work's say has
+    taken it in, whether or not understanding recorded a version: a run handed to an
+    understanding run that then failed counts as one whose version was recorded. A run
+    not taken in keeps its items' scores in the record."""
+    processing = _three_runs(understood=understood)
+    said = RecallTaken(
+        recall_taken=taken.get("recall_taken", False),
+        second_recall_taken=taken.get("second_recall_taken", False),
+        rerun_recall_taken=taken.get("rerun_recall_taken", False),
+    )
+
+    parts = episode_taken_parts(processing, at_none=False, **said)
+
+    recall = {_PARTS[one] for one in ("first-recall", "second-recall", "rerun-recall")}
+    assert {one for one in parts if one in recall} == {_PARTS[one] for one in runs}
+    others = [one for one in episode_part_scores(processing) if one not in recall]
+    assert [one for one in parts if one not in recall] == others
+    held = episode_taken_with_its_parts(
+        with_hubs_stamp(_PRIVATE.score), processing, at_none=False, **said
+    )
+    for name in runs:
+        assert set(_PARTS[name].stamps) <= set(held.stamps)
+    for left in recall - {_PARTS[name] for name in runs}:
+        assert not set(left.stamps) & set(held.stamps)
+
+
+def test_a_rerun_episode_leaves_its_first_passs_recall_out_though_its_say_took_it_in() -> None:
+    """ADR-0404 §2:1 stands beside the ruling: the first pass's run was handed its
+    version 1, so the work's say took it in, and still no write of a re-run episode takes
+    it in."""
+    processing = _rerun_record(later=True)
+    assert is_rerun_episode(processing)
+
+    taken = episode_taken_parts(processing, at_none=False, **_EVERY_RUN)
+
+    assert _PARTS["first-recall"] not in taken
+    assert _PARTS["rerun-recall"] in taken
+
+
+@pytest.mark.parametrize("held", ["none", "first", "second", "rerun", "every"])
+def test_the_write_gate_takes_a_run_of_recall_held_or_not(held: str) -> None:
+    """The write's judgment (ADR-0417 §4:13) cannot know which runs of recall the work's
+    say had taken in at the write: so a run of recall's items' stamps may be held or not,
+    in any combination, and every other part's must be. Lacking any other part's, it is
+    refused."""
+    processing = _three_runs(understood=True)
+    said = RecallTaken(
+        recall_taken=held in {"first", "every"},
+        second_recall_taken=held in {"second", "every"},
+        rerun_recall_taken=held in {"rerun", "every"},
+    )
+    score = episode_taken_with_its_parts(
+        with_hubs_stamp(_PRIVATE.score), processing, at_none=False, **said
+    )
+    assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(score, processing)))
+
+    for lacking in (_PARTS["v1"], _PARTS["r1"]):
+        without = Score(stamps=tuple(one for one in score.stamps if one not in lacking.stamps))
+        assert not said_may_be_written(
+            EpisodicMemory.model_validate(_scored_episode(without, processing))
+        )
 
 
 def _held_unknown(score: Score) -> Score:
@@ -699,11 +820,11 @@ def test_a_work_at_none_takes_its_parts_viewers_and_no_persons_stamp() -> None:
     at_none = with_hubs_stamp(said_score(_STRANGER, Sureness.NONE))
     assert derived_level(at_none) is Sureness.NONE
 
-    taken = episode_taken_parts(processing, at_none=True)
+    taken = episode_taken_parts(processing, at_none=True, **_EVERY_RUN)
 
     assert taken == tuple(_held_unknown(one) for one in episode_part_scores(processing))  # type: ignore[arg-type]
     assert taken[0] == Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
-    held = episode_taken_with_its_parts(at_none, processing, at_none=True)
+    held = episode_taken_with_its_parts(at_none, processing, at_none=True, **_EVERY_RUN)
     assert OWNER_PERSON_ID not in holders_of(held)
     assert (derived_say(held), derived_level(held), derived_home(held)) == (
         _STRANGER,
@@ -738,9 +859,11 @@ def test_the_hub_alone_is_not_at_none_and_takes_its_parts_whole() -> None:
     hubs = Score.of(HUB_STAMP)
     assert derived_level(hubs) is LOWERS_NOTHING
 
-    held = episode_taken_with_its_parts(hubs, processing, at_none=False)
+    held = episode_taken_with_its_parts(hubs, processing, at_none=False, **_EVERY_RUN)
 
-    assert episode_taken_parts(processing, at_none=False) == episode_part_scores(processing)
+    assert episode_taken_parts(processing, at_none=False, **_EVERY_RUN) == episode_part_scores(
+        processing
+    )
     for part in episode_part_scores(processing):
         assert set(part.stamps) <= set(held.stamps)  # type: ignore[attr-defined]
     assert (derived_say(held), derived_home(held)) == (_OWNER, RecordHome.owners())
@@ -770,7 +893,7 @@ def test_the_write_gate_takes_a_persons_part_stamp_whole_or_as_unknown_at_its_vi
     and the write is refused."""
     processing = _owners_parts_record()
     at_none = with_hubs_stamp(said_score(_STRANGER, Sureness.NONE))
-    held = episode_taken_with_its_parts(at_none, processing, at_none=True)
+    held = episode_taken_with_its_parts(at_none, processing, at_none=True, **_EVERY_RUN)
     # The private message's (and its trigger's) owner's stamp, held as Unknown at its
     # viewers; no other part holds a stamp at the owner alone.
     taken = Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE)

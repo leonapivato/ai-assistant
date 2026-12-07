@@ -157,6 +157,7 @@ from ai_assistant.testing.scores import (
     NO_ONES_STAMPS,
     OWNERS_STAMPS,
     message_score,
+    recall_as_recorded,
     rescored,
 )
 
@@ -1073,7 +1074,10 @@ def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
         return episode
     try:
         score = episode_taken_with_its_parts(
-            episode.score, record, at_none=derived_level(episode.score) is Sureness.NONE
+            episode.score,
+            record,
+            at_none=derived_level(episode.score) is Sureness.NONE,
+            **recall_as_recorded(record),
         )
     except TypeError, ValueError:
         return episode

@@ -695,6 +695,11 @@ class ActivationWriter:
                     ),
                     processing,
                     at_none=state.episode_at_none(),
+                    # The coordinator's ruling on PR #4021 (reading 93 corrected): each run
+                    # of recall from the write at which the work's say has taken it in.
+                    recall_taken=state.recall_handed,
+                    second_recall_taken=state.second_recall_handed,
+                    rerun_recall_taken=state.rerun_recall_handed,
                 )
             ),
             processing_record=processing,
@@ -748,6 +753,11 @@ class ActivationWriter:
                     ),
                     processing,
                     at_none=state.episode_at_none(),
+                    # The coordinator's ruling on PR #4021 (reading 93 corrected): each run
+                    # of recall from the write at which the work's say has taken it in.
+                    recall_taken=state.recall_handed,
+                    second_recall_taken=state.second_recall_handed,
+                    rerun_recall_taken=state.rerun_recall_handed,
                 )
             ),
             processing_record=processing,
