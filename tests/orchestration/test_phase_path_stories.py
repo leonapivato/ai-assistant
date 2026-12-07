@@ -43,6 +43,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     UnderstandingProducer,
     UnderstandingReferent,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.lookups import OLDER_NOTES_PAGE
@@ -55,6 +56,7 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -89,9 +91,8 @@ class _World:
     async def story(self, *activations: str) -> str:
         outcome = await self.stories.create(
             [activation(one) for one in activations],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         assert outcome.story_id is not None
         return outcome.story_id
@@ -105,9 +106,7 @@ class _World:
             took_in_notes=tuple(note.note_id for note in state.pending_notes),
             took_in_episodes=state.pending_episodes,
             outside=outside,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         written = await self.stories.write_summary(story_id, draft, as_of=state.as_of)
         assert written.refusal is None
@@ -119,9 +118,7 @@ class _World:
             author=StoryNoteAuthor.PLANNING,
             written_during="earlier",
             outside=outside,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         assert written.refusal is None
 

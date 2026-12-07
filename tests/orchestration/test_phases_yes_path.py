@@ -111,6 +111,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS
+from ai_assistant.testing.scores import placed_home_stamps
 
 #: Understanding's shipped template, as the composition root hands it the stage.
 _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
@@ -475,9 +476,8 @@ class _Hub:
                 StoryMember(kind=StoryMemberKind.ACTIVATION, id=one)
                 for one in (*activations, state.activation_id)
             ],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
 
 

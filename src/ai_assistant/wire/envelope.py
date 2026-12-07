@@ -3079,7 +3079,10 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     as missing its fields and one at 160 refuses as extra; and a ``NotificationCandidate``
 #:     carries a ``score`` and no ``say`` or ``level``, a ``HeldNotification`` a ``score`` and
 #:     no ``home``, ``placement``, ``say`` or ``level``, on every held-notification answer,
-#:     every delivered notification and ``DomainExport``'s notifications, refused alike.
+#:     every delivered notification and ``DomainExport``'s notifications, refused alike;
+#:     and a ``StoryHeader`` carries a ``score`` and no ``home`` or ``placement``, a
+#:     ``StoryNote`` and a ``StorySummaryVersion`` a ``score`` and no ``placement``, ``say``
+#:     or ``level``, on every story answer and ``DomainExport.stories``, refused alike.
 PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long

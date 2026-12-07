@@ -163,9 +163,7 @@ def _note(note_id: int, text: str, placement: Placement) -> StoryNote:
         written_during="a-1",
         outside=False,
         written_at=AT,
-        placement=placement,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, placement),
     )
 
 

@@ -105,6 +105,7 @@ from ai_assistant.core.types import (
     RecordHome,
     RememberCallPart,
     Say,
+    Score,
     SendOutcome,
     Sight,
     SourceGrant,
@@ -134,6 +135,7 @@ from ai_assistant.core.types import (
     check_chat_position,
     check_story_page,
     checked_chat_devices,
+    converted_score,
     describe_untrusted,
     encodable_text,
     episode_view,
@@ -913,8 +915,9 @@ class FakeAssistantEngine:
         # for its people, as a record brought in outside any work (ADR-0393 §4:3).
         outcome = await self.story_store.create(
             named,
-            home=RecordHome.owners(),
-            placement=home_score(RecordHome.owners(), at=_AT),
+            score=converted_score(
+                Say.owner(), LOWERS_NOTHING, home_score(RecordHome.owners(), at=_AT)
+            ),
             actor=StoryActor.OWNER,
         )
         return self._checked(outcome, "create_story")
@@ -932,17 +935,18 @@ class FakeAssistantEngine:
         if named and (refusal := await unknown_activation(self.episode_memory, named)):
             return self._checked(StoryOutcome(refusal=refusal), "link_story")
         outcome = await self.story_store.link(
-            target, named, actor=StoryActor.OWNER, placement=await self._owners_score(target)
+            target, named, actor=StoryActor.OWNER, score=await self._owners_score(target)
         )
         return self._checked(outcome, "link_story")
 
-    async def _owners_score(self, story_id: str) -> Placement | None:
-        """The score an owner's act changing ``story_id`` meets into it, as the engine's.
+    async def _owners_score(self, story_id: str) -> Score | None:
+        """The score an owner's act changing ``story_id`` takes into it, as the engine's.
 
-        Its home's people (ADR-0393 §4:3, §4:5); ``None`` where no such story is held.
+        Its home's people, by the rule's score (ADR-0417 §4:5); ``None`` where no such
+        story is held.
         """
         header = await self.story_store.header(story_id)
-        return None if header is None else home_score(header.home, at=_AT)
+        return None if header is None else rule_score(home_score(header.home, at=_AT))
 
     async def unlink_story(
         self, story_id: Identifier, members: Sequence[StoryMember]
@@ -955,7 +959,7 @@ class FakeAssistantEngine:
         )
         self.calls.append(("unlink_story", {"story_id": target, "members": named}))
         outcome = await self.story_store.unlink(
-            target, named, actor=StoryActor.OWNER, placement=await self._owners_score(target)
+            target, named, actor=StoryActor.OWNER, score=await self._owners_score(target)
         )
         return self._checked(outcome, "unlink_story")
 
@@ -968,7 +972,7 @@ class FakeAssistantEngine:
         )
         self.calls.append(("merge_stories", {"story_id": absorbed, "into": target}))
         outcome = await self.story_store.merge(
-            absorbed, target, actor=StoryActor.OWNER, placement=await self._owners_score(target)
+            absorbed, target, actor=StoryActor.OWNER, score=await self._owners_score(target)
         )
         return self._checked(outcome, "merge_stories")
 
@@ -994,7 +998,7 @@ class FakeAssistantEngine:
         # ADR-0393 §4:3: the new story is written from the story split, whose score the
         # store meets in, as the engine hands it.
         outcome = await self.story_store.split(
-            source, named, placement=Placement(), actor=StoryActor.OWNER, notes=going
+            source, named, score=rule_score(Placement()), actor=StoryActor.OWNER, notes=going
         )
         return self._checked(outcome, "split_story")
 
@@ -1117,10 +1121,9 @@ class FakeAssistantEngine:
             target,
             written,
             author=StoryNoteAuthor.OWNER,
-            placement=home_score(home, at=_AT),
-            # The owner's own act: the owner's say, lowering nothing (ADR-0395 §3).
-            say=Say.owner(),
-            level=LOWERS_NOTHING,
+            # The owner's own act: the owner's say, lowering nothing (ADR-0395 §3), as one
+            # score by ADR-0417 §9's conversion.
+            score=converted_score(Say.owner(), LOWERS_NOTHING, home_score(home, at=_AT)),
         )
         return self._checked(outcome, "add_story_note")
 
@@ -1157,7 +1160,7 @@ class FakeAssistantEngine:
             named,
             actor=StoryActor.OWNER,
             notes=going,
-            placement=await self._owners_score(target),
+            score=await self._owners_score(target),
         )
         return self._checked(outcome, "move_story_members")
 

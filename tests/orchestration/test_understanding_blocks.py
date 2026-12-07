@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     TranscriptMessage,
     WholeTextReply,
+    converted_score,
 )
 from ai_assistant.orchestration.cut import Block, BlockKind
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
@@ -272,9 +273,7 @@ def test_a_matter_s_block_is_read_from_what_its_section_renders() -> None:
         written_during="a-1",
         outside=False,
         written_at=AT,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     unmeant = episode("a-1", placement=OWNER_ONLY)
     view = ShortView(

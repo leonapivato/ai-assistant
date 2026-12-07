@@ -51,6 +51,8 @@ from ai_assistant.core.types import (
     Sureness,
     UnclearPoint,
     UnderstandingProducer,
+    converted_score,
+    rule_score,
 )
 from ai_assistant.orchestration import story_tidy_up
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -71,6 +73,7 @@ from ai_assistant.testing import (
     default_prompt,
     prompt_from,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 from ai_assistant.testing.structured import FakeStructuredCompleter, ScriptedReply
 
 if TYPE_CHECKING:
@@ -147,9 +150,8 @@ def _shown(model: FakeModelProvider) -> dict[str, Any]:
 async def _story(stories: FakeStoryStore, *activations: str) -> str:
     created = await stories.create(
         [activation(a) for a in activations],
-        home=RecordHome.owners(),
         actor=StoryActor.UNDERSTANDING,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     return created.story_id
@@ -170,9 +172,7 @@ async def _note(  # noqa: PLR0913 — one knob per field of a note
         author=author,
         written_during=None if author is StoryNoteAuthor.OWNER else written_during,
         outside=outside,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert written.note is not None
     return written.note.note_id
@@ -235,9 +235,10 @@ async def test_the_version_is_scored_for_the_meet_of_what_the_run_was_shown(
     )
     created = await stories.create(
         [activation("a-1")],
-        home=RecordHome.owners(),
         actor=StoryActor.UNDERSTANDING,
-        placement=OWNERS_SCORE if narrowed == "story" else Placement(),
+        score=placed_home_stamps(
+            RecordHome.owners(), OWNERS_SCORE if narrowed == "story" else Placement()
+        ),
     )
     assert created.story_id is not None
     await stories.append_note(
@@ -245,9 +246,9 @@ async def test_the_version_is_scored_for_the_meet_of_what_the_run_was_shown(
         "Camping at Riverside in mid-October.",
         author=StoryNoteAuthor.PLANNING,
         written_during="a-1",
-        placement=OWNERS_SCORE if narrowed == "note" else Placement(),
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(
+            OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE if narrowed == "note" else Placement()
+        ),
     )
     model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
 
@@ -257,7 +258,7 @@ async def test_the_version_is_scored_for_the_meet_of_what_the_run_was_shown(
 
     assert outcome.result is TidyUpResult.WRITTEN
     assert outcome.version is not None
-    assert outcome.version.placement == OWNERS_SCORE
+    assert outcome.version.placement.reach == OWNERS_SCORE.reach  # ADR-0417 §9: no instant
 
 
 async def test_the_version_meets_the_version_that_wrote_another_story_s_line_shown() -> None:
@@ -269,9 +270,8 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
     own, other = [
         await stories.create(
             [activation("a-1")],
-            home=RecordHome.owners(),
             actor=StoryActor.UNDERSTANDING,
-            placement=Placement(),
+            score=placed_home_stamps(RecordHome.owners(), Placement()),
         )
         for _ in range(2)
     ]
@@ -281,9 +281,7 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
         other.story_id,
         "Private.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert narrow.note is not None
     state = await stories.current_summary(other.story_id)
@@ -295,14 +293,12 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
             took_in_notes=(narrow.note.note_id,),
             took_in_episodes=state.pending_episodes,
             outside=False,
-            placement=Placement(),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
         ),
         as_of=state.as_of,
     )
     assert written.version is not None
-    assert written.version.placement == OWNERS_SCORE
+    assert written.version.placement.reach == OWNERS_SCORE.reach  # ADR-0417 §9: no instant
     header = await stories.header(other.story_id)
     assert header is not None
     assert header.placement == Placement()
@@ -317,7 +313,7 @@ async def test_the_version_meets_the_version_that_wrote_another_story_s_line_sho
         one["what_its_summary_says_the_matter_is"]["text"] for one in _shown(model)["other_stories"]
     ] == ["A private matter."]
     assert outcome.version is not None
-    assert outcome.version.placement == OWNERS_SCORE
+    assert outcome.version.placement.reach == OWNERS_SCORE.reach  # ADR-0417 §9: no instant
 
 
 @pytest.mark.parametrize("carried", ["episode", "other"])
@@ -336,9 +332,8 @@ async def test_the_version_carries_the_voices_of_what_its_lines_restate(
     own, other = [
         await stories.create(
             [activation("a-1")],
-            home=RecordHome.owners(),
             actor=StoryActor.UNDERSTANDING,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         for _ in range(2)
     ]
@@ -353,9 +348,11 @@ async def test_the_version_carries_the_voices_of_what_its_lines_restate(
             lines=(StorySummaryLine(text="Another matter."),),
             took_in_episodes=state.pending_episodes,
             outside=False,
-            placement=OWNERS_SCORE,
-            say=Say.owner_with_a_stranger() if carried == "other" else OWNERS_SAY,
-            level=Sureness.WEAK if carried == "other" else LOWERS_NOTHING,
+            score=converted_score(
+                Say.owner_with_a_stranger() if carried == "other" else OWNERS_SAY,
+                Sureness.WEAK if carried == "other" else LOWERS_NOTHING,
+                OWNERS_SCORE,
+            ),
         ),
         as_of=state.as_of,
     )
@@ -370,13 +367,14 @@ async def test_the_version_carries_the_voices_of_what_its_lines_restate(
     assert outcome.version is not None
     if carried == "episode":
         # Anyone's voice alone adds a stranger and lowers no level the note names.
+        # ADR-0417 §9's note: lowering nothing beside a person comes back normal.
         assert (outcome.version.say, outcome.version.level) == (
             Say.owner_with_a_stranger(),
-            LOWERS_NOTHING,
+            Sureness.NORMAL,
         )
     else:
         assert _shown(model)["other_stories"], "the other story was shown"
-        assert (outcome.version.say, outcome.version.level) == (OWNERS_SAY, LOWERS_NOTHING)
+        assert (outcome.version.say, outcome.version.level) == (OWNERS_SAY, Sureness.NORMAL)
     shown = json.dumps(_shown(model))
     assert '"say"' not in shown
     assert '"level"' not in shown
@@ -391,9 +389,8 @@ async def test_another_story_shown_by_the_empty_summary_placeholder_adds_no_one(
     own, other = [
         await stories.create(
             [activation("a-1")],
-            home=RecordHome.owners(),
             actor=StoryActor.UNDERSTANDING,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         for _ in range(2)
     ]
@@ -407,9 +404,7 @@ async def test_another_story_shown_by_the_empty_summary_placeholder_adds_no_one(
         StorySummaryDraft(
             took_in_episodes=state.pending_episodes,
             outside=False,
-            placement=OWNERS_SCORE,
-            say=Say.a_stranger(),
-            level=Sureness.NONE,
+            score=converted_score(Say.a_stranger(), Sureness.NONE, OWNERS_SCORE),
         ),
         as_of=state.as_of,
     )
@@ -424,7 +419,7 @@ async def test_another_story_shown_by_the_empty_summary_placeholder_adds_no_one(
     (shown,) = _shown(model)["other_stories"]
     assert shown["what_its_summary_says_the_matter_is"] == story_tidy_up._EMPTY_SUMMARY
     assert outcome.version is not None
-    assert (outcome.version.say, outcome.version.level) == (OWNERS_SAY, LOWERS_NOTHING)
+    assert (outcome.version.say, outcome.version.level) == (OWNERS_SAY, Sureness.NORMAL)
 
 
 async def test_a_version_written_from_records_scored_for_anyone_is_anyone_s() -> None:
@@ -434,9 +429,8 @@ async def test_a_version_written_from_records_scored_for_anyone_is_anyone_s() ->
     memory = await memory_of(episode("a-1", text=_USER_INPUT, placement=Placement()))
     created = await stories.create(
         [activation("a-1")],
-        home=RecordHome.owners(),
         actor=StoryActor.UNDERSTANDING,
-        placement=Placement(),
+        score=placed_home_stamps(RecordHome.owners(), Placement()),
     )
     assert created.story_id is not None
     model = FakeModelProvider(_reply(["A camping trip to Riverside."]))
@@ -1387,9 +1381,7 @@ async def test_a_run_that_lost_a_race_is_refused_by_the_store_and_writes_nothing
             lines=(StorySummaryLine(text="Rival."),),
             took_in_notes=(note,),
             outside=False,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         written = await stories.write_summary(trip, draft, as_of=state.as_of)
         assert written.version is not None
@@ -1427,7 +1419,10 @@ async def test_an_episode_relinked_while_the_completion_is_out_writes_nothing(ho
         moved = [activation("a-2")]
         if how == "split":
             outcome = await stories.split(
-                trip, moved, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+                trip,
+                moved,
+                actor=StoryActor.OWNER,
+                score=rule_score(OWNERS_SCORE),
             )
         elif elsewhere is not None:
             outcome = await stories.move(trip, elsewhere, moved, actor=StoryActor.OWNER)
@@ -1497,9 +1492,8 @@ def _of(home: RecordHome, record: EpisodicMemory) -> EpisodicMemory:
 async def _story_in(stories: FakeStoryStore, home: RecordHome, *activations: str) -> str:
     created = await stories.create(
         [activation(a) for a in activations],
-        home=home,
         actor=StoryActor.UNDERSTANDING,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(home, OWNERS_SCORE),
     )
     assert created.story_id is not None
     return created.story_id

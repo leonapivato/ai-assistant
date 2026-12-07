@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     Sureness,
     TranscriptMessage,
     checked_said,
+    converted_score,
     stored_said,
 )
 from ai_assistant.testing import OWNERS_SCORE
@@ -43,13 +44,15 @@ if TYPE_CHECKING:
 
 _AT: Final = datetime(2026, 11, 30, 9, tzinfo=UTC)
 
-_CARRYING: Final[tuple[type[BaseModel], ...]] = (
+_CARRYING: Final[tuple[type[BaseModel], ...]] = (TranscriptMessage, NewMessage)
+
+#: The story records ADR-0417's format step moved: each stores its score and derives its
+#: say and level (§9:1, §9:2).
+_DERIVING: Final[tuple[type[BaseModel], ...]] = (
     StoryNote,
     StoryFirstNote,
     StorySummaryVersion,
     StorySummaryDraft,
-    TranscriptMessage,
-    NewMessage,
 )
 
 
@@ -61,6 +64,14 @@ def test_each_record_and_input_carries_both_required_with_no_default(
     for name in ("say", "level"):
         field = model.model_fields[name]
         assert field.is_required(), (model.__name__, name)
+
+
+@pytest.mark.parametrize("model", _DERIVING, ids=lambda one: one.__name__)
+def test_a_story_record_stores_its_score_and_derives_both(model: type[BaseModel]) -> None:
+    """ADR-0417 §9:1, §9:2: the score required with no default, the two derived, unstored."""
+    assert model.model_fields["score"].is_required()
+    assert not {"say", "level", "placement"} & set(model.model_fields)
+    assert all(isinstance(getattr(model, name), property) for name in ("say", "level"))
 
 
 @pytest.mark.parametrize("model", [StoryHeader, Conversation], ids=lambda one: one.__name__)
@@ -144,17 +155,18 @@ def test_a_message_round_trips_its_say_and_level_through_json() -> None:
 
 
 def test_a_note_s_first_note_and_draft_hold_what_they_are_given() -> None:
-    """§4:1: the inputs a minting member takes carry the say and level they are given."""
+    """§4:1, ADR-0417 §9:2: the inputs a minting member takes derive the say and level
+    their score gives."""
     note = StoryFirstNote(
         text="Planned.",
         author=StoryNoteAuthor.PLANNING,
         written_during="a-1",
-        placement=OWNERS_SCORE,
-        say=Say.owner_with_a_stranger(),
-        level=Sureness.NONE,
+        score=converted_score(Say.owner_with_a_stranger(), Sureness.NONE, OWNERS_SCORE),
     )
     draft = StorySummaryDraft(
-        outside=False, placement=OWNERS_SCORE, say=ADDS_NO_ONE, level=LOWERS_NOTHING
+        outside=False,
+        score=converted_score(ADDS_NO_ONE, LOWERS_NOTHING, OWNERS_SCORE),
     )
-    assert (note.say, note.level) == (Say.owner_with_a_stranger(), Sureness.NONE)
+    # ADR-0417 §9's note: a person at none comes back a stranger through the conversion.
+    assert (note.say, note.level) == (Say.a_stranger(), Sureness.NONE)
     assert (draft.say, draft.level) == (ADDS_NO_ONE, LOWERS_NOTHING)

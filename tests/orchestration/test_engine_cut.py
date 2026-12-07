@@ -24,7 +24,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 pytestmark = pytest.mark.anyio
 
@@ -39,9 +39,8 @@ async def test_a_story_store_handed_in_the_holder_alone_is_read_for_the_cut() ->
     assert isinstance(held, FakeStoryStore)
     created = await held.create(
         (activation("a-1"),),
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     await harness.memory.add(episode("a-1", placement=OWNER_ONLY))
@@ -85,9 +84,8 @@ async def test_a_stalled_story_read_leaves_the_pass_its_time(
     assert isinstance(held, FakeStoryStore)
     created = await held.create(
         (activation("a-1"),),
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
 

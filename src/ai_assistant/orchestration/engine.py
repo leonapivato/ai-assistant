@@ -147,6 +147,7 @@ from ai_assistant.core.types import (
     RecordHome,
     ReplyCapability,
     Say,
+    Score,
     Sight,
     SpokenAudioFormat,
     SpokenRendering,
@@ -176,6 +177,7 @@ from ai_assistant.core.types import (
     check_chat_position,
     check_story_page,
     checked_chat_devices,
+    converted_score,
     derived_people,
     describe_untrusted,
     episode_summary,
@@ -3431,15 +3433,17 @@ class Engine:
             return StoryOutcome(refusal=refusal)
         if story_id is None:
             # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5), and a
-            # record brought in outside any work, scored for its home's people (ADR-0393
-            # §4:3).
+            # record brought in outside any work, scored for its home's people under the
+            # owner's say lowering nothing (ADR-0393 §4:3, ADR-0395 §3), by ADR-0417 §9's
+            # conversion, from which the store derives that home.
             home = RecordHome.owners()
             if members and await of_another_home(memory, members, home) is not None:
                 return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME))
             return await stories.create(
                 members,
-                home=home,
-                placement=home_score(home, at=self._now()),
+                score=converted_score(
+                    Say.owner(), LOWERS_NOTHING, home_score(home, at=self._now())
+                ),
                 actor=StoryActor.OWNER,
             )
         header = await stories.header(story_id) if members else None
@@ -3451,13 +3455,13 @@ class Engine:
             return StoryOutcome(
                 refusal=StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME, story_id=story_id)
             )
-        # ADR-0393 §4:3, §4:5: the story the owner's act changes is met with its home's
-        # people, as a record brought in outside any work is scored.
+        # ADR-0417 §4:5: the story the owner's act changes takes its home's people, by
+        # the rule's score, as a record brought in outside any work is scored.
         return await stories.link(
             story_id,
             members,
             actor=StoryActor.OWNER,
-            placement=None if header is None else home_score(header.home, at=self._now()),
+            score=None if header is None else rule_score(home_score(header.home, at=self._now())),
         )
 
     async def unlink_story(
@@ -3483,7 +3487,7 @@ class Engine:
             story_id,
             members,
             actor=StoryActor.OWNER,
-            placement=await self._owners_score(stories, story_id),
+            score=await self._owners_score(stories, story_id),
         )
 
     async def merge_stories(self, story_id: Identifier, into: Identifier) -> StoryOutcome:
@@ -3505,17 +3509,17 @@ class Engine:
             absorbed,
             target,
             actor=StoryActor.OWNER,
-            placement=await self._owners_score(stories, target),
+            score=await self._owners_score(stories, target),
         )
 
-    async def _owners_score(self, stories: StoryStore, story_id: str) -> Placement | None:
-        """The score an owner's act changing ``story_id`` meets into it (ADR-0393 §4:3, §4:5).
+    async def _owners_score(self, stories: StoryStore, story_id: str) -> Score | None:
+        """The score an owner's act changing ``story_id`` takes into it (ADR-0417 §4:5).
 
-        Its home's people, by a write's rule, at this engine's clock: ``None`` where the
-        store holds no such story, which the write's own refusal answers.
+        Its home's people, by a write's rule (:func:`rule_score`), at this engine's clock:
+        ``None`` where the store holds no such story, which the write's own refusal answers.
         """
         header = await stories.header(story_id)
-        return None if header is None else home_score(header.home, at=self._now())
+        return None if header is None else rule_score(home_score(header.home, at=self._now()))
 
     async def split_story(
         self,
@@ -3541,10 +3545,11 @@ class Engine:
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            # ADR-0393 §4:3: the story a split mints is written from the story split, whose
-            # score the store meets in; the owner's act adds nothing narrower to it.
+            # ADR-0417 §6's row: the story a split mints is written from the story split,
+            # whose score the store takes in; the owner's act adds nothing narrower to it,
+            # the hub's stamp alone (the rule's score of anyone).
             stories.split(
-                source, named, placement=Placement(), actor=StoryActor.OWNER, notes=going
+                source, named, score=rule_score(Placement()), actor=StoryActor.OWNER, notes=going
             ),
             "split_story",
             checked=True,
@@ -3710,9 +3715,7 @@ class Engine:
             story_id,
             text,
             author=StoryNoteAuthor.OWNER,
-            placement=home_score(home, at=self._now()),
-            say=Say.owner(),
-            level=LOWERS_NOTHING,
+            score=converted_score(Say.owner(), LOWERS_NOTHING, home_score(home, at=self._now())),
         )
 
     async def move_story_members(
@@ -3763,7 +3766,7 @@ class Engine:
             members,
             actor=StoryActor.OWNER,
             notes=notes,
-            placement=await self._owners_score(stories, target),
+            score=await self._owners_score(stories, target),
         )
 
     async def beliefs(
@@ -9691,6 +9694,8 @@ class Engine:
                         home=state.home,
                         # ADR-0393 §4:3, §4:4: a story the run starts is a record the work writes.
                         placement=state.score_for(state.home),
+                        # ADR-0417 §6's row: and carries the work's score when written.
+                        said=state.said_now(),
                     )
             except TimeoutError:
                 late = _story_links_expired(working)

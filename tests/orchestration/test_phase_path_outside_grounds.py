@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    converted_score,
 )
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
@@ -64,6 +65,7 @@ from ai_assistant.testing import (
     FakeWebSearcher,
 )
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -261,9 +263,8 @@ async def test_a_story_view_names_its_summary_note_and_moment_once_each_every_ro
                 StoryMember(kind=StoryMemberKind.ACTIVATION, id=_ACTIVATION),
                 StoryMember(kind=StoryMemberKind.ACTIVATION, id="report"),
             ],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -274,9 +275,7 @@ async def test_a_story_view_names_its_summary_note_and_moment_once_each_every_ro
         StorySummaryDraft(
             lines=(StorySummaryLine(text="A reply came."),),
             outside=True,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         ),
         as_of=state.as_of,
     )
@@ -286,9 +285,7 @@ async def test_a_story_view_names_its_summary_note_and_moment_once_each_every_ro
         author=StoryNoteAuthor.PLANNING,
         written_during="report",
         outside=True,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     note = written.note
     assert note is not None
@@ -345,9 +342,8 @@ async def test_a_story_read_names_the_marked_note_its_view_shows_once() -> None:
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -357,9 +353,7 @@ async def test_a_story_read_names_the_marked_note_its_view_shows_once() -> None:
         author=StoryNoteAuthor.PLANNING,
         written_during="past",
         outside=True,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     note = written.note
     assert note is not None

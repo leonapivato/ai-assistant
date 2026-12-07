@@ -24,7 +24,7 @@ from sight_support import SIGHT, holder
 from story_support import episode as story_episode
 from story_support import memory_of as story_memory_of
 from structured_support import structured
-from test_activation_state import _admitted
+from test_pass_sight import _admitted
 from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.errors import StoryStoreError
@@ -59,6 +59,7 @@ from ai_assistant.core.types import (
     ToolFailureKind,
     ToolOutcome,
     ToolResult,
+    converted_score,
 )
 from ai_assistant.orchestration.acting import (
     ActedOutcome,
@@ -125,6 +126,8 @@ from ai_assistant.testing import (
     FakeToolInvoker,
     default_prompt,
 )
+from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -150,8 +153,13 @@ def _calls(
 
 @pytest.fixture(autouse=True)
 def _owners_work() -> Iterator[None]:
-    """A work of the owner's is running, as acting runs every story call inside one."""
-    token = CURRENT_ACTIVATION.set(ActivationScope(_admitted()))
+    """A work of the owner's is running, as acting runs every story call inside one.
+
+    The owner's hub chat message, from the owner, as the chat's reader admits one: a story
+    the work starts carries the work's score, from which its home is derived (ADR-0417
+    §6's row, §9:2), so the work holds the owner's voice, as a work of the owner's does.
+    """
+    token = CURRENT_ACTIVATION.set(ActivationScope(_admitted(OWNER_SENDER)))
     try:
         yield
     finally:
@@ -204,9 +212,8 @@ async def _stores() -> tuple[FakeStoryStore, FakeMemoryStore]:
 async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
     created = await stories.create(
         list(members) or [StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-0")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     return str(created.story_id)
@@ -711,11 +718,10 @@ class _MergedInALoop:
         if onward is None:
             return await self.inner.header(story_id)
         return StoryHeader(
-            home=RecordHome.owners(),
             story_id=story_id,
             created_at=_AT,
             merged_into=onward,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
 
 
@@ -838,9 +844,7 @@ async def test_a_tidy_up_writes_the_story_s_version_log() -> None:
         trip,
         "A camping trip.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     tidy_up = StoryTidyUp(
         model=structured(FakeModelProvider(reply=json.dumps({"lines": ["A camping trip."]}))),
@@ -874,9 +878,7 @@ async def test_a_tidy_up_with_none_wired_or_a_refused_reply_is_not_done() -> Non
         trip,
         "A camping trip.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     unwired = _calls(stories=stories, memory=memory)
     refusing = _calls(
@@ -1023,9 +1025,7 @@ async def _noted(stories: FakeStoryStore, story_id: str, text: str) -> int:
         author=StoryNoteAuthor.PLANNING,
         written_during="act-0",
         outside=False,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert written.note is not None
     return int(written.note.note_id)
@@ -1047,9 +1047,8 @@ async def test_a_story_a_work_changes_is_met_with_the_work_s_score(tool: ToolDef
         for created in [
             await stories.create(
                 [StoryMember(kind=StoryMemberKind.ACTIVATION, id=member)],
-                home=RecordHome.owners(),
                 actor=StoryActor.OWNER,
-                placement=Placement(),
+                score=placed_home_stamps(RecordHome.owners(), Placement()),
             )
             for member in ("act-0", "act-9")
         ]
@@ -1720,9 +1719,8 @@ async def test_a_link_into_a_story_of_another_home_links_nothing() -> None:
     stories, memory = await _stores()
     shared = await stories.create(
         [_activation_member("act-9")],
-        home=RecordHome.shared(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
     )
     assert shared.story_id is not None
     calls = _calls(stories=stories, memory=memory)
@@ -1847,18 +1845,15 @@ async def test_a_tidy_up_of_a_story_of_another_domain_is_not_done_and_writes_not
     memory = await story_memory_of(story_episode(_ACTIVATION), _shared(story_episode("s-1")))
     shared = await stories.create(
         [_activation_member("s-1")],
-        home=RecordHome.shared(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
     )
     assert shared.story_id is not None
     await stories.append_note(
         str(shared.story_id),
         "The boiler.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     model = FakeModelProvider(reply=_tidy_reply(["The boiler."]))
 
@@ -1882,9 +1877,7 @@ async def test_a_tidy_up_whose_episode_is_not_held_is_not_done_and_writes_nothin
         trip,
         "A camping trip.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     model = FakeModelProvider(reply=_tidy_reply(["A camping trip."]))
 
@@ -1952,9 +1945,8 @@ async def test_a_tidy_up_writes_no_flag_naming_a_story_of_another_domain() -> No
     trip = await _story(stories, _activation_member("a-1"))
     other = await stories.create(
         [_activation_member("a-1")],
-        home=RecordHome.shared(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
     )
     assert other.story_id is not None
     model = FakeModelProvider(
@@ -1990,9 +1982,8 @@ async def test_a_tidy_up_of_another_domain_is_not_done_while_a_run_is_on_that_st
     memory = await story_memory_of(story_episode(_ACTIVATION), _shared(story_episode("s-1")))
     shared = await stories.create(
         [_activation_member("s-1")],
-        home=RecordHome.shared(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
     )
     assert shared.story_id is not None
     story_id = str(shared.story_id)
@@ -2000,9 +1991,7 @@ async def test_a_tidy_up_of_another_domain_is_not_done_while_a_run_is_on_that_st
         story_id,
         "The boiler.",
         author=StoryNoteAuthor.OWNER,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     model = _HeldModel(_tidy_reply(["The boiler."]))
     tidy_up = _tidy_up_of(model, stories, memory)

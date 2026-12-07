@@ -199,7 +199,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import HELD_EPISODE, memory
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, placed_home_stamps
 from ai_assistant.tools.builtin import CurrentTime
 
 if TYPE_CHECKING:
@@ -769,9 +769,8 @@ async def _fake_story_store(now: Clock) -> None:
     """A create stamps the story and its log lines from the store's own clock."""
     await FakeStoryStore(now=now).create(
         [StoryMember(kind=StoryMemberKind.ACTIVATION, id="a1")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -858,9 +857,8 @@ async def _sqlite_story_store(now: Clock) -> None:
         try:
             await store.create(
                 [StoryMember(kind=StoryMemberKind.ACTIVATION, id="a1")],
-                home=RecordHome.owners(),
                 actor=StoryActor.OWNER,
-                placement=OWNERS_SCORE,
+                score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
             )
         finally:
             store.close()

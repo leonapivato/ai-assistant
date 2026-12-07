@@ -94,7 +94,12 @@ from ai_assistant.testing import (
     FakeTraceSink,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps, stored_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_STAMPS,
+    home_stamps,
+    placed_home_stamps,
+    stored_home_stamps,
+)
 
 if TYPE_CHECKING:
     import sqlite3
@@ -170,7 +175,7 @@ class _World:
         """Set the home columns of the rows ``where`` names, outside the store (§5:3)."""
         conn: sqlite3.Connection = getattr(self, store)._conn
         kind, home_id = home
-        if table == "notifications":
+        if table in {"notifications", "stories"}:
             # ADR-0417 §9:2: the store keeps a score and no home; the home is derived.
             conn.execute(
                 f"UPDATE {table} SET score = ? WHERE {where}",  # noqa: S608 — the case's own names
@@ -301,7 +306,9 @@ async def _seed(world: _World, name: str, home: RecordHome) -> dict[str, str]:
     """
     await world.memory.add(memory(f"m-{name}", f"about {name}", home=home))
     story = await world.stories.create(
-        [act(f"a-{name}")], home=home, actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        [act(f"a-{name}")],
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(home, OWNERS_SCORE),
     )
     assert story.story_id is not None
     world.ids.append(f"c-{name}")

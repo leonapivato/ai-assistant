@@ -28,6 +28,7 @@ from ai_assistant.orchestration.planning import (
     PeerShown,
 )
 from ai_assistant.orchestration.task_scheduler import TaskListing
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.planning import PlanningInputs
@@ -192,8 +193,7 @@ async def test_a_fetched_summary_and_a_rewritten_one_in_the_news_are_two_blocks(
             story_id="story:1",
             created_at=at,
             merged_into=None,
-            home=RecordHome.owners(),
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         ),
         summary=StorySummary(
             version=2,

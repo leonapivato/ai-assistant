@@ -28,6 +28,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    converted_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import entry_of
@@ -36,6 +37,7 @@ from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -58,9 +60,8 @@ def _stories() -> FakeStoryStore:
 async def _summarised(stories: FakeStoryStore) -> str:
     outcome = await stories.create(
         (activation("a-1"),),
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert outcome.story_id is not None
     trip = outcome.story_id
@@ -72,9 +73,7 @@ async def _summarised(stories: FakeStoryStore) -> str:
             StorySummaryDraft(
                 lines=(StorySummaryLine(text=f"A trip, version {version}."),),
                 outside=False,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             as_of=state.as_of,
         )
@@ -84,9 +83,7 @@ async def _summarised(stories: FakeStoryStore) -> str:
         "pending",
         author=StoryNoteAuthor.PLANNING,
         written_during="a-1",
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     return trip
 
@@ -144,9 +141,7 @@ async def test_the_score_is_the_version_s_that_wrote_the_summary_of_many() -> No
             StorySummaryDraft(
                 lines=(StorySummaryLine(text=f"A trip, version {version}."),),
                 outside=False,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
             as_of=state.as_of,
         )
@@ -173,9 +168,8 @@ async def test_a_story_with_no_summary_carries_no_summary_score() -> None:
     stories = _stories()
     await stories.create(
         (activation("a-1"),),
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     memory = await memory_of(episode("a-1"))
     candidates = await _candidates(stories, memory).assemble(

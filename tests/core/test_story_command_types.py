@@ -20,25 +20,25 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     StorySummaryView,
     StorySummaryViewNote,
+    converted_score,
     story_move_members,
     story_note_text,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import placed_home_stamps
 
 _AT: Final = datetime(2026, 10, 8, tzinfo=UTC)
 _STORY: Final = StoryHeader(
-    home=RecordHome.owners(),
     story_id="story:a",
     created_at=_AT,
     merged_into=None,
-    placement=OWNERS_SCORE,
+    score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
 )
 _MERGED: Final = StoryHeader(
-    home=RecordHome.owners(),
     story_id="story:a",
     created_at=_AT,
     merged_into="story:b",
-    placement=OWNERS_SCORE,
+    score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
 )
 _LINE: Final = StorySummaryLine(text="A camping trip in October")
 _NOTE: Final = StoryNote(
@@ -48,9 +48,7 @@ _NOTE: Final = StoryNote(
     written_during=None,
     outside=False,
     written_at=_AT,
-    placement=OWNERS_SCORE,
-    say=OWNERS_SAY,
-    level=LOWERS_NOTHING,
+    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
 )
 _PLANNED: Final = StoryNote(
     note_id=5,
@@ -59,9 +57,7 @@ _PLANNED: Final = StoryNote(
     written_during="a1",
     outside=True,
     written_at=_AT,
-    placement=OWNERS_SCORE,
-    say=OWNERS_SAY,
-    level=LOWERS_NOTHING,
+    score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
 )
 
 
@@ -149,9 +145,7 @@ def test_a_note_records_an_activation_exactly_when_the_user_did_not_write_it() -
                 written_during=during,
                 outside=outside,
                 written_at=_AT,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             )
 
 

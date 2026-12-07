@@ -30,8 +30,10 @@ from ai_assistant.core.types import (
     StorySummary,
     StorySummaryLine,
     StorySummaryVersion,
+    converted_score,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import placed_home_stamps
 
 _AT = datetime(2026, 11, 26, 12, tzinfo=UTC)
 
@@ -41,8 +43,7 @@ def _header(story_id: str = "story:one") -> StoryHeader:
         story_id=story_id,
         created_at=_AT,
         merged_into=None,
-        home=RecordHome.owners(),
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
 
 
@@ -73,9 +74,7 @@ def _whole(story_id: str = "story:one") -> ExportedStory:
                 written_during="a1",
                 outside=False,
                 written_at=_AT,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         ),
         versions=(
@@ -84,9 +83,7 @@ def _whole(story_id: str = "story:one") -> ExportedStory:
                 written_at=_AT,
                 took_in_notes=(3,),
                 outside=False,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             ),
         ),
         summaries=(
@@ -125,9 +122,7 @@ def test_a_version_with_no_kept_summary_is_carried() -> None:
         version=1,
         written_at=_AT,
         outside=False,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert ExportedStory(story=_header(), versions=(version,)).summaries == ()
 

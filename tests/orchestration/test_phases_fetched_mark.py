@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    converted_score,
 )
 from ai_assistant.orchestration.activation_writer import OpenEpisodes
 from ai_assistant.orchestration.authorizer import (
@@ -70,6 +71,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore
@@ -187,9 +189,8 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
     trip = (
         await stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="past")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -199,9 +200,7 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
         author=StoryNoteAuthor.PLANNING,
         written_during="past",
         outside=True,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     state = await stories.current_summary(trip)
     assert state is not None
@@ -210,9 +209,7 @@ async def _story_read_harness(completer: FakeToolCallingCompleter) -> Harness:
         took_in_notes=tuple(note.note_id for note in state.pending_notes),
         took_in_episodes=state.pending_episodes,
         outside=False,
-        placement=OWNERS_SCORE,
-        say=OWNERS_SAY,
-        level=LOWERS_NOTHING,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
     assert (await stories.write_summary(trip, draft, as_of=state.as_of)).refusal is None
     understanding = FakeModelProvider(

@@ -40,7 +40,7 @@ from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.recall import Recalled, RecallStage
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.types import MemoryRecord, StoryHeader, StoryMember
@@ -60,7 +60,9 @@ def _stories() -> FakeStoryStore:
 async def _story(stories: FakeStoryStore, *members: StoryMember) -> str:
     story_id = (
         await stories.create(
-            list(members), home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+            list(members),
+            actor=StoryActor.OWNER,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert story_id is not None

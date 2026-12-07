@@ -175,6 +175,7 @@ from ai_assistant.testing.grants import source_grant
 # one that does not says which value it wants and why (ADR-0198 §4).
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import said_support
+from ai_assistant.testing.scores import placed_home_stamps
 from ai_assistant.tools.registry import InMemoryToolRegistry
 
 if TYPE_CHECKING:
@@ -1307,7 +1308,9 @@ async def test_the_owner_linking_an_episode_into_a_story_of_another_home_links_n
     stories = FakeStoryStore(now=lambda: STORY_SURFACE_AT)
     await memory.add(episode("a1"))
     shared = await stories.create(
-        [act("a0")], home=RecordHome.shared(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+        [act("a0")],
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
     )
     assert shared.story_id is not None
     built = _wire(memory=memory, max_payload_bytes=STORY_LIMIT, stories=stories)

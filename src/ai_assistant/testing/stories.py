@@ -11,24 +11,17 @@ summary a later write replaced, kept and read by its version (ADR-0347 §2), and
 is pending on it — and the decisions on flags, written as ``decided`` lines
 with the change they record (ADR-0302 §§2-4), ``left`` or ``not_applied`` where none
 changed (ADR-0303 §8), and a summary write refused over what its story does not hold
-(ADR-0302 §7). Each story carries its home (ADR-0386 §2): ``create`` writes the one it
-is handed, a split's new story takes its source's, and a home no write may carry is a
-``ValueError`` before any check or write, as the durable store refuses it (§6:2). A
-write naming a story of another home than the story it mints or writes, as a member or
-as the other side of a merge or a move, is refused ``another_home`` and writes nothing
-(ADR-0383 §4:7). Each story, note and summary version carries the score its minting write
-hands it (ADR-0393 §4:2), refused with ``ValueError`` before any check or write where
-``checked_score`` refuses it, as the durable store refuses it: a split's new story takes
-the meet of its own and its source's, a summary version the meet of its draft's and those
-of each note it takes in, each version its run read and the version it replaces (§4:3),
-a merge folds the absorbed story's into the target's (§4:5), and a story given a story
-member takes the meet with it, each story holding a narrowed story narrowing in turn
-(ADR-0390 §5:5). Each note and summary version carries the say and level its minting write
-hands it (ADR-0395 §4:1), refused with ``ValueError`` before any check or write where
-``checked_said`` refuses either: a summary version's folded with those of the same records
-its score is met with, by ADR-0407 §5:2's one fold
-(:func:`~ai_assistant.core.types.said_taken_together`): their people together, and the
-lowest of the levels of those naming a person.
+(ADR-0302 §7). Each story, note and summary version carries one score (ADR-0417 §6's
+rows), the one its minting write hands it, refused with ``ValueError`` before any check or
+write where ``checked_stamps`` refuses it, as the durable store refuses it: a split's new
+story takes its own with its source's, a summary version its draft's with those of each
+note it takes in, each version its run read and the version it replaces, a merge takes
+the absorbed story's into the target's, a story given a story member takes the member's,
+each story holding a narrowed story taking it in turn (ADR-0390 §5:5), and every other
+write that changes a story takes its rule's (§4:5). A story's home, and every built
+field, is derived from its score (§9:2). A write naming a story of another home than the
+story it mints or writes, as a member or as the other side of a merge or a move, is
+refused ``another_home`` and writes nothing (ADR-0383 §4:7).
 
 **Bound to a sight** (ADR-0383 §7), a fake is a copy sharing this one's records by
 reference, with the sight set: withholding, a story is held where its sight sees its home,
@@ -51,6 +44,7 @@ on a story are drawn from it, and a summary read reports it as its ``as_of``, as
 from __future__ import annotations
 
 import copy
+import functools
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -68,10 +62,8 @@ from ai_assistant.core.types import (
     STORY_SUMMARY_CAP_CHARS,
     ExportedStory,
     Identifier,
-    LevelField,
-    Placement,
     RecordHome,
-    SayField,
+    Score,
     SightMode,
     StoryActor,
     StoryChange,
@@ -106,15 +98,15 @@ from ai_assistant.core.types import (
     check_story_as_of,
     check_story_page,
     check_story_version,
-    checked_said,
-    checked_score,
+    checked_stamps,
+    derived_home,
     home_may_be_written,
-    said_taken_together,
-    stored_said,
+    scores_together,
     story_members,
     story_note_ids,
 )
 from ai_assistant.testing._home_count import count_homes
+from ai_assistant.testing.scores import home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -157,14 +149,20 @@ def _story_members(members: Sequence[StoryMember]) -> list[str]:
     return _unique([one.id for one in members if one.kind is StoryMemberKind.STORY])
 
 
-def _checked_home(home: object) -> RecordHome:
-    """Refuse a home that is no ``RecordHome``, or one no write may carry (ADR-0386 §6:2)."""
-    if not isinstance(home, RecordHome):
-        msg = f"a story's home must be a RecordHome, got {type(home).__name__}"
-        raise ValueError(msg)
-    checked = RecordHome.model_validate(home.model_dump())
-    if not home_may_be_written(checked):
-        msg = f"a {checked.kind} home is one no write may carry (ADR-0383 §2:3)"
+def _checked_score(score: object) -> Score:
+    """A score a write may store (ADR-0417 §10:1), else this store's ``ValueError``."""
+    try:
+        return checked_stamps(score)
+    except TypeError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _minting_score(score: object) -> Score:
+    """A create's score, refused where it derives a home no write may carry (§6:2)."""
+    checked = _checked_score(score)
+    home = derived_home(checked)
+    if not home_may_be_written(home):
+        msg = f"a {home.kind} home is one no write may carry (ADR-0383 §2:3)"
         raise ValueError(msg)
     return checked
 
@@ -200,28 +198,22 @@ class _NoteArgs:
     author: StoryNoteAuthor
     written_during: str | None
     outside: bool
-    placement: Placement
-    say: SayField
-    level: LevelField
+    score: Score
 
 
-def _note_args(  # noqa: PLR0913 — the note's fields, each checked as a keyword
+def _note_args(
     text: object,
     *,
     author: object,
     written_during: object,
     outside: object,
-    placement: object,
-    say: object,
-    level: object,
+    score: object,
 ) -> _NoteArgs:
     """Check a note an append writes; nothing writes one as ``tidy_up`` (ADR-0303 §2:1).
 
-    Nor a score ``checked_score`` refuses (ADR-0393 §2:3), or a say or a level
-    ``checked_said`` refuses (ADR-0395 §2:5).
+    Nor a score ``checked_stamps`` refuses (ADR-0417 §10:1).
     """
-    score = checked_score(placement)
-    checked_say, checked_level = checked_said(say, level)
+    checked_score = _checked_score(score)
     if not isinstance(author, str):
         msg = f"a note's author must be a StoryNoteAuthor, got {type(author).__name__}"
         raise ValueError(msg)
@@ -235,18 +227,14 @@ def _note_args(  # noqa: PLR0913 — the note's fields, each checked as a keywor
         written_during=written_during,  # type: ignore[arg-type]  # validated by the model
         outside=outside,  # type: ignore[arg-type]  # validated by the model
         written_at=datetime(1970, 1, 1, tzinfo=UTC),
-        placement=score,
-        say=checked_say,
-        level=checked_level,
+        score=checked_score,
     )
     return _NoteArgs(
         text=checked.text,
         author=checked.author,
         written_during=checked.written_during,
         outside=checked.outside,
-        placement=score,
-        say=checked_say,
-        level=checked_level,
+        score=checked_score,
     )
 
 
@@ -266,17 +254,14 @@ def _first_notes(notes: object) -> tuple[_NoteArgs, ...]:
             msg = f"a story's first note must be a StoryFirstNote, got {type(note).__name__}"
             raise ValueError(msg)
         # Read as any other field is: one built round validation, with none, is refused
-        # as a score, a say or a level no write may carry.
-        say, level = stored_said(note)
+        # as a score no write may store.
         checked.append(
             _note_args(
                 note.text,
                 author=note.author,
                 written_during=note.written_during,
                 outside=note.outside,
-                placement=getattr(note, "placement", None),
-                say=say,
-                level=level,
+                score=note.__dict__.get("score"),
             )
         )
     return tuple(checked)
@@ -287,10 +272,8 @@ def _summary_draft(story_id: str, draft: object) -> StorySummaryDraft:
     if not isinstance(draft, StorySummaryDraft):
         msg = f"a summary write takes a StorySummaryDraft, got {type(draft).__name__}"
         raise ValueError(msg)
-    stored_said(draft)
+    _checked_score(draft.__dict__.get("score"))
     snapshot = StorySummaryDraft.model_validate(draft.model_dump())
-    checked_score(snapshot.placement)
-    checked_said(snapshot.say, snapshot.level)
     if any(flag.story == story_id for flag in snapshot.flags):
         msg = "a flag names another story, never the one whose summary it is raised on"
         raise ValueError(msg)
@@ -368,11 +351,15 @@ class _Story:
 
     created_seq: int
     created_at: datetime
-    home: RecordHome
-    placement: Placement
+    score: Score
     merged_into: str | None = None
     entries: dict[StoryMember, StoryEntry] = field(default_factory=dict)
     pending: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def home(self) -> RecordHome:
+        """The home its score derives (ADR-0417 §9:2)."""
+        return derived_home(self.score)
 
 
 @dataclass
@@ -411,34 +398,34 @@ class _Shared:
     state: _State
 
 
-def _changing_score(placement: object) -> Placement | None:
+def _changing_score(score: object) -> Score | None:
     """The score a changing write's rule gives, checked, or ``None`` where it gives none."""
-    return None if placement is None else checked_score(placement)
+    return None if score is None else _checked_score(score)
 
 
-def _narrow_each(state: _State, score: Placement | None, *stories: str) -> None:
-    """Meet ``score``, where a changing write's rule gives one, into each story named."""
+def _narrow_each(state: _State, score: Score | None, *stories: str) -> None:
+    """Take ``score``, where a changing write's rule gives one, into each story named."""
     if score is not None:
         for story_id in stories:
             _narrow(state, story_id, score)
 
 
-def _narrow(state: _State, story_id: str, score: Placement) -> None:
-    """Give ``story_id`` the meet of its score and ``score``, and narrow what names it.
+def _narrow(state: _State, story_id: str, score: Score) -> None:
+    """Take ``score`` into ``story_id``'s, and into each story that names it.
 
-    ADR-0393 §4:5, ADR-0390 §5:5, as the durable store narrows: each story holding a
-    narrowed story narrows to the meet of its own and that story's, and so on up.
+    ADR-0417 §4:5, ADR-0390 §5:5, as the durable store narrows: each story holding a
+    narrowed story takes that story's score into its own, and so on up.
     """
     pending = [(story_id, score)]
     while pending:
-        current, narrower = pending.pop()
+        current, taken = pending.pop()
         story = state.stories.get(current)
         if story is None:
             continue
-        met = Placement.narrowest_of((story.placement, narrower))
-        if met == story.placement:
+        met = scores_together(story.score, taken)
+        if met == story.score:
             continue
-        story.placement = met
+        story.score = met
         held = StoryMember(kind=StoryMemberKind.STORY, id=current)
         pending.extend(
             (holder, met) for holder, one in state.stories.items() if held in one.entries
@@ -448,11 +435,11 @@ def _narrow(state: _State, story_id: str, score: Placement) -> None:
 def _written_from(
     state: _State, story_id: str, draft: StorySummaryDraft
 ) -> list[StoryNote | StorySummaryVersion]:
-    """The records a summary version is written from (ADR-0393 §4:3, ADR-0395 §3).
+    """The records a summary version is written from (ADR-0417 §6's row).
 
     Each note the draft names as taken in that the story holds, each summary version it
     names as read, and the story's newest version, the one the write replaces: whose
-    scores it meets, and whose says and levels it folds in.
+    scores it takes with its draft's.
     """
     held: list[StoryNote | StorySummaryVersion] = [
         one.note
@@ -583,7 +570,7 @@ class FakeStoryStore:
         return view
 
     def set_story_home(self, story_id: Identifier, home: RecordHome) -> None:
-        """Give a stored story another home, writing nothing else: **test-only**.
+        """Give a stored story a score deriving another home, writing nothing else: **test-only**.
 
         It stands in for a file written before the store refused a name across homes
         (ADR-0383 §4:7), such as a flag whose stories span two homes, which no write of
@@ -593,7 +580,7 @@ class FakeStoryStore:
         Raises:
             KeyError: If the fake stores no story ``story_id``.
         """
-        self._state.stories[story_id].home = home
+        self._state.stories[story_id].score = home_stamps(home)
 
     def _withholds(self) -> bool:
         return self._sight is not None and self._sight_mode is SightMode.WITHHOLD
@@ -631,8 +618,7 @@ class FakeStoryStore:
             story_id=story_id,
             created_at=story.created_at,
             merged_into=story.merged_into,
-            home=story.home,
-            placement=story.placement,
+            score=story.score,
         )
 
     def _story_refusal(self, state: _State, story_id: str) -> StoryRefusal | None:
@@ -836,7 +822,7 @@ class FakeStoryStore:
         flag: StoryFlagName,
         outcome: StoryDecision,
         stamp: _Stamp,
-        score: Placement | None = None,
+        score: Score | None = None,
     ) -> list[str]:
         """Write one ``decided`` line on each story the flag concerns (§3:4).
 
@@ -859,7 +845,7 @@ class FakeStoryStore:
             story.pending[member.id] = _tick(state)
         elif (named := state.stories.get(member.id)) is not None:
             # ADR-0390 §5:5: adding a name gives the naming story the meet with it.
-            _narrow(state, story_id, named.placement)
+            _narrow(state, story_id, named.score)
 
     def _remove(self, state: _State, story_id: str, member: StoryMember, stamp: _Stamp) -> None:
         story = state.stories[story_id]
@@ -903,7 +889,7 @@ class FakeStoryStore:
             if (held := state.notes.get(note_id)) is not None and held.story_id == story_id
         )
 
-    def _mint(self, state: _State, stamp: _Stamp, home: RecordHome, placement: Placement) -> str:
+    def _mint(self, state: _State, stamp: _Stamp, score: Score) -> str:
         suffix = self._new_id()
         if type(suffix) is not str or not suffix.strip():
             msg = f"the story id source returned an unusable id: {suffix!r}"
@@ -913,9 +899,7 @@ class FakeStoryStore:
             msg = f"the story id source minted {story_id!r}, which the store already holds"
             raise StoryStoreError(msg)
         sequence = self._append(state, story_id, StoryChange.CREATED, stamp)
-        state.stories[story_id] = _Story(
-            created_seq=sequence, created_at=stamp.at, home=home, placement=placement
-        )
+        state.stories[story_id] = _Story(created_seq=sequence, created_at=stamp.at, score=score)
         return story_id
 
     # --- writes --------------------------------------------------------------
@@ -924,20 +908,19 @@ class FakeStoryStore:
         self,
         members: Sequence[StoryMember],
         *,
-        home: RecordHome,
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
         notes: Sequence[StoryFirstNote] = (),
     ) -> StoryOutcome:
-        """Mint a story holding ``members``, in ``home``, with its first ``notes``.
+        """Mint a story holding ``members``, scored ``score``, with its first ``notes``.
 
-        ADR-0289 §3, ADR-0386 §2:2, ADR-0388 §3:3, ADR-0393 §4:2; the Protocol states the
+        ADR-0289 §3, ADR-0386 §2:2, ADR-0388 §3:3, ADR-0417 §6; the Protocol states the
         rest.
         """
-        checked_home = _checked_home(home)
-        score = checked_score(placement)
+        score = _minting_score(score)
+        checked_home = derived_home(score)
         named = story_members(members)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
@@ -953,7 +936,7 @@ class FakeStoryStore:
         if flag is not None and (refused := self._answer_refusal(state, flag, checked_home)):
             return StoryOutcome(refusal=refused)
         stamp = self._stamp(checked_actor, checked_trigger)
-        story_id = self._mint(state, stamp, checked_home, score)
+        story_id = self._mint(state, stamp, score)
         unique = _unique(named)
         for member in unique:
             self._add(state, story_id, member, stamp)
@@ -974,7 +957,7 @@ class FakeStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Add ``members`` to a story (ADR-0289 §3, ADR-0302 §4, ADR-0393 §4:5)."""
         target = _checked_id(story_id)
@@ -982,7 +965,7 @@ class FakeStoryStore:
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
         _grouping(named, flag)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         if not named:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
         state = self._state
@@ -1025,13 +1008,13 @@ class FakeStoryStore:
         *,
         actor: StoryActor,
         trigger: Identifier | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Remove ``members`` from a story (ADR-0289 §3, ADR-0393 §4:5)."""
         target = _checked_id(story_id)
         named = story_members(members)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         if not named:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
         state = self._state
@@ -1053,14 +1036,14 @@ class FakeStoryStore:
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into`` (ADR-0289 §3, ADR-0300 §3)."""
         absorbed = _checked_id(story_id)
         target = _checked_id(into)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         flag = _answers(answers)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         # A merge moves every member and note of the absorbed story into the target.
         if refused := (
             self._story_refusal(self._state, absorbed)
@@ -1127,7 +1110,7 @@ class FakeStoryStore:
         state.stories[absorbed].merged_into = target
         # The target folds the absorbed story in: the meet of the two, every side kept,
         # and every story naming the target narrows with it (ADR-0393 §4:5).
-        _narrow(state, target, state.stories[absorbed].placement)
+        _narrow(state, target, state.stories[absorbed].score)
         # The absorbed story's notes go with it (ADR-0300 §3:12).
         self._carry(
             state,
@@ -1151,7 +1134,7 @@ class FakeStoryStore:
         story_id: Identifier,
         members: Sequence[StoryMember],
         *,
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
@@ -1160,7 +1143,7 @@ class FakeStoryStore:
         """Move a non-empty subset of a story's members into a new story (ADR-0289 §3)."""
         source = _checked_id(story_id)
         named = story_members(members)
-        score = checked_score(placement)
+        score = _checked_score(score)
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         named_notes = story_note_ids(notes)
         flag = _answers(answers)
@@ -1192,15 +1175,10 @@ class FakeStoryStore:
         ):
             return StoryOutcome(refusal=refused)
         stamp = self._stamp(checked_actor, checked_trigger)
-        # The story a split mints takes the home of the story it is split from (§2:3), and
-        # the meet of its own score and that story's (ADR-0393 §4:3).
-        split_off = self._mint(
-            state,
-            stamp,
-            state.stories[source].home,
-            Placement.narrowest_of((score, state.stories[source].placement)),
-        )
-        # ADR-0393 §4:5: the story split is changed by the write too, so it takes the meet.
+        # The story a split mints takes its own score with that of the story it is split
+        # from, so that story's home (ADR-0417 §6's row, ADR-0386 §2:3).
+        split_off = self._mint(state, stamp, scores_together(score, state.stories[source].score))
+        # ADR-0417 §4:5: the story split is changed by the write too, so it takes the score.
         _narrow(state, source, score)
         self._append(state, source, StoryChange.SPLIT_OFF, stamp, other=split_off)
         self._append(state, split_off, StoryChange.SPLIT_OFF, stamp, other=source)
@@ -1223,7 +1201,7 @@ class FakeStoryStore:
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Move activation members, notes, or both (ADR-0300 §3, ADR-0303 §6, ADR-0304 §9)."""
         source = _checked_id(story_id)
@@ -1232,7 +1210,7 @@ class FakeStoryStore:
         checked_actor, checked_trigger = _checked_write(actor, trigger)
         named_notes = story_note_ids(notes)
         flag = _answers(answers)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         # A move naming no member is a note move where it names a note (ADR-0304 §9:1-§9:2).
         if not named and not named_notes:
             return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.NO_MEMBERS))
@@ -1283,7 +1261,7 @@ class FakeStoryStore:
         *,
         actor: StoryActor,
         outcome: StoryDecision = StoryDecision.LEFT,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Record a decision on a flag that changed no story (ADR-0302 §4:1, ADR-0303 §8)."""
         checked = _answers(flag)
@@ -1292,7 +1270,7 @@ class FakeStoryStore:
             raise ValueError(msg)
         checked_actor, _ = _checked_write(actor, None)
         recorded = _leave_outcome(outcome)
-        score = _changing_score(placement)
+        score = _changing_score(score)
         state = self._state
         if refused := self._answer_refusal(state, checked):
             return StoryOutcome(refusal=refused)
@@ -1315,31 +1293,24 @@ class FakeStoryStore:
             )
         return None
 
-    async def append_note(  # noqa: PLR0913 — ADR-0393 §4:2 and ADR-0395 §4:1 add keywords
+    async def append_note(  # noqa: PLR0913 — ADR-0417 §6 gives the note its score as a keyword
         self,
         story_id: Identifier,
         text: str,
         *,
         author: StoryNoteAuthor,
-        placement: Placement,
-        say: SayField,
-        level: LevelField,
+        score: Score,
         written_during: Identifier | None = None,
         outside: bool = False,
     ) -> StoryNoteOutcome:
-        """Write a note to a story, pending there (ADR-0303 §2, §4:7, ADR-0393 §4:2).
-
-        It carries the say and level it is handed (ADR-0395 §4:1).
-        """
+        """Write a note to a story, pending there (ADR-0303 §2, §4:7, ADR-0417 §6)."""
         target = _checked_id(story_id)
         checked = _note_args(
             text,
             author=author,
             written_during=written_during,
             outside=outside,
-            placement=placement,
-            say=say,
-            level=level,
+            score=score,
         )
         if refused := self._summary_refusal(target):
             return StoryNoteOutcome(refusal=refused)
@@ -1357,9 +1328,7 @@ class FakeStoryStore:
             written_during=note.written_during,
             outside=note.outside,
             written_at=at,
-            placement=note.placement,
-            say=note.say,
-            level=note.level,
+            score=note.score,
         )
         state.notes[written.note_id] = _Held(
             note=written, story_id=story_id, pending_since=written.note_id
@@ -1435,9 +1404,6 @@ class FakeStoryStore:
             ):
                 held.pending_since = None
                 took_notes.append(note_id)
-        say, level = said_taken_together(
-            ((draft.say, draft.level), *((one.say, one.level) for one in written_from))
-        )
         pending = state.stories[story_id].pending
         took_episodes: list[str] = []
         for activation in _unique(draft.took_in_episodes):
@@ -1453,11 +1419,9 @@ class FakeStoryStore:
             read_pages=tuple(_unique(draft.read_pages)),
             flags=draft.flags,
             outside=draft.outside,
-            placement=Placement.narrowest_of(
-                (draft.placement, *(one.placement for one in written_from))
+            score=functools.reduce(
+                scores_together, (one.score for one in written_from), draft.score
             ),
-            say=say,
-            level=level,
         )
         state.versions.append((story_id, version))
         summary = StorySummary(

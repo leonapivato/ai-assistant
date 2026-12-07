@@ -178,7 +178,6 @@ if TYPE_CHECKING:
         Identity,
         IdentityExport,
         KindTable,
-        LevelField,
         Link,
         LinkAct,
         LinkedAccount,
@@ -235,7 +234,6 @@ if TYPE_CHECKING:
         Row,
         RowChange,
         RulePush,
-        SayField,
         ScheduledDue,
         ScheduledTask,
         ScheduledTaskCancel,
@@ -8360,63 +8358,47 @@ class StoryStore(Protocol):
     A **story** is the assistant's memory of which experiences belong together. The
     windows find what is recent, recall finds what is similar, and stories find what
     belongs. A story is identified by a ``story:`` id this store mints, carries the
-    instant it was created, once merged, the story it was merged into, and its home,
-    the domain it landed in (ADR-0386 §2:1) — and **nothing else**: no title, summary,
+    instant it was created, once merged, the story it was merged into, and its score,
+    from which its home, the domain it lies in (ADR-0386 §2:1), is derived — and
+    **nothing else**: no title, summary,
     state, owner or text of any kind (§2). What is learned about the matter is a
     belief about the story, kept outside it.
 
-    **A story's home** (ADR-0383 §3, ADR-0386 §2). :meth:`create` writes the home it is
-    handed on the story it mints, the story a :meth:`split` mints takes the home of the
-    story it was split from, and no write changes a story's home (ADR-0383 §4:6). Every
-    read that gives back a :class:`~ai_assistant.core.types.StoryHeader` gives it. A
-    note, a summary, a version and a log line take their story's home (§3:2). A home
-    :func:`~ai_assistant.core.types.home_may_be_written` does not allow is a malformed
-    argument, refused with ``ValueError`` before any check or write (ADR-0386 §6:2).
+    **Each story, note and summary version carries one score** (ADR-0417 §6's rows), and
+    stores none of the built fields it replaces: a story's home and placement, a note's
+    and a version's placement, say and level are derived from it on read (§9:2) and never
+    stored. Every member that mints one takes its score as a required input or field:
+    :meth:`create` the story's (the creating write's) and each first note's, :meth:`split`
+    the new story's, :meth:`append_note` the note's and :meth:`write_summary` the draft's,
+    each set by its caller and never by a model. The store records the score it is
+    handed, taken together (:func:`~ai_assistant.core.types.scores_together`) with the
+    scores of its own records the new one is written from: the story a split mints, with
+    the story it was split from; a summary version, with each note it takes in, each other
+    story's version its run read and the version it replaces. **Along a story's members**
+    (ADR-0390 §5:5): a write that gives a story a story member, a create, a link, a split
+    or a merge, takes the member's score into the story's; a merge takes the absorbed
+    story's into the story merged into; and a write that narrows a story narrows, in the
+    same step, each story holding it, and so on up. A write that changes a story takes the
+    score its own rule gives into the story's (ADR-0417 §4:5): a split, the score it is
+    handed, into the story split; a link, an unlink, a merge, a move and a
+    ``leave_flag``, the ``score`` they are handed, where one is, into each story they
+    change; and every write answering a flag, the same into each story its ``decided``
+    line is written on. No other write changes a score: a note carried by a merge, a split
+    or a move keeps its own, and an activation member, whose episode another store holds,
+    bounds no story's score here. A log line carries its story's score and holds none of
+    its own (ADR-0417 §6's row for :class:`~ai_assistant.core.types.StoryLogLine`); a kept
+    summary is its version's text. A score
+    :func:`~ai_assistant.core.types.checked_stamps` refuses is a malformed argument,
+    refused with ``ValueError`` before any check or write (ADR-0417 §10:1). The store
+    reads no score to decide anything but a story's home.
 
-    **Each story, note and summary version carries a score** (ADR-0393 §4:1, §4:2): its
-    ``placement``, who may receive it. Every member that mints one takes its score as a
-    required input or field: :meth:`create` the story's and each first note's,
-    :meth:`split` the new story's, :meth:`append_note` the note's and :meth:`write_summary`
-    the draft's, each set by its caller by §4:3 and never by a model. The store records
-    the score it is handed, met with the scores of its own records the new one is written
-    from (§4:3): the story a split mints, with the story it was split from; a summary
-    version, with each note it takes in, each other story's version its run read and the
-    version it replaces. **Along a story's members** (ADR-0390 §5:5, ADR-0393 §4:5): a
-    write that gives a story a story member, a create, a link, a split or a merge, gives it
-    the meet of its score and the member's; a merge gives the story merged into the meet
-    of its score and the absorbed story's, every side kept; and a write that narrows a
-    story narrows, in the same step, each story holding it, and so on up. A write that
-    changes a story gives it the meet of its score and the score the write's own rule
-    gives (§4:5): a split, the score it is handed, into the story split; a link, an
-    unlink, a merge, a move and a ``leave_flag``, the ``placement`` they are handed, where
-    one is, into each story they change; and every write answering a flag, the same into
-    each story its ``decided`` line is written on. No other write changes a score: a note
-    carried by a merge, a split or a move keeps its own, and an activation member, whose
-    episode another store holds, bounds no story's score here. A log line carries its
-    story's score, as it carries its home. A score
-    :func:`~ai_assistant.core.types.checked_score` refuses, a set
-    :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow among them
-    (§2:3), is a malformed argument, refused with ``ValueError`` before any check or
-    write, as a home is. The store reads no score to decide anything.
-
-    **Each note and summary version carries its say and its level** (ADR-0395 §3, §4:1):
-    whose say it was written under and how sure the hub is of who it comes from. A story
-    carries neither, and no more does a log line or a kept summary: a log line carries
-    those of the record it logs, the note a ``note_moved_out`` or ``note_moved_in`` line
-    names and, for every other line, none, a change to a story being identities code sets;
-    a kept summary is its version's text. Every member that mints a note or a version
-    takes both as required inputs: :meth:`append_note` as arguments, :meth:`create` in each
-    first note, and :meth:`write_summary` in its draft, each set by its caller by §3 and
-    never by a model. The store records a note's as it is handed them, and a version's
-    folded with those of each of its own records the version is written from, as it meets
-    their scores (§3's producer row): each note it takes in, each other story's version
-    its run read, and the version it replaces, taken together by ADR-0407 §5:2's fold
-    (:func:`~ai_assistant.core.types.said_taken_together`). A note carried by a merge, a
-    split or a move keeps its own, and no write changes a note's or a version's after it is
-    written (§3:1), save ADR-0407 §11's one step. A say or a level
-    :func:`~ai_assistant.core.types.checked_said` refuses, a say naming anyone but the
-    owner among them (§2:5), is a malformed argument, refused with ``ValueError`` before
-    any check or write, as a score is. The store reads neither to decide anything (§6:1).
+    **A story's home** (ADR-0383 §3, ADR-0386 §2) is derived from its score
+    (:func:`~ai_assistant.core.types.derived_home`, ADR-0417 §9:2): the story a
+    :meth:`split` mints takes the score of the story it was split from, so its home. A
+    note, a summary, a version and a log line take their story's home (§3:2). A story
+    whose score derives a home
+    :func:`~ai_assistant.core.types.home_may_be_written` does not allow is refused with
+    ``ValueError`` before any check or write (ADR-0386 §6:2).
 
     **A write stays in its home** (ADR-0383 §4:7). A write naming a story of another
     home than the story it mints or writes to is refused ``another_home``, naming that
@@ -8547,8 +8529,7 @@ class StoryStore(Protocol):
         self,
         members: Sequence[StoryMember],
         *,
-        home: RecordHome,
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
@@ -8560,9 +8541,9 @@ class StoryStore(Protocol):
         named twice is added once. The store does not require two members: whether
         something connects moments is the linker's judgment.
 
-        The story it mints carries ``home`` (ADR-0386 §2:2), which the caller sets by
-        ADR-0383 §4 and never a model (§4:6), and ``placement``, its score, which the
-        caller sets by ADR-0393 §4:3, as it does each first note's.
+        The story it mints carries ``score``, the creating write's (ADR-0417 §6's row),
+        which the caller sets and never a model, as it does each first note's; its home
+        is derived from it (ADR-0386 §2:2, ADR-0417 §9:2).
 
         Given ``answers``, it groups the stories it names under the one it mints and
         records the decision ``grouped`` on the stories the flag concerns (ADR-0302
@@ -8586,9 +8567,8 @@ class StoryStore(Protocol):
 
         Args:
             members: The story's first members, at least one.
-            home: The domain the story it mints lands in. Required, with no default.
-            placement: The score of the story it mints (ADR-0393 §4:2). Required, with
-                no default.
+            score: The score of the story it mints (ADR-0417 §6:1). Required, with no
+                default.
             actor: Who is creating it.
             trigger: The activation that triggered it, where there was one.
             answers: The flag this create decides, where it decides one.
@@ -8599,20 +8579,18 @@ class StoryStore(Protocol):
             The minted story's id, or a refusal: ``no_members`` for an empty list,
             ``unknown_story`` or ``merged_story`` for a story member that is not one
             the store can hold, ``another_home`` for a story member of another home
-            than ``home`` (ADR-0383 §4:7), then ``unknown_flag``,
+            than the one ``score`` derives (ADR-0383 §4:7), then ``unknown_flag``,
             ``already_decided``, or ``another_home`` for a story the flag concerns
-            of another home than ``home``. A refused create writes no note either.
+            of another home than that. A refused create writes no note either.
 
         Raises:
             ValueError: If an argument is malformed, including an activation member
                 named by a create answering a flag (ADR-0302 §4:3), a note
-                ``append_note`` would refuse with ``ValueError``, a ``home``
-                :func:`~ai_assistant.core.types.home_may_be_written` does not allow, a
-                score, the story's or a note's,
-                :func:`~ai_assistant.core.types.checked_score` refuses, and a note's say
-                or level :func:`~ai_assistant.core.types.checked_said` refuses, each
-                refused before any check or write (ADR-0386 §6:2, ADR-0393 §2:3,
-                ADR-0395 §2:5).
+                ``append_note`` would refuse with ``ValueError``, a ``score`` deriving a
+                home :func:`~ai_assistant.core.types.home_may_be_written` does not
+                allow, and a score, the story's or a note's,
+                :func:`~ai_assistant.core.types.checked_stamps` refuses, each refused
+                before any check or write (ADR-0386 §6:2, ADR-0417 §10:1).
             StoryStoreError: If the store cannot be read or written.
         """
         ...
@@ -8625,7 +8603,7 @@ class StoryStore(Protocol):
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Add ``members`` to a story, each logged as ``added`` (ADR-0289 §3).
 
@@ -8639,9 +8617,8 @@ class StoryStore(Protocol):
             actor: Who is linking.
             trigger: The activation that triggered it, where there was one.
             answers: The flag this link decides, where it decides one.
-            placement: The score the writer's own rule gives the story it changes, met
-                into it (ADR-0393 §4:5); ``None`` where that rule gives nothing narrower
-                than the story holds.
+            score: The score the writer's own rule gives the story it changes, taken
+                into it (ADR-0417 §4:5); ``None`` where that rule gives nothing.
 
         Returns:
             The story's id with the count of lines appended, or a refusal:
@@ -8655,8 +8632,8 @@ class StoryStore(Protocol):
 
         Raises:
             ValueError: If an argument is malformed, including an activation member
-                named by a link answering a flag (ADR-0302 §4:3) and a ``placement``
-                :func:`~ai_assistant.core.types.checked_score` refuses.
+                named by a link answering a flag (ADR-0302 §4:3) and a ``score``
+                :func:`~ai_assistant.core.types.checked_stamps` refuses.
             StoryStoreError: If the store cannot be read or written.
         """
         ...
@@ -8668,7 +8645,7 @@ class StoryStore(Protocol):
         *,
         actor: StoryActor,
         trigger: Identifier | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Remove ``members`` from a story, each logged as ``removed`` (ADR-0289 §3).
 
@@ -8681,8 +8658,8 @@ class StoryStore(Protocol):
             members: The members to remove, at least one.
             actor: Who is unlinking.
             trigger: The activation that triggered it, where there was one.
-            placement: The score the writer's own rule gives the story it changes, met
-                into it (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
+            score: The score the writer's own rule gives the story it changes, taken
+                into it (ADR-0417 §4:5); ``None`` where it gives nothing.
 
         Returns:
             The story's id with the count of lines appended, or a refusal:
@@ -8702,13 +8679,13 @@ class StoryStore(Protocol):
         actor: StoryActor,
         trigger: Identifier | None = None,
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Merge story A (``story_id``) into story B (``into``) (ADR-0289 §3).
 
         Logs ``merged_into`` on A and ``absorbed`` on B, each naming the other. B's score
-        becomes the meet of its own and A's, which it folds in, and each story holding B
-        narrows with it (ADR-0393 §4:5); A's does not change. Each
+        takes A's into its own, and each story holding B narrows with it (ADR-0390 §5:5);
+        A's does not change. Each
         of A's members is removed from A, logged ``removed`` on A, and added to B
         where B does not already hold it, logged ``added`` on B; a member B already
         holds keeps its existing entry, link instant, actor and place. Where B was
@@ -8728,8 +8705,8 @@ class StoryStore(Protocol):
             actor: Who is merging.
             trigger: The activation that triggered it, where there was one.
             answers: The flag this merge decides, where it decides one.
-            placement: The score the writer's own rule gives the two stories it changes,
-                met into each (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
+            score: The score the writer's own rule gives the two stories it changes,
+                taken into each (ADR-0417 §4:5); ``None`` where it gives nothing.
 
         Returns:
             B's id with the count of lines appended, or a refusal: ``unknown_story``
@@ -8750,7 +8727,7 @@ class StoryStore(Protocol):
         story_id: Identifier,
         members: Sequence[StoryMember],
         *,
-        placement: Placement,
+        score: Score,
         actor: StoryActor,
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
@@ -8761,10 +8738,9 @@ class StoryStore(Protocol):
         Mints story C, removes ``members`` from A logged ``removed`` on A, and adds
         them to C, which logs ``created`` and each as ``added``. Both log
         ``split_off`` naming the other. The moved members keep A's link order. C is
-        not made a member of A. C takes A's home, and the split takes no argument for
-        it (ADR-0386 §2:3). C's score is the meet of ``placement``, the score the
-        caller's rule gives it, and A's, which C is written from (ADR-0393 §4:3); A's
-        does not change.
+        not made a member of A. C's score is ``score``, the score the caller's rule
+        gives it, taken together with A's, which C is written from, so C derives A's
+        home (ADR-0386 §2:3); ``score`` is taken into A's too.
 
         In the same transaction it moves to C exactly the notes named in ``notes``
         that A holds, whoever wrote them; a note named that A does not hold is passed
@@ -8780,9 +8756,9 @@ class StoryStore(Protocol):
         Args:
             story_id: The story split, A.
             members: The members to move, every one a current member of A.
-            placement: The score the caller's rule gives C (ADR-0393 §4:3), met with
-                A's, and met into A, which the split changes too (§4:5). Required, with
-                no default.
+            score: The score the caller's rule gives C, taken with A's, and taken into
+                A, which the split changes too (ADR-0417 §4:5). Required, with no
+                default.
             actor: Who is splitting.
             trigger: The activation that triggered it, where there was one.
             notes: The notes that go with the split; none by default.
@@ -8797,9 +8773,9 @@ class StoryStore(Protocol):
             another home than A.
 
         Raises:
-            ValueError: If an argument is malformed, a ``placement``
-                :func:`~ai_assistant.core.types.checked_score` refuses among them,
-                refused before any check or write (ADR-0393 §2:3).
+            ValueError: If an argument is malformed, a ``score``
+                :func:`~ai_assistant.core.types.checked_stamps` refuses among them,
+                refused before any check or write (ADR-0417 §10:1).
             StoryStoreError: If the store cannot be read or written.
         """
         ...
@@ -8814,7 +8790,7 @@ class StoryStore(Protocol):
         trigger: Identifier | None = None,
         notes: Sequence[StoryNoteId] = (),
         answers: StoryFlagName | None = None,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Move activation members, notes, or both, from one story to another.
 
@@ -8845,8 +8821,8 @@ class StoryStore(Protocol):
             trigger: The activation that triggered it, where there was one.
             notes: The notes that go with the move; none by default.
             answers: The flag this move decides, where it decides one.
-            placement: The score the writer's own rule gives the two stories it changes,
-                met into each (ADR-0393 §4:5); ``None`` where it gives nothing narrower.
+            score: The score the writer's own rule gives the two stories it changes,
+                taken into each (ADR-0417 §4:5); ``None`` where it gives nothing.
 
         Returns:
             The second story's id with the count of lines appended, or a refusal:
@@ -8874,7 +8850,7 @@ class StoryStore(Protocol):
         *,
         actor: StoryActor,
         outcome: StoryDecision = StoryDecision.LEFT,
-        placement: Placement | None = None,
+        score: Score | None = None,
     ) -> StoryOutcome:
         """Record a decision on a flag that changed no story.
 
@@ -8887,9 +8863,9 @@ class StoryStore(Protocol):
             flag: The flag decided.
             actor: Who decided.
             outcome: ``left`` by default, or ``not_applied``.
-            placement: The score the decider's own rule gives each story a ``decided``
-                line is written on, met into each (ADR-0393 §4:5); ``None`` where it
-                gives nothing narrower.
+            score: The score the decider's own rule gives each story a ``decided``
+                line is written on, taken into each (ADR-0417 §4:5); ``None`` where it
+                gives nothing.
 
         Returns:
             The first story it wrote a line on, in the order the stories a flag
@@ -9007,27 +8983,23 @@ class StoryStore(Protocol):
         text: str,
         *,
         author: StoryNoteAuthor,
-        placement: Placement,
-        say: SayField,
-        level: LevelField,
+        score: Score,
         written_during: Identifier | None = None,
         outside: bool = False,
     ) -> StoryNoteOutcome:
         """Write a note to a story, pending there (ADR-0303 §2, §4:7).
 
         The note is stamped with the store's clock and an identity the store
-        assigns, and carries ``placement``, the score the caller sets by ADR-0393 §4:3,
-        and ``say`` and ``level``, which the caller sets by ADR-0395 §3. The tidy-up
+        assigns, and carries ``score``, the writing activation's, which the caller sets
+        (ADR-0417 §6's row). The tidy-up
         writes no note (§2:1), so nothing writes one as ``tidy_up``.
 
         Args:
             story_id: The story the note is for.
             text: The note's text, non-blank, within ``STORY_NOTE_MAX_CHARS``.
             author: ``planning`` or ``owner``.
-            placement: The note's score (ADR-0393 §4:2). Required, with no default.
-            say: The note's say (ADR-0395 §4:1): the writing work's when written, or
-                the owner's for the owner's own note. Required, with no default.
-            level: The note's level, set as its say is. Required, with no default.
+            score: The note's score: the writing work's when written, or the owner's
+                own act's for the owner's own note. Required, with no default.
             written_during: The activation the note was written during; ``None``
                 exactly for ``owner``.
             outside: The note's mark, as the hub's record of what that activation
@@ -9039,10 +9011,9 @@ class StoryStore(Protocol):
 
         Raises:
             ValueError: If an argument is malformed, including an author of
-                ``tidy_up``, an activation or a mark the author does not admit, a
-                ``placement`` :func:`~ai_assistant.core.types.checked_score` refuses
-                (ADR-0393 §2:3), and a ``say`` or ``level``
-                :func:`~ai_assistant.core.types.checked_said` refuses (ADR-0395 §2:5).
+                ``tidy_up``, an activation or a mark the author does not admit, and a
+                ``score`` :func:`~ai_assistant.core.types.checked_stamps` refuses
+                (ADR-0417 §10:1).
             StoryStoreError: If the store cannot be read or written.
         """
         ...
@@ -9068,15 +9039,12 @@ class StoryStore(Protocol):
         holds, never as a member (§4:2), and, as a flag's story is, for its story's home
         (ADR-0383 §4:7). A refused write writes nothing.
 
-        **The version's score** (ADR-0393 §4:3) is the meet of the draft's
-        ``placement``, the score the caller's rule gives it, and the scores of the store's
-        own records it is written from: each note it takes in, each summary version the
-        draft names as read, and the story's current version, the one it replaces, where
-        there is one. **Its say and level** (ADR-0395 §3) are the draft's, folded with
-        those of the same records by ADR-0407 §5:2's fold
-        (:func:`~ai_assistant.core.types.said_taken_together`): their people together, a
-        stranger where any holds one, and the lowest of the levels of those that name a
-        person.
+        **The version's score** (ADR-0417 §6's row) is the draft's ``score``, the score
+        the caller's rule gives it, taken together with the scores of the store's own
+        records it is written from: each note it takes in, each summary version the draft
+        names as read, and the story's current version, the one it replaces, where there
+        is one (:func:`~ai_assistant.core.types.scores_together`). Its say, level and
+        placement are derived from it (ADR-0417 §9:2).
 
         Args:
             story_id: The story whose summary is written.
@@ -9103,10 +9071,8 @@ class StoryStore(Protocol):
             ValueError: If an argument is malformed, including an ``as_of`` the
                 store has not reached, a flag naming the story written, a summary
                 version read naming the story written or a version that story's log
-                does not hold, a draft's ``placement``
-                :func:`~ai_assistant.core.types.checked_score` refuses (ADR-0393 §2:3),
-                and a draft's ``say`` or ``level``
-                :func:`~ai_assistant.core.types.checked_said` refuses (ADR-0395 §2:5).
+                does not hold, and a draft's ``score``
+                :func:`~ai_assistant.core.types.checked_stamps` refuses (ADR-0417 §10:1).
             StoryStoreError: If the store cannot be read or written.
         """
         ...

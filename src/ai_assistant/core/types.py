@@ -26604,51 +26604,34 @@ class StoryRefusalReason(StrEnum):
     the flag concerns that is of the other home."""
 
 
-class StoryHeader(BaseModel):
-    """What a story carries of its own: its id, when it was made, where it went, its home.
+class StoryHeader(DerivesHome, DerivesPlacement):
+    """What a story carries of its own: its id, when it was made, where it went, its score.
 
     A story holds no title, summary, state, owner or text of any kind (ADR-0289
     §2). ``merged_into`` names the story it was merged into, once it has been,
     which is how a reader of a merged story follows it.
 
-    ``home`` is the domain the story landed in (ADR-0383 §3, ADR-0386 §2:1). It says
-    which domain the record lies in, not who owns the matter, so it is not the owner
-    §2 rules out. Its notes, its summary, its versions and its log lines take its home
-    and carry none of their own (ADR-0383 §3:2). ``create`` sets it, the story a split
-    mints takes the home of the story it was split from (ADR-0386 §2:2, §2:3), and no
-    write changes it (ADR-0383 §4:6).
-
-    ``placement`` is the story's **score** (ADR-0393 §4:1, §4:2): who may receive it, and
-    who narrowed it. ``create`` writes the score it is handed; the story a split mints
-    takes the meet of the score it is handed and the score of the story it was split from,
-    which it was written from (§4:3); a merge gives the story merged into the meet of its
-    own and the absorbed story's (§4:5); and a story given a story member takes the meet
-    with it, each story holding a narrowed story narrowing with it (ADR-0390 §5:5).
-    **A log line carries its story's score**, as it carries its story's home, and holds
-    none of its own: it records a change to that story, which is the record it logs (§4:2's
-    table), and every read that gives back a line gives back this header beside it. A note
-    and a summary version each carry a score of their own.
+    ``score`` is the story's one score (ADR-0417 §6's row): the scores of the records it
+    was made from and of each write since, taken together. ``create`` writes the score it
+    is handed, the creating write's; the story a split mints takes the score it is handed
+    with the score of the story it was split from, which it was written from; a merge
+    gives the story merged into its own with the absorbed story's; a story given a story
+    member takes the member's score into its own, each story holding a narrowed story
+    taking it too (ADR-0390 §5:5); and every other write that changes a story takes the
+    score its own rule gives into it (ADR-0417 §4:5). **Its home and placement are
+    derived from it** (§9:2, :class:`DerivesHome`, :class:`DerivesPlacement`), never
+    stored or sent: the home is the domain the story lies in (ADR-0383 §3), which its
+    notes, summary, versions and log lines take (§3:2), and a story built with a home or
+    a placement refuses them, its writer giving its score (§9:8). **A log line carries
+    its story's score** and holds none of its own (ADR-0417 §6's row for
+    :class:`StoryLogLine`): every read that gives back a line gives back this header
+    beside it. A note and a summary version each carry a score of their own.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     story_id: Identifier
     created_at: UtcInstant
     merged_into: Identifier | None
-    home: RecordHome = Field(
-        description=(
-            "The domain the story landed in (ADR-0383 §2:2, §3), set by code (§4) and "
-            "never changed by a later write (§4:6). Required, so no write can leave it "
-            "out (§5:4)."
-        ),
-    )
-    placement: Placement = Field(
-        description=(
-            "The story's score: who may receive it (ADR-0217 §1, ADR-0393 §4:1), and who "
-            "narrowed it. Required, with no default, so no write can leave it out "
-            "(ADR-0393 §4:2); its log lines carry it. Nothing reads it to decide anything "
-            "until sight by score (§6)."
-        ),
-    )
 
 
 class StoryEntry(BaseModel):
@@ -27083,7 +27066,7 @@ class StoryNoteAuthor(StrEnum):
     """The user writing directly, by the name ADR-0289 §2:6 gives the user's actor."""
 
 
-class StoryNote(BaseModel):
+class StoryNote(DerivesSaid, DerivesPlacement):
     """One note on a story (ADR-0303 §2:3-§2:6, §3:1).
 
     ``text`` is anything at all within :data:`STORY_NOTE_MAX_CHARS`.
@@ -27094,12 +27077,10 @@ class StoryNote(BaseModel):
     activation read, and never on a note ``owner`` wrote (§3:1). ``written_at`` is the
     store's clock reading when it was written. None of these changes once it is
     written, and no note is removed; a merge, a split or a move changes only which
-    story holds it. ``placement`` is the note's score, the one the write that wrote it
-    handed the store (ADR-0393 §4:2, §4:3); a merge, a split or a move carries it with
-    the note. ``say`` and ``level`` are whose say it was written under and how sure the
-    hub is of who it comes from (ADR-0395 §3, §4:1), the ones the write that wrote it
-    handed the store, and fixed after (§3:1): a merge, a split or a move carries them
-    with the note, as it carries its score.
+    story holds it. ``score`` is the note's, the one the write that wrote it handed the
+    store (ADR-0417 §6's row: the writing activation's), fixed after; a merge, a split or
+    a move carries it with the note. Its say, level and placement are derived from it
+    (§9:2).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27109,24 +27090,6 @@ class StoryNote(BaseModel):
     written_during: Identifier | None
     outside: bool = Field(strict=True)
     written_at: UtcInstant
-    placement: Placement = Field(
-        description=(
-            "The note's score (ADR-0217 §1, ADR-0393 §4:1). Required, with no default, so "
-            "no write can leave it out (ADR-0393 §4:2)."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say the note was written under (ADR-0395 §3, §4:1), set by code when it "
-            "was written and never changed (§3:1). Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who the note comes from (ADR-0395 §3, §4:1), set as its "
-            "say is. Required, with no default."
-        ),
-    )
 
     @model_validator(mode="after")
     def _records_an_activation_as_its_author_does(self) -> Self:
@@ -27152,26 +27115,22 @@ def _note_fits_its_author(
         raise ValueError(msg)
 
 
-class StoryFirstNote(BaseModel):
+class StoryFirstNote(DerivesSaid, DerivesPlacement):
     """One of a story's first notes, written by the create that mints it (ADR-0388 §3:3).
 
     It carries exactly what :meth:`~ai_assistant.core.protocols.StoryStore.append_note`
     takes beside the story: the note's text, its author, the activation it was written
-    during, its outside mark, its score, its say and its level, each as :class:`StoryNote`
-    holds it, with ``append_note``'s defaults; the score, the say and the level have none
-    (ADR-0393 §4:2, ADR-0395 §4:1). The store gives the note its identity and its
-    instant, as ``append_note`` does. That nothing writes a note as ``tidy_up`` is the
-    store's admission rule, as it is for ``append_note`` (ADR-0303 §2:1), and not this
-    model's.
+    during, its outside mark and its score, each as :class:`StoryNote` holds it, with
+    ``append_note``'s defaults; the score has none (ADR-0417 §6:1). The store gives the
+    note its identity and its instant, as ``append_note`` does. That nothing writes a
+    note as ``tidy_up`` is the store's admission rule, as it is for ``append_note``
+    (ADR-0303 §2:1), and not this model's.
 
     Attributes:
         text: The note's text, non-blank, within :data:`STORY_NOTE_MAX_CHARS`.
         author: Who writes it: ``planning`` or ``owner``.
-        placement: Its score, as the writer's rule gives it (ADR-0393 §4:3, §4:4).
-            Required, with no default.
-        say: Its say, as the writer's rule gives it (ADR-0395 §3): the writing work's
-            when written (§5:6). Required, with no default.
-        level: Its level, as its say is set. Required, with no default.
+        score: Its score, the writing activation's (ADR-0417 §6's row). Required, with
+            no default.
         written_during: The activation it was written during; ``None`` exactly for
             ``owner``.
         outside: Its mark, as the hub's record of what that activation read gives it
@@ -27185,9 +27144,6 @@ class StoryFirstNote(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     text: _StoryText
     author: StoryNoteAuthor
-    placement: Placement
-    say: SayField
-    level: LevelField
     written_during: Identifier | None = None
     outside: bool = Field(default=False, strict=True)
 
@@ -27239,7 +27195,7 @@ class StorySummaryVersionName(BaseModel):
     version: int = Field(strict=True, ge=1, lt=_STORY_POSITION_BOUND)
 
 
-class StorySummaryVersion(BaseModel):
+class StorySummaryVersion(DerivesSaid, DerivesPlacement):
     """One version of a story's summary, in the append-only version log (ADR-0303 §4:3).
 
     Identities, instants and enumerations only, and no field holds free text: when it
@@ -27249,18 +27205,12 @@ class StorySummaryVersion(BaseModel):
     a key of the record the version log stores, which ADR-0304 §2 lets keep it rather
     than migrate the store.
 
-    ``placement`` is the version's score (ADR-0393 §4:2): the meet of the score its draft
-    carried and the scores of the store's records it was written from, each note it took
-    in, each other story's version its run read and the version it replaced (§4:3). The
-    summary it wrote (:class:`StorySummary`) holds no score of its own: it is this
-    version's text, and is this version's record.
-
-    ``say`` and ``level`` (ADR-0395 §3, §4:1) are, as a producer's record's are, every
-    record it was written from taken together by ADR-0407 §5:2's fold
-    (:func:`said_taken_together`): those its draft carried, with each note it took in, each
-    other story's version its run read and the version it replaced, so no record the store
-    holds it was written from is left out. The summary it wrote holds neither of its own,
-    as it holds no score.
+    ``score`` is the version's (ADR-0417 §6's row: everything its writer read): the score
+    its draft carried taken together with the scores of the store's records it was written
+    from, each note it took in, each other story's version its run read and the version it
+    replaced (§4:5). Its say, level and placement are derived from it (§9:2). The summary
+    it wrote (:class:`StorySummary`) holds no score of its own: it is this version's text,
+    and is this version's record.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27271,24 +27221,6 @@ class StorySummaryVersion(BaseModel):
     read_pages: tuple[StorySummaryVersionName, ...] = ()
     flags: tuple[StoryFlag, ...] = ()
     outside: bool = Field(strict=True)
-    placement: Placement = Field(
-        description=(
-            "The version's score (ADR-0217 §1, ADR-0393 §4:1). Required, with no default, "
-            "so no write can leave it out (ADR-0393 §4:2)."
-        ),
-    )
-    say: SayField = Field(
-        description=(
-            "Whose say the version was written under (ADR-0395 §3, §4:1): every record it "
-            "was written from, taken together. Required, with no default."
-        ),
-    )
-    level: LevelField = Field(
-        description=(
-            "How sure the hub is of who the version comes from (ADR-0395 §3, §4:1): the "
-            "lowest of the records it was written from. Required, with no default."
-        ),
-    )
 
 
 class StorySummaryState(BaseModel):
@@ -27409,21 +27341,17 @@ class StoryExport(BaseModel):
         return self
 
 
-class StorySummaryDraft(BaseModel):
+class StorySummaryDraft(DerivesSaid, DerivesPlacement):
     """A new summary, with what the store records beside it (ADR-0303 §4:1).
 
     Its lines, first line first, which may be none (§5:3); the pending notes and
     episodes, by activation id, its run read and so takes in; the other stories' summary
     versions its run read (§3:3); the flags it raises; and ``outside``, its mark, which
     the hub sets by §3:4's rule and never from a model's output. It writes no note.
-    ``placement`` is the score the writer's rule gives the version (ADR-0393 §4:3), set by
-    code and never from a model's output; the store meets into it the scores of its own
-    records the version is written from. ``say`` and ``level`` are the say and level the
-    writer's rule gives the version (ADR-0395 §3): the records it restates or rests on, not
-    everything its run read (ADR-0407 §4:6), taken together by §5:2's fold
-    (:func:`said_taken_together`), set by code and never from a model's output; the store
-    folds into them those of its own records the version is written from, as it meets their
-    scores.
+    ``score`` is the score the writer's rule gives the version (ADR-0417 §6's row), set by
+    code and never from a model's output; the store takes into it the scores of its own
+    records the version is written from. Its say, level and placement are derived from
+    it (§9:2).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -27433,9 +27361,6 @@ class StorySummaryDraft(BaseModel):
     read_pages: tuple[StorySummaryVersionName, ...] = ()
     flags: tuple[StoryFlag, ...] = ()
     outside: bool = Field(strict=True)
-    placement: Placement
-    say: SayField
-    level: LevelField
 
 
 class StorySummaryRefusalReason(StrEnum):

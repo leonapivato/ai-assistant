@@ -18,7 +18,6 @@ summary a store error; its upgrade over a file the previous release wrote is
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import stat
 from itertools import count
@@ -53,8 +52,6 @@ from ai_assistant.core.types import (
     Sight,
     SightMode,
     StoryActor,
-    StoryChange,
-    StoryDecision,
     StoryFirstNote,
     StoryFlag,
     StoryFlagKind,
@@ -62,12 +59,13 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StoryOutcome,
     StoryRefusalReason,
-    StorySummaryLine,
-    StorySummaryVersionName,
+    converted_score,
+    rule_score,
 )
 from ai_assistant.memory import SqliteStoryStore
 from ai_assistant.memory.story_store import _SCHEMA
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
+from ai_assistant.testing.scores import placed_home_stamps, stored_home_stamps
 from sight_equivalence import SIGHTS
 
 if TYPE_CHECKING:
@@ -143,8 +141,8 @@ class TestSqliteStoryStoreContract(StoryStoreContract):
         def rehome(store: StoryStore, story_id: str, home: RecordHome) -> None:
             assert isinstance(store, SqliteStoryStore)
             store._conn.execute(  # the test-only door the Protocol has none of
-                "UPDATE stories SET home_kind = ?, home_id = ? WHERE id = ?",
-                (home.kind.value, home.id, story_id),
+                "UPDATE stories SET score = ? WHERE id = ?",
+                (stored_home_stamps(home.kind.value, home.id), story_id),
             )
 
         return rehome
@@ -210,7 +208,9 @@ async def test_a_fault_mid_write_writes_nothing(tmp_path: Path) -> None:
         before = await logged(store, story_id)
         with pytest.raises(StoryStoreError, match="already holds"):
             await store.create(
-                [act("b")], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+                [act("b")],
+                actor=StoryActor.OWNER,
+                score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
             )
         assert await logged(store, story_id) == before
         assert [h.story_id for h in (await store.stories()).stories] == [story_id]
@@ -245,12 +245,17 @@ async def test_a_backend_failure_mid_write_rolls_the_whole_operation_back(
         injector.commit()
         attempts = {
             "create": lambda: store.create(
-                [act("d")], home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+                [act("d")],
+                actor=StoryActor.OWNER,
+                score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
             ),
             "link": lambda: store.link(source, [act("d")], actor=StoryActor.OWNER),
             "merge": lambda: store.merge(source, target, actor=StoryActor.OWNER),
             "split": lambda: store.split(
-                source, [act("a")], actor=StoryActor.OWNER, placement=OWNERS_SCORE
+                source,
+                [act("a")],
+                actor=StoryActor.OWNER,
+                score=rule_score(OWNERS_SCORE),
             ),
             "move": lambda: store.move(source, target, [act("a")], actor=StoryActor.OWNER),
         }
@@ -317,40 +322,6 @@ _SCHEMA_1 = (
     "INSERT INTO members VALUES('story:old', 'story', 'story:inner', 4, 0, 'owner')",
     "PRAGMA user_version = 1",
 )
-
-
-async def test_a_schema_one_file_is_migrated_with_every_activation_member_pending(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "stories.db"
-    conn = sqlite3.connect(path)
-    for statement in _SCHEMA_1:
-        conn.execute(statement)
-    conn.commit()
-    conn.close()
-    store = SqliteStoryStore(path=path, now=lambda: STORY_AT)
-    try:
-        assert await held(store, "story:old") == [act("a1"), sub("story:inner")]
-        state = await state_of(store, "story:old")
-        assert state.pending_episodes == ("a1",)
-        assert state.pending_notes == ()
-        assert state.summary is None
-        note = await noted(store, "story:old", "After the migration.")
-        assert note.note_id > state.as_of
-        version = await written(
-            store,
-            "story:old",
-            draft(line("The matter."), took_in_episodes=("a1",)),
-            as_of=state.as_of,
-        )
-        assert version.took_in_episodes == ("a1",)
-    finally:
-        store.close()
-    check = sqlite3.connect(path)
-    try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 10
-    finally:
-        check.close()
 
 
 async def test_the_summary_survives_a_reopen_and_the_counter_keeps_rising(tmp_path: Path) -> None:
@@ -524,19 +495,16 @@ async def test_a_backend_failure_on_a_first_note_rolls_the_whole_create_back(
                 text=text,
                 author=StoryNoteAuthor.PLANNING,
                 written_during="d",
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             )
             for text in ("First.", "Second.")
         ]
         with pytest.raises(StoryStoreError, match="injected fault"):
             await store.create(
                 [act("d"), sub(earlier)],
-                home=RecordHome.owners(),
                 actor=StoryActor.PLANNING,
                 notes=firsts,
-                placement=OWNERS_SCORE,
+                score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
             )
         assert await everything(store) == before
         assert await store.stories_of(act("d")) == ()
@@ -546,10 +514,9 @@ async def test_a_backend_failure_on_a_first_note_rolls_the_whole_create_back(
         injector.close()
         outcome = await store.create(
             [act("d")],
-            home=RecordHome.owners(),
             actor=StoryActor.PLANNING,
             notes=firsts,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         assert outcome.story_id is not None, outcome
         assert [note.text for note in await notes_of(store, outcome.story_id)] == [
@@ -590,7 +557,11 @@ async def test_a_backend_failure_carrying_notes_rolls_the_whole_operation_back(
         attempts = {
             "merge": lambda: store.merge(source, target, actor=StoryActor.OWNER),
             "split": lambda: store.split(
-                source, [act("a")], actor=StoryActor.OWNER, notes=named, placement=OWNERS_SCORE
+                source,
+                [act("a")],
+                actor=StoryActor.OWNER,
+                notes=named,
+                score=rule_score(OWNERS_SCORE),
             ),
             "move": lambda: store.move(
                 source, target, [act("a")], actor=StoryActor.OWNER, notes=named
@@ -722,46 +693,6 @@ _SCHEMA_2 = (
 )
 
 
-async def test_a_schema_two_file_is_migrated_and_its_lines_stand_unchanged(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "stories.db"
-    conn = sqlite3.connect(path)
-    for statement in _SCHEMA_2:
-        conn.execute(statement)
-    conn.commit()
-    conn.close()
-    store = SqliteStoryStore(path=path, now=lambda: STORY_AT)
-    try:
-        lines = await logged(store, "story:old")
-        assert [(line.change, line.answers, line.outcome) for line in lines] == [
-            (StoryChange.CREATED, None, None),
-            (StoryChange.ADDED, None, None),
-        ]
-        flag = StoryFlagName(
-            story="story:old", version=3, flag=StoryFlag(kind=StoryFlagKind.TWO_MATTERS)
-        )
-        outcome = await store.leave_flag(flag, actor=StoryActor.MATTERS_PASS)
-        assert outcome == StoryOutcome(story_id="story:old", logged=1)
-        after = await logged(store, "story:old")
-        assert after[:2] == lines
-        assert (after[-1].answers, after[-1].outcome) == (flag, StoryDecision.LEFT)
-        state = await state_of(store, "story:old")
-        assert state.summary is not None
-        assert (state.summary.lines, state.summary.outside) == (
-            (StorySummaryLine(text="Line."),),
-            False,
-        )
-        assert [note.written_during for note in await notes_of(store, "story:old")] == ["a1"]
-    finally:
-        store.close()
-    check = sqlite3.connect(path)
-    try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 10
-    finally:
-        check.close()
-
-
 # --- ADR-0303 §4:8: the notes' and the summary's records migrated ---------------
 
 #: ADR-0302's schema, version 3, as ``stories.db`` carried it before ADR-0303, with
@@ -854,72 +785,6 @@ def _schema_3(path: Path) -> None:
     conn.close()
 
 
-async def test_a_schema_three_file_keeps_every_note_and_summary_and_drops_what_adr_0303_retires(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "stories.db"
-    _schema_3(path)
-    store = SqliteStoryStore(path=path, now=lambda: STORY_AT)
-    try:
-        notes = await notes_of(store, "story:old")
-        assert [
-            (note.note_id, note.author, note.written_during, note.outside) for note in notes
-        ] == [
-            (1, StoryNoteAuthor.PLANNING, "a1", True),
-            (2, StoryNoteAuthor.OWNER, None, False),
-            (4, StoryNoteAuthor.TIDY_UP, "a1", False),
-        ]
-        versions = await versions_of(store, "story:old")
-        assert [
-            (v.version, v.took_in_notes, v.took_in_episodes, v.read_pages, v.flags, v.outside)
-            for v in versions
-        ] == [
-            (5, (1, 2), ("a1",), (), (StoryFlag(kind=StoryFlagKind.TWO_MATTERS),), True),
-            (8, (), (), (), (), True),
-        ]
-        summary = (await state_of(store, "story:old")).summary
-        assert summary is not None
-        assert (summary.version, summary.outside) == (8, True)
-        assert summary.lines == (
-            StorySummaryLine(text="Camping."),
-            StorySummaryLine(text="Booked Sunday."),
-        )
-        assert await store.summary_at("story:old", 8) == summary
-        assert await store.summary_at("story:old", 5) is None
-        quiet = (await state_of(store, "story:quiet")).summary
-        assert quiet is not None
-        assert (quiet.lines, quiet.outside) == ((StorySummaryLine(text="Quiet."),), False)
-        assert [v.outside for v in await versions_of(store, "story:quiet")] == [False]
-        # The migrated file is written as a fresh one is: a summary may be read by its
-        # version, and a version after the counter's last reading follows it.
-        read = await state_of(store, "story:quiet")
-        later = await written(
-            store,
-            "story:quiet",
-            draft(
-                line("Quieter."),
-                read_pages=(StorySummaryVersionName(story="story:old", version=8),),
-            ),
-            as_of=read.as_of,
-        )
-        assert later.version > 9
-    finally:
-        store.close()
-    check = sqlite3.connect(path)
-    try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 10
-        indexes = {row[0] for row in check.execute("SELECT name FROM sqlite_master")}
-        assert {"notes_resting", "log_member", "pages"}.isdisjoint(indexes)
-        with pytest.raises(sqlite3.DatabaseError, match="never rewritten"):
-            check.execute("UPDATE notes SET written_during = 'a2'")
-        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-            check.execute("UPDATE versions SET record = '{}'")
-        for (record,) in check.execute("SELECT record FROM versions"):
-            assert {"lines", "safety_net", "supersessions"}.isdisjoint(json.loads(record))
-    finally:
-        check.close()
-
-
 @pytest.mark.parametrize(
     "statement",
     [
@@ -1006,17 +871,20 @@ async def test_a_decision_and_its_change_land_together_or_not_at_all(
         attempts: dict[str, Callable[[], Awaitable[StoryOutcome]]] = {
             "create": lambda: store.create(
                 [sub(story_id), sub(other)],
-                home=RecordHome.owners(),
                 actor=pass_,
                 answers=flag,
-                placement=OWNERS_SCORE,
+                score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
             ),
             "link": lambda: store.link(
                 larger, [sub(story_id), sub(other)], actor=pass_, answers=flag
             ),
             "merge": lambda: store.merge(story_id, other, actor=pass_, answers=flag),
             "split": lambda: store.split(
-                story_id, [act("a2")], actor=pass_, answers=flag, placement=OWNERS_SCORE
+                story_id,
+                [act("a2")],
+                actor=pass_,
+                answers=flag,
+                score=rule_score(OWNERS_SCORE),
             ),
             "move": lambda: store.move(story_id, other, [act("a2")], actor=pass_, answers=flag),
             "leave": lambda: store.leave_flag(flag, actor=pass_),
@@ -1093,53 +961,6 @@ _SCHEMA_4 = (
 )
 
 
-async def test_a_schema_four_file_is_migrated_and_carries_a_note_logged(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "stories.db"
-    conn = sqlite3.connect(path)
-    for statement in _SCHEMA_4:
-        conn.execute(statement)
-    conn.commit()
-    conn.close()
-    store = SqliteStoryStore(path=path, now=lambda: STORY_AT)
-    try:
-        before = await logged(store, "story:old")
-        assert [(line.change, line.note) for line in before] == [
-            (StoryChange.CREATED, None),
-            (StoryChange.ADDED, None),
-        ]
-        outcome = await store.move("story:old", "story:new", actor=StoryActor.OWNER, notes=[2])
-        assert outcome == StoryOutcome(story_id="story:new", logged=2)
-    finally:
-        store.close()
-    reopened = SqliteStoryStore(path=path, now=lambda: STORY_AT)
-    try:
-        after = await logged(reopened, "story:old")
-        assert after[:2] == before
-        assert (after[-1].change, after[-1].note, after[-1].other_story) == (
-            StoryChange.NOTE_MOVED_OUT,
-            2,
-            "story:new",
-        )
-        last = (await logged(reopened, "story:new"))[-1]
-        assert (last.change, last.note, last.other_story) == (
-            StoryChange.NOTE_MOVED_IN,
-            2,
-            "story:old",
-        )
-        assert [note.note_id for note in await notes_of(reopened, "story:new")] == [2]
-    finally:
-        reopened.close()
-    check = sqlite3.connect(path)
-    try:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 10
-        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-            check.execute("UPDATE log SET note = 9")
-    finally:
-        check.close()
-
-
 async def test_a_corrupt_carried_note_is_a_story_store_error(tmp_path: Path) -> None:
     """A note line naming no note, or a note on another line, is not a line the store wrote."""
     path = tmp_path / "stories.db"
@@ -1196,7 +1017,8 @@ async def test_a_merge_copies_no_membership_across_homes_a_file_holds(
         assert linked.refusal is None, linked
         conn = sqlite3.connect(path)
         conn.execute(
-            "UPDATE stories SET home_kind = 'shared', home_id = NULL WHERE id = ?", (other,)
+            "UPDATE stories SET score = ? WHERE id = ?",
+            (stored_home_stamps("shared", None), other),
         )
         conn.commit()
         conn.close()
@@ -1234,8 +1056,14 @@ def _bound_store(mode: SightMode) -> SqliteStoryStore:
 
 
 def _set_home(store: SqliteStoryStore, story_id: str, kind: object, home_id: object) -> None:
+    """Alter a story's stored score to the one standing for two built home columns.
+
+    ADR-0417 §9:2: a story stores no home; :func:`stored_home_stamps` gives the score text
+    a home the columns held derives, and text that is no score where they held none.
+    """
     store._conn.execute(
-        "UPDATE stories SET home_kind = ?, home_id = ? WHERE id = ?", (kind, home_id, story_id)
+        "UPDATE stories SET score = ? WHERE id = ?",
+        (stored_home_stamps(kind, home_id), story_id),
     )
 
 
@@ -1486,3 +1314,46 @@ async def test_a_held_flags_answer_is_the_unbound_ones_whatever_its_merge_target
             assert outcome.refusal.reason is StoryRefusalReason.ALREADY_DECIDED
     finally:
         store.close()
+
+
+def _schema_file(path: Path, layout: int) -> None:
+    """A file at an early layout, as that layout's own statements made it."""
+    if layout == 3:
+        _schema_3(path)
+        return
+    statements = {1: _SCHEMA_1, 2: _SCHEMA_2, 4: _SCHEMA_4}[layout]
+    conn = sqlite3.connect(path)
+    for statement in statements:
+        conn.execute(statement)
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.parametrize("layout", [1, 2, 3, 4])
+async def test_an_early_layout_s_file_is_stepped_on_to_hold_no_record(
+    tmp_path: Path, layout: int
+) -> None:
+    """ADR-0417 §8:3, §8:8: every earlier step runs, then the format step drops every record.
+
+    What the early steps carried (ADR-0300 §3:8's pending members, ADR-0302 §10's log
+    columns, ADR-0303 §4:8's records, ADR-0304 §9:7's note column) is read back by no build
+    from ADR-0417's on, so the file is found at the head's label holding what a store first
+    created holds, and takes a write.
+    """
+    path = tmp_path / "stories.db"
+    _schema_file(path, layout)
+    store = SqliteStoryStore(path=path, now=lambda: STORY_AT)
+    try:
+        assert (await store.stories()).stories == ()
+        assert await store.header("story:old") is None
+        assert await store.position() == 0
+        story_id = await made(store, act("a1"))
+        await noted(store, story_id, "After the step.")
+        assert len(await notes_of(store, story_id)) == 1
+    finally:
+        store.close()
+    check = sqlite3.connect(path)
+    try:
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 11
+    finally:
+        check.close()

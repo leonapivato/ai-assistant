@@ -76,6 +76,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -348,9 +349,8 @@ async def test_a_stamped_episode_a_story_view_shows_places_the_episode() -> None
     await memory.add(episode("other", placement=_STAMPED))
     created = await stories.create(
         [activation("other"), activation(_ACTIVATION)],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     completer = FakeToolCallingCompleter.scripted(RoundResponse(text="Noted."))
@@ -384,9 +384,8 @@ async def test_a_stamped_episode_a_storys_full_view_shows_is_held_for_the_freeze
     await memory.add(episode("past", placement=_STAMPED))
     created = await stories.create(
         [activation("past")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     completer = FakeToolCallingCompleter.scripted(
@@ -428,9 +427,8 @@ async def test_a_story_reads_view_is_held_though_a_call_beside_it_fails_the_roun
     await memory.add(episode("past", placement=_STAMPED))
     created = await stories.create(
         [activation("past")],
-        home=RecordHome.owners(),
         actor=StoryActor.OWNER,
-        placement=OWNERS_SCORE,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     assert created.story_id is not None
     completer = FakeToolCallingCompleter.scripted(

@@ -21,21 +21,20 @@ from ai_assistant.core.types import (
     StoryStandingEpisode,
 )
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.scores import placed_home_stamps
 
 _AT: Final = datetime(2026, 10, 1, tzinfo=UTC)
 _STORY: Final = StoryHeader(
-    home=RecordHome.owners(),
     story_id="story:a",
     created_at=_AT,
     merged_into=None,
-    placement=OWNERS_SCORE,
+    score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
 )
 _MERGED: Final = StoryHeader(
-    home=RecordHome.owners(),
     story_id="story:a",
     created_at=_AT,
     merged_into="story:b",
-    placement=OWNERS_SCORE,
+    score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
 )
 
 

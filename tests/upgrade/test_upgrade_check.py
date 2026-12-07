@@ -1491,7 +1491,7 @@ def test_the_plan_stores_annotation_carry_is_what_its_upgrade_does(tmp_path: Pat
 
 @pytest.mark.integration
 def test_the_story_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
-    """ADR-0347 §5: the carry from shape 1 says what the head's upgrade reads back.
+    """ADR-0347 §5, ADR-0417 §8:3: the carries from shape 1 say what the head reads back.
 
     Taken over the file the previous release wrote (``tests/memory/legacy``), with what
     that release's own reader read back from it beside it, so both halves are the
@@ -1511,7 +1511,7 @@ def test_the_story_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None
     carried = stories.carries[1](base)
     head = asyncio.run(stories.read(tmp_path))
 
-    assert stories.shape == 3
+    assert stories.shape == 4
     assert carried["position"] == 17
     trip = carried["kept/story:legacy-1"]
     assert isinstance(trip, list)
@@ -1520,12 +1520,14 @@ def test_the_story_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None
         True,
         False,
     ]
-    assert upgrade_check.compare_records("stories", carried, head) == []
-    # And the carry holds the head to no text for an earlier version: a head inventing
-    # one differs from the carried read-back.
-    invented = json.loads(json.dumps(head))
-    invented["kept/story:legacy-1"][0]["summary"] = invented["kept/story:legacy-1"][2]["summary"]
-    assert upgrade_check.compare_records("stories", carried, invented) != []
+    # ADR-0417 §8:3: the head's format step then drops every record, which the later
+    # carries restate, so the head reads back what they carry and nothing more.
+    dropped = stories.carries[3](stories.carries[2](carried))
+    assert dropped == {"position": 0}
+    assert upgrade_check.compare_records("stories", dropped, head) == []
+    # And the carry holds the head to no record: a head keeping one differs from it.
+    kept = {**head, "kept/story:legacy-1": trip}
+    assert upgrade_check.compare_records("stories", dropped, kept) != []
 
 
 def test_the_story_writer_leaves_a_replaced_summary_kept(written: tuple[Path, Path]) -> None:

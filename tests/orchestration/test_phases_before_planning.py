@@ -51,6 +51,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
@@ -117,9 +118,8 @@ async def _story(stories: FakeStoryStore, activation_id: str) -> str:
     story_id = (
         await stories.create(
             [activation(activation_id)],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert story_id is not None
@@ -334,9 +334,8 @@ async def test_a_turn_links_its_activation_into_the_story_it_named() -> None:
     trip = (
         await stories.create(
             [activation("a-1")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -433,9 +432,8 @@ async def test_an_event_s_links_are_recorded_before_planning() -> None:
     trip = (
         await stories.create(
             [activation("a-1")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -462,9 +460,8 @@ async def test_a_story_store_failure_in_the_stage_is_tolerated_and_the_turn_goes
     trip = (
         await stories.create(
             [activation("a-1")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None
@@ -559,9 +556,8 @@ async def test_a_story_already_a_candidate_through_the_window_is_not_repeated() 
     both = (
         await stories.create(
             [activation("a-new"), activation("a-old")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
     ).story_id
     assert both is not None

@@ -162,6 +162,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    converted_score,
     parties_are_outside,
     said_taken_together,
 )
@@ -1121,9 +1122,7 @@ def _checked(proposal: TidyUpReply, reading: _Reading) -> StorySummaryDraft:
             took_in_episodes=tuple(episode.activation_id for episode in reading.episodes.values()),
             flags=_flags(proposal, reading),
             outside=reading.outside(),
-            placement=reading.written_from(),
-            say=said[0],
-            level=said[1],
+            score=converted_score(said[0], said[1], reading.written_from()),
         )
     except ValidationError as exc:  # pragma: no cover — every part was validated above
         msg = "the summary draft is malformed"

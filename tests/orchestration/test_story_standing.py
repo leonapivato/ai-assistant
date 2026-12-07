@@ -48,7 +48,7 @@ from ai_assistant.orchestration.story_standing import OWNER_READER, story_standi
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -155,7 +155,9 @@ class _World:
 
     async def story(self, *members: StoryMember) -> str:
         outcome = await self.stories.create(
-            list(members), home=RecordHome.owners(), actor=StoryActor.OWNER, placement=OWNERS_SCORE
+            list(members),
+            actor=StoryActor.OWNER,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         assert outcome.story_id is not None
         return outcome.story_id

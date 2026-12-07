@@ -78,6 +78,9 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
     WholeTextReply,
+    derived_level,
+    derived_placement,
+    derived_say,
 )
 from ai_assistant.orchestration.acting import (
     ActedOutcome,
@@ -111,6 +114,7 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import StoryStore
@@ -178,9 +182,8 @@ class _Start:
         )
         made = await self.stories.create(
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="a-earlier")],
-            home=RecordHome.owners(),
             actor=StoryActor.OWNER,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         assert made.story_id is not None
         self.larger = made.story_id
@@ -227,22 +230,21 @@ async def test_the_owners_start_is_one_create_carrying_its_notes(mode: SightMode
     assert result.outcome is ToolOutcome.SUCCEEDED
     assert world.after_the_create() == []
     created = world.created_with()
-    # ADR-0393 §4:4: the story and each first note, records the work writes, are scored
-    # for the home's people, by a write's rule, at the work's clock.
-    score = created["placement"]
-    assert score.reach == PeopleSet.owner()
-    assert score.set_by is PlacementSetter.DERIVED
-    assert score.set_at is not None
+    # ADR-0417 §6's rows: the story and each first note, records the work writes, carry
+    # the work's score when written, for the home's people; the placement's instant is
+    # not carried (§9's note).
+    score = created["score"]
+    assert (derived_say(score), derived_level(score)) == said
+    assert derived_placement(score).reach == PeopleSet.owner()
+    assert derived_placement(score).set_by is PlacementSetter.DERIVED
     assert created["notes"] == tuple(
         StoryFirstNote(
             text=text,
             author=StoryNoteAuthor.PLANNING,
             written_during=WORK_ACTIVATION,
             outside=False,
-            placement=score,
-            # ADR-0395 §5:6: each takes the work's say and level when written.
-            say=said[0],
-            level=said[1],
+            # ADR-0417 §6's row: each takes the work's score when written.
+            score=score,
         )
         for text in ("A trip.", "Waiting on Sam.")
     )
@@ -272,9 +274,9 @@ async def test_the_owners_start_inside_a_larger_story_then_writes_its_place_alon
     }
 
 
-async def test_an_unidentified_senders_start_lands_whole_in_the_owners_home() -> None:
+async def test_an_unidentified_senders_start_lands_whole() -> None:
     """§3:1, §3:2: under a withholding store its start is one write, done whole, in the
-    owner's home (ADR-0383 §4:4); the work reads nothing of the story back, and a later
+    home its score derives (ADR-0417 §9:2); the work reads nothing of the story back, and a later
     note naming it is answered as one naming a story never written (§8:2)."""
     world = await _Start(SightMode.WITHHOLD).seed()
     with work_of(UNIDENTIFIED):
@@ -296,7 +298,9 @@ async def test_an_unidentified_senders_start_lands_whole_in_the_owners_home() ->
 
     assert result.outcome is ToolOutcome.SUCCEEDED
     assert after == []
-    assert started.home == RecordHome.owners()
+    # ADR-0417 §9's note: the story carries the work's score, whose speakers do not include
+    # the owner, so the home derived from it is the shared things.
+    assert started.home == RecordHome.shared()
     notes = await world.stories.notes(started.story_id)
     assert notes is not None
     assert [one.text for one in notes.notes] == ["A trip.", "Waiting on Sam."]

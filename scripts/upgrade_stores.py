@@ -1491,12 +1491,13 @@ async def _write_stories(directory: Path, moment: Moment) -> None:
     # The store stamps every change with its own clock; ``moment`` gives each score its
     # instant (ADR-0393 §4:2), so a later build reads one back.
     store = _stories(directory)
-    score = _scored(moment)
+    # ADR-0417 §6's rows: the owner's own act's score, and a work's at normal.
+    owners = converted_score(OWNERS_SAY, LOWERS_NOTHING, _scored(moment))
+    works = converted_score(OWNERS_SAY, Sureness.NORMAL, _scored(moment))
     try:
         made = await store.create(
             (StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-upgrade-1"),),
-            home=RecordHome.owners(),
-            placement=score,
+            score=owners,
             actor=StoryActor.OWNER,
         )
         story = made.story_id
@@ -1511,18 +1512,14 @@ async def _write_stories(directory: Path, moment: Moment) -> None:
             story,
             "The appointment moved to Thursday.",
             author=StoryNoteAuthor.PLANNING,
-            placement=score,
-            say=OWNERS_SAY,
-            level=Sureness.NORMAL,
+            score=works,
             written_during="act-upgrade-2",
         )
         await store.append_note(
             story,
             "Ask about the bill.",
             author=StoryNoteAuthor.OWNER,
-            placement=score,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=owners,
         )
         # Two summaries, so the first is one a later write replaced, which this build
         # keeps (ADR-0347 §2) and a later build's upgrade check reads back.
@@ -1537,17 +1534,16 @@ async def _write_stories(directory: Path, moment: Moment) -> None:
                 StorySummaryDraft(
                     lines=tuple(StorySummaryLine(text=text) for text in lines),
                     outside=outside,
-                    placement=score,
-                    # ADR-0395 §4:1: a run's say and level, so a later build reads them back.
-                    say=OWNERS_SAY,
-                    level=Sureness.WEAK if outside else LOWERS_NOTHING,
+                    # A run's score, so a later build reads it back (ADR-0417 §6's row).
+                    score=converted_score(
+                        OWNERS_SAY, Sureness.WEAK if outside else LOWERS_NOTHING, _scored(moment)
+                    ),
                 ),
                 as_of=state.as_of,
             )
         second = await store.create(
             (StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-upgrade-3"),),
-            home=RecordHome.owners(),
-            placement=score,
+            score=works,
             actor=StoryActor.UNDERSTANDING,
             trigger="act-upgrade-3",
         )
@@ -1644,6 +1640,17 @@ def _stories_sure_carry(records: Records) -> Records:
     level becomes normal.
     """
     return {key: _normal_levels(value) for key, value in records.items()}
+
+
+def _stories_dropped_carry(records: Records) -> Records:
+    """ADR-0417 §8:3: what the head's upgrade of a shape-3 story store reads back.
+
+    Under the owner's ruling recorded on issue #3998 (§8:6), every table is dropped and the
+    store left as first created: no story, and the store's one sequence at its start.
+    """
+    carried = {key: value for key, value in records.items() if "/" not in key}
+    carried["position"] = 0
+    return carried
 
 
 def _normal_levels(value: Json) -> Json:
@@ -3582,8 +3589,8 @@ STORES: Final[tuple[Store, ...]] = (
         ("stories.db",),
         _write_stories,
         _read_stories,
-        shape=3,
-        carries={1: _stories_kept_carry, 2: _stories_sure_carry},
+        shape=4,
+        carries={1: _stories_kept_carry, 2: _stories_sure_carry, 3: _stories_dropped_carry},
     ),
     Store("audit", ("audit.db",), _write_audit, _read_audit),
     Store(

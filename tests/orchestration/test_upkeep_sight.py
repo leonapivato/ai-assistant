@@ -60,6 +60,7 @@ from ai_assistant.core.types import (
     ToolCall,
     ToolFailureKind,
     ToolOutcome,
+    converted_score,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.remembering import EPISODE_ARGUMENT
@@ -83,6 +84,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     default_prompt,
 )
+from ai_assistant.testing.scores import placed_home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -150,9 +152,8 @@ class _World:
     async def story(self, home: RecordHome, *activations: str, note: str | None = None) -> str:
         made = await self.stories.create(
             [activation(one) for one in activations],
-            home=home,
             actor=StoryActor.UNDERSTANDING,
-            placement=OWNERS_SCORE,
+            score=placed_home_stamps(home, OWNERS_SCORE),
         )
         assert made.story_id is not None
         if note is not None:
@@ -160,9 +161,7 @@ class _World:
                 made.story_id,
                 note,
                 author=StoryNoteAuthor.OWNER,
-                placement=OWNERS_SCORE,
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
             )
         return made.story_id
 
@@ -174,9 +173,7 @@ class _World:
             lines=(StorySummaryLine(text=line),),
             flags=flags,
             outside=False,
-            placement=OWNERS_SCORE,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
         written = await self.stories.write_summary(story_id, draft, as_of=state.as_of)
         assert written.version is not None
