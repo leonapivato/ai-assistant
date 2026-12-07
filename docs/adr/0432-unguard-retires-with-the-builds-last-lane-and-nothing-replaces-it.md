@@ -1,6 +1,6 @@
 # 432. `unguard` retires with the build's last lane, and nothing replaces it
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: an amending decision on the owner's ruling that `AssistantEngine.unguard` retires. It
   states its status and scope (§1); the retirement and what the last lane removes (§2); that
