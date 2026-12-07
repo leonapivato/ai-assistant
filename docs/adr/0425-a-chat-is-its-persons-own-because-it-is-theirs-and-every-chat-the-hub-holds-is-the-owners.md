@@ -79,9 +79,10 @@ owner's.
 > among them (ADR-0424 §3:1), decide whose own it is.
 
 > **Normative.** While no stored record says whose a place is (§7), a chat is the person's its
-> connection is for, and the hub reads that as the one person the chat's audience names, no other
-> person and no group (`_the_one_person` in `orchestration/place_acts.py`), read when a text into
-> it is authorized, as ADR-0396 §3:1 reads a message's audience.
+> connection is for, and the hub reads that as the one person the chat's audience names, with no
+> other person and no group (`_the_one_person` in `orchestration/place_acts.py`), an entity it
+> names, a carrier or a provider, being no person, as ADR-0420 §3:6 reads a target's audience;
+> read when a text into it is authorized, as ADR-0396 §3:1 reads a message's audience.
 
 > **Normative.** A chat whose audience names more than one person, a group or anyone, or whose
 > audience cannot be read, is no person's own.
@@ -99,9 +100,11 @@ reason for it (§2:1).
 **When the two can differ.** ADR-0420 §8:1's `set_place_audience`, which PA builds, sets a place's
 audience apart from its kind's declaration, so from PA's build a chat's audience can name more than
 the person its connection is for. A chat it sets to name more than one person, a group or anyone is
-read under §3:3 as no person's own: that is the reading as built, the narrower one, and not a
-ruling of the owner's on such a chat, whose a chat of several people is not having been asked
-(§7). A command that makes a chat another person's, handing a place over or sharing it, is
+read under §3:3 as no person's own: that is the reading as built, and not a ruling of the owner's
+on such a chat, whose a chat of several people is not having been asked (§7). It is not always the
+stricter reading: at the starting rows it changes no outcome (§4's note), but where the owner has
+set `to_self`'s rows stricter than `to_household`'s, a text into a chat whose audience was set to
+the owner and a group of entities sorts `to_household` and may pass where `to_self` would ask. A command that makes a chat another person's, handing a place over or sharing it, is
 ADR-0422 §9:13's, and the one build does not build it (ADR-0422 §1:3); ADR-0422 §9:12, whoever
 connected a place holds it, stands and is unchanged here.
 
@@ -113,8 +116,9 @@ PA reads a record's audience, a fault reading it reads the chat as no person's o
 
 > **Normative.** ADR-0424 §3's note "A person's own place", its §7's last item and its Consequences
 > item on a default chat whose audience is one person no longer hold: the owner's default chat is
-> the owner's own, a `send_text` call into it sorts `to_self` (ADR-0418 §4:8, which stands as
-> written), and ADR-0411 §2:3 covers a text into it.
+> the owner's own, a `send_text` call into it that is no reply sorts `to_self` (ADR-0418 §4:8,
+> which stands as written, a reply sorting `reply` first), and ADR-0411 §2:3 covers a text into
+> it.
 
 > **Normative.** A chat its person made sensitive (ADR-0424 §3:3) is that person's own, as before,
 > and so is one whose start level or starting viewers are set wider than any default chat's, up to
@@ -128,7 +132,7 @@ PA reads a record's audience, a fault reading it reads the chat as no person's o
 ADR-0418 §4:8 with ADR-0418 §3's starting rows, save in the row that says "as built", which is
 `main`'s check today, ADR-0397's deciding under `SAY_CHECK_MODE`.
 
-| A text, in the owner's work, into | Before | After |
+| A text that is no reply, in the owner's work, into | Before | After |
 | --- | --- | --- |
 | Their default chat | `to_household`, anyone (ADR-0424 §3's note) | `to_self`, anyone: the same outcome |
 | A chat they made sensitive | `to_self`, anyone | The same |
@@ -138,18 +142,18 @@ ADR-0418 §4:8 with ADR-0418 §3's starting rows, save in the row that says "as 
 
 `reply`, `to_self` and `to_household` start with the same rows, anyone (ADR-0418 §3's table), so at
 the starting rows no merged outcome changes. They part only where the owner changes a kind's rows
-or stated audience (ADR-0418 §9, ADR-0420 §3:9): then a text into any of the owner's chats takes
-`to_self`'s. The fourth row's change against the check as built is the one ADR-0415 §5:7 already
+or stated audience (ADR-0418 §9, ADR-0420 §3:9): then a text that is no reply into any of the
+owner's chats takes `to_self`'s, and a reply keeps `reply`'s. The fourth row's change against the check as built is the one ADR-0415 §5:7 already
 makes for a message to a household member, which a text into a chat set to anyone was until now,
 so it adds no outcome the merged decisions did not have.
 
 **What stays as it is.** A work that is no person's gains nothing, as ADR-0411 §3:1 has it. A chat
 whose audience names more than one person, a group or anyone is no person's own (§3:3), so
 ADR-0418 §4:8 sorts a text into it by its audience, as before, and this decision makes no such
-chat any person's own. A chat's starting viewers, wider than its audience, are who what is said there is for,
-not who perceives it (ADR-0420 §8:2, §8:3); a text written into it from a narrower work keeps its
-own score and is not read there by a later turn at the chat's privacy (ADR-0420 §6:3, ADR-0424
-§4).
+chat any person's own. A chat's starting viewers, wider than its audience, are who what is said
+there is for, not who perceives it (ADR-0420 §8:2, §8:3); a text written into it from a narrower
+work keeps its own score and is not read there by a later turn at the chat's privacy (ADR-0420
+§6:3, ADR-0424 §4).
 
 ### 5. Relationship to earlier decisions
 
@@ -196,8 +200,8 @@ providers; ADR-0415 §5:7 and §5:8; ADR-0418 §3's table and §4:8; ADR-0420 §
 ### 6. What building it would need
 
 > **Normative.** PA builds §3 with ADR-0424 §3: `whose_own` reads no start level and no starting
-> viewers, and names the one person a place's audience names, as `_the_one_person` reads it, a
-> place whose audience cannot be read being no person's own.
+> viewers, and names the one person a place's audience names, as `_the_one_person` reads it, an
+> entity it names being no person and a place whose audience cannot be read being no person's own.
 
 > **Normative.** Lane R builds ADR-0418 §4:8 as written and reads a person's own place through
 > `whose_own`; nothing of R changes.
@@ -267,27 +271,31 @@ audience names, and the stored record owed later (§1:2, §3:2, §7); a chat of 
 person's own, as built (§3:3, §7); the consequences, ADR-0418 §4:8 and ADR-0411 §2:3 to §2:5
 standing (§4); and which lane builds what (§6).
 
-**This decision's own:** a chat whose audience cannot be read being no person's own (§3:3); reading
-`set_place_audience` as able to part a chat's audience from its connection's person (§3's note); a
+**This decision's own:** an entity a chat's audience names being no person (§3:2); a chat whose
+audience cannot be read being no person's own (§3:3); reading `set_place_audience` as able to part
+a chat's audience from its connection's person, and what that reading can cost (§3's note); a
 chat set wider being its person's own too (§4:2), which follows from §2:2; the case table and the
 readings of §4 and §5; the list of readers (§6's note); and every wording.
 
 ## Consequences
 
 - Every chat the hub holds is the owner's own: a default chat, a sensitive chat and a chat set
-  wider alike. A `send_text` call into any of them in the owner's work sorts `to_self`, which at
-  the starting rows has the same outcome as `to_household` had.
+  wider alike. A `send_text` call into any of them in the owner's work that is no reply sorts
+  `to_self`, which at the starting rows has the same outcome as `to_household` had; a reply still
+  sorts `reply`.
 - PA no longer takes ADR-0411 §2:3 away from the owner's default chats, as ADR-0424 §3's note would
   have under the check as built.
 - Against the check as built, one class changes once PA lands: in the owner's work holding anyone's
   voice, a text into a chat set to anyone is sent without a card, still checked on the check of a
   send. A page's words can so steer a text into it unasked, which ADR-0411's alternative weighed;
   the merged ADR-0415 §5:7 already allowed it as a message to a household member.
-- Should the owner narrow `to_household`'s rows, a text into any of their own chats keeps
-  `to_self`'s.
+- Should the owner narrow `to_household`'s rows, a text that is no reply into any of their own
+  chats keeps `to_self`'s.
 - Whose a chat is, is still read through its audience: a chat whose audience a command widens past
-  its person is read as no person's own until the stored record exists, the narrower reading, and
-  not the owner's ruling on such a chat.
+  its person is read as no person's own until the stored record exists. That is the reading as
+  built, not the owner's ruling on such a chat, and not always the stricter: where the owner has
+  set `to_self`'s rows stricter than `to_household`'s, such a chat can take a text `to_self` would
+  have asked about (§3's note).
 - Nothing changes on `main` until PA lands.
 - **Revisit** when a second person is admitted, when a command can hand a place over or share it,
   when `set_place_audience` widens a chat's audience, and if the owner rules otherwise a point §8
@@ -299,7 +307,8 @@ readings of §4 and §5; the list of readers (§6's note); and every wording.
 - **Store whose a place is now**, apart from its connection. Not taken: nothing on `main` can make
   the two differ; a chat a later command widens is read under §3:3 until the record (§7).
 - **Read whose a chat is from its connection's thing record** (ADR-0381) rather than its audience.
-  Not taken: on `main` both name the owner for every chat; read through the audience, a chat whose
-  audience a command widens is read as no person's own, the narrower outcome, until the owner rules
-  whose such a chat is and the record exists.
+  Not taken, the coordinator's choice (§8): on `main` both name the owner for every chat, and at
+  the starting rows both give every chat the same outcome; read through the audience, a chat whose
+  audience a command widens is left with the chats of several people, whose the owner has not been
+  asked, rather than given to its connection's person before they rule (§7).
 - **Rule whose a chat of several people is.** Not asked of the owner (§7).
