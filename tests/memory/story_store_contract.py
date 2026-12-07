@@ -750,12 +750,23 @@ class StoryStoreContract:
         writes: list[Callable[[], Awaitable[object]]] = [
             lambda: store.create([act("x1")], actor=_OWNER, score=bad),
             lambda: store.split(story_id, [act("a2")], actor=_OWNER, score=bad),
-            lambda: store.append_note(story_id, "Nope.", author=_PLANNING, score=bad),
+            lambda: store.append_note(
+                story_id, "Nope.", author=_PLANNING, written_during="a1", score=bad
+            ),
             lambda: store.create(
                 [act("x2")],
                 actor=_OWNER,
                 score=_OWNERS_ANYONE,
-                notes=(_built(StoryFirstNote, text="Nope.", author=_PLANNING, score=bad),),
+                notes=(
+                    _built(
+                        StoryFirstNote,
+                        text="Nope.",
+                        author=_PLANNING,
+                        written_during="x2",
+                        outside=False,
+                        score=bad,
+                    ),
+                ),
             ),
             lambda: store.write_summary(
                 story_id, _built(StorySummaryDraft, outside=False, score=bad), as_of=state.as_of
@@ -769,7 +780,7 @@ class StoryStoreContract:
                 lambda: store.move(story_id, other, [act("a1")], actor=_OWNER, score=bad),
             ]
         for write in writes:
-            with pytest.raises(ValueError):  # noqa: PT011 — any malformed-score message
+            with pytest.raises(ValueError, match="score"):
                 await write()
         assert await everything(store) == before
 

@@ -31690,6 +31690,28 @@ def rule_score(placement: Placement) -> Score:
     return converted_score(ADDS_NO_ONE, LOWERS_NOTHING, placement)
 
 
+def privacy_score(score: Score) -> Score:
+    """The hub's stamp with ``score``'s privacy as its viewers (ADR-0417 §4:9, §4:11).
+
+    The score a write gives a record it narrows to another record's privacy, adding no
+    speaker but the hub: :func:`privacy_of`'s viewers, entities and persons alike, with
+    ``entity:hub`` added where they are named and lack it (§4:3). Taken together with a
+    record's score it leaves the record seen by no one ``score`` is not seen by, and its
+    derived say, level and home as they were (ADR-0390 §5:5).
+
+    Args:
+        score: The score whose privacy the stamp carries.
+
+    Returns:
+        The score.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+    """
+    viewers = _naming(privacy_of(score), HUB_ENTITY_ID)
+    return Score.of(Stamp(speaker=HUB_ENTITY_ID, viewers=viewers, sureness=Sureness.NORMAL))
+
+
 # --- ADR-0393 §2:3's refusals, on stamps and viewers (ADR-0417 §10) ----------------------
 
 
