@@ -1,6 +1,6 @@
 # 426. Nothing lapses, a command has no catch-all kind, and in place of deleting a person removes themselves as a viewer
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: an amending decision. The owner read ADR-0422, the powers decision, against what they
   meant, and three of its rules do not hold: one contradicts a ruling of theirs of 2026-11-26
