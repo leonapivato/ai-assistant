@@ -707,7 +707,7 @@ def test_an_activation_a_person_stopped_freezes_naming_no_taker() -> None:
     assert record.taken_over_by is None
 
 
-# --- an episode's score while its work stands at none (the coordinator's rulings on PR #4021) --
+# --- an episode's score while its work stands at none (ADR-0434 §3) --
 
 _OWNERS_LINE = ChannelIdentity(channel_type="telegram", instance_id="owner-line")
 _EVENT = ChannelIdentity(channel_type="informational_event", instance_id="thermostat")
@@ -749,7 +749,7 @@ def _joined_by(sender: InputSender) -> JoinedInput:
 
 
 def test_a_work_falling_to_none_keeps_every_stamp_an_earlier_write_of_its_episode_stored() -> None:
-    """The coordinator's rulings on PR #4021, ruling 3 completed (issuecomment-7495364425):
+    """ADR-0434 §3:3:
     the owner's work at normal writes its episode with the owner's stamp, then an input
     whose identified sender stands at none joins it (``joined`` in ``work_facts``), so its
     state holds none (ADR-0395 §5:1's fold, never a union of stamps). A write from then
@@ -793,7 +793,7 @@ def test_a_work_at_none_from_its_start_is_at_none_and_holds_nothing_earlier() ->
 
 
 def test_a_work_holding_lowers_nothing_does_not_stand_at_none() -> None:
-    """The coordinator's rulings on PR #4021, point 3: a work that is the hub's alone, whose
+    """ADR-0434 §3:2: a work that is the hub's alone, whose
     state holds ``LOWERS_NOTHING``, is not at none, so its writes are built whole. Its
     state holds it where its input adds no one and no facts are recorded (the fold takes a
     recorded sureness in, ``folded`` in ``orchestration/said.py``)."""

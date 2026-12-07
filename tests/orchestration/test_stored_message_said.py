@@ -98,7 +98,7 @@ async def test_a_message_from_a_device_no_link_ties_is_a_strangers_at_none() -> 
 
 
 async def test_a_strangers_work_that_read_the_owners_record_stays_a_strangers_at_none() -> None:
-    """The coordinator's rulings on PR #4021 (issuecomment-7495122718), point 3: a
+    """ADR-0434 §3:1: a
     stranger's work, at none, whose run of recall read a record of the owner's, stands at
     none, so its episode takes the recalled item's score in with the owner's stamp held as
     Unknown at the same viewers (ADR-0417 §2:3). Its say and level stay the work's, a
