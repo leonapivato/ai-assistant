@@ -1,6 +1,6 @@
 # 428. The build deploys onto a fresh data directory, the owner's hub is the only one, and the older upgrades of the seven dropping stores may leave the tree
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: an amending decision. On 2026-12-07 (UTC) the owner answered three of the questions
   ADR-0417 §16 left them (its second, third and fourth). It records the three answers (§2); what
