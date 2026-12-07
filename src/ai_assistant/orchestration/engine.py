@@ -178,7 +178,6 @@ from ai_assistant.core.types import (
     check_story_page,
     checked_chat_devices,
     converted_score,
-    derived_people,
     describe_untrusted,
     episode_summary,
     episode_view,
@@ -5149,7 +5148,7 @@ class Engine:
             _log.warning("start_level_unread", stage="receive", reason="deadline")
             return (place_acts.audience_of(place),)
 
-    async def _line_labels_fixed(self, taken: TelegramInput) -> tuple[PeopleSet, ...]:
+    async def _line_labels_fixed(self, taken: TelegramInput) -> Mapping[int, Viewers]:
         """Each line update's label: fixed at its first intake, and kept beside it (§5:1).
 
         Fixed through the line's intake record as the chat's starting viewers now, where
@@ -5173,9 +5172,9 @@ class Engine:
             self._place_settings, place_of(taken.channel)
         )
         held = await intake.fix_labels(taken.update_ids, viewers)
-        # The record holds viewers (ADR-0417 §6); the label each input carries is the
-        # people set they give, for the length of the build (§9:2).
-        return tuple(derived_people(held[one]) for one in taken.update_ids)
+        # The record holds viewers (ADR-0417 §6), which each update's message takes as its
+        # stamps' viewers, whole (the coordinator's ruling A2 on PR #4021).
+        return {one: held[one] for one in taken.update_ids}
 
     async def composing(self, conversation_id: Identifier) -> None:
         """Take the hub chat page's signal that the person is typing (ADR-0332 §5:9).
@@ -7050,7 +7049,10 @@ class Engine:
                 stage="telegram_reader",
             ),
         )
-        labels = await self._line_labels_fixed(taken)
+        # ADR-0393 §5:1, ADR-0417 §6's rows: each update's label, fixed once at the line's
+        # first intake of it as the chat's starting viewers then, which its message takes
+        # as its stamps' viewers (the coordinator's ruling A2 on PR #4021).
+        taken = replace(taken, labels=await self._line_labels_fixed(taken))
         if self._closing:
             return False
         accepted = ChannelInput(target=taken.channel, payload=TextChannelPayload(text=taken.text))
@@ -7065,9 +7067,9 @@ class Engine:
             # ADR-0397 §7:6: the work's one reading of the check's mode.
             check_decides=self._check_decides,
             messages=taken.recorded,
-            # ADR-0393 §5:1: its messages' labels, each fixed once at the line's first
-            # intake of it, as the line's chat's start level then.
-            labels=labels,
+            # Each message's viewers, its update's label: its input's score is its
+            # messages' taken together, so its labels are their meet (ADR-0393 §5:2).
+            message_viewers=taken.message_viewers,
         )
         target = PlaceTarget(channel=taken.channel, writer=writer.for_place(taken.channel))
         marked: list[int] = []
@@ -7969,10 +7971,14 @@ class Engine:
         # ADR-0349 §7:21: what a take of its offer brings, the input as the hub stated it.
         # ADR-0395 §3:2: offered to the work that asked, an expiry adds no one and lowers
         # nothing; a tap's outcome counts there as its own work's input does (ADR-0402
-        # §3:1), so the asking work's say and level take it in.
+        # §3:1), so the asking work's say and level take it in. Its viewers are its input's
+        # label when it arrived, its request's privacy (ADR-0417 §6's row; the
+        # coordinator's ruling A2 on PR #4021).
         offered = (ADDS_NO_ONE, LOWERS_NOTHING) if tap is None else said
         state.input_messages = (
-            RecordedInputMessage(text=text, sent_at=self._now(), score=said_score(*offered)),
+            RecordedInputMessage(
+                text=text, sent_at=self._now(), score=said_score(*offered, (label,))
+            ),
         )
         self._approval_inputs[activation_id] = request
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
@@ -8469,9 +8475,6 @@ class Engine:
         if self._closing:
             return
         push = await self._occurrence_push(due)
-        # ADR-0412 §7:2: an occurrence arrives with its task's privacy, the mark the task
-        # records, not the schedule's start level.
-        label = due.task.mark
         activation_id = self._chat_activation_id()
         self._pushed[activation_id] = False
         try:
@@ -8492,7 +8495,7 @@ class Engine:
             await self._occurrence_settled(settled)
             return
         try:
-            self._admit_task(due, activation_id, pushed_at=pushed_at, push=push, label=label)
+            self._admit_task(due, activation_id, pushed_at=pushed_at, push=push)
         except RuntimeError:
             # The engine began closing: left pushed, the next start settles it (§8:5).
             self._pushed.pop(activation_id, None)
@@ -8539,7 +8542,6 @@ class Engine:
         *,
         pushed_at: datetime,
         push: _OccurrencePush,
-        label: PeopleSet,
     ) -> None:
         """Admit the activation an occurrence starts, in one synchronous step (ADR-0350 §6).
 
@@ -8572,13 +8574,11 @@ class Engine:
             check_decides=self._check_decides,
             carries_outside_mark=task.outside_content,
             # ADR-0368 §6:1, §6:3: its work carries its author's authority in advance, at
-            # the level the task records of the work that set it.
+            # the level the task records of the work that set it. ADR-0417 §6's row: its
+            # input's score is its instruction's, as the task holds it, every stamp kept;
+            # so its privacy is the task's (ADR-0412 §7:2) and its say and level the
+            # instruction's (ADR-0395 §3:2, §4:4).
             task=task,
-            # ADR-0412 §7:2: its task's privacy, the mark the task records.
-            labels=(label,),
-            # ADR-0395 §3:2: its instruction's say and level, as the task carries them
-            # (§4:1, §4:4).
-            said=(task.say, task.level),
         )
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
         work = self._activation_task(

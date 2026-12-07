@@ -122,6 +122,7 @@ def _kept(record_id: str) -> RecalledItem:
         standing=BeliefBand.ASSERTED,
         rests_on_recorded_external_content=False,
         found_by=(RecallCue.ACTIVATION_INPUT,),
+        score=OWNERS_STAMPS,
     )
 
 

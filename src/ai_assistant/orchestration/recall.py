@@ -695,6 +695,8 @@ def _item(
         attestation=record_attestation(record),
         found_by=found_by,
         stories=stories,
+        # ADR-0417 §6:2, §4:14: the score the record had as recall read it.
+        score=record.score,
     )
 
 

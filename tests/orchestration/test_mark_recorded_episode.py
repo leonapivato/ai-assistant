@@ -143,7 +143,8 @@ async def test_while_section_4_4_holds_every_write_is_as_before() -> None:
     assert state.frozen_mark is None
     for one in (opened, extended, frozen):
         assert one.processing_record is not None
-        assert [v.shown for v in one.processing_record.understanding] in ([], [None])
+        # ADR-0417 §9: no shown written is a shown of anyone, derived from the run's score.
+        assert [v.shown for v in one.processing_record.understanding] in ([], [ANYONE])
 
 
 async def test_once_it_has_ended_an_anyone_mark_s_episode_is_held_then_freezes_at_anyone() -> None:
@@ -162,8 +163,8 @@ async def test_once_it_has_ended_an_anyone_mark_s_episode_is_held_then_freezes_a
     assert frozen.placement == Placement(), "set in place of the placeholder, not met with it"
     assert frozen.processing_record is not None
     assert state.frozen_mark == ANYONE
-    # ADR-0417 §9: a run's shown of anyone reads as None.
-    assert [one.shown for one in frozen.processing_record.understanding] == [None]
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included.
+    assert [one.shown for one in frozen.processing_record.understanding] == [ANYONE]
 
 
 async def test_a_mark_narrower_than_the_home_s_people_narrows_the_episode() -> None:
@@ -236,8 +237,8 @@ async def test_a_re_run_work_s_episode_keeps_its_first_pass_s_narrowing() -> Non
     assert state.mark == ANYONE
     assert frozen.processing_record is not None
     assert state.frozen_mark == ANYONE
-    # ADR-0417 §9: a run's shown of anyone reads as None.
-    assert [one.shown for one in frozen.processing_record.understanding] == [OWNER, None]
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included.
+    assert [one.shown for one in frozen.processing_record.understanding] == [OWNER, ANYONE]
     assert first.placement.reach == OWNER
     assert frozen.placement.reach == OWNER, "the first pass's mark is met in at freezing"
 

@@ -136,7 +136,7 @@ def _joined(label: PeopleSet) -> JoinedInput:
             RecordedInputMessage(
                 text="for four",
                 sent_at=_AT,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING, (label,)),
             ),
         ),
         taken_over_from="act-0",
@@ -424,7 +424,9 @@ def test_an_absorbed_work_brings_every_input_with_the_labels_it_recorded() -> No
         RecordedInputMessage(
             text="Book Riverside",
             sent_at=_AT,
-            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+            # Its input's label when it arrived, its stamp's viewers (ADR-0417 §6's row; the
+            # coordinator's ruling A2 on PR #4021), which the input it joins as keeps (A3).
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING, (_OWNER,)),
         ),
     )
     older.take_inputs([_joined(_ANYONE)], merged=["act-0"])

@@ -39,12 +39,16 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _INPUT = UnderstandingReferent(kind="input", excerpt="book the dentist")
 _EPISODE = UnderstandingReferent(
-    kind="episode", id="episode-1", source="conversation", excerpt="the dentist is on Elm"
+    kind="episode",
+    id="episode-1",
+    source="conversation",
+    excerpt="the dentist is on Elm",
+    score=OWNERS_STAMPS,
 )
 
 
@@ -401,12 +405,41 @@ def test_referent_kinds_and_the_exactly_as_stored_episode_id() -> None:
     assert UnderstandingReferent(kind="input", excerpt="").id is None
     item = UnderstandingReferent(kind="channel_item", id=None, source="email", excerpt="x")
     assert item.id is None
-    blank = UnderstandingReferent(kind="episode", id="  ", source="conversation", excerpt="x")
+    blank = UnderstandingReferent(
+        kind="episode", id="  ", source="conversation", excerpt="x", score=OWNERS_STAMPS
+    )
     assert blank.id == "  "
     with pytest.raises(ValidationError):
         UnderstandingReferent(kind="record", excerpt="x")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
-        UnderstandingReferent(kind="episode", id="e", source="", excerpt="x")
+        UnderstandingReferent(kind="episode", id="e", source="", excerpt="x", score=OWNERS_STAMPS)
+
+
+@pytest.mark.parametrize("kind", ["episode", "memory", "story"])
+def test_a_referent_naming_a_stored_record_carries_its_score_as_read(kind: str) -> None:
+    """ADR-0417 §6:2, §4:14: beside the identifier, the score the record had when read;
+    required where the referent names a stored record, and kept through a round trip."""
+    with pytest.raises(ValidationError, match="ADR-0417 §6:2"):
+        UnderstandingReferent.model_validate(
+            {"kind": kind, "id": "r-1", "source": "memory", "excerpt": "x"}
+        )
+    held = UnderstandingReferent.model_validate(
+        {"kind": kind, "id": "r-1", "source": "memory", "excerpt": "x", "score": OWNERS_STAMPS}
+    )
+    assert held.score == OWNERS_STAMPS
+    recorded = _understanding(meaning_referents=(held,))
+    assert ActivationUnderstanding.model_validate_json(recorded.model_dump_json()) == recorded
+
+
+@pytest.mark.parametrize("kind", ["input", "running"])
+def test_a_referent_naming_no_stored_record_carries_no_score(kind: str) -> None:
+    """ADR-0417 §6:2: the activation's own input and a work in flight are read from no
+    store, so they carry no score, and dump as they did before the field."""
+    with pytest.raises(ValidationError, match="ADR-0417 §6:2"):
+        UnderstandingReferent.model_validate({"kind": kind, "excerpt": "x", "score": OWNERS_STAMPS})
+    assert "score" not in UnderstandingReferent.model_validate(
+        {"kind": kind, "excerpt": "x"}
+    ).model_dump(mode="json")
 
 
 def test_an_excerpt_is_bounded_at_two_hundred_and_forty_characters() -> None:
@@ -497,7 +530,11 @@ def test_a_record_with_understanding_round_trips_through_its_dump() -> None:
 # --- ADR-0304 §8: a story is a referent -------------------------------------------
 
 _STORY = UnderstandingReferent(
-    kind="story", id="story:riverside", source="story", excerpt="Camping at Riverside, 12-14 June"
+    kind="story",
+    id="story:riverside",
+    source="story",
+    excerpt="Camping at Riverside, 12-14 June",
+    score=OWNERS_STAMPS,
 )
 
 
@@ -505,7 +542,9 @@ def test_a_referent_may_name_a_story() -> None:
     """§8: ``id`` the story's id, ``source`` the text ``story``, ``excerpt`` its first line."""
     assert (_STORY.kind, _STORY.id, _STORY.source) == ("story", "story:riverside", "story")
     # A withheld or empty summary renders no line, and the excerpt is then empty.
-    withheld = UnderstandingReferent(kind="story", id="story:2", source="story", excerpt="")
+    withheld = UnderstandingReferent(
+        kind="story", id="story:2", source="story", excerpt="", score=OWNERS_STAMPS
+    )
     assert withheld.excerpt == ""
     # The excerpt is cut on ADR-0276 §2:5's rule, and the bound is the type's.
     with pytest.raises(ValidationError):
@@ -514,6 +553,7 @@ def test_a_referent_may_name_a_story() -> None:
             id="story:1",
             source="story",
             excerpt="é" * (UNDERSTANDING_REFERENT_EXCERPT_CHARS + 1),
+            score=OWNERS_STAMPS,
         )
 
 
@@ -540,7 +580,9 @@ def test_a_record_written_before_the_story_kind_validates_unchanged() -> None:
         _INPUT,
         _EPISODE,
         UnderstandingReferent(kind="channel_item", id=None, source="email", excerpt="x"),
-        UnderstandingReferent(kind="memory", id="m-1", source="semantic memory", excerpt="y"),
+        UnderstandingReferent(
+            kind="memory", id="m-1", source="semantic memory", excerpt="y", score=OWNERS_STAMPS
+        ),
     )
     written = _record(
         understanding=(_understanding(meaning_referents=earlier),), understanding_omitted=None

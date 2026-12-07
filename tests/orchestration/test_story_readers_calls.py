@@ -40,6 +40,7 @@ from ai_assistant.core.types import (
     reach_score,
 )
 from ai_assistant.testing import FakeModelProvider
+from ai_assistant.testing.scores import with_its_parts
 
 _NOTES: Final = "Riverside had two pitches left; the user wants the quieter one"
 _SENT: Final = "I booked pitch 4 at Riverside for the 18th."
@@ -80,7 +81,9 @@ def _with(record: EpisodicMemory, *, outcome: str, **fields: Any) -> EpisodicMem
     processing = record.processing_record
     assert processing is not None
     rebuilt = EpisodeProcessingRecord.model_validate({**dict(processing), **fields})
-    return record.model_copy(update={"processing_record": rebuilt, "outcome": outcome})
+    return with_its_parts(
+        record.model_copy(update={"processing_record": rebuilt, "outcome": outcome})
+    )
 
 
 _SHAPES: Final = [

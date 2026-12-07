@@ -88,7 +88,12 @@ from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, Fake
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_SENDER
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import NO_ONES_STAMPS, placed_home_stamps
+from ai_assistant.testing.scores import (
+    NO_ONES_STAMPS,
+    OWNERS_STAMPS,
+    placed_home_stamps,
+    with_its_parts,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -108,8 +113,11 @@ NO_ONES: Final = Placement(reach=NO_ONE, set_by=PlacementSetter.OWNER_ACT, set_a
 
 def _no_ones[R: EpisodicMemory | Memory](record: R) -> R:
     """``record`` below every cut: ADR-0417 §9's note converts a person's reach of no one
-    to that person alone, so a record of no one is stamped :data:`NO_ONES_STAMPS`."""
+    to that person alone, so a record of no one is stamped :data:`NO_ONES_STAMPS`, an
+    episode's parts' stamps taken in beside it (ADR-0417 §4:13), its privacy still no one's."""
     copied: object = record.model_copy(update={"score": NO_ONES_STAMPS})
+    if isinstance(copied, EpisodicMemory):
+        copied = with_its_parts(copied)
     return copied  # type: ignore[return-value]  # a copy of ``record``, of its own type
 
 
@@ -138,7 +146,7 @@ def _joined(*labels: PeopleSet) -> JoinedInput:
             RecordedInputMessage(
                 text="and Saturday?",
                 sent_at=AT,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
             ),
         ),
         score=said_score(OWNERS_SAY, LOWERS_NOTHING, labels),
@@ -190,6 +198,7 @@ def _view(*, summary: PeopleSet | None, lines: bool = True, **parts: Any) -> Sho
         written=summary is not None,
         summary_version=None if summary is None else 1,
         summary_score=None if summary is None else scored(summary),
+        story_score=OWNERS_STAMPS,
     )
 
 

@@ -35,7 +35,7 @@ from ai_assistant.orchestration.task_manager import TaskManagerLimits, TaskSched
 from ai_assistant.orchestration.task_scheduler import SCHEDULE, SPAWN_CAPABILITY
 from ai_assistant.orchestration.work_facts import started
 from ai_assistant.testing import OWNERS_SCORE
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps, with_its_parts
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
@@ -178,16 +178,18 @@ def schedule_episode(
     record = base.processing_record
     assert record is not None
     trigger = record.trigger.model_copy(update={"target": SCHEDULE, "channel": SCHEDULE})
-    return base.model_copy(
-        update={
-            "processing_record": record.model_copy(
-                update={
-                    "trigger": trigger,
-                    "status": status,
-                    "reason": reason,
-                    # ADR-0368 §3: a task's work, for its person, carrying none.
-                    "facts": started(trigger),
-                }
-            )
-        }
+    return with_its_parts(
+        base.model_copy(
+            update={
+                "processing_record": record.model_copy(
+                    update={
+                        "trigger": trigger,
+                        "status": status,
+                        "reason": reason,
+                        # ADR-0368 §3: a task's work, for its person, carrying none.
+                        "facts": started(trigger),
+                    }
+                )
+            }
+        )
     )

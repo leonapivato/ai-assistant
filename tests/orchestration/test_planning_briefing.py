@@ -1087,6 +1087,7 @@ async def test_an_unchanged_matter_shown_by_a_bounded_view_is_no_news() -> None:
         episodes=(),
         written=True,
         summary_version=2,
+        story_score=OWNERS_STAMPS,
     )
     given = _inputs(stories=PlanningStories(cited=(view,)))
     whole = _state(
@@ -1293,6 +1294,7 @@ async def test_a_note_moved_into_a_matter_a_short_view_showed_is_gained() -> Non
         episodes=(),
         written=True,
         summary_version=2,
+        story_score=OWNERS_STAMPS,
     )
     whole = _state("Dinner at Luigi's on Friday.")
     given = _inputs(

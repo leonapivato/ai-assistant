@@ -218,8 +218,8 @@ def test_a_work_whose_input_records_no_label_writes_at_its_derived_mark() -> Non
     assert state.sent_score(HOME, ANYONE, on_a_yes=True) == Placement()
     assert state.mark_for(PERSONS_HOME) == ANYONE
     state.understood(_version(1), limit=8)
-    # ADR-0417 §9: a run's shown of anyone reads as None.
-    assert state.understanding[0].shown is None, "a run's shown is written all the same"
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included (as ADR-0431 §3:1).
+    assert state.understanding[0].shown == ANYONE, "a run's shown is written all the same"
     assert _written(state) is None
     assert _frozen(state) is None
 
@@ -247,10 +247,11 @@ def test_while_section_4_4_holds_no_shown_is_written() -> None:
     handed_digest(state, "recall", (OWNERS_MEMORY,))
     state.recorded_digest(_digest(None, shown=OWNER), ())
 
+    # ADR-0417 §9: no shown written is a shown of anyone, derived from the run's score.
     record = state.open_processing()
-    assert [one.shown for one in record.understanding] == [None]
-    assert [one.shown for one in record.rounds] == [None]
-    assert [one.shown for one in record.digests] == [None]
+    assert [one.shown for one in record.understanding] == [ANYONE]
+    assert [one.shown for one in record.rounds] == [ANYONE]
+    assert [one.shown for one in record.digests] == [ANYONE]
 
 
 def test_each_understanding_version_records_its_own_run_s_shown() -> None:
@@ -260,8 +261,8 @@ def test_each_understanding_version_records_its_own_run_s_shown() -> None:
     handed_understanding(state, 2, (ANYONES_INPUT, OWNERS_EPISODE))
     state.understood(_version(2), limit=8)
 
-    # ADR-0417 §9: a run's shown of anyone reads as None.
-    assert [one.shown for one in state.understanding] == [None, OWNER]
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included.
+    assert [one.shown for one in state.understanding] == [ANYONE, OWNER]
 
 
 def test_a_round_s_shown_takes_in_the_exchange_its_model_is_handed() -> None:
@@ -274,8 +275,8 @@ def test_a_round_s_shown_takes_in_the_exchange_its_model_is_handed() -> None:
     handed_round(state, "round:3", (ANYONES_MESSAGE,))
     state.recorded_round(_round("round:3", follows="round:2"), ())
 
-    # ADR-0417 §9: a run's shown of anyone reads as None.
-    assert [one.shown for one in state.rounds] == [None, OWNER, OWNER]
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included.
+    assert [one.shown for one in state.rounds] == [ANYONE, OWNER, OWNER]
 
 
 def test_a_digest_keeps_the_shown_digesting_wrote_from_its_own_calls() -> None:
@@ -286,8 +287,8 @@ def test_a_digest_keeps_the_shown_digesting_wrote_from_its_own_calls() -> None:
     state.recorded_digest(_digest("R1", shown=OWNER), (label,))
     state.recorded_digest(_digest("R1", shown=ANYONE), ())
 
-    # ADR-0417 §9: a run's shown of anyone reads as None.
-    assert [one.shown for one in state.digests] == [OWNER, None]
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included.
+    assert [one.shown for one in state.digests] == [OWNER, ANYONE]
 
 
 # --- the processing record's mark (ADR-0394 §3:3) -----------------------------------------
@@ -346,8 +347,8 @@ async def test_a_re_run_work_writes_no_mark_the_re_run_would_widen() -> None:
     assert state.mark == ANYONE, "the first pass counts for nothing"
     record = state.open_processing()
     assert _written(state) == state.mark == ANYONE
-    # ADR-0417 §9: a run's shown of anyone reads as None.
-    assert [one.shown for one in record.understanding] == [OWNER, None]
+    # ADR-0417 §9: a run's shown is its score's reach, anyone included.
+    assert [one.shown for one in record.understanding] == [OWNER, ANYONE]
     assert state.score_for(HOME) == Placement()
     assert _frozen(state) == ANYONE
 

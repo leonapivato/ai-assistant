@@ -38,7 +38,7 @@ from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
-from ai_assistant.testing.scores import placed_home_stamps, rescored
+from ai_assistant.testing.scores import placed_home_stamps, rescored, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -197,7 +197,7 @@ def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
                     RecordedInputMessage(
                         text="and Saturday?",
                         sent_at=AT,
-                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
                     ),
                 ),
                 score=said_score(OWNERS_SAY, LOWERS_NOTHING, (OWNER,)),
@@ -237,21 +237,23 @@ async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
     processing = labelled.processing_record
     assert processing is not None
     await memory.add(
-        labelled.model_copy(
-            update={
-                "score": rescored(labelled, placement=OWNER_ONLY).score,
-                "processing_record": processing.model_copy(
-                    update={
-                        "trigger": processing.trigger.model_copy(
-                            update={
-                                "score": said_score(
-                                    processing.trigger.say, processing.trigger.level, (ANYONE,)
-                                )
-                            }
-                        )
-                    }
-                ),
-            }
+        with_its_parts(
+            labelled.model_copy(
+                update={
+                    "score": rescored(labelled, placement=OWNER_ONLY).score,
+                    "processing_record": processing.model_copy(
+                        update={
+                            "trigger": processing.trigger.model_copy(
+                                update={
+                                    "score": said_score(
+                                        processing.trigger.say, processing.trigger.level, (ANYONE,)
+                                    )
+                                }
+                            )
+                        }
+                    ),
+                }
+            )
         )
     )
 

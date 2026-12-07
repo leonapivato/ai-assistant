@@ -80,7 +80,7 @@ from ai_assistant.orchestration.said import (
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import message_score
+from ai_assistant.testing.scores import OWNERS_STAMPS, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -335,6 +335,7 @@ def test_a_short_view_is_its_summary_s_version_its_notes_and_its_episodes() -> N
         written=True,
         summary_version=1,
         summary_score=summary,
+        story_score=OWNERS_STAMPS,
     )
     # ADR-0407 §5:2: the summary holding anyone's voice alone lowers no level the notes
     # name the owner at.
@@ -347,6 +348,7 @@ def test_a_short_view_is_its_summary_s_version_its_notes_and_its_episodes() -> N
         written=True,
         summary_version=1,
         summary_score=summary,
+        story_score=OWNERS_STAMPS,
     )
     assert said_of(unshown) == NOTHING, "a summary not shown is no part of the block"
 

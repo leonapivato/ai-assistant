@@ -59,7 +59,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score, with_its_parts
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -82,39 +82,44 @@ def _record(
     omitted: UnderstandingOmission | None = UnderstandingOmission.NOT_REACHED,
     elided: int = 0,
 ) -> EpisodicMemory:
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=record_id,
-        content=_CONTENT * 100,
-        outcome="Recorded response" if response == "sent" else None,
-        occurred_at=_AT,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        processing_record=(
-            None
-            if response is None
-            else EpisodeProcessingRecord(
-                activation_id="activation",
-                started_at=_AT,
-                ended_at=_AT,
-                trigger=RecordedChannelTrigger(
-                    target=_CHANNEL,
-                    channel=_CHANNEL,
-                    payload=RecordedTextInput(text=" exact input "),
-                    context=ChannelContext(),
-                    reply=None,
-                    parties=UNIDENTIFIED_WORDS,
-                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
-                ),
-                status=ProcessingStatus.COMPLETED,
-                reason=ProcessingReason.RETURNED,
-                understanding=understanding,
-                understanding_omitted=None if understanding else omitted,
-                understanding_elided=elided,
-                stages=ended_pass(_AT),
-            )
-        ),
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+            id=record_id,
+            content=_CONTENT * 100,
+            outcome="Recorded response" if response == "sent" else None,
+            occurred_at=_AT,
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
+            processing_record=(
+                None
+                if response is None
+                else EpisodeProcessingRecord(
+                    activation_id="activation",
+                    started_at=_AT,
+                    ended_at=_AT,
+                    trigger=RecordedChannelTrigger(
+                        target=_CHANNEL,
+                        channel=_CHANNEL,
+                        payload=RecordedTextInput(text=" exact input "),
+                        context=ChannelContext(),
+                        reply=None,
+                        parties=UNIDENTIFIED_WORDS,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                    ),
+                    status=ProcessingStatus.COMPLETED,
+                    reason=ProcessingReason.RETURNED,
+                    understanding=understanding,
+                    understanding_omitted=None if understanding else omitted,
+                    understanding_elided=elided,
+                    stages=ended_pass(_AT),
+                )
+            ),
+        )
     )
 
 
@@ -373,6 +378,8 @@ def _referent(kind: str) -> UnderstandingReferent:
             "id": None if kind == "input" else f"{_REFERENT_ID}-{kind}",
             "source": None if kind == "input" else f"{_REFERENT_SOURCE}-{kind}",
             "excerpt": f"{_REFERENT_EXCERPT}-{kind}",
+            # ADR-0417 §6:2: a referent naming a stored record carries its score as read.
+            **({"score": OWNERS_STAMPS} if kind in {"episode", "memory", "story"} else {}),
         }
     )
 
@@ -582,7 +589,7 @@ def _staged(record: EpisodicMemory, **fields: object) -> EpisodicMemory:
     processing = EpisodeProcessingRecord.model_validate(
         {**record.processing_record.model_dump(), **fields}
     )
-    return record.model_copy(update={"processing_record": processing})
+    return with_its_parts(record.model_copy(update={"processing_record": processing}))
 
 
 def _stage(
@@ -671,6 +678,7 @@ def _recalled(kind: MemoryKind, provenance: RecallProvenance, excerpt: str) -> R
         standing=BeliefBand.ASSERTED,
         rests_on_recorded_external_content=False,
         found_by=(RecallCue.ACTIVATION_INPUT,),
+        score=OWNERS_STAMPS,
     )
 
 
@@ -815,8 +823,10 @@ def test_human_detail_of_a_record_stored_before_the_second_run_still_renders() -
     assert record.processing_record is not None
     stored = record.processing_record.model_dump(mode="json")
     del stored["recall_second_run"]
-    older = record.model_copy(
-        update={"processing_record": EpisodeProcessingRecord.model_validate(stored)}
+    older = with_its_parts(
+        record.model_copy(
+            update={"processing_record": EpisodeProcessingRecord.model_validate(stored)}
+        )
     )
     assert _recall_section(older) == [
         "Recall: none recorded",
@@ -897,20 +907,22 @@ def _open_record(record_id: str, **fields: object) -> EpisodicMemory:
         }
     )
     assert processing.is_open
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(),
-            placement=Placement(
-                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(
+                    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
-        id=record_id,
-        content="",
-        occurred_at=_AT,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        processing_record=processing,
+            id=record_id,
+            content="",
+            occurred_at=_AT,
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
+            processing_record=processing,
+        )
     )
 
 

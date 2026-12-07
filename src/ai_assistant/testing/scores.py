@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Final, cast
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     UNKNOWN,
+    EpisodicMemory,
     PeopleSet,
     Placement,
     PlacementSetter,
@@ -38,6 +39,7 @@ from ai_assistant.core.types import (
     Viewers,
     converted_score,
     derived_home,
+    episode_taken_with_its_parts,
     said_taken_together,
     scores_together,
 )
@@ -46,10 +48,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from ai_assistant.core.types import (
-        EpisodicMemory,
+        JoinedInput,
         LevelField,
         Memory,
         NewMessage,
+        RecordedChannelTrigger,
         RecordedInputMessage,
         SayField,
         TranscriptMessage,
@@ -69,6 +72,7 @@ __all__ = [
     "placed_home_stamps",
     "rescored",
     "stored_home_stamps",
+    "with_its_parts",
 ]
 
 #: The owner's people, set by a write's rule at the fakes' instant.
@@ -208,7 +212,13 @@ def rescored[M: NewMessage | TranscriptMessage | EpisodicMemory | Memory](
     For a test that copied a message, an episode or a memory with a home, a placement, a
     say or a level of its own before the format step: its new score is
     :func:`message_score`'s for the four, each taken from ``message`` where not named
-    (ADR-0417 §9:2).
+    (ADR-0417 §9:2). For an episode with a processing record, taken together with every
+    part's score, as its writer takes them in (§4:13, §6:2,
+    :func:`~ai_assistant.core.types.episode_taken_with_its_parts`); and where a home, a
+    say or a level is named, its inputs and their messages are first given them too, under
+    anyone, as the work whose episode it is would have taken them in: an episode's score
+    holds its inputs' stamps (the coordinator's ruling A3 on PR #4021), so an episode of
+    the shared things is one whose inputs the owner does not speak in.
 
     Args:
         message: The message.
@@ -220,14 +230,40 @@ def rescored[M: NewMessage | TranscriptMessage | EpisodicMemory | Memory](
     Returns:
         The copy.
     """
+    home = message.home if home is None else home
+    said = (message.say if say is None else say, message.level if level is None else level)
     score = message_score(
-        home=message.home if home is None else home,
+        home=home,
         placement=message.placement if placement is None else placement,
-        say=message.say if say is None else say,
-        level=message.level if level is None else level,
+        say=said[0],
+        level=said[1],
     )
-    copied: object = message.model_copy(update={"score": score})
-    return cast("M", copied)
+    if not isinstance(message, EpisodicMemory) or message.processing_record is None:
+        copied: object = message.model_copy(update={"score": score})
+        return cast("M", copied)
+    processing = message.processing_record
+    if (home, said) != (message.home, (message.say, message.level)):
+        inputs = message_score(home=home, placement=Placement(), say=said[0], level=said[1])
+        processing = processing.model_copy(
+            update={
+                "trigger": _input_rescored(processing.trigger, inputs),
+                "joined": tuple(_input_rescored(one, inputs) for one in processing.joined),
+            }
+        )
+    episode = message.model_copy(
+        update={
+            "processing_record": processing,
+            "score": episode_taken_with_its_parts(score, processing),
+        }
+    )
+    return cast("M", episode)
+
+
+def _input_rescored[I: RecordedChannelTrigger | JoinedInput](one: I, score: Score) -> I:
+    """``one`` and each message it records given ``score`` (:func:`rescored`)."""
+    messages = tuple(message.model_copy(update={"score": score}) for message in one.messages)
+    copied: object = one.model_copy(update={"score": score, "messages": messages})
+    return cast("I", copied)
 
 
 def stored_home_stamps(kind: object, home_id: object) -> str:
@@ -268,3 +304,29 @@ def messages_level(messages: Iterable[RecordedInputMessage]) -> LevelField:
     (:func:`~ai_assistant.core.types.said_taken_together`).
     """
     return said_taken_together((one.say, one.level) for one in messages)[1]
+
+
+def with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
+    """``episode`` with every part's score taken into its own, as its writer takes them in.
+
+    For a test that built an episode with a processing record before the coordinator's
+    ruling A3 on PR #4021: an episode's score holds every stamp of each of its parts'
+    (ADR-0417 §4:13, §6:2), and no store writes one that does not
+    (:func:`~ai_assistant.core.types.said_may_be_written`). An episode with none, or one
+    with a part whose score no score may hold, as a case of refusal builds one, is given
+    back as built, for the store to refuse.
+
+    Args:
+        episode: The episode as the test built it.
+
+    Returns:
+        The copy.
+    """
+    record = episode.processing_record
+    if record is None:
+        return episode
+    try:
+        score = episode_taken_with_its_parts(episode.score, record)
+    except TypeError, ValueError:
+        return episode
+    return episode.model_copy(update={"score": score})

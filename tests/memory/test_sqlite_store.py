@@ -3546,12 +3546,22 @@ _PLANTED_HOMES: Final[dict[str, tuple[str, RecordHome | None]]] = {
         f"""replace(data, '{_OWNERS_STORED}', '"score":{_REFUSED_SCORE_TEXT}')""",
         None,
     ),
+    # Planted over the episode's score and its trigger's alike, as every ``replace`` above
+    # does: an episode's score holds every stamp of its parts' (ADR-0417 §4:13; the
+    # coordinator's ruling A3 on PR #4021), so a shared score over the owner's trigger
+    # alone is no episode the decoder reads.
     "reordered": (
         """json_set(data, '$.score', json('{"stamps":[{"sureness":null,"""
+        """"viewers":{"names":["person:owner"],"kind":"named"},"speaker":"unknown"}]}'), """
+        """'$.processing_record.trigger.score', json('{"stamps":[{"sureness":null,"""
         """"viewers":{"names":["person:owner"],"kind":"named"},"speaker":"unknown"}]}'))""",
         RecordHome.shared(),
     ),
-    "shared": (f"json_set(data, '$.score', json('{_SHARED_SCORE_TEXT}'))", RecordHome.shared()),
+    "shared": (
+        f"json_set(data, '$.score', json('{_SHARED_SCORE_TEXT}'), "
+        f"'$.processing_record.trigger.score', json('{_SHARED_SCORE_TEXT}'))",
+        RecordHome.shared(),
+    ),
     # A key given twice: the decoder keeps the last, inside a score and of the score.
     "inner-duplicate": (
         f"replace(data, '{_OWNERS_STORED}', "
@@ -3738,6 +3748,18 @@ def _columns_disagree(store: SqliteMemoryStore) -> dict[str, object]:
 
 
 def _shared(record: MemoryRecord) -> MemoryRecord:
+    """``record`` of the shared things; an episode's trigger a stranger's with it.
+
+    An episode's score holds every stamp of its parts' (ADR-0417 §4:13; the coordinator's
+    ruling A3 on PR #4021), so an episode of the shared things is one whose trigger the
+    owner does not speak in.
+    """
+    if isinstance(record, EpisodicMemory) and record.processing_record is not None:
+        processing = record.processing_record
+        trigger = processing.trigger.model_copy(update={"score": STRANGERS_STAMPS})
+        record = record.model_copy(
+            update={"processing_record": processing.model_copy(update={"trigger": trigger})}
+        )
     return rescored(record, home=RecordHome.shared())
 
 

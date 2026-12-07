@@ -58,7 +58,12 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    message_score,
+    placed_home_stamps,
+    with_its_parts,
+)
 
 if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
@@ -176,19 +181,23 @@ async def _hold(
         rounds=(planned,),
     )
     await subject.memory.add(
-        EpisodicMemory(
-            score=message_score(
-                home=RecordHome.owners(),
-                placement=Placement(),
-                say=OWNERS_SAY,
-                level=LOWERS_NOTHING,
-            ),
-            id=episode,
-            content="",
-            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=at),
-            occurred_at=at,
-            outcome="Noted.",
-            processing_record=record,
+        with_its_parts(
+            EpisodicMemory(
+                score=message_score(
+                    home=RecordHome.owners(),
+                    placement=Placement(),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+                id=episode,
+                content="",
+                provenance=Provenance(
+                    source=MemorySource.OBSERVED, confidence=0.5, last_updated=at
+                ),
+                occurred_at=at,
+                outcome="Noted.",
+                processing_record=record,
+            )
         )
     )
     return episode

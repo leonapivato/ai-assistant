@@ -23,18 +23,21 @@ from ai_assistant.core.types import (
     ChannelContext,
     ChannelIdentity,
     JoinedInput,
+    PeopleSet,
     RecordedChannelTrigger,
     RecordedInputMessage,
     RecordedTextInput,
     Say,
+    Score,
     Sureness,
     WholeTextReply,
-    inputs_said_as_messages,
+    input_holds_its_messages,
     levels_kept,
     said_folded,
     said_kept,
     said_score,
     said_taken_together,
+    scores_together,
 )
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import rescored
@@ -261,9 +264,15 @@ def _message(say: SayField, level: LevelField) -> RecordedInputMessage:
     )
 
 
-def _trigger(
-    messages: tuple[RecordedInputMessage, ...], say: SayField, level: LevelField
-) -> RecordedChannelTrigger:
+def _together(messages: tuple[RecordedInputMessage, ...]) -> Score:
+    """The messages' scores taken together: an input's score (ADR-0417 §4:13, §6's row)."""
+    first, *rest = (one.score for one in messages)
+    for one in rest:
+        first = scores_together(first, one)
+    return first
+
+
+def _trigger(messages: tuple[RecordedInputMessage, ...], score: Score) -> RecordedChannelTrigger:
     return RecordedChannelTrigger(
         target=_LINE,
         channel=_LINE,
@@ -272,31 +281,33 @@ def _trigger(
         reply=WholeTextReply(),
         parties=None,
         messages=messages,
-        score=said_score(say, level),
+        score=score,
     )
 
 
 def test_the_owners_note_with_a_forward_is_the_owner_at_normal_with_anyone() -> None:
+    """Its messages' scores taken together derive the fold's say and level (§5:2)."""
     messages = (_message(_OWNER, Sureness.NORMAL), _message(_STRANGER, Sureness.NONE))
-    assert inputs_said_as_messages(_BOTH, Sureness.NORMAL, messages)
-    assert not inputs_said_as_messages(_BOTH, Sureness.NONE, messages)
-    trigger = _trigger(messages, _BOTH, Sureness.NORMAL)
+    assert input_holds_its_messages(_together(messages), messages)
+    assert not input_holds_its_messages(said_score(_BOTH, Sureness.NONE), messages)
+    trigger = _trigger(messages, _together(messages))
     assert (trigger.say, trigger.level) == (_BOTH, Sureness.NORMAL)
     joined = JoinedInput(
         joined_at=_AT,
         channel=_LINE,
         messages=messages,
-        score=said_score(_BOTH, Sureness.NORMAL),
+        score=_together(messages),
     )
     assert (joined.say, joined.level) == (_BOTH, Sureness.NORMAL)
 
 
 def test_an_input_folded_the_old_way_is_refused() -> None:
-    """The lowest of every level, anyone's included, is no longer an input's level."""
+    """The lowest of every level, anyone's included, is no longer an input's level: a
+    score saying so lacks the owner's stamp its message holds (ADR-0417 §4:13)."""
     messages = (_message(_OWNER, Sureness.NORMAL), _message(_STRANGER, Sureness.NONE))
-    with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
-        _trigger(messages, _BOTH, Sureness.NONE)
-    with pytest.raises(ValidationError, match="ADR-0395 §3:3"):
+    with pytest.raises(ValidationError, match="ADR-0417 §4:13"):
+        _trigger(messages, said_score(_BOTH, Sureness.NONE))
+    with pytest.raises(ValidationError, match="ADR-0417 §4:13"):
         JoinedInput(
             joined_at=_AT,
             channel=_LINE,
@@ -307,8 +318,12 @@ def test_an_input_folded_the_old_way_is_refused() -> None:
 
 def test_a_forward_alone_is_anyone_at_none() -> None:
     messages = (_message(_STRANGER, Sureness.NONE),)
-    assert inputs_said_as_messages(_STRANGER, Sureness.NONE, messages)
-    assert not inputs_said_as_messages(_STRANGER, Sureness.WEAK, messages)
+    assert input_holds_its_messages(said_score(_STRANGER, Sureness.NONE), messages)
+    trigger = _trigger(messages, _together(messages))
+    assert (trigger.say, trigger.level) == (_STRANGER, Sureness.NONE)
+    # Anyone's voice under the owner's viewers is not the forward's stamp under anyone.
+    narrowed = said_score(_STRANGER, Sureness.NONE, (PeopleSet.owner(),))
+    assert not input_holds_its_messages(narrowed, messages)
 
 
 def test_messages_at_two_of_the_owners_levels_hold_the_lowest() -> None:
@@ -317,5 +332,7 @@ def test_messages_at_two_of_the_owners_levels_hold_the_lowest() -> None:
         _message(_OWNER, Sureness.WEAK),
         _message(_STRANGER, Sureness.NONE),
     )
-    assert inputs_said_as_messages(_BOTH, Sureness.WEAK, messages)
-    assert not inputs_said_as_messages(_BOTH, Sureness.NORMAL, messages)
+    assert _trigger(messages, _together(messages)).level is Sureness.WEAK
+    assert input_holds_its_messages(_together(messages), messages)
+    assert not input_holds_its_messages(said_score(_BOTH, Sureness.NORMAL), messages)
+    assert not input_holds_its_messages(said_score(_BOTH, Sureness.WEAK), messages)

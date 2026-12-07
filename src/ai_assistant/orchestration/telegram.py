@@ -130,7 +130,7 @@ from typing import TYPE_CHECKING, Final
 
 import structlog
 
-from ai_assistant.core.channel_validation import message_party
+from ai_assistant.core.channel_validation import arrived_message_score, message_party
 from ai_assistant.core.errors import (
     ConfigurationError,
     MemoryStoreError,
@@ -160,9 +160,8 @@ from ai_assistant.core.types import (
     TelegramPollOutcome,
     TicketState,
     ToolOutcome,
+    Viewers,
     labels_floor,
-    message_said,
-    said_score,
     telegram_length,
 )
 from ai_assistant.orchestration.approval_calls import (
@@ -565,6 +564,10 @@ class TelegramInput:
         senders: Who sent each message, by its id, as the engine found it from the
             Telegram account that sent it before admitting the input (ADR-0366 §4:1,
             ADR-0368 §2:6); empty until then. A forward's is who forwarded it.
+        labels: Each update's label, by its id: the chat's starting viewers its line's
+            intake record fixed for it at its first intake (ADR-0393 §5:1, ADR-0417 §6's
+            ``TelegramUpdateLabel`` row), as the engine read them before admitting the
+            input; empty until then, each message then taking anyone.
     """
 
     channel: ChannelIdentity
@@ -572,11 +575,26 @@ class TelegramInput:
     updates: tuple[TelegramUpdate, ...]
     window: TranscriptWindow | None = None
     senders: Mapping[int, InputSender] = field(default_factory=dict)
+    labels: Mapping[int, Viewers] = field(default_factory=dict)
 
     @property
     def messages(self) -> tuple[TelegramMessage, ...]:
         """The input's messages, in the order Telegram gave them."""
         return tuple(one.message for one in self.updates if one.message is not None)
+
+    @property
+    def message_viewers(self) -> tuple[Viewers, ...]:
+        """Each message's viewers when it arrived: its update's label, or anyone (A2).
+
+        In the order of :attr:`messages`: the viewers its update's label holds
+        (:attr:`labels`), the coordinator's ruling A2 on PR #4021, ADR-0417 §6's
+        ``RecordedInputMessage`` row; anyone where none is held.
+        """
+        return tuple(
+            self.labels.get(one.update_id, Viewers.anyone())
+            for one in self.updates
+            if one.message is not None
+        )
 
     @property
     def text(self) -> str:
@@ -592,9 +610,10 @@ class TelegramInput:
     def recorded(self) -> tuple[RecordedInputMessage, ...]:
         """Each message as the trigger records it: dated, a forward with its sender (§5:4).
 
-        Each records who sent it where the engine found that (ADR-0368 §2:6).
+        Each records who sent it where the engine found that (ADR-0368 §2:6), and its
+        update's label when it arrived as its stamps' viewers (:attr:`message_viewers`).
         """
-        return _recorded(self.messages, self.senders)
+        return _recorded(self.messages, self.senders, self.message_viewers)
 
     def narrowed(self, update_ids: Sequence[int]) -> TelegramInput:
         """The input as its activation took it in: only the updates ``update_ids`` name."""
@@ -615,7 +634,9 @@ class TelegramInput:
 
 
 def _recorded(
-    messages: Sequence[TelegramMessage], senders: Mapping[int, InputSender]
+    messages: Sequence[TelegramMessage],
+    senders: Mapping[int, InputSender],
+    viewers: Sequence[Viewers],
 ) -> tuple[RecordedInputMessage, ...]:
     """Each message as an episode records it: dated, a forward with its sender (§5:4).
 
@@ -623,16 +644,22 @@ def _recorded(
     sender's words for a message its sender wrote, the person the link its Telegram
     account holds names, or unknown where no identified person is (§3:2), and a forward's
     original sender, claimed, for a forward (§2:7), so an absorption or a take that brings
-    these messages brings their parties. Each carries the say and level code sets from its
-    sender and any forward mark (ADR-0395 §3:1, §3:2), which it keeps wherever it joins.
+    these messages brings their parties. Each carries the score code sets from its sender
+    and any forward mark (ADR-0395 §3:1, §3:2) under its update's label when it arrived,
+    ``viewers`` in the order of ``messages`` (ADR-0417 §6's row), which it keeps wherever
+    it joins.
     """
-    return tuple(_one_recorded(one, senders.get(one.message_id)) for one in messages)
+    return tuple(
+        _one_recorded(one, senders.get(one.message_id), held)
+        for one, held in zip(messages, viewers, strict=True)
+    )
 
 
-def _one_recorded(message: TelegramMessage, sender: InputSender | None) -> RecordedInputMessage:
+def _one_recorded(
+    message: TelegramMessage, sender: InputSender | None, viewers: Viewers
+) -> RecordedInputMessage:
     """One message as an episode records it (:func:`_recorded`)."""
     forwarded = _sender(message)
-    say, level = message_said(sender, forwarded)
     return RecordedInputMessage(
         text=message.text or "",
         sent_at=message.sent_at,
@@ -640,7 +667,7 @@ def _one_recorded(message: TelegramMessage, sender: InputSender | None) -> Recor
         forwarded_from=forwarded,
         party=message_party(TELEGRAM_CHANNEL_TYPE, forwarded, sender),
         sender=sender,
-        score=said_score(say, level),
+        score=arrived_message_score(sender, forwarded, viewers),
     )
 
 

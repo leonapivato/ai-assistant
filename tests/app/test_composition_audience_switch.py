@@ -51,6 +51,7 @@ from ai_assistant.core.types import (
     ScoreSightMode,
     SightMode,
     Sureness,
+    Viewers,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.models import PydanticAIProvider
@@ -300,7 +301,7 @@ def _instantless(
     return [(*one[:4], one[4] is not None) for one in messages]
 
 
-def _shown_and_marks(episode: EpisodicMemory) -> list[PeopleSet | None]:
+def _shown_and_marks(episode: EpisodicMemory) -> list[PeopleSet]:
     record = episode.processing_record
     assert record is not None
     # ADR-0417 §9: the processing record keeps no mark; the mark scores the episode.
@@ -309,6 +310,71 @@ def _shown_and_marks(episode: EpisodicMemory) -> list[PeopleSet | None]:
         *(one.shown for one in record.rounds),
         *(one.shown for one in record.digests),
     ]
+
+
+def _runs_stamps(episode: EpisodicMemory) -> list[list[tuple[str, str, Sureness | None]]]:
+    """Each run's stamps, in the order the record holds the runs: who speaks, the viewers
+    and the sureness, each named apart so a frozen comparison leaving the score out still
+    holds every one of them (ADR-0417 §6's row: a run carries the work's say and level
+    when it ran, converted with its shown)."""
+    record = episode.processing_record
+    assert record is not None
+    runs = (*record.understanding, *record.rounds, *record.digests)
+    return [
+        sorted(
+            (
+                (repr(one.speaker), one.viewers.model_dump_json(), one.sureness)
+                for one in run.score.stamps
+            ),
+            key=repr,
+        )
+        for run in runs
+    ]
+
+
+def _voices(episode: EpisodicMemory) -> list[list[tuple[str, Sureness | None]]]:
+    """Each run's speakers, each at its sureness, its viewers left out."""
+    return [
+        sorted({(who, sure) for who, _, sure in run}, key=repr) for run in _runs_stamps(episode)
+    ]
+
+
+def _viewers(episode: EpisodicMemory) -> list[set[str]]:
+    """Each run's stamps' viewers."""
+    return [{viewers for _, viewers, _ in run} for run in _runs_stamps(episode)]
+
+
+def _without_the_episodes_score(dumped: dict[str, Any]) -> dict[str, Any]:
+    """A frozen episode with its own score left out, held apart by :func:`_alike_scores`."""
+    return {name: value for name, value in dumped.items() if name != "score"}
+
+
+def _alike_scores(deciding: EpisodicMemory, counted: EpisodicMemory) -> None:
+    """The two builds' episodes' own scores, held apart from the frozen comparison.
+
+    An episode's score holds every stamp of its parts (ADR-0417 §4:13, §6:2), its runs'
+    among them, and a run's viewers are its shown once the mark is recorded and anyone
+    while not (§6's row). So the two hold the same derived say, level, placement and home,
+    each holds every stamp of its own runs, and the two are the same stamps once each takes
+    in the other's runs' stamps: they differ by their runs' viewers alone.
+    """
+    assert (deciding.say, deciding.level, deciding.placement, deciding.home) == (
+        counted.say,
+        counted.level,
+        counted.placement,
+        counted.home,
+    )
+
+    def runs(episode: EpisodicMemory) -> set[object]:
+        record = episode.processing_record
+        assert record is not None
+        held = (*record.understanding, *record.rounds, *record.digests)
+        return {stamp for run in held for stamp in run.score.stamps}
+
+    decided, count = set(deciding.score.stamps), set(counted.score.stamps)
+    assert runs(deciding) <= decided
+    assert runs(counted) <= count
+    assert decided | runs(counted) == count | runs(deciding)
 
 
 @pytest.mark.parametrize(
@@ -349,11 +415,26 @@ async def test_the_owners_work_in_their_own_chat_is_the_counting_builds(
     assert normalized(deciding) == normalized(counted)
     assert _instantless(deciding.messages) == _instantless(counted.messages)
     assert record.rerun is None, "it did not re-run"
-    # ADR-0417 §9: a run stores the score its shown is derived from.
-    assert frozen(deciding, exclude=frozenset({"mark", "shown", "score"})) == frozen(
-        counted, exclude=frozenset({"mark", "shown", "score"})
-    )
-    assert set(_shown_and_marks(counted.episode)) == {None}
+    # ADR-0417 §9: a run stores the score its shown is derived from, so the frozen
+    # comparison leaves the runs' scores out, and the episode's own that holds theirs
+    # (§4:13), and each is held apart below.
+    excluded = frozenset({"mark", "shown", "score"})
+    assert _without_the_episodes_score(
+        frozen(deciding, exclude=excluded)
+    ) == _without_the_episodes_score(frozen(counted, exclude=excluded))
+    _alike_scores(deciding.episode, counted.episode)
+    # Each run carries the work's say and level when it ran (ADR-0417 §6's row): the
+    # owner alone, at the level the owner's link gives, in both builds alike; its viewers
+    # are its shown, the owner's, once the mark is recorded, and anyone while not.
+    runs = len(_runs_stamps(counted.episode))
+    assert runs == len(_runs_stamps(deciding.episode)) > 0
+    owner_at_level = [(repr(OWNER_PERSON_ID), level)]
+    assert _voices(counted.episode) == [owner_at_level] * runs
+    assert _voices(deciding.episode) == [owner_at_level] * runs
+    assert _viewers(counted.episode) == [{Viewers.anyone().model_dump_json()}] * runs
+    owners_only = Viewers.named((OWNER_PERSON_ID,)).model_dump_json()
+    assert _viewers(deciding.episode) == [{owners_only}] * runs
+    assert set(_shown_and_marks(counted.episode)) == {ANYONE}
     assert set(_shown_and_marks(deciding.episode)) == {OWNER}
     assert deciding.episode.placement.reach == OWNER, "the mark the episode is scored at"
 
@@ -452,10 +533,30 @@ async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
 
     assert normalized(deciding.run) == normalized(counted.run)
     assert _instantless(deciding.run.messages) == _instantless(counted.run.messages)
-    # ADR-0417 §9: a run stores the score its shown is derived from.
-    assert frozen(deciding.run, exclude=frozenset({"mark", "shown", "score"})) == frozen(
-        counted.run, exclude=frozenset({"mark", "shown", "score"})
+    # ADR-0417 §9: a run stores the score its shown is derived from, so the frozen
+    # comparison leaves the runs' scores out, and the episode's own that holds theirs
+    # (§4:13), and each is held apart below.
+    excluded = frozenset({"mark", "shown", "score"})
+    assert _without_the_episodes_score(
+        frozen(deciding.run, exclude=excluded)
+    ) == _without_the_episodes_score(frozen(counted.run, exclude=excluded))
+    _alike_scores(deciding.run.episode, counted.run.episode)
+    # Each run carries the work's say and level when it ran (ADR-0417 §6's row), alike in
+    # both builds: every run, understanding's first among them, is shown the message at
+    # none beside the owner's own, so holds the owner at normal and Unknown, whose voice
+    # lowers no level (ADR-0407 §5:2). Its viewers are its shown once the mark is
+    # recorded, the owner's, as the owner's own chat is (as the first case's), with
+    # Unknown's stamp under them too; and anyone in the counting build.
+    owner_and_unknown = sorted(
+        [(repr(OWNER_PERSON_ID), Sureness.NORMAL), (repr(UNKNOWN), None)], key=repr
     )
+    runs = len(_runs_stamps(counted.run.episode))
+    assert runs == len(_runs_stamps(deciding.run.episode)) > 0
+    assert _voices(counted.run.episode) == [owner_and_unknown] * runs
+    assert _voices(deciding.run.episode) == [owner_and_unknown] * runs
+    assert _viewers(counted.run.episode) == [{Viewers.anyone().model_dump_json()}] * runs
+    owners_only = Viewers.named((OWNER_PERSON_ID,)).model_dump_json()
+    assert _viewers(deciding.run.episode) == [{owners_only}] * runs
     assert [one["outcome"] for one in _events(deciding.logs, SAY_CHECK_COUNTED)] == [
         one["outcome"] for one in _events(counted.logs, SAY_CHECK_COUNTED)
     ]

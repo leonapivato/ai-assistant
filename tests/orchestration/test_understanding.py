@@ -79,7 +79,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.memories import memory as memory_record
 from ai_assistant.testing.memories import remembered_support
 from ai_assistant.testing.parties import OWNER_SENDER, UNIDENTIFIED_WORDS, line_input
-from ai_assistant.testing.scores import message_score, messages_level, messages_say
+from ai_assistant.testing.scores import message_score, messages_level, messages_say, with_its_parts
 
 #: Understanding's shipped template, as the composition root hands it the stage.
 _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
@@ -121,39 +121,43 @@ def _episode(  # noqa: PLR0913 — one knob per projected field a case varies
     §7's one rule over the record.
     """
     event = channel.channel_type == "informational_event"
-    record = EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(),
-            placement=Placement() if placement is None else placement,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
-        id=episode_id,
-        content="",
-        occurred_at=at,
-        outcome=outcome,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
-        processing_record=EpisodeProcessingRecord(
-            activation_id="4f1d7c0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
-            started_at=at,
-            ended_at=at,
-            trigger=RecordedChannelTrigger(
-                target=channel,
-                channel=channel,
-                payload=RecordedTextInput(text=text),
-                context=ChannelContext() if context is None else context,
-                reply=None if event else WholeTextReply(),
-                parties=declared_input(channel, senders=(OWNER_SENDER,))[0]
-                if parties is None
-                else parties,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+    record = with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement() if placement is None else placement,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            status=ProcessingStatus.COMPLETED if completed else ProcessingStatus.FAILED,
-            reason=ProcessingReason.RETURNED if completed else ProcessingReason.PROCESSING_FAILED,
-            understanding=understanding,
-            understanding_omitted=None if understanding else UnderstandingOmission.NOT_REACHED,
-            stages=ended_pass(at),
-        ),
+            id=episode_id,
+            content="",
+            occurred_at=at,
+            outcome=outcome,
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
+            processing_record=EpisodeProcessingRecord(
+                activation_id="4f1d7c0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+                started_at=at,
+                ended_at=at,
+                trigger=RecordedChannelTrigger(
+                    target=channel,
+                    channel=channel,
+                    payload=RecordedTextInput(text=text),
+                    context=ChannelContext() if context is None else context,
+                    reply=None if event else WholeTextReply(),
+                    parties=declared_input(channel, senders=(OWNER_SENDER,))[0]
+                    if parties is None
+                    else parties,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                ),
+                status=ProcessingStatus.COMPLETED if completed else ProcessingStatus.FAILED,
+                reason=ProcessingReason.RETURNED
+                if completed
+                else ProcessingReason.PROCESSING_FAILED,
+                understanding=understanding,
+                understanding_omitted=None if understanding else UnderstandingOmission.NOT_REACHED,
+                stages=ended_pass(at),
+            ),
+        )
     )
     return record.model_copy(update={"content": episode_content(record)})
 

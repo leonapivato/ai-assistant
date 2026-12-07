@@ -61,6 +61,7 @@ from chat_surface_contract import (
     CHAT_SURFACE_AT,
     ChatReaderSubject,
     ChatSurfaceSubject,
+    chat_identities,
 )
 from domain_export_contract import (
     EXPORT_LIMIT,
@@ -252,7 +253,9 @@ class TestFakeAssistantEngineContract(AssistantEngineContract):
         memory = FakeMemoryStore(now=lambda: CHAT_SURFACE_AT)
         built = FakeAssistantEngine(max_payload_bytes=CHAT_LIMIT, chat_reader=False)
         built.episode_memory = memory
-        return ChatSurfaceSubject(engine=built, memory=memory)
+        identities = chat_identities()
+        built.identities = identities
+        return ChatSurfaceSubject(engine=built, memory=memory, identities=identities)
 
     @pytest.fixture
     def chat_reader_surface(self) -> ChatReaderSubject:
@@ -260,7 +263,11 @@ class TestFakeAssistantEngineContract(AssistantEngineContract):
         memory = FakeMemoryStore(now=lambda: CHAT_SURFACE_AT)
         built = FakeAssistantEngine(max_payload_bytes=CHAT_LIMIT)
         built.episode_memory = memory
-        return ChatReaderSubject(engine=built, memory=memory, chat=built.chat)
+        identities = chat_identities()
+        built.identities = identities
+        return ChatReaderSubject(
+            engine=built, memory=memory, chat=built.chat, identities=identities
+        )
 
     @pytest.fixture
     def story_surface(self) -> StorySurfaceSubject:

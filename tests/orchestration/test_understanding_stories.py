@@ -80,7 +80,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import memory, remembered_support
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, with_its_parts
 
 if TYPE_CHECKING:
     from ai_assistant.core.prompts import PromptTemplate
@@ -148,8 +148,11 @@ _TRIP: Final = ShortView(
             ),
         ),
     ),
+    story_score=OWNERS_STAMPS,
 )
-_RUNNING: Final = ShortView(story_id="story:running", lines=(), notes=(), episodes=())
+_RUNNING: Final = ShortView(
+    story_id="story:running", lines=(), notes=(), episodes=(), story_score=OWNERS_STAMPS
+)
 
 
 async def _understand(  # noqa: PLR0913 — the model, then one knob per input a case varies
@@ -198,6 +201,7 @@ def _item(record_id: str, kind: MemoryKind) -> RecalledItem:
         standing=BeliefBand.DERIVED,
         rests_on_recorded_external_content=False,
         found_by=(RecallCue.ACTIVATION_INPUT,),
+        score=OWNERS_STAMPS,
     )
 
 
@@ -288,6 +292,7 @@ async def test_a_withheld_summary_is_said_to_be_withheld_and_nothing_of_it_is_re
         notes=_TRIP.notes,
         episodes=(),
         withheld=True,
+        story_score=OWNERS_STAMPS,
     )
 
     await _understand(model, stories=Candidates(views=(withheld, _RUNNING)))
@@ -323,6 +328,7 @@ async def test_a_view_that_may_not_show_notes_renders_no_notes_part(
         episodes=_TRIP.episodes,
         withheld=True,
         notes_withheld=True,
+        story_score=OWNERS_STAMPS,
     )
 
     await _understand(model, stories=Candidates(views=(hidden,)), audience=UNBOUNDED)
@@ -448,7 +454,7 @@ async def test_a_repaired_story_label_is_recorded() -> None:
 
 
 async def test_an_episode_of_no_activation_is_not_a_story_label() -> None:
-    legacy = episode("a-2").model_copy(update={"processing_record": None})
+    legacy = with_its_parts(episode("a-2").model_copy(update={"processing_record": None}))
     model = FakeModelProvider.scripted(_proposal(belongs_to=["P1"]), _proposal(belongs_to=["P1"]))
 
     understood = await _understand(model, stories=Candidates(views=()), episodes=(legacy,))
@@ -523,7 +529,9 @@ async def test_a_recalled_fact_carries_no_mark() -> None:
 
 
 def _story_referent(story_id: str, excerpt: str) -> UnderstandingReferent:
-    return UnderstandingReferent(kind="story", id=story_id, source="story", excerpt=excerpt)
+    return UnderstandingReferent(
+        kind="story", id=story_id, source="story", excerpt=excerpt, score=OWNERS_STAMPS
+    )
 
 
 async def test_an_s_label_cited_in_cites_resolves_to_its_story_and_links_nothing() -> None:
@@ -557,7 +565,12 @@ async def test_an_s_label_both_linked_and_cited_resolves_each_way() -> None:
 async def test_a_withheld_summary_gives_a_story_referent_an_empty_excerpt() -> None:
     """ADR-0304 §8:1: the excerpt is what the short view rendered, and it rendered none."""
     withheld = ShortView(
-        story_id="story:withheld", lines=_TRIP.lines, notes=(), episodes=(), withheld=True
+        story_id="story:withheld",
+        lines=_TRIP.lines,
+        notes=(),
+        episodes=(),
+        withheld=True,
+        story_score=OWNERS_STAMPS,
     )
     model = FakeModelProvider.scripted(_proposal(cites=["S1"]))
 
@@ -575,6 +588,7 @@ async def test_a_story_referent_s_excerpt_is_cut_to_the_referent_bound() -> None
         lines=(StorySummaryLine(text=first), StorySummaryLine(text="second")),
         notes=(),
         episodes=(),
+        story_score=OWNERS_STAMPS,
     )
     model = FakeModelProvider.scripted(_proposal(cites=["S1"]))
 

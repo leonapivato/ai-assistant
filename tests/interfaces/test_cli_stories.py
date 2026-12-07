@@ -74,7 +74,7 @@ from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import message_score, placed_home_stamps
+from ai_assistant.testing.scores import message_score, placed_home_stamps, with_its_parts
 from ai_assistant.wire.errors import ProtocolError
 
 if TYPE_CHECKING:
@@ -103,39 +103,48 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
             activation_id=activation_id, started_at=_AT, trigger=trigger
         )
         assert processing.is_open
-        return EpisodicMemory(
+        return with_its_parts(
+            EpisodicMemory(
+                score=message_score(
+                    home=RecordHome.owners(),
+                    placement=Placement(
+                        reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+                    ),
+                    say=OWNERS_SAY,
+                    level=LOWERS_NOTHING,
+                ),
+                id=f"activation:{activation_id}",
+                content="",
+                occurred_at=_AT,
+                provenance=Provenance(
+                    source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT
+                ),
+                processing_record=processing,
+            )
+        )
+    return with_its_parts(
+        EpisodicMemory(
             score=message_score(
                 home=RecordHome.owners(),
-                placement=Placement(
-                    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
-                ),
+                placement=Placement(),
                 say=OWNERS_SAY,
                 level=LOWERS_NOTHING,
             ),
             id=f"activation:{activation_id}",
-            content="",
+            content="what happened",
             occurred_at=_AT,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-            processing_record=processing,
+            processing_record=EpisodeProcessingRecord(
+                activation_id=activation_id,
+                started_at=_AT,
+                ended_at=_AT,
+                trigger=trigger,
+                status=ProcessingStatus.COMPLETED,
+                reason=ProcessingReason.RETURNED,
+                understanding_omitted=UnderstandingOmission.NOT_REACHED,
+                stages=ended_pass(_AT),
+            ),
         )
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=f"activation:{activation_id}",
-        content="what happened",
-        occurred_at=_AT,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
-        processing_record=EpisodeProcessingRecord(
-            activation_id=activation_id,
-            started_at=_AT,
-            ended_at=_AT,
-            trigger=trigger,
-            status=ProcessingStatus.COMPLETED,
-            reason=ProcessingReason.RETURNED,
-            understanding_omitted=UnderstandingOmission.NOT_REACHED,
-            stages=ended_pass(_AT),
-        ),
     )
 
 

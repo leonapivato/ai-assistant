@@ -97,8 +97,7 @@ from ai_assistant.core.types import (
     parties_are_assistants,
     parties_are_outside,
     parties_are_persons_own,
-    said_score,
-    said_taken_together,
+    scores_together,
 )
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
@@ -1505,10 +1504,14 @@ def held_inputs(state: ActivationState, *, at: datetime) -> tuple[JoinedInput, .
     activation_id = state.activation_id
     if place is None or activation_id is None or not state.input_messages:
         return ()
-    # ADR-0395 §3:3, §4:2: its messages' say and level taken together, each as it
-    # arrived, as ADR-0407 §5:2 folds them; an expiry's adds no one and lowers nothing
-    # (§3:2), and a tap's carries its tapper's taken with its request's (ADR-0402 §3:1).
-    say, level = said_taken_together((one.say, one.level) for one in state.input_messages)
+    # ADR-0417 §4:13, §6's row (the coordinator's ruling A3 on PR #4021): its messages'
+    # scores taken together, each as it arrived under its input's label then, every stamp
+    # kept; an expiry's adds no one and lowers nothing (ADR-0395 §3:2), and a tap's
+    # carries its tapper's taken with its request's (ADR-0402 §3:1).
+    first, *rest = state.input_messages
+    score = first.score
+    for one in rest:
+        score = scores_together(score, one.score)
     return (
         JoinedInput(
             joined_at=at,
@@ -1517,8 +1520,8 @@ def held_inputs(state: ActivationState, *, at: datetime) -> tuple[JoinedInput, .
             taken_over_from=activation_id,
             relayed=relayed_by(state.understanding),
             # ADR-0393 §5:2: the trigger's input keeps the labels its intake fixed, its
-            # say and level beside them as one score (ADR-0417 §6's memory rows).
-            score=said_score(say, level, state.trigger.labels),
+            # messages' viewers when they arrived, in its one score.
+            score=score,
         ),
         *(one.model_copy(update={"taken_over_from": activation_id}) for one in state.joined),
     )

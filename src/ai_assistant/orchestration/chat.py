@@ -92,13 +92,14 @@ from ai_assistant.core.types import (
     MessageAuthor,
     NewMessage,
     TranscriptMessage,
+    converted_score,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_state import active_state, work_sight
 from ai_assistant.orchestration.channel_kinds import place_of
 from ai_assistant.orchestration.conversations import (
     conversation_channel,
     fitted_message,
-    shipped_score,
 )
 from ai_assistant.orchestration.understanding import TranscriptWindow, WrittenBy
 
@@ -109,9 +110,10 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         ChannelIdentity,
         InputSender,
+        LevelField,
         MessageReceipt,
         Placement,
-        RecordHome,
+        SayField,
         Sight,
     )
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
@@ -257,24 +259,30 @@ def couldnt_finish_text(effects: Sequence[str] = ()) -> str:
 
 
 def couldnt_finish(
-    effects: Sequence[str] = (), *, home: RecordHome, placement: Placement
+    effects: Sequence[str] = (),
+    *,
+    said: tuple[SayField, LevelField],
+    placement: Placement,
 ) -> NewMessage:
     """The fixed *couldn't finish* message, listing any effects that did happen (§9:1).
 
+    Always written inside the activation that could not finish, so it takes that
+    activation's score: the same its own message takes there, the work's say and level
+    converted with the message's placement, and the hub's stamp, hub code writing it
+    (ADR-0417 §6's row, ADR-0414 §5:1, §3:6). No stamp is added to carry a home (ADR-0431
+    §2:2): its derived home is its score's, as the work's message's is (§2:1).
+
     Args:
         effects: The effects that did happen, as listed.
-        home: The home the work writing it is for gives (ADR-0383 §4:1).
-        placement: Its score: a message the work sends, so its home's people while
-            ADR-0393 §4:4 holds.
+        said: The writing work's say and level as they stand when it is written.
+        placement: The placement the work's message takes there.
 
     Returns:
-        The message to write: text the code ships for every work alike, holding values
-        code sets, so it carries the hub's stamp beside the stamps that derive ``home``
-        (:func:`~ai_assistant.orchestration.conversations.shipped_score`, ADR-0414 §3:6).
+        The message to write.
     """
     return NewMessage(
         author=MessageAuthor.ASSISTANT,
-        score=shipped_score(home, placement),
+        score=with_hubs_stamp(converted_score(*said, placement)),
         text=couldnt_finish_text(effects),
     )
 

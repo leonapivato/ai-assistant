@@ -76,7 +76,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
-from ai_assistant.testing.scores import placed_home_stamps, rescored
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -177,9 +177,15 @@ async def test_a_stamped_episode_of_a_candidate_story_places_the_episode(
     pass; the view is all that brought this one.
     """
     view = ShortView(
-        story_id="trip", lines=(), notes=(), episodes=(episode("other", placement=_STAMPED),)
+        story_id="trip",
+        lines=(),
+        notes=(),
+        episodes=(episode("other", placement=_STAMPED),),
+        story_score=OWNERS_STAMPS,
     )
-    clean = ShortView(story_id="trip", lines=(), notes=(), episodes=(episode("other"),))
+    clean = ShortView(
+        story_id="trip", lines=(), notes=(), episodes=(episode("other"),), story_score=OWNERS_STAMPS
+    )
 
     assert await _frozen_with(supply=supply, candidates=Candidates(views=(view,)))
     assert not await _frozen_with(supply=supply, candidates=Candidates(views=(clean,)))
@@ -223,6 +229,7 @@ def _kept(memory_id: str) -> Recalled:
         standing=BeliefBand.ASSERTED,
         rests_on_recorded_external_content=False,
         found_by=(RecallCue.ACTIVATION_INPUT,),
+        score=OWNERS_STAMPS,
     )
     return Recalled(
         ActivationRecall(

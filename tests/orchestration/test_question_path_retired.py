@@ -47,6 +47,7 @@ from ai_assistant.orchestration import acting, authorizer, person_calls, plannin
 from ai_assistant.orchestration.message_tools import TEXT_CALL, TextArguments, text_arguments
 from ai_assistant.orchestration.understanding import TranscriptWindow, WrittenBy
 from ai_assistant.testing import FakeAuditTrail, FakeMemoryStore
+from ai_assistant.testing.scores import with_its_parts
 
 _AT: Final = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 _SOURCE: Final = Path(__file__).resolve().parents[2] / "src" / "ai_assistant"
@@ -152,8 +153,10 @@ async def test_a_stored_round_that_asked_reads_back_as_it_was() -> None:
     planned = PlanningRound(
         id="round:1", recorded_at=_AT, text="Shall I?", asked=asked, score=reach_score(None)
     )
-    stored = stored.model_copy(
-        update={"processing_record": processing.model_copy(update={"rounds": (planned,)})}
+    stored = with_its_parts(
+        stored.model_copy(
+            update={"processing_record": processing.model_copy(update={"rounds": (planned,)})}
+        )
     )
     memory = FakeMemoryStore(now=lambda: _AT)
 

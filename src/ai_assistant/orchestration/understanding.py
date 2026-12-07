@@ -159,9 +159,9 @@ from ai_assistant.core.types import (
     UnderstandingReferent,
     parties_are_outside,
     parties_are_persons_own,
-    reach_score,
     relay_mark_counts,
 )
+from ai_assistant.orchestration.activation_state import running_run_score
 from ai_assistant.orchestration.bound_stores import Bound
 from ai_assistant.orchestration.channel_kinds import (
     SentInput,
@@ -195,6 +195,7 @@ if TYPE_CHECKING:
         Profile,
         RecordedChannelTrigger,
         RecordedInputMessage,
+        Score,
         Sight,
         StoryNote,
         StorySummaryLine,
@@ -2204,7 +2205,12 @@ class _Renderer:
             label = self._mint("M")
             lines.append(f"- {self._fact(label, memory, pinned=True)}")
             self.labels[label] = UnderstandingReferent(
-                kind="memory", id=memory.id, source="memory", excerpt=_excerpt(memory.content)
+                kind="memory",
+                id=memory.id,
+                source="memory",
+                excerpt=_excerpt(memory.content),
+                # ADR-0417 §6:2, §4:14: the memory's score as it was read.
+                score=memory.score,
             )
         if (
             not person.pinned
@@ -2378,7 +2384,12 @@ class _Renderer:
                 lines.append(self._fact(label, record, cut=cut))
                 fact, _ = _cut(record.content, self._excerpt_chars)
                 self.labels[label] = UnderstandingReferent(
-                    kind="memory", id=record.id, source="memory", excerpt=_excerpt(fact or "")
+                    kind="memory",
+                    id=record.id,
+                    source="memory",
+                    excerpt=_excerpt(fact or ""),
+                    # ADR-0417 §6:2, §4:14: the memory's score as recall read it.
+                    score=record.score,
                 )
         if lines:
             return lines
@@ -2730,6 +2741,9 @@ def _message_item(
         id=f"message:{message.position}",
         source=_channel_text(window.conversation),
         excerpt="" if isinstance(message, DeletedMessage) else _excerpt(message.text),
+        # ADR-0417 §6:2, §4:14: a stored transcript message's score as the window read
+        # it; a line's message and a deleted one's marker carry none.
+        score=None if isinstance(message, LineMessage | DeletedMessage) else message.score,
     )
     identifier = None if link is None else episode_address(link)
     if isinstance(message, DeletedMessage):
@@ -2770,6 +2784,7 @@ class _ProjectedEpisode:
 
     episode_id: str
     projection: EpisodeProjection
+    score: Score
 
     @classmethod
     def of(
@@ -2779,7 +2794,7 @@ class _ProjectedEpisode:
         projection = project_episode(
             record, excerpt_chars=excerpt_chars, admit_outside_input=admit_outside_input
         )
-        return cls(episode_id=record.id, projection=projection)
+        return cls(episode_id=record.id, projection=projection, score=record.score)
 
     @property
     def source(self) -> str:
@@ -2799,9 +2814,16 @@ class _ProjectedEpisode:
         return _excerpt(projection.meaning or "")
 
     def referent(self) -> UnderstandingReferent:
-        """The episode's stored id **exactly as stored**, and the rendering of its channel."""
+        """The episode's stored id **exactly as stored**, and the rendering of its channel.
+
+        With the episode's score as it was read (ADR-0417 §6:2, §4:14).
+        """
         return UnderstandingReferent(
-            kind="episode", id=self.episode_id, source=self.source, excerpt=self.excerpt()
+            kind="episode",
+            id=self.episode_id,
+            source=self.source,
+            excerpt=self.excerpt(),
+            score=self.score,
         )
 
 
@@ -2957,9 +2979,10 @@ def _resolved(  # noqa: PLR0913 — the reply, what each label kind resolves to,
         story_links=tuple(links),
         continues=tuple(continues),
         relayed=proposal.relayed or relayed,
-        # ADR-0417 §6's row: the version's score; its shown is recorded by the work's
-        # state once ADR-0393 §4:4 has ended, and none is until then.
-        score=reach_score(None),
+        # ADR-0417 §6's row: the version's score, the work's say and level as they stand
+        # now its run has ended; its shown is recorded by the work's state once ADR-0393
+        # §4:4 has ended, and none is until then.
+        score=running_run_score(),
     )
 
 
@@ -2994,6 +3017,8 @@ def _story_referent(view: ShortView) -> UnderstandingReferent:
         id=view.story_id,
         source="story",
         excerpt=_excerpt(shown[0].text) if shown else "",
+        # ADR-0417 §6:2, §4:14: the story's own record's score as its view read it.
+        score=view.story_score,
     )
 
 

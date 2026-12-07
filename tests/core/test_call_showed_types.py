@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     reach_score,
 )
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 _SHOWED: Final = CallShowed(
     parts=(
@@ -188,6 +189,7 @@ def _item(kind: MemoryKind, id_: str) -> RecalledItem:
         standing=BeliefBand.ASSERTED,
         rests_on_recorded_external_content=False,
         found_by=(RecallCue.ACTIVATION_INPUT,),
+        score=OWNERS_STAMPS,
     )
 
 

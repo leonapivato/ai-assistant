@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import pytest
 from structlog.testing import capture_logs
@@ -19,6 +20,7 @@ from ai_assistant.core.errors import (
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationDigest,
     ActivationUnderstanding,
     ChannelContext,
@@ -32,6 +34,7 @@ from ai_assistant.core.types import (
     DigestOutcome,
     LabelKind,
     NewConversation,
+    PeopleSet,
     PlanningLabel,
     PlanningRound,
     ProcessingReason,
@@ -40,16 +43,22 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedSpeechInput,
     RecordedTextInput,
+    Say,
+    Score,
     SpeechChannelPayload,
     SpokenAudio,
     SpokenAudioFormat,
     SpokenReply,
     StageOutcome,
+    Stamp,
     StatementPart,
     SupportHolder,
+    Sureness,
     TextChannelPayload,
     UnderstandingOmission,
     UnderstandingProducer,
+    Unknown,
+    Viewers,
     WholeTextReply,
     reach_score,
     said_score,
@@ -61,10 +70,15 @@ from ai_assistant.orchestration.activation_state import (
     active_state,
     admit_channel,
     canonical_activation_id,
+    running_run_score,
     terminal_status,
 )
+from ai_assistant.orchestration.cut import Block, BlockKind, handed_round, handed_understanding
 from ai_assistant.testing.parties import OWNER_SENDER
 from ai_assistant.testing.scores import OWNERS_SAY
+
+if TYPE_CHECKING:
+    from ai_assistant.core.types import LevelField, SayField
 
 _AT = datetime(2026, 9, 20, tzinfo=UTC)
 _ID = "60f3c223-6a54-4b06-aab8-4fc397c3d43b"
@@ -172,6 +186,118 @@ def test_the_rounds_labels_and_digests_recorded_reach_the_open_and_the_frozen_re
         assert [one.id for one in record.rounds] == ["round:1", "round:2"]
         assert record.labels == (result,)
         assert record.digests == (digest,)
+
+
+#: The owner alone, the owner's viewers once a run's shown is the owner's.
+_OWNERS_ONLY = Viewers.named((OWNER_PERSON_ID,))
+#: A block naming the owner alone, as an owner's memory or note is (ADR-0394 §3:1).
+_OWNERS_MEMORY = Block(kind=BlockKind.MEMORY, people=PeopleSet.owner())
+_OWNERS_NOTE = Block(kind=BlockKind.NOTE, people=PeopleSet.owner())
+
+
+@pytest.mark.parametrize("records_mark", [False, True], ids=["counting", "mark-recorded"])
+@pytest.mark.parametrize(
+    ("said", "voices"),
+    [
+        ((OWNERS_SAY, Sureness.WEAK), ((OWNER_PERSON_ID, Sureness.WEAK),)),
+        (
+            (Say.owner_with_a_stranger(), Sureness.WEAK),
+            ((OWNER_PERSON_ID, Sureness.WEAK), (UNKNOWN, None)),
+        ),
+        ((Say.a_stranger(), Sureness.NONE), ((UNKNOWN, None),)),
+    ],
+    ids=["the-owner-weak", "the-owner-and-a-stranger", "a-stranger-alone"],
+)
+def test_each_run_carries_the_works_say_and_level_with_its_shown_as_viewers(
+    said: tuple[SayField, LevelField],
+    voices: tuple[tuple[str | Unknown, Sureness | None], ...],
+    *,
+    records_mark: bool,
+) -> None:
+    """ADR-0417 §6's row and §9:8, ruling A5: an understanding version's, a round's and a
+    digest's score is the work's say and level as they stood when the pass ran, converted
+    with the run's shown as its reach: here every run is handed the owner's block alone,
+    so its shown is the owner's once the mark is recorded, and none (anyone) while
+    ADR-0393 §4:4 holds. Who spoke is kept whatever the shown, in the open record and the
+    frozen one alike, and no hub's stamp stands in for it."""
+    state = admit_channel(
+        ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hi")),
+        WholeTextReply(),
+        clock=lambda: _AT,
+        id_factory=lambda: _ID,
+        senders=(OWNER_SENDER,),
+        said=said,
+        records_mark=records_mark,
+    )
+    viewers = _OWNERS_ONLY if records_mark else Viewers.anyone()
+    shown = PeopleSet.owner() if records_mark else PeopleSet.anyone()
+    expected = Score(
+        stamps=tuple(
+            Stamp(speaker=speaker, viewers=viewers)
+            if isinstance(speaker, Unknown)
+            else Stamp(speaker=speaker, viewers=viewers, sureness=sureness)
+            for speaker, sureness in voices
+        )
+    )
+    token = CURRENT_ACTIVATION.set(ActivationScope(state))
+    try:
+        # Each run as its stage writes it (``running_run_score``), its shown as digesting
+        # writes a digest's from its own calls, then recorded on the state.
+        handed_understanding(state, 1, (_OWNERS_MEMORY,))
+        state.understood(
+            ActivationUnderstanding(
+                version=1,
+                recorded_at=_AT,
+                producer=UnderstandingProducer.INTERPRETATION,
+                meaning="As stated.",
+                score=running_run_score(),
+            ),
+            limit=8,
+        )
+        handed_round(state, "round:1", (_OWNERS_NOTE,))
+        state.recorded_round(
+            PlanningRound(id="round:1", recorded_at=_AT, score=running_run_score()), ()
+        )
+        digest = ActivationDigest(
+            result=None,
+            question="when",
+            outcome=DigestOutcome.FAILED,
+            recorded_at=_AT,
+            score=running_run_score(shown if records_mark else None),
+        )
+        state.recorded_digest(digest, ())
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+
+    for record in (state.open_processing(), state.processing(_AT, None)):
+        runs = (*record.understanding, *record.rounds, *record.digests)
+        assert len(runs) == 3, "a version, a round and a digest"
+        assert [one.score for one in runs] == [expected] * 3
+        assert [one.shown for one in runs] == [shown] * 3
+
+
+def test_a_digest_written_with_viewers_while_no_shown_is_recorded_keeps_who_spoke() -> None:
+    """ADR-0394 §3:3, ruling A5: while ADR-0393 §4:4 holds no digest's shown is kept, so a
+    digest given narrower viewers is recorded with anyone's; each speaker of its score is
+    kept, at its own sureness, and none is replaced by the hub's stamp."""
+    state = _admitted()
+    owners_only = Viewers.named((OWNER_PERSON_ID,))
+    given = Score.of(
+        Stamp(speaker=OWNER_PERSON_ID, viewers=owners_only, sureness=Sureness.WEAK),
+        Stamp(speaker=UNKNOWN, viewers=owners_only),
+    )
+    digest = ActivationDigest(
+        result=None, question="when", outcome=DigestOutcome.FAILED, recorded_at=_AT, score=given
+    )
+    state.recorded_digest(digest, ())
+
+    for record in (state.open_processing(), state.processing(_AT, None)):
+        (kept,) = record.digests
+        assert kept.score == Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.WEAK),
+            Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
+        )
+        assert kept.shown == PeopleSet.anyone()
 
 
 def test_speech_snapshot_never_contains_audio() -> None:

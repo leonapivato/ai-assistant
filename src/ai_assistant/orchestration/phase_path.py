@@ -385,7 +385,6 @@ from ai_assistant.orchestration.controller import (
 from ai_assistant.orchestration.conversations import (
     WIDEST_STAMPS,
     conversation_channel,
-    shipped_score,
 )
 from ai_assistant.orchestration.could_use import (
     CouldUse,
@@ -807,8 +806,9 @@ class Fitted:
             is not shown whole (ADR-0321 §4:4's *shown*).
         shipped: Whether the text is one the code ships for every work alike, holding
             only values code sets, as the fixed *couldn't finish* message and the effects
-            it lists are: it adds no one to a say and lowers nothing (ADR-0395 §3's row
-            for them), where a message a work writes takes the work's (§5:6).
+            it lists are: hub code writes it inside the activation, so it takes the
+            writing activation's score, the work's say and level as its message's, and
+            the hub's stamp (ADR-0417 §6's row, ADR-0414 §5:1, §3:6).
         audience: The audience of the place it goes into, as its kind declares it, read
             when it is written (ADR-0393 §3:2): the score a ticket's text takes once the
             mark is kept (``on_a_yes``, ADR-0412 §5:5); every other text is scored the
@@ -960,16 +960,18 @@ def _running_scores() -> Callable[[ToolCall, RecordHome, datetime], Score] | Non
 
     What acting is handed beside :func:`_running_home`, or ``None`` where no work runs: an
     effect record carries the activation's score when the call is claimed and the hub's
-    stamp (ADR-0417 §6's plans row), by §9's conversion of what the call contributes
-    (``ActivationState.call_said``) at the work's score at the claim's reading
-    (``ActivationState.score_at``, ADR-0393 §4:3, §4:4).
+    stamp (ADR-0417 §6's plans row), by §9's conversion of the work's say and level as they
+    stand at the claim (``ActivationState.said_now``) at the work's score at the claim's
+    reading (``ActivationState.score_at``, ADR-0393 §4:3, §4:4). A ticket's treatment of
+    the call (``ActivationState.call_said``) is the check's, and chooses none of the
+    record's stamps: a confirmation clears no voice and removes no stamp (ADR-0414 §5:2).
     """
     state = active_state()
     if state is None:
         return None
 
-    def claimed(call: ToolCall, home: RecordHome, at: datetime) -> Score:
-        return with_hubs_stamp(converted_score(*state.call_said(call), state.score_at(home, at)))
+    def claimed(_call: ToolCall, home: RecordHome, at: datetime) -> Score:
+        return with_hubs_stamp(converted_score(*state.said_now(), state.score_at(home, at)))
 
     return claimed
 
@@ -1055,10 +1057,13 @@ class _ConversationWriter:
         placement = _work_sent_score(home, fitted.audience, on_a_yes=fitted.on_a_yes)
         # ADR-0395 §3, §5:6: a message the work sends takes the work's say and level when
         # written, and a ticket's text its tapper's voice alone (ADR-0407 §10:2, ADR-0408
-        # §5:8), by §9:3's conversion (ADR-0417 §6's row); text the code ships carries the
-        # hub's stamp, in the home the work gives (ADR-0414 §3:6).
+        # §5:8), by §9:3's conversion (ADR-0417 §6's row). Text the code ships, the
+        # *couldn't finish* message, takes the writing activation's score, the work's say
+        # and level converted with its placement as its own message's is, and the hub's
+        # stamp (ADR-0417 §6's row, ADR-0414 §5:1, §3:6); no stamp carries a home (ADR-0431
+        # §2:2), so its derived home is its score's, as the work's message's is (§2:1).
         if fitted.shipped:
-            score = shipped_score(home, placement)
+            score = with_hubs_stamp(converted_score(*_work_said(), placement))
         else:
             say, level = _work_said() if fitted.said is None else fitted.said
             score = converted_score(say, level, placement)
@@ -8232,7 +8237,9 @@ class PhasePath:
         """Write the fixed *couldn't finish* message into one place, never raising."""
         try:
             # ADR-0395 §3: the fixed text and the effects it lists, by capability and
-            # outcome, are text the code ships and values it sets: it adds no one.
+            # outcome, are text the code ships and values it sets: written by hub code
+            # inside the activation, it takes the activation's score and the hub's stamp
+            # (ADR-0417 §6's row, :attr:`Fitted.shipped`).
             await self._write(
                 working,
                 text,

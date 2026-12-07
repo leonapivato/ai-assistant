@@ -772,9 +772,9 @@ async def test_every_record_a_work_writes_carries_its_mark(
 
     record = processing(episode)
     # ADR-0417 §9: the record keeps no mark (the episode's placement below is the mark at
-    # freezing), and a run's shown of anyone reads as None.
-    assert {one.shown for one in record.understanding} == {None}
-    assert {one.shown for one in record.rounds} == {None}
+    # freezing), and a run's shown is its score's reach, anyone included.
+    assert {one.shown for one in record.understanding} == {ANYONE}
+    assert {one.shown for one in record.rounds} == {ANYONE}
     assert task.placement.reach == ANYONE
     assert task.mark == ANYONE
     (said, reply) = messages

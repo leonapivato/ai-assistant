@@ -625,6 +625,7 @@ async def test_a_short_view_records_only_the_notes_it_keeps() -> None:
         summary_version=1,
         summary_score=scored(OWNER),
         header_score=OWNER,
+        story_score=OWNERS_STAMPS,
     )
     now = StorySummaryState(
         story=StoryHeader(

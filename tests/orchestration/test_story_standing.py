@@ -50,7 +50,12 @@ from ai_assistant.orchestration.story_standing import OWNER_READER, story_standi
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore, FakeStoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    message_score,
+    placed_home_stamps,
+    with_its_parts,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -124,20 +129,22 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
         if open_ or owner_only
         else Placement()
     )
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=f"activation:{activation_id}",
-        content="" if open_ else f"the search text of {activation_id}",
-        occurred_at=at,
-        provenance=Provenance(
-            source=MemorySource.OBSERVED,
-            confidence=0.9,
-            last_updated=at,
-            derived_from_external=external,
-        ),
-        processing_record=processing,
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(), placement=placement, say=OWNERS_SAY, level=LOWERS_NOTHING
+            ),
+            id=f"activation:{activation_id}",
+            content="" if open_ else f"the search text of {activation_id}",
+            occurred_at=at,
+            provenance=Provenance(
+                source=MemorySource.OBSERVED,
+                confidence=0.9,
+                last_updated=at,
+                derived_from_external=external,
+            ),
+            processing_record=processing,
+        )
     )
 
 

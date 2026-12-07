@@ -43,7 +43,7 @@ from ai_assistant.orchestration.planning import (
 from ai_assistant.orchestration.task_scheduler import StillLive, TaskListing
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.scores import NO_ONES_STAMPS
+from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.planning import PlannedRound
@@ -375,6 +375,7 @@ async def test_a_short_view_whose_score_was_not_read_is_withheld_where_the_mode_
             summary_version=1,
             summary_score=None if score is None else scored(score),
             header_score=OWNER,
+            story_score=OWNERS_STAMPS,
         )
 
     for score, shown in ((None, False), (OWNER, True)):

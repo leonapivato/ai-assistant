@@ -135,7 +135,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score, with_its_parts
 from ai_assistant.testing.searching import DEFAULT_SEARCH_ORIGIN, FAKE_WEB_SEARCH
 
 if TYPE_CHECKING:
@@ -360,16 +360,21 @@ def _episode(
         stages=(end,),
         rounds=tuple(rounds),
     )
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(), placement=Placement(), say=OWNERS_SAY, level=LOWERS_NOTHING
-        ),
-        id=episode_id,
-        content="",
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
-        occurred_at=_AT - timedelta(days=1),
-        outcome=outcome,
-        processing_record=record,
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+            id=episode_id,
+            content="",
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
+            occurred_at=_AT - timedelta(days=1),
+            outcome=outcome,
+            processing_record=record,
+        )
     )
 
 
@@ -661,8 +666,12 @@ async def test_the_offered_tools_reach_the_model_and_their_names_the_request() -
 async def test_what_understanding_names_is_labelled_on_first_show() -> None:
     understanding = _understanding(
         meaning_referents=(
-            UnderstandingReferent(kind="memory", id="mem-1", excerpt="likes 7pm"),
-            UnderstandingReferent(kind="episode", id="activation:old", excerpt=""),
+            UnderstandingReferent(
+                kind="memory", id="mem-1", excerpt="likes 7pm", score=OWNERS_STAMPS
+            ),
+            UnderstandingReferent(
+                kind="episode", id="activation:old", excerpt="", score=OWNERS_STAMPS
+            ),
         ),
         story_links=(
             StoryMember(kind=StoryMemberKind.STORY, id="story:dinner"),
@@ -691,7 +700,9 @@ async def test_planning_is_shown_a_versions_cited_items_and_unclear_points_and_n
     with its readings, and the matters it belongs to; and no ground (§12)."""
     understanding = _understanding(
         meaning_referents=(
-            UnderstandingReferent(kind="memory", id="mem-1", excerpt="likes 7pm"),
+            UnderstandingReferent(
+                kind="memory", id="mem-1", excerpt="likes 7pm", score=OWNERS_STAMPS
+            ),
             UnderstandingReferent(
                 kind="running",
                 id="activation:booking",
@@ -1051,12 +1062,14 @@ def _relayed(record: EpisodicMemory) -> EpisodicMemory:
         relayed=True,
         score=reach_score(None),
     )
-    return record.model_copy(
-        update={
-            "processing_record": processing.model_copy(
-                update={"understanding": (understood,), "understanding_omitted": None}
-            )
-        }
+    return with_its_parts(
+        record.model_copy(
+            update={
+                "processing_record": processing.model_copy(
+                    update={"understanding": (understood,), "understanding_omitted": None}
+                )
+            }
+        )
     )
 
 
@@ -1618,8 +1631,10 @@ def _with_evidence(episode: EpisodicMemory, text: str) -> EpisodicMemory:
         recorded_at=_AT,
         score=reach_score(None),
     )
-    return episode.model_copy(
-        update={"processing_record": record.model_copy(update={"digests": (digest,)})}
+    return with_its_parts(
+        episode.model_copy(
+            update={"processing_record": record.model_copy(update={"digests": (digest,)})}
+        )
     )
 
 
@@ -2106,11 +2121,17 @@ async def test_story_episode_and_memory_referents_are_cited_by_label() -> None:
     """The input and a memory no id names are no item a label names, so neither is cited."""
     understanding = _understanding(
         meaning_referents=(
-            UnderstandingReferent(kind="story", id="story:dinner", excerpt="dinner"),
-            UnderstandingReferent(kind="episode", id="activation:old", excerpt=""),
-            UnderstandingReferent(kind="memory", id="mem-1", excerpt="likes 7pm"),
+            UnderstandingReferent(
+                kind="story", id="story:dinner", excerpt="dinner", score=OWNERS_STAMPS
+            ),
+            UnderstandingReferent(
+                kind="episode", id="activation:old", excerpt="", score=OWNERS_STAMPS
+            ),
+            UnderstandingReferent(
+                kind="memory", id="mem-1", excerpt="likes 7pm", score=OWNERS_STAMPS
+            ),
             UnderstandingReferent(kind="input", excerpt="call him"),
-            UnderstandingReferent(kind="memory", excerpt="gone"),
+            UnderstandingReferent(kind="memory", excerpt="gone", score=OWNERS_STAMPS),
         ),
     )
     place = _window(PlaceItem(PlaceAuthor.USER, "x", at=_EARLIER, referent_id="message:3"))
@@ -2121,7 +2142,9 @@ async def test_story_episode_and_memory_referents_are_cited_by_label() -> None:
 
 async def test_a_referent_with_a_blank_id_is_still_labelled() -> None:
     understanding = _understanding(
-        meaning_referents=(UnderstandingReferent(kind="episode", id="", excerpt=""),),
+        meaning_referents=(
+            UnderstandingReferent(kind="episode", id="", excerpt="", score=OWNERS_STAMPS),
+        ),
     )
     stage, completer, _ = _stage()
     planned = await stage.plan(_inputs(understanding=understanding))

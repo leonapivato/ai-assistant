@@ -64,7 +64,7 @@ from ai_assistant.core.types import (
     said_score,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -135,6 +135,7 @@ def _recall(id_: str) -> ActivationRecall:
                 standing=BeliefBand.ASSERTED,
                 rests_on_recorded_external_content=False,
                 found_by=(RecallCue.ACTIVATION_INPUT,),
+                score=OWNERS_STAMPS,
             ),
         ),
     )
@@ -218,29 +219,31 @@ _RUNS: Final[dict[str, Callable[..., _Run]]] = {
 
 
 @pytest.mark.parametrize("run", list(_RUNS))
-def test_a_runs_shown_is_absent_by_default(run: str) -> None:
-    assert _RUNS[run]().shown is None
+def test_a_runs_shown_is_anyone_by_default(run: str) -> None:
+    """ADR-0417 §9:2: a run's shown is its score's reach, anyone where its viewers are,
+    never none (as ADR-0431 §3:1 has a label)."""
+    assert _RUNS[run]().shown == _ANYONE
 
 
 @pytest.mark.parametrize("run", list(_RUNS))
 @pytest.mark.parametrize("shown", [_ANYONE, _OWNER, _NO_ONE], ids=["anyone", "owner", "no-one"])
 def test_a_runs_shown_round_trips(run: str, shown: PeopleSet) -> None:
     """From ADR-0417's format step the run stores its score and derives its shown (§9:2),
-    never serialized: a shown of anyone reads as none, as a run that recorded none."""
+    never serialized: its score's reach, anyone included."""
     made = _RUNS[run](shown=shown)
     assert type(made).model_validate_json(made.model_dump_json()) == made
     assert "shown" not in made.model_dump(mode="json")
-    assert made.shown == (None if shown.is_anyone else shown)
+    assert made.shown == shown
 
 
 @pytest.mark.parametrize("run", list(_RUNS))
 def test_a_run_written_before_the_field_validates_unchanged(run: str) -> None:
     """§3:3: nothing is written before the deploy it names, so a run stored without the
-    field reads back with none."""
+    field reads back with a shown of anyone, its score's."""
     stored = _RUNS[run]().model_dump(mode="json")
     # From ADR-0417's format step no shown is stored (§9:1): it is derived (§9:2).
     assert "shown" not in stored
-    assert type(_RUNS[run]()).model_validate(stored).shown is None
+    assert type(_RUNS[run]()).model_validate(stored).shown == _ANYONE
 
 
 # --- §4:6: the re-run on the processing record ---------------------------------------
@@ -402,11 +405,19 @@ def test_every_runs_shown_is_read_for_a_writer() -> None:
             digests=(_digest(3, shown=_SAM),),
         )
     )
-    # Its score, its trigger's label and its floor, then each shown written: the
-    # versions', the rounds', the digests'. From ADR-0417's format step a shown of anyone
-    # is derived as none written (§9:2), and the trigger, recorded with no label, derives
-    # the label and the floor anyone (ADR-0431 §3:1, §3:2).
-    assert record_people_sets(episode) == (_OWNER, _ANYONE, _ANYONE, _OWNER, _SAM)
+    # Its score, its trigger's label and its floor, then each run's shown: the versions',
+    # the rounds', the digests'. From ADR-0417's format step every run's shown is derived
+    # from its score, anyone included, one for each run (§9:2), and the trigger, recorded
+    # with no label, derives the label and the floor anyone (ADR-0431 §3:1, §3:2).
+    assert record_people_sets(episode) == (
+        _OWNER,
+        _ANYONE,
+        _ANYONE,
+        _ANYONE,
+        _ANYONE,
+        _OWNER,
+        _SAM,
+    )
     assert not all(people_set_may_be_written(one) for one in record_people_sets(episode))
 
 

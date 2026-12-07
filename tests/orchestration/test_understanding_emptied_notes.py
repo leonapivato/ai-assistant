@@ -50,7 +50,7 @@ from ai_assistant.orchestration.understanding import (
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 pytestmark = pytest.mark.anyio
 
@@ -286,7 +286,12 @@ async def test_recall_that_truly_found_nothing_says_so() -> None:
 
 async def test_matters_the_cut_kept_back_are_not_said_to_be_unfound() -> None:
     private = ShortView(
-        story_id="s-1", header_score=PeopleSet.owner(), lines=(), notes=(), episodes=()
+        story_id="s-1",
+        header_score=PeopleSet.owner(),
+        lines=(),
+        notes=(),
+        episodes=(),
+        story_score=OWNERS_STAMPS,
     )
     shown = Shown(CUT)
 

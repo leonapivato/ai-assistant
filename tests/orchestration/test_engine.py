@@ -112,7 +112,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -1637,18 +1637,23 @@ async def test_two_supports_in_one_episode_ask_for_it_once_and_each_shows_its_pa
     harness = Harness(memory=harness_store)
     held = story_episode("a", text="they asked for metric units")
     assert held.processing_record is not None
-    held = held.model_copy(
-        update={
-            "processing_record": held.processing_record.model_copy(
-                update={
-                    "rounds": (
-                        PlanningRound(
-                            id="r-1", recorded_at=AT, text="Metric it is.", score=reach_score(None)
-                        ),
-                    )
-                }
-            )
-        }
+    held = with_its_parts(
+        held.model_copy(
+            update={
+                "processing_record": held.processing_record.model_copy(
+                    update={
+                        "rounds": (
+                            PlanningRound(
+                                id="r-1",
+                                recorded_at=AT,
+                                text="Metric it is.",
+                                score=reach_score(None),
+                            ),
+                        )
+                    }
+                )
+            }
+        )
     )
     await harness.memory.add(held)
     await harness.memory.add(

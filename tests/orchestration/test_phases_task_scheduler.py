@@ -44,10 +44,14 @@ from ai_assistant.core.types import (
     RoundResponse,
     Say,
     ScheduledTaskAuthor,
+    Score,
+    Stamp,
     Sureness,
     TaskSpawn,
+    Viewers,
     converted_score,
     parties_are_outside,
+    scores_together,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.chat import COULDNT_FINISH
@@ -672,8 +676,14 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
 ) -> None:
     """ADR-0395 §3's row for a task's occurrence, §4:4: its work's input carries its
     instruction's say and level as the task stores them, not §3's last row, and its
-    setting level stays the setting work's."""
+    setting level stays the setting work's.
+
+    ADR-0417 §6's row (adversarial finding 19 on PR #4021): a task's firing carries the
+    score of the task's instruction exactly, every stamp kept, an entity's among them."""
     harness = phases_harness(_responder(_silent, _silent), task_scheduler=seams())
+    tools = Score.of(
+        Stamp(speaker="entity:tool", viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+    )
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
             id="task:said",
@@ -686,7 +696,7 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
             instruction="check the listings",
             set_in=ChannelIdentity(channel_type="conversation", instance_id="c-1"),
             set_at=AT,
-            score=converted_score(stored[0], stored[1], OWNERS_SCORE),
+            score=scores_together(converted_score(stored[0], stored[1], OWNERS_SCORE), tools),
         ),
         spawn_effect(activation()),
         match=None,
@@ -696,12 +706,14 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
     )
     assert spawned.task is not None
     assert spawned.task.setting_level is Sureness.NORMAL
+    assert set(tools.stamps) <= set(spawned.task.score.stamps)
     await harness.engine.start()
     try:
         (episode,) = await _until_scheduled(harness, 1)
         assert episode.processing_record is not None
         trigger = episode.processing_record.trigger
         assert (trigger.say, trigger.level) == stored
+        assert trigger.score == spawned.task.score
     finally:
         await harness.engine.aclose()
 

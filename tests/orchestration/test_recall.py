@@ -65,7 +65,7 @@ from ai_assistant.testing.parties import (
     OWNERS_WORDS,
     UNIDENTIFIED_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -171,18 +171,20 @@ def _episode(
     processing: EpisodeProcessingRecord | None = None,
     placement: Placement | None = None,
 ) -> EpisodicMemory:
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(),
-            placement=Placement() if placement is None else placement,
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
-        id=episode_id,
-        content=content,
-        occurred_at=AT,
-        provenance=_provenance(MemorySource.OBSERVED),
-        processing_record=processing,
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement() if placement is None else placement,
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
+            ),
+            id=episode_id,
+            content=content,
+            occurred_at=AT,
+            provenance=_provenance(MemorySource.OBSERVED),
+            processing_record=processing,
+        )
     )
 
 

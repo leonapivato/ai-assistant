@@ -51,7 +51,7 @@ from ai_assistant.core.types import (
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, message_score
 from ai_assistant.wire.codec import encode_projection, project
 
 _AT: Final = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
@@ -123,6 +123,7 @@ _SECOND: Final = ActivationRecall(
             standing=BeliefBand.ASSERTED,
             rests_on_recorded_external_content=False,
             found_by=(RecallCue.UNDERSTOOD_MEANING, RecallCue.UNDERSTOOD_PHRASE),
+            score=OWNERS_STAMPS,
         ),
     ),
 )

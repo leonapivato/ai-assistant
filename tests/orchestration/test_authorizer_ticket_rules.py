@@ -94,7 +94,12 @@ from ai_assistant.testing import (
     FakeToolRegistry,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, message_score, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    message_score,
+    placed_home_stamps,
+    with_its_parts,
+)
 from ai_assistant.tools.send_email import EMAIL
 
 if TYPE_CHECKING:
@@ -179,20 +184,22 @@ def _episode(activation_id: str) -> EpisodicMemory:
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(),
-            placement=Placement(
-                reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(
+                    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_AT
+                ),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
-        id=f"activation:{activation_id}",
-        content="",
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
-        occurred_at=_AT,
-        processing_record=record,
+            id=f"activation:{activation_id}",
+            content="",
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.5, last_updated=_AT),
+            occurred_at=_AT,
+            processing_record=record,
+        )
     )
 
 

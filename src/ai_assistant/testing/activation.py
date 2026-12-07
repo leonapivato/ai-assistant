@@ -45,8 +45,8 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     converted_score,
+    episode_taken_with_its_parts,
     home_people,
-    reach_score,
     said_score,
     with_hubs_stamp,
 )
@@ -274,6 +274,18 @@ class FakeActivation:
         assert self.activation_id is not None  # noqa: S101 — incomplete envelopes never persist
         status, reason = self.status(failure)
         modality = self.trigger.payload.modality
+        processing = EpisodeProcessingRecord(
+            activation_id=self.activation_id,
+            started_at=self.at,
+            ended_at=self.at,
+            trigger=self.trigger,
+            status=status,
+            reason=reason,
+            output_degraded=self.spoken_degraded,
+            understanding=self.understanding(),
+            understanding_omitted=self.omission(),
+            stages=self.stages(failure),
+        )
         record = EpisodicMemory(
             id=address,
             content="",
@@ -285,30 +297,23 @@ class FakeActivation:
             ),
             # ADR-0393 §4:4: a work's episode is scored for its home's people, derived;
             # ADR-0395 §5:6: the work's say and level, from its one input; one score,
-            # with the hub's stamp (ADR-0417 §6's row).
-            score=with_hubs_stamp(
-                converted_score(
-                    self.trigger.say,
-                    self.trigger.level,
-                    Placement(
-                        reach=home_people(RecordHome.owners()),
-                        set_by=PlacementSetter.DERIVED,
-                        set_at=self.at,
-                    ),
-                )
+            # with the hub's stamp (ADR-0417 §6's row), taken together with every part's
+            # score, as the engine's writer takes them in (§4:13, §6:2).
+            score=episode_taken_with_its_parts(
+                with_hubs_stamp(
+                    converted_score(
+                        self.trigger.say,
+                        self.trigger.level,
+                        Placement(
+                            reach=home_people(RecordHome.owners()),
+                            set_by=PlacementSetter.DERIVED,
+                            set_at=self.at,
+                        ),
+                    )
+                ),
+                processing,
             ),
-            processing_record=EpisodeProcessingRecord(
-                activation_id=self.activation_id,
-                started_at=self.at,
-                ended_at=self.at,
-                trigger=self.trigger,
-                status=status,
-                reason=reason,
-                output_degraded=self.spoken_degraded,
-                understanding=self.understanding(),
-                understanding_omitted=self.omission(),
-                stages=self.stages(failure),
-            ),
+            processing_record=processing,
         )
         # ADR-0284 §7:1: the one rule, as the engine's writer applies it.
         return record.model_copy(update={"content": episode_content(record)})
@@ -343,7 +348,9 @@ class FakeActivation:
                 recorded_at=self.at,
                 producer=UnderstandingProducer.INTERPRETATION,
                 meaning="This fake engine understood the input as stated.",
-                score=reach_score(None),
+                # ADR-0417 §6's row: the work's say and level when the pass ran, from its
+                # one input, converted with no shown: this fake records none.
+                score=converted_score(self.trigger.say, self.trigger.level, Placement()),
             ),
         )
 

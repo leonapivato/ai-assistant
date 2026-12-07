@@ -22,15 +22,18 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
 from ai_assistant.core.errors import OversizedValueError, UnknownConversationError
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
+    HUB_DEVICE_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
+    Account,
     ActivationEnding,
     ActivationStop,
     ChannelContext,
@@ -59,18 +62,21 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedTextInput,
     RecordHome,
-    Say,
     SendOutcome,
+    Sureness,
     TranscriptMessage,
     UnderstandingOmission,
+    Unknown,
     UserMessage,
     said_score,
 )
+from ai_assistant.orchestration.work_facts import CHAT_ACCOUNT_KIND
+from ai_assistant.testing import FakeIdentityStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
     OWNERS_WORDS,
 )
-from ai_assistant.testing.scores import OWNERS_SAY, message_score
+from ai_assistant.testing.scores import OWNERS_SAY, message_score, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -95,12 +101,36 @@ _WATCH = ChatDevice(device_id="watch", access=DeviceAccess.READ)
 _LONG = "x" * 900
 
 
+#: The accounts the subjects' identity store links to the owner (:func:`chat_identities`):
+#: the phone, and the hub's own machine every request here comes through (ADR-0378 §4:3).
+#: The laptop and every other device are linked to no one.
+CHAT_LINKED: Final = (
+    Account(kind=CHAT_ACCOUNT_KIND, identifier=_PHONE.device_id),
+    Account(kind=CHAT_ACCOUNT_KIND, identifier=HUB_DEVICE_ID),
+)
+
+
+def chat_identities() -> FakeIdentityStore:
+    """The identity store every subject's engine reads its senders' links from.
+
+    It links :data:`CHAT_LINKED` to the owner and nothing else, so a message the phone
+    writes is the owner's, at the link's level, and one the laptop writes is an
+    unidentified sender's (ADR-0366 §4:1, ADR-0378 §4:3 to §4:5).
+    """
+    return FakeIdentityStore(configured=CHAT_LINKED)
+
+
 @dataclass(frozen=True)
 class ChatSurfaceSubject:
-    """An engine and the memory store its current state and forgetting read."""
+    """An engine and the memory store its current state and forgetting read.
+
+    ``identities`` is the store its engine reads links from, built by
+    :func:`chat_identities`.
+    """
 
     engine: AssistantEngine
     memory: FakeMemoryStore
+    identities: FakeIdentityStore
 
 
 @dataclass(frozen=True)
@@ -110,12 +140,14 @@ class ChatReaderSubject:
     ``chat`` is the conversation store the engine's chat space is, which the suite
     holds at the reader's ``take_in`` — the activation's first step once it is
     admitted (ADR-0293 §6:8), on every implementation — so an activation is running,
-    and reachable by a stop, while the case acts.
+    and reachable by a stop, while the case acts. ``identities`` is the store its engine
+    reads links from, built by :func:`chat_identities`.
     """
 
     engine: AssistantEngine
     memory: FakeMemoryStore
     chat: FakeConversationStore
+    identities: FakeIdentityStore
 
 
 _STATUS_REASON: dict[ProcessingStatus, tuple[ProcessingReason, ControllerRule]] = {
@@ -141,37 +173,41 @@ def conversation_episode(
     channel = ChannelIdentity(channel_type="conversation", instance_id=conversation_id)
     running = status is None
     reason, rule = (None, None) if status is None else _STATUS_REASON[status]
-    return EpisodicMemory(
-        score=message_score(
-            home=RecordHome.owners(),
-            placement=Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at)
-            if running
-            else Placement(),
-            say=OWNERS_SAY,
-            level=LOWERS_NOTHING,
-        ),
-        id=f"activation:{activation_id}",
-        content="",
-        occurred_at=at,
-        provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
-        processing_record=EpisodeProcessingRecord(
-            activation_id=activation_id,
-            started_at=at,
-            ended_at=None if running else at,
-            trigger=RecordedChannelTrigger(
-                target=channel,
-                channel=channel if resolved else None,
-                payload=RecordedTextInput(text="input"),
-                context=ChannelContext(),
-                reply=None,
-                parties=OWNERS_WORDS,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+    return with_its_parts(
+        EpisodicMemory(
+            score=message_score(
+                home=RecordHome.owners(),
+                placement=Placement(
+                    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=at
+                )
+                if running
+                else Placement(),
+                say=OWNERS_SAY,
+                level=LOWERS_NOTHING,
             ),
-            status=status,
-            reason=reason,
-            understanding_omitted=None if running else UnderstandingOmission.NOT_REACHED,
-            stages=() if running or rule is None else ended_pass(at, rule),
-        ),
+            id=f"activation:{activation_id}",
+            content="",
+            occurred_at=at,
+            provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
+            processing_record=EpisodeProcessingRecord(
+                activation_id=activation_id,
+                started_at=at,
+                ended_at=None if running else at,
+                trigger=RecordedChannelTrigger(
+                    target=channel,
+                    channel=channel if resolved else None,
+                    payload=RecordedTextInput(text="input"),
+                    context=ChannelContext(),
+                    reply=None,
+                    parties=OWNERS_WORDS,
+                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                ),
+                status=status,
+                reason=reason,
+                understanding_omitted=None if running else UnderstandingOmission.NOT_REACHED,
+                stages=() if running or rule is None else ended_pass(at, rule),
+            ),
+        )
     )
 
 
@@ -180,12 +216,15 @@ def said(device: ChatDevice, message_id: str, text: str, **more: int) -> UserMes
     return UserMessage(device_id=device.device_id, message_id=message_id, text=text, **more)
 
 
-def _said_home(message: TranscriptMessage) -> RecordHome:
-    """The home ADR-0417 §9 derives for a message from who speaks in it: the owner's
-    domain where the owner does, as for the owner's identified device, and the shared
-    things where no one identified does, as for a device no link names."""
-    people = message.say.people if isinstance(message.say, Say) else ()
-    return RecordHome.owners() if OWNER_PERSON_ID in people else RecordHome.shared()
+def _voices(message: TranscriptMessage) -> set[tuple[str | Unknown, Sureness | None]]:
+    """Who speaks in ``message``'s score, each at its sureness, its viewers left out."""
+    return {(one.speaker, one.sureness) for one in message.score.stamps}
+
+
+#: The owner's voice, at the level a standing link that was never lowered gives the chat.
+_OWNERS_VOICE: Final = {(OWNER_PERSON_ID, Sureness.NORMAL)}
+#: An unidentified sender's voice: Unknown's, at no sureness (ADR-0417 §2:3).
+_UNKNOWNS_VOICE: Final = {(UNKNOWN, None)}
 
 
 async def _started(engine: AssistantEngine, *devices: ChatDevice) -> str:
@@ -266,18 +305,35 @@ class ChatSurfaceContract:
     async def test_a_message_a_device_writes_lands_in_the_home_its_connection_gives(
         self, chat_surface: ChatSurfaceSubject
     ) -> None:
-        """ADR-0383 §4:3, ADR-0386 §4:2: whoever the connection belongs to, the owner today.
+        """ADR-0383 §4:3, ADR-0386 §4:2, ADR-0395 §3:1: set by the engine from the link the
+        device it is written from holds, never by the message, which names no home.
 
-        Set by the engine, never by the message, which names no home.
+        The phone's link names the owner, so its message is the owner's voice and lands in
+        the owner's domain; no link names the laptop, so its message is an unidentified
+        sender's and lands in the shared things (ADR-0417 §9, ADR-0431 §2:1).
         """
         engine = chat_surface.engine
-        conversation = await _started(engine, _PHONE)
+        linked = await chat_surface.identities.find_link(CHAT_LINKED[0])
+        assert linked is not None, "the premise: the phone is the owner's"
+        assert linked.person_id == OWNER_PERSON_ID
+        assert (
+            await chat_surface.identities.find_link(
+                Account(kind=CHAT_ACCOUNT_KIND, identifier=_LAPTOP.device_id)
+            )
+            is None
+        ), "the premise: no link names the laptop"
+        conversation = await _started(engine, _PHONE, _LAPTOP)
         await engine.write_message(conversation, message=said(_PHONE, "m-1", "hello"))
+        await engine.write_message(conversation, message=said(_LAPTOP, "m-2", "hello"))
         page = await engine.transcript(conversation)
         assert page is not None
-        (message,) = page.entries
-        assert isinstance(message, TranscriptMessage)
-        assert message.home == _said_home(message)
+        owners, strangers = page.entries
+        assert isinstance(owners, TranscriptMessage)
+        assert isinstance(strangers, TranscriptMessage)
+        assert _voices(owners) == _OWNERS_VOICE
+        assert owners.home == RecordHome.owners()
+        assert _voices(strangers) == _UNKNOWNS_VOICE
+        assert strangers.home == RecordHome.shared()
 
     async def test_only_a_writing_end_writes_and_a_reply_names_a_message_held(
         self, chat_surface: ChatSurfaceSubject
@@ -821,22 +877,33 @@ class ChatReaderContract:
     ) -> None:
         """ADR-0383 §4:1, §4:3; ADR-0386 §4: each is set by code and none by a model.
 
-        A conversation a device starts and the message it writes take the home of
-        whoever the connection belongs to; the reply takes the home whom the work that
-        writes it is for gives; a message's is derived from who speaks in it (ADR-0417 §9:2).
+        A conversation a device starts takes the home of whoever the connection belongs
+        to, the owner today. A message's home is derived from who speaks in it (ADR-0417
+        §9:2, ADR-0431 §2:1): the owner's linked phone's message is the owner's, and so is
+        the reply of the work it starts, which carries that work's say (ADR-0395 §5:6); the
+        unlinked laptop's message is an unidentified sender's, and so is its work's reply,
+        each in the shared things, none given the owner's voice to carry a home (§2:2).
         """
         engine, chat = chat_reader_surface.engine, chat_reader_surface.chat
-        conversation = await _started(engine, _PHONE)
-        await engine.write_message(conversation, message=said(_PHONE, "m-1", "hello"))
-        written = await _answered(engine, conversation, 1)
+        expected = {
+            _PHONE.device_id: (_OWNERS_VOICE, RecordHome.owners()),
+            _LAPTOP.device_id: (_UNKNOWNS_VOICE, RecordHome.shared()),
+        }
+        for device in (_PHONE, _LAPTOP):
+            voices, home = expected[device.device_id]
+            conversation = await _started(engine, _PHONE, _LAPTOP)
+            await engine.write_message(conversation, message=said(device, "m-1", "hello"))
+            written = await _answered(engine, conversation, 1)
 
-        held = await chat.get(conversation)
-        assert held is not None
-        assert held.home == RecordHome.owners()
-        assert [(one.author, one.home) for one in written] == [
-            (one.author, _said_home(one)) for one in written
-        ]
-        assert [one.author for one in written] == [MessageAuthor.USER, MessageAuthor.ASSISTANT]
+            held = await chat.get(conversation)
+            assert held is not None
+            assert held.home == RecordHome.owners()
+            assert [one.author for one in written] == [
+                MessageAuthor.USER,
+                MessageAuthor.ASSISTANT,
+            ]
+            assert [_voices(one) for one in written] == [voices, voices], device.device_id
+            assert [one.home for one in written] == [home, home], device.device_id
 
     async def test_a_message_written_while_one_runs_is_taken_in_at_once_by_its_own(
         self, chat_reader_surface: ChatReaderSubject

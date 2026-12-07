@@ -66,6 +66,7 @@ from chat_surface_contract import (
     CHAT_SURFACE_AT,
     ChatReaderSubject,
     ChatSurfaceSubject,
+    chat_identities,
 )
 from domain_export_contract import (
     EXPORT_AT,
@@ -681,10 +682,13 @@ class TestEngineContract(AssistantEngineContract):
     async def chat_surface(self) -> AsyncIterator[ChatSurfaceSubject]:
         """The production engine over an injected memory store, at the chat bound."""
         memory = FakeMemoryStore(now=lambda: CHAT_SURFACE_AT)
-        built = _wire(memory=memory, max_payload_bytes=CHAT_LIMIT, chat_reader=False)
+        identities = chat_identities()
+        built = _wire(
+            memory=memory, max_payload_bytes=CHAT_LIMIT, chat_reader=False, identities=identities
+        )
         await built.start()
         try:
-            yield ChatSurfaceSubject(engine=built, memory=memory)
+            yield ChatSurfaceSubject(engine=built, memory=memory, identities=identities)
         finally:
             await built.aclose()
 
@@ -699,10 +703,16 @@ class TestEngineContract(AssistantEngineContract):
         memory = FakeMemoryStore(now=lambda: AT)
         ticks = count(1)
         chat = FakeConversationStore(now=lambda: AT + timedelta(seconds=next(ticks)))
-        built = _wire(memory=memory, max_payload_bytes=CHAT_LIMIT, conversation_store=chat)
+        identities = chat_identities()
+        built = _wire(
+            memory=memory,
+            max_payload_bytes=CHAT_LIMIT,
+            conversation_store=chat,
+            identities=identities,
+        )
         await built.start()
         try:
-            yield ChatReaderSubject(engine=built, memory=memory, chat=chat)
+            yield ChatReaderSubject(engine=built, memory=memory, chat=chat, identities=identities)
         finally:
             await built.aclose()
 
