@@ -99,7 +99,7 @@ def _records() -> tuple[BaseModel, ...]:
 
 
 def test_a_story_header_crosses_with_its_score_and_no_built_field() -> None:
-    """ADR-0417 §9:2 at protocol 159: the score crosses; the home and the placement are
+    """ADR-0417 §9:2 at protocol 160: the score crosses; the home and the placement are
     derived and never sent, and a peer sending either is refused, a header having no say
     to convert (§9:3, §9:8)."""
     record = _records()[0]
@@ -116,7 +116,7 @@ def test_a_story_header_crosses_with_its_score_and_no_built_field() -> None:
 
 
 def test_a_held_notification_crosses_with_its_score_and_no_built_field() -> None:
-    """ADR-0417 §9:2 at protocol 159: the score crosses; the home, the placement, the say
+    """ADR-0417 §9:2 at protocol 160: the score crosses; the home, the placement, the say
     and the level are derived and never sent, and a peer sending one beside a score is
     refused (§9:3)."""
     record = _records()[1]
