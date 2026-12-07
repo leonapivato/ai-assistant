@@ -456,6 +456,38 @@ decided, and the hub's to say: whether these are tools in the hub's registry,
 what each needs from permissions (a buzz interrupts a person), and how a work
 that did not start at the watch may reach it.
 
+The real watch was thirteenth. The firmware was flashed to a T-Watch Ultra and
+ran the same demo against the test gateway: the display, touch, the side
+button, the buzzer, Wi-Fi, the microphone and the speaker all work. A spoken
+question was heard and its answer played to the end. Nothing in the protocol
+changed. What it showed:
+
+- The chip's own TLS client is written. The watch holds its certificate and
+  key, trusts only the gateway's certificate, and checks the gateway by the
+  name in that certificate, not by its address.
+- The watch did not join the private network itself. It reached the gateway
+  over home Wi-Fi through a forwarded port on a machine that is on the private
+  network. MicroLink (item 3) is still untried.
+- The external memory is the slower, quad kind; the emulator had been set to
+  the faster one. How fast that memory is read and written sets the pace of
+  drawing: one copy of a whole frame inside it takes about 60 ms.
+- Sending is not the limit. A whole frame reaches the display in about 16 ms.
+  The display takes only boxes with even edges.
+- The moving mark took 270 ms a frame as first built. With the frame kept
+  between draws and only the mark's square redrawn it takes about 46 ms, which
+  the owner called good.
+- A slide between screens and a scrolled list still take about 80 ms a frame,
+  62 of it making the frame, and a new screen takes about 97 ms to make ready.
+  The owner saw this as lag and deferred it. The fix not built: draw each band
+  of rows straight into the small internal buffer it is sent from, so no whole
+  frame passes through the external memory.
+- The wrist sensor is not read, deferred by the owner. A touch or the side
+  button wakes a dark watch, the touch swallowed; that stand-in is mine and
+  not ruled.
+
+Still unmeasured on the watch: image decode time, Wi-Fi throughput, and the
+battery, with the chip now at its full speed.
+
 One thing the engine does is not protocol but shapes it: the watch frees a
 screen's decoded pixels when it leaves the screen, unless an update or a
 flipbook changed them, because those cannot be rebuilt from the stored image.
@@ -503,8 +535,8 @@ at 320 x 192 (Espressif); about 32 frames a second pushed to a similar
    admits on two facts and its alternatives refuse "a public TLS listener with
    a bearer token" by name, so the prototype's door gives each watch a
    certificate as the second fact. A phone's hotspot does not carry the
-   phone's Tailscale to the watch, by users' reports. None of this can be
-   tried before there is hardware.
+   phone's Tailscale to the watch, by users' reports. The watch is here now
+   and none of this has been tried on it.
 4. **Channels.** Ruled. Not yet checked clause by clause against ADR-0292 §2
    and §9; that is owed when this becomes a decision.
 5. **`core` surface.** Whether the watch is the second spoke that fires
@@ -515,9 +547,11 @@ at 320 x 192 (Espressif); about 32 frames a second pushed to a similar
    assistant asks for a free drawing.
 8. **Predicted shortcuts.** What decides the staged screens. This is the
    assistant's work, not the protocol's.
-9. **Measurement.** Decode speed, screen push rate and Wi-Fi throughput on the
-   real watch. The claim that our image format decodes much faster than PNG is
-   an estimate; a bare ESP32-S3 board can time it before the watch arrives.
+9. **Measurement.** The screen push rate is measured (see the thirteenth
+   build). Decode speed and Wi-Fi throughput on the real watch are not, and
+   the claim that our image format decodes much faster than PNG is still an
+   estimate. Slides and scrolling are slower than they should be until the
+   frame is drawn in bands.
 10. **When the microphone may open.** Section 7 lets a press open it and lets
     the gateway ask. Whether the gateway should be able to, and whether a wake
     word belongs on the watch, is the owner's to rule.
