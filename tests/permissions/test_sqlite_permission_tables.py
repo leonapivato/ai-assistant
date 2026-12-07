@@ -5,10 +5,10 @@ The binding runs the store through
 a persistent store has: an owner-only file that holds no kind until its starting tables
 are written, kinds and rows and removals that survive a reopen, two handles on one file
 deciding as one store, the schema label that advances the line store's file's (§3:12),
-**a file the line store wrote refused untouched** (its upgrade is §3:13's, not this
-store's), the seam's error for a backend fault and a corrupt row, identifiers minted again
-rather than reused, and a cancelled call that keeps the connection until its worker is
-done.
+**a file the line store wrote stepped in place, every line dropped** (§3:13, over the
+file the previous release's own line store wrote, ADR-0326 §4:2), the seam's error
+for a backend fault and a corrupt row, identifiers minted again rather than reused, and a
+cancelled call that keeps the connection until its worker is done.
 """
 
 from __future__ import annotations
@@ -16,13 +16,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
+import shutil
 import sqlite3
 import stat
 import threading
 from datetime import datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
 
 import pytest
+import structlog.testing
 from permission_table_store_contract import (
     EMAIL,
     EMAIL_START,
@@ -38,21 +42,14 @@ from permission_table_store_contract import (
 
 from ai_assistant.core.errors import PermissionTableStoreError
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
-    GrantHow,
-    LineParts,
-    PermissionLineKind,
     RowChange,
     RowChangeKind,
     Sureness,
 )
-from ai_assistant.permissions.lines import (
-    PERMISSION_LINES_SCHEMA_VERSION,
-    SqlitePermissionLineStore,
-)
 from ai_assistant.permissions.tables import (
+    LINE_STORE_SCHEMA_VERSION,
     PERMISSION_TABLES_SCHEMA_VERSION,
     SqlitePermissionTableStore,
     _row_from,
@@ -60,7 +57,6 @@ from ai_assistant.permissions.tables import (
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
-    from pathlib import Path
 
     from ai_assistant.core.protocols import PermissionTableStore
 
@@ -307,62 +303,121 @@ def test_a_new_store_advances_the_line_stores_label(tmp_path: Path) -> None:
         assert (
             conn.execute("PRAGMA user_version").fetchone()[0]
             == PERMISSION_TABLES_SCHEMA_VERSION
-            == PERMISSION_LINES_SCHEMA_VERSION + 1
+            == LINE_STORE_SCHEMA_VERSION + 1
         )
 
 
-# --- a file the line store wrote (ADR-0418 §3:12, §3:13, §14 item 1) ---------------
+# --- a file the line store wrote (ADR-0418 §3:12, §3:13; ADR-0326 §4:2) ----------------
+#
+# ``tests/permissions/legacy/permission_lines-before-adr-0418.db`` was written by the
+# previous release's own ``SqlitePermissionLineStore`` (the build at ``7f93210e8``, at its
+# label ``1``), through its public ``record_making`` and ``record_removal`` alone, never by
+# hand-built SQL: a grant to the owner on ``search_memories`` and a limit to anyone on
+# ``send_email``, standing, and a grant on ``report_current_time``, removed. Beside it,
+# ``permission_lines-before-adr-0418.json`` is what that build read back. On the owner's
+# ruling recorded on issue #4008 (ADR-0326 §3:4, §4:4), the step drops every line, standing
+# or removed, and the file holds no kind until the hub's start writes its starting tables.
+
+_LEGACY: Final = Path(__file__).parent / "legacy"
+_LINES_FIXTURE: Final = _LEGACY / "permission_lines-before-adr-0418.db"
+_LINES_READ_BACK: Final = _LEGACY / "permission_lines-before-adr-0418.json"
 
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-async def test_a_file_the_line_store_wrote_is_refused_and_left_whole(tmp_path: Path) -> None:
-    """Stepping the line store's file, which drops its lines, is the upgrade's (§3:13).
-
-    This store opens its own label alone, so a file at the line store's label is refused
-    before anything is written: its bytes, its label and every line in it, standing or
-    removed, are as the line store left them, and the line store still reads them.
-    """
-    path = tmp_path / "permission_lines.db"
-    lines = SqlitePermissionLineStore(path=path, now=ticking())
-    try:
-        grant = LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=ANYONE_GROUP_ID,
-            action="search_memories",
-            how=GrantHow.ALLOWED,
-            bar=Sureness.WEAK,
-        )
-        limit = LineParts(kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send_email")
-        kept = (await lines.record_making(grant, by=OWNER_PERSON_ID)).line
-        made = (await lines.record_making(limit, by=OWNER_PERSON_ID)).line
-        gone = (await lines.record_removal(made.id, by=OWNER_PERSON_ID)).line
-    finally:
-        lines.close()
-    before = _digest(path)
-
-    with pytest.raises(PermissionTableStoreError, match="schema version 1"):
-        _open(path)
-
-    assert _digest(path) == before
+def _label_and_tables(path: Path) -> tuple[int, set[str]]:
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        label = int(conn.execute("PRAGMA user_version").fetchone()[0])
         names = {
-            one[0] for one in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            str(one[0])
+            for one in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
-        assert "kinds" not in names
-        assert "rows" not in names
-    again = SqlitePermissionLineStore(path=path, now=ticking())
+    return label, names
+
+
+@pytest.fixture
+def legacy_lines(tmp_path: Path) -> Path:
+    """A copy of the file the previous release wrote, so the fixture itself never changes."""
+    target = tmp_path / "permission_lines.db"
+    shutil.copyfile(_LINES_FIXTURE, target)
+    return target
+
+
+def test_the_fixture_is_the_previous_releases_line_store_file() -> None:
+    """Labelled 1, holding the line store's table alone, two lines standing and one removed."""
+    label, names = _label_and_tables(_LINES_FIXTURE)
+    assert label == LINE_STORE_SCHEMA_VERSION == 1
+    assert names == {"lines", "sqlite_sequence"}
+    read = json.loads(_LINES_READ_BACK.read_text())
+    assert [one["id"] for one in read["standing"]] == ["line:legacy-grant", "line:legacy-limit"]
+    assert read["lines"]["line:legacy-removed"]["removed_at"] is not None
+    with contextlib.closing(sqlite3.connect(_LINES_FIXTURE)) as conn:
+        assert conn.execute("SELECT count(*) FROM lines").fetchone()[0] == 3
+
+
+async def test_the_step_drops_every_line_and_holds_no_kind(legacy_lines: Path) -> None:
+    """§3:13: no line is kept, standing or removed; the store's tables are made, holding
+    no kind, at its own label; no refusal (ADR-0326 §5:1)."""
+    with structlog.testing.capture_logs() as logs:
+        store = _open(legacy_lines)
     try:
-        assert await again.standing() == (kept,)
-        assert await again.line(made.id) == gone
+        assert await store.tables() == ()
+        assert await store.history(EMAIL) == ()
+        assert await store.row("line:legacy-grant") is None
+    finally:
+        store.close()
+
+    label, names = _label_and_tables(legacy_lines)
+    assert label == PERMISSION_TABLES_SCHEMA_VERSION
+    assert "lines" not in names
+    assert {"kinds", "rows"} <= names
+    with contextlib.closing(sqlite3.connect(legacy_lines)) as conn:
+        sequences = {str(one[0]) for one in conn.execute("SELECT name FROM sqlite_sequence")}
+    assert "lines" not in sequences
+    (dropped,) = [one for one in logs if one["event"] == "permission_lines_dropped"]
+    assert (dropped["standing"], dropped["removed"]) == (2, 1)
+    assert not any("legacy" in str(value) for one in logs for value in one.values())
+
+
+async def test_the_stepped_file_takes_the_starting_tables_and_a_second_open_steps_nothing(
+    legacy_lines: Path,
+) -> None:
+    """The step runs once; the file then holds what the hub's start writes, across a
+    reopen, and no row reuses a dropped line's identifier."""
+    store = _open(legacy_lines)
+    try:
+        assert await store.write_starting_tables([EMAIL_START, SEARCH_START]) == (EMAIL, SEARCH)
+        held = await store.tables()
+    finally:
+        store.close()
+    once = _digest(legacy_lines)
+
+    again = _open(legacy_lines)
+    try:
+        assert await again.tables() == held
     finally:
         again.close()
+    assert _label_and_tables(legacy_lines)[0] == PERMISSION_TABLES_SCHEMA_VERSION
+    assert _digest(legacy_lines) == once
 
 
-@pytest.mark.parametrize("version", [0, 1, PERMISSION_TABLES_SCHEMA_VERSION + 1, 7])
+@pytest.mark.parametrize("extra", ["CREATE TABLE kinds(capability TEXT)", "CREATE TABLE other(x)"])
+async def test_a_file_at_the_line_stores_label_beside_other_tables_is_refused_untouched(
+    legacy_lines: Path, extra: str
+) -> None:
+    """A file no release wrote is not stepped: refused before anything is written."""
+    _sql(legacy_lines, extra)
+    before = _digest(legacy_lines)
+
+    with pytest.raises(PermissionTableStoreError, match="line store never wrote"):
+        _open(legacy_lines)
+
+    assert _digest(legacy_lines) == before
+
+
+@pytest.mark.parametrize("version", [0, PERMISSION_TABLES_SCHEMA_VERSION + 1, 7])
 async def test_a_file_of_another_schema_is_refused_untouched(tmp_path: Path, version: int) -> None:
     path = tmp_path / "permission_lines.db"
     _sql(path, "CREATE TABLE lines(id TEXT PRIMARY KEY)", f"PRAGMA user_version = {version}")

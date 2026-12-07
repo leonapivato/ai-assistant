@@ -51,15 +51,13 @@ from typing import TYPE_CHECKING
 
 from ai_assistant.core.clock import checked_clock
 from ai_assistant.core.types import (
+    SOLE_KIND,
     CapabilityEffect,
     CapabilityResult,
     CostBasis,
-    DefaultGrant,
-    GrantHow,
     Idempotency,
     Reversibility,
     RiskLevel,
-    Sureness,
     ToolCost,
     ToolDefinition,
 )
@@ -157,7 +155,7 @@ CURRENT_TIME = ToolDefinition(
     outcome_can_be_unknown=False,
     safe_to_repeat=True,
     # Anyone's voice may, with no card (ADR-0407 §8:2).
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
+    kinds=(SOLE_KIND,),
     parameters_schema={"type": "object", "properties": {}, "additionalProperties": False},
 )
 """Declaration for :class:`CurrentTime` (ADR-0048 §2).

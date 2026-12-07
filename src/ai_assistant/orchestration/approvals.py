@@ -43,12 +43,9 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     CostBasis,
     DataTier,
-    DefaultGrant,
-    GrantHow,
     Idempotency,
     Reversibility,
     RiskLevel,
-    Sureness,
     TicketState,
     ToolCost,
     ToolDefinition,
@@ -238,8 +235,8 @@ _REQUEST_APPROVAL_SCHEMA: Final[dict[str, FrozenJson]] = {
 #: effect is the assistant's own records, a request written into the plan store; it never
 #: leaves the hub, its result is the hub's own text, and it is not safe to repeat, so it
 #: is claimed and recorded under ADR-0306 §5 with an effect record naming its request. It
-#: is ruled by its nested call alone (§2:3). Its default grant is to anyone at a bar of
-#: none: anyone's voice may ask the work's person for a yes (ADR-0407 §8:1, §8:2).
+#: is ruled by its nested call alone (§2:3). It names no kind and is never checked on its
+#: own kinds, its nested call being checked as its own kind (ADR-0418 §4:2, §4:3).
 REQUEST_APPROVAL: Final = ToolDefinition(
     id=REQUEST_APPROVAL_CAPABILITY,
     capability=REQUEST_APPROVAL_CAPABILITY,
@@ -258,7 +255,6 @@ REQUEST_APPROVAL: Final = ToolDefinition(
     result=CapabilityResult.NO_OUTSIDE_TEXT,
     outcome_can_be_unknown=False,
     safe_to_repeat=False,
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
     parameters_schema=_REQUEST_APPROVAL_SCHEMA,
 )
 

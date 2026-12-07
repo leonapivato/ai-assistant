@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 import pytest
-from test_authorizer_say_check import _NO_ONE, _calls
+from test_authorizer_say_check import _BOOK_KIND, _NO_ONE, _calls
 from test_authorizer_say_check_decides import (
     _NOT_SURE_ENOUGH,
     _OWNER_AT_NORMAL_RUN,
@@ -110,7 +110,7 @@ async def _decided_after(
 ]:
     """The round's calls decided with what the state now holds, the check deciding."""
     hub = _Hub()
-    await hub.grant("book", Sureness.NORMAL)
+    await hub.own_row(_BOOK_KIND, Sureness.NORMAL)
     decided = await hub.authorize(
         _calls(*names, check_for=_NO_ONE, say_check=say_check_facts(state))
     )
@@ -119,7 +119,7 @@ async def _decided_after(
 
 async def test_a_request_that_only_looks_up_the_owners_records_asks_nothing() -> None:
     """§15's second row: the digest carries the records' own voices, so the owner stays at
-    normal alone, and a booking whose grant's bar is normal runs with no card."""
+    normal alone, and a booking whose own row's threshold is normal runs with no card."""
     state = _work()
     _shown_findings(state, OWNERS_RECORD)
 

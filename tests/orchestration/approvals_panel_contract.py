@@ -47,10 +47,8 @@ from ai_assistant.core.types import (
     ControllerRule,
     CostBasis,
     DataTier,
-    DefaultGrant,
     EpisodeProcessingRecord,
     EpisodicMemory,
-    GrantHow,
     Idempotency,
     MemorySource,
     NewConversation,
@@ -119,15 +117,6 @@ BOOK: Final = ToolDefinition(
         "properties": {"date": {"type": "string"}},
         "required": ["date"],
     },
-)
-
-#: :data:`BOOK`, declared with a default line whose bar is strong: no tap the hub's own
-#: machine makes, at the hub chat's most, normal, reaches it (ADR-0377 §3:2).
-BOOK_AT_STRONG: Final = ToolDefinition.model_validate(
-    {
-        **BOOK.model_dump(),
-        "default_grant": DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.STRONG).model_dump(),
-    }
 )
 
 #: Where the asking work of a seeded episode came from: the hub chat.
@@ -762,24 +751,27 @@ class ApprovalsPanelContract:
         assert held.state is ApprovalRequestState.PENDING
 
     @pytest.mark.parametrize("choice", [ApprovalChoice.APPROVE, ApprovalChoice.DENY])
-    async def test_a_tap_below_the_level_its_call_needs_does_not_answer(
+    async def test_a_tap_at_normal_answers_whatever_its_calls_rows_ask(
         self, approvals_subject: ApprovalsPanelSubject, choice: ApprovalChoice
     ) -> None:
-        """ADR-0377 §3:1 to §3:4: the request's person, at normal on the hub's own machine,
-        below its call's strong bar: nothing is recorded on it, and the tap is answered
-        ``not_answered`` beside the request as the panel shows it, still pending."""
+        """ADR-0377 §3:1 as ADR-0413 §4:8 replaces it: the request's person at normal, on the
+        hub's own machine, answers it, Approve and Deny alike; what its call's kind's rows
+        ask is the ticket's call's to meet at confirmed (ADR-0418 §10:2), never the tap's.
+        A tap below normal answers nothing (the engine's own tests lower the link)."""
         subject = approvals_subject
-        await hold_request(subject.plans, "approval:1", tool=BOOK_AT_STRONG)
-        (shown,) = (await subject.engine.approvals()).pending
+        await hold_request(subject.plans, "approval:1", tool=BOOK)
 
         tapped = await subject.engine.tap_approval("approval:1", choice=choice)
 
-        assert tapped.answer is ApprovalPanelTapAnswer.NOT_ANSWERED
-        assert tapped.entry == shown
+        assert tapped.answer is ApprovalPanelTapAnswer.ANSWERED
         (held,) = await subject.plans.approval_requests(["approval:1"])
-        assert held.state is ApprovalRequestState.PENDING
-        assert held.answer is None
-        assert (await subject.engine.approvals()).pending == (shown,)
+        assert held.state is (
+            ApprovalRequestState.APPROVED
+            if choice is ApprovalChoice.APPROVE
+            else ApprovalRequestState.DENIED
+        )
+        assert held.answer is not None
+        assert held.answer.level is Sureness.NORMAL
 
     async def test_the_request_id_is_normalised(
         self, approvals_subject: ApprovalsPanelSubject

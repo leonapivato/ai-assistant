@@ -148,14 +148,13 @@ import structlog
 from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
+    SOLE_KIND,
     STORY_NOTE_MAX_CHARS,
     CapabilityEffect,
     CapabilityResult,
     CostBasis,
     DataTier,
-    DefaultGrant,
     EpisodicMemory,
-    GrantHow,
     Idempotency,
     LabelKind,
     Reversibility,
@@ -166,7 +165,6 @@ from ai_assistant.core.types import (
     StoryMember,
     StoryMemberKind,
     StoryNoteAuthor,
-    Sureness,
     ToolCost,
     ToolDefinition,
     ToolFailure,
@@ -434,7 +432,7 @@ def _declared(  # noqa: PLR0913 — one keyword per property a story call varies
         result=CapabilityResult.NONE,
         outcome_can_be_unknown=False,
         safe_to_repeat=safe_to_repeat,
-        default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.WEAK),
+        kinds=(SOLE_KIND,),
         system_supplied=system_supplied,
         parameters_schema=schema,
     )

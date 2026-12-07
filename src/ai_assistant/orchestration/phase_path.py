@@ -394,7 +394,7 @@ from ai_assistant.orchestration.could_use import (
     capabilities_it_could_use,
     connections_it_could_use,
     records_it_needs,
-    reply_lines,
+    reply_kinds,
 )
 from ai_assistant.orchestration.cut import (
     Block,
@@ -545,7 +545,7 @@ if TYPE_CHECKING:
         DiagnosticSink,
         Forecaster,
         MemoryStore,
-        PermissionLineStore,
+        PermissionTableStore,
         PlanStore,
         StoryStore,
         StructuredCompleter,
@@ -562,10 +562,10 @@ if TYPE_CHECKING:
         ForecastOutcome,
         FrozenJson,
         JoinedInput,
+        KindTable,
         LevelField,
         MemoryRecord,
         MessageReceipt,
-        PermissionLine,
         Placement,
         PlanningRound,
         Profile,
@@ -2795,9 +2795,9 @@ class PhaseWorking:
         # what the check reads (:func:`had_connections`), whatever a work is shown.
         self.shown_connections: tuple[ConnectionShown, ...] = ()
         self.could_show: CouldUse | None = None
-        # ADR-0397 §7:2: the standing lines this round's offer was narrowed by, which the
+        # ADR-0397 §7:2: the kinds' tables this round's offer was narrowed by, which the
         # worked-out check reads where the round's own check reads none; ``None`` unread.
-        self.lines_read: tuple[PermissionLine, ...] | None = None
+        self.tables_read: tuple[KindTable, ...] | None = None
         # ADR-0397 §5:1, §5:2: once its check decides, whom what the work is offered and
         # shown is weighed for, its ceiling, and whose work it is, whom a card in it would
         # ask, both fixed as its first round is briefed, so a fall in its level, its say or
@@ -3905,7 +3905,9 @@ def _text_outcome(
 ) -> CallOutcome | None:
     """What came of a ``text`` call, or ``None`` where it is no ``text`` call or not yet.
 
-    One that needs the person's yes needs you, as any call does (ADR-0408 §2:1).
+    One that needs the person's yes needs you, as any call does (ADR-0408 §2:1); a broken
+    one, whose target could not be sorted, is not done, as a call its tool's own checks
+    stop (ADR-0423 §3:2, ADR-0364 §6:2).
     """
     if sent is not None:
         return CallOutcome(
@@ -3913,6 +3915,8 @@ def _text_outcome(
         )
     if verdict is not None and not verdict.allowed:
         kind = CallOutcomeKind.NEEDS_YOU if verdict.needs_you else CallOutcomeKind.REFUSED
+        if verdict.tool_check:
+            kind = CallOutcomeKind.NOT_DONE
         return CallOutcome(round_id, call_id, kind, reason=verdict.reason)
     return None
 
@@ -4643,7 +4647,7 @@ class PhasePath:
         timezone: str = "UTC",
         new_effect_id: Callable[[], str] = _new_effect_id,
         diagnostics: DiagnosticSink | None = None,
-        lines: PermissionLineStore | None = None,
+        tables: PermissionTableStore | None = None,
         things: ThingRecordStore | None = None,
     ) -> None:
         """Wire the path.
@@ -4703,9 +4707,10 @@ class PhasePath:
             diagnostics: The diagnostic record's write seam, handed on to planning
                 and digesting, which this path builds (ADR-0314 §4:4); ``None`` where
                 the record is off. The path itself writes no entry (§4:2).
-            lines: The line store, the **same** one the authorizer's check reads: what a
+            tables: The table store, the **same** one the authorizer's check reads: what a
                 work is offered and shown is narrowed to what its authority could use
-                (ADR-0368 §8). ``None`` where no check is wired, which narrows nothing.
+                (ADR-0368 §8, read of rows, ADR-0418 §6:21). ``None`` where no check is
+                wired, which narrows nothing.
             things: The store of whose each thing is, read for the Connections section
                 as ADR-0381 §6:3 has it; ``None`` reads every connection as having no
                 record (§5:1).
@@ -4761,7 +4766,7 @@ class PhasePath:
         self._recall_cap = recall_cap
         self._recall_digest_wait = recall_digest_wait
         self._story_reads = story_reads
-        self._lines = lines
+        self._tables = tables
         self._things = things
         self._label_arguments: dict[str, Mapping[str, LabelKinds]] = {
             name: dict(arguments) for name, arguments in (label_arguments or {}).items()
@@ -6342,7 +6347,7 @@ class PhasePath:
 
         Each round, the Connections section's connections and what a connections search
         may find, to those its authority could use (§8:2, ADR-0381 §6:3): read from the
-        standing lines, and the records a grant that asks would read, over the
+        kinds' tables, and the records a grant that asks would read, over the
         connections the hub has, which stay whole for the check (:func:`had_connections`).
         At its first round, the capabilities it is offered (§8:1), which planning then
         keeps for the rest of the work. Whom the check runs for, at what level, and whose
@@ -6352,13 +6357,14 @@ class PhasePath:
         **Once ADR-0397's check decides**, as the work's state reads it, both are weighed
         for the work's ceiling (§5:1, :func:`_ceiling`), never for the check's subject, and
         that ceiling and whose work it is, whom a card would ask, are fixed as its first
-        round is briefed (§5:2): a later round reads the lines and tickets again, never a
+        round is briefed (§5:2): a later round reads the tables and tickets again, never a
         fallen level, say or fact. A message into a place
         an input came from, or in a task's work into a place on its place list (ADR-0407
-        §8:5, :func:`_task_places`), is weighed under that place's reply line (§6:3,
-        §6:6), in place of ADR-0367 §4:7's exemption; so, in a person's work, is a message
-        into each connection it may write into that is that person's own, read now
-        (ADR-0411 §2:3, :func:`_a_persons`, :func:`_writable`). And §7:4's count of the
+        §8:5, :func:`_task_places`), is weighed under ``send_text``'s ``reply`` kind
+        (§6:3, §6:6, ADR-0418 §4:8), in place of ADR-0367 §4:7's exemption; and, in a
+        person's work, a message into each connection it may write into that is that
+        person's own under its ``to_self`` kind, read now (ADR-0411 §2:3,
+        :func:`_a_persons`, :func:`_writable`). And §7:4's count of the
         ceiling's offer is no longer written (§7:4, which counts only while the check does).
 
         Returns:
@@ -6367,12 +6373,12 @@ class PhasePath:
         """
         working.shown_connections = working.connections
         working.could_show = None
-        working.lines_read = None
-        if self._lines is None:
+        working.tables_read = None
+        if self._tables is None:
             return None
         try:
             async with asyncio.timeout_at(given.deadline):
-                lines = working.lines_read = await self._lines_now()
+                tables = working.tables_read = await self._tables_now()
                 accounts = await self._accounts_acting()
         except TimeoutError:
             raise ModelTimeoutError(_PLANNING_EXPIRED) from None
@@ -6390,8 +6396,8 @@ class PhasePath:
         persons_own: tuple[str, ...] = ()
         whose_work = _a_persons(subject, person)
         if decides and whose_work is not None:
-            # ADR-0411 §2:3, §10:2: in a person's work, each connection it may write into
-            # that is that person's own is weighed under its kind's line, as a reply is.
+            # ADR-0411 §2:3, ADR-0418 §4:8: in a person's work, each connection it may write
+            # into that is that person's own is weighed under ``send_text``'s ``to_self``.
             try:
                 async with asyncio.timeout_at(given.deadline):
                     owned = await self._places_owned(_writable(working))
@@ -6399,10 +6405,10 @@ class PhasePath:
                 raise ModelTimeoutError(_PLANNING_EXPIRED) from None
             persons_own = tuple(place for place, one in owned.items() if one == whose_work)
         authority = WorkAuthority(
-            lines=lines,
+            tables=tables,
             subject=subject,
             person=person,
-            replies=reply_lines((*own, *asked, *_task_places(working), *persons_own))
+            replies=reply_kinds((*own, *asked, *_task_places(working)), persons_own)
             if decides
             else None,
         )
@@ -6449,7 +6455,7 @@ class PhasePath:
                 built=usable,
                 met=authority.subject.met,
                 weigh=None
-                if lines is None
+                if tables is None
                 else lambda subject: capabilities_it_could_use(
                     replace(authority, subject=subject),
                     offered,
@@ -6469,18 +6475,18 @@ class PhasePath:
         )
         return usable
 
-    async def _lines_now(self) -> tuple[PermissionLine, ...] | None:
-        """The standing lines, or ``None`` where they cannot be read.
+    async def _tables_now(self) -> tuple[KindTable, ...] | None:
+        """The kinds' tables, or ``None`` where they cannot be read.
 
         A read that fails is logged under a fixed event name with a code-owned reason
         alone, and read as the check not running: no call it reaches could be done.
         """
-        if self._lines is None:
+        if self._tables is None:
             return None
         try:
-            return tuple(await self._lines.standing())
-        except Exception:  # a fault in the read is the check not running, never a line
-            _log.warning("could_use_unread", stage="planning", reason="lines_unread")
+            return tuple(await self._tables.tables())
+        except Exception:  # a fault in the read is the check not running, never a row
+            _log.warning("could_use_unread", stage="planning", reason="tables_unread")
             return None
 
     async def _records(self, needed: Collection[str]) -> dict[str, str]:
@@ -6928,7 +6934,7 @@ class PhasePath:
             else frozenset(one.place for one in working.connections if one.kind.reaches_named),
             card_line=self._card_line,
             # ADR-0397 §2:1, §7:2: what the worked-out check reads, once for the round.
-            say_check=None if state is None else say_check_facts(state, working.lines_read),
+            say_check=None if state is None else say_check_facts(state, working.tables_read),
             ticket_places=ticket_places,
             # ADR-0408 §3:6, §3:7: the places a text that needs a yes may be asked into,
             # of every connection the hub holds, as the Connections section was built.

@@ -15,9 +15,11 @@ by the one :class:`~ai_assistant.permissions.grants.SqliteSourceGrantStore`; and
 :class:`~ai_assistant.core.protocols.SourceReadRecorder` and
 :class:`~ai_assistant.core.protocols.SourceReadTrail` (ADR-0185), both satisfied
 by the one :class:`~ai_assistant.permissions.reads.SqliteSourceReadTrail`; and
-:class:`~ai_assistant.core.protocols.PermissionLineStore` (ADR-0367 §3:6, ADR-0376
-§4:8), the lines people make, implemented by
-:class:`~ai_assistant.permissions.lines.SqlitePermissionLineStore`; and
+:class:`~ai_assistant.core.protocols.PermissionTableStore` (ADR-0418 §3), every kind's
+table of rows, implemented by
+:class:`~ai_assistant.permissions.tables.SqlitePermissionTableStore` in the line store's
+file, whose step drops the lines it held (§3:13), with every kind's starting rows in
+:mod:`~ai_assistant.permissions.starting_tables` (§3:14); and
 :class:`~ai_assistant.core.protocols.ThingRecordStore` (ADR-0381 §3), whose each
 connection and source is, implemented by
 :class:`~ai_assistant.permissions.thing_records.SqliteThingRecordStore`, which the
@@ -27,10 +29,10 @@ nothing reads yet; and :class:`~ai_assistant.core.protocols.PlaceSettingsStore`
 :class:`~ai_assistant.permissions.place_settings.SqlitePlaceSettingsStore`, which the
 composition root does not yet open and nothing reads yet.
 
-**Lines are not source grants** (ADR-0367 §14). A line says who may do what, how
-and at what bar; a source grant lets a reader read a source for a use. The line
-store records lines and decides nothing: whether a line covers a call is the
-check's (ADR-0367 §4), and nothing reads the store yet.
+**Rows are not source grants** (ADR-0367 §14, read of rows). A row says how sure one
+speaker must be for one kind of call (ADR-0415 §4:1); a source grant lets a reader read a
+source for a use. The table store records rows and decides nothing: which row a speaker
+reads is ``read_row``'s, and what a call comes to is the check's (ADR-0418 §6, §10:2).
 
 **ADR-0004 §7's other half, for source access.** ADR-0097 built the *gate* — "is
 this source granted for this use" — and ADR-0185 builds the *record of the access
@@ -68,7 +70,6 @@ from __future__ import annotations
 
 from ai_assistant.permissions.audit import SqliteAuditTrail
 from ai_assistant.permissions.grants import SqliteSourceGrantStore
-from ai_assistant.permissions.lines import SqlitePermissionLineStore
 from ai_assistant.permissions.place_settings import SqlitePlaceSettingsStore
 from ai_assistant.permissions.policy import (
     ConfiguredForecastDestination,
@@ -76,16 +77,19 @@ from ai_assistant.permissions.policy import (
     ThresholdActionPolicy,
 )
 from ai_assistant.permissions.reads import SqliteSourceReadTrail
+from ai_assistant.permissions.starting_tables import starting_tables
+from ai_assistant.permissions.tables import SqlitePermissionTableStore
 from ai_assistant.permissions.thing_records import SqliteThingRecordStore
 
 __all__ = [
     "ConfiguredForecastDestination",
     "ConfiguredSearchDestination",
     "SqliteAuditTrail",
-    "SqlitePermissionLineStore",
+    "SqlitePermissionTableStore",
     "SqlitePlaceSettingsStore",
     "SqliteSourceGrantStore",
     "SqliteSourceReadTrail",
     "SqliteThingRecordStore",
     "ThresholdActionPolicy",
+    "starting_tables",
 ]

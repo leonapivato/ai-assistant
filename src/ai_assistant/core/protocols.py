@@ -171,7 +171,6 @@ if TYPE_CHECKING:
         ForecastOutcome,
         FrozenJsonMapping,
         GrantableSource,
-        GrantHow,
         GrantScope,
         Group,
         HeldNotification,
@@ -180,15 +179,11 @@ if TYPE_CHECKING:
         IdentityExport,
         KindTable,
         LevelField,
-        LineMaking,
-        LineParts,
-        LineRemoval,
         Link,
         LinkAct,
         LinkedAccount,
         LinkWrite,
         LowerLinkResult,
-        MakeLineResult,
         Memory,
         MemoryChange,
         MemoryDecision,
@@ -216,8 +211,6 @@ if TYPE_CHECKING:
         PendingCandidate,
         PeopleSet,
         PermissionDecision,
-        PermissionLine,
-        PermissionLineEntry,
         PermissionRuling,
         PersonModel,
         PersonModelAct,
@@ -239,7 +232,6 @@ if TYPE_CHECKING:
         RecordChunk,
         RecordedInvocation,
         RecordHome,
-        RemoveLineResult,
         RoundResponse,
         Row,
         RowChange,
@@ -5609,7 +5601,7 @@ class ActionPolicy(Protocol):
     not write to the audit trail; the caller does (issue #107 records the
     accepted cost).
 
-    Three obligations every implementation must satisfy, enforced by the shared
+    Two obligations every implementation must satisfy, enforced by the shared
     conformance suite:
 
     * **Monotone in severity.** Raising ``risk_level``, raising
@@ -5617,16 +5609,17 @@ class ActionPolicy(Protocol):
       must never produce a *less* restrictive outcome. Checkable without knowing
       an implementation's rules, and it rules out the whole class of accidents
       where a threshold comparison is written the wrong way round.
-    * **Off-device disclosure is never auto-granted.** A definition with a
-      non-empty ``discloses`` — any tier, not merely ``SECRET`` or ``PERSONAL``
-      — may not receive ``ALLOW`` with ``authorised_by`` unset. This is the
-      enforceable form of the two-field rule ADR-0016 §2 states as an obligation
-      on this subsystem, and it has to be a *floor* because nothing weaker is
-      checkable: a function that ignores an input is monotone in that input, so
-      no monotonicity requirement can ever force a field to be read.
-    * **An ``UNKNOWN`` cost is never auto-granted.** ADR-0016 §4 ratified
-      ``UNKNOWN`` as "the author does not know — policy must fail closed", and
-      this is where that clause acquires an enforcer.
+    * **It never asks** (ADR-0418 §6:17, ADR-0413 §3:5). :meth:`decide` returns
+      ``ALLOW`` or ``DENY`` and never ``CONFIRM``: whether a call needs a yes is the
+      check's, read of a kind's rows (ADR-0415 §5:1 to §5:4), and the policy's own
+      asking is no outcome of its own. ``PermissionOutcome`` keeps ``CONFIRM`` so
+      every decision the audit trail holds reads unchanged (§6:18), and
+      :meth:`resolve` still answers one.
+
+    **Two obligations retired with lane R of ADR-0418** (§6:17): that off-device
+    disclosure and an ``UNKNOWN`` cost are never auto-granted. Each is a starting row
+    now (ADR-0415 §5:2, §5:4; ADR-0418 §3:15), read by the check before the policy is
+    asked.
 
     **No ruling reads whether a call was planned over outside content** (ADR-0398
     §2:4). A request whose ``egress_binding`` carries
@@ -5641,13 +5634,10 @@ class ActionPolicy(Protocol):
     else: each floor named here and on the members below stands, and ADR-0154 §4's
     standing-authorisation floor is not lifted (ADR-0371 §10).
 
-    Within those floors an implementation may be arbitrarily permissive: a
-    policy returning ``CONFIRM`` for everything and one returning ``ALLOW`` for
-    every non-disclosing, known-cost tool both conform, and the suite
-    deliberately cannot tell a good policy from a mediocre one. What it does
-    guarantee is that the failures which are *not* matters of taste cannot
-    occur — an inverted comparison, a disclosure auto-granted, a cost nobody
-    declared treated as free.
+    Within those obligations an implementation may be arbitrarily permissive: a
+    policy returning ``ALLOW`` for everything conforms, and the suite deliberately
+    cannot tell a good policy from a mediocre one. What it does guarantee is that an
+    inverted comparison, and a policy that asks, cannot occur.
     """
 
     async def decide(self, request: ActionRequest) -> PermissionRuling:
@@ -5655,9 +5645,9 @@ class ActionPolicy(Protocol):
 
         Must return ``authorised_by is None`` from a policy constructed with
         **no** authorisation source, so no such implementation can invent an
-        authorisation while ruling on a fresh request. **The grant a request rests on is
-        a source the request itself carries** (``ActionRequest.rests_on``, ADR-0367 §4:6,
-        §16): on such a request an ``ALLOW`` may name that grant in ``authorised_by``,
+        authorisation while ruling on a fresh request. **The row a request rests on is
+        a source the request itself carries** (``ActionRequest.rests_on``, ADR-0418
+        §6:15): on such a request an ``ALLOW`` may name that row in ``authorised_by``,
         and no other value; a request carrying none gets nothing a policy with no source
         could not give, so the policy stays a function of its argument. **Must return
         ``authorised_subject is None`` from every policy** (ADR-0321 §7:7): the
@@ -11668,147 +11658,129 @@ class AssistantEngine(Protocol):
         """
         ...
 
-    # --- the owner's permission lines (ADR-0376 §4 to §7) ----------------------
+    # --- the owner's permission tables (ADR-0418 §9) -------------------------------
     #
-    # Four members, and no other for lines (§4:1): one lists every line that stands, one
-    # makes a grant, one makes a limit, one removes a made line. Each sits in the route
-    # table's command row, so a request from a device without the command role is refused
-    # before dispatch (§6:2), and a call to any of the three writes is the owner's own act:
-    # the store records the owner's identity as the maker of every line the first two make
-    # and the remover of every line the third removes (§6:3); no member lets anyone else
-    # make or remove one (§6:4). **No line, level or lowering gates a call**: the row alone
-    # admits one (§6:5), so the hub's own machine on the local socket reaches
-    # ``permission_lines`` and ``remove_line`` whatever lines stand. No tool, capability,
-    # plan step, work, model, task or upkeep calls one, and no model-authored value becomes
-    # an argument to one (§6:1); in this milestone only the ``assistant`` command line calls
-    # them (§6:6).
+    # Five members, in place of ADR-0376's four for lines (§9:1): one lists every held
+    # kind's table, and four change a kind's rows, each through the table store's member
+    # of the same intent (:class:`PermissionTableStore`). Each sits in the route table's
+    # command row, so a request from a device without the command role is refused before
+    # dispatch, and **no row, level or lowering gates a call**: the row alone admits one
+    # (§9:4; ADR-0376 §6:2, §6:5; ADR-0415 §6:8). Every change is the owner's own act: the
+    # store records the owner's identity as ``by`` (§9:3, ADR-0376 §6:3). No tool,
+    # capability, plan step, work, model, task or upkeep calls one, and no model-authored
+    # value becomes an argument to one (ADR-0415 §6:8); the ``assistant`` command line calls
+    # them. ADR-0422 replaces this gate and this maker in its own build (its §1:3); this
+    # surface is ADR-0418's as written.
     #
-    # **A line is spelled as ADR-0376 §2 names it.** Its who is
-    # :data:`~ai_assistant.core.types.OWNER_PERSON_ID` or
-    # :data:`~ai_assistant.core.types.ANYONE_GROUP_ID`; its action one capability, by its
-    # ``capability`` value; a connection, as its thing or its condition, as
-    # :data:`~ai_assistant.core.types.LineConnection` spells one. Each is an identifier on
-    # this surface, refused blank with ``ValueError`` before any I/O and stripped (clause 2);
-    # one that names nothing the hub knows is an outcome, never an error (§4:5, §4:7).
-    # **A making or a removal bears only on calls checked after it is recorded** (§4:9). A
-    # store that cannot be read or written raises
-    # :class:`~ai_assistant.core.errors.PermissionLineStoreError`. **A hub with no line
-    # store holds no made line**: it lists the default lines alone, removes nothing, and
-    # raises that error for a making its refusals have not already answered.
+    # **Each writing member refuses first** with ``unknown_kind`` where no declaration the
+    # running hub makes names the kind, and then ``unknown_speaker`` where the identity
+    # store holds no identity for the speaker (§9:3), writing nothing; otherwise it answers
+    # the store's :class:`~ai_assistant.core.types.RowChange`, the store's own refusals
+    # among them. A speaker is an identifier of ADR-0417 §3:1's scheme, refused locally
+    # with ``ValueError`` before any I/O where it is not one. A change bears on every call
+    # checked after it is recorded. A store that cannot be read or written raises
+    # :class:`~ai_assistant.core.errors.PermissionTableStoreError`, and so does a hub with
+    # no table store, for every member.
 
-    async def permission_lines(self) -> tuple[PermissionLineEntry, ...]:
-        """List every line that stands, one entry each (ADR-0376 §4:2, §5).
+    async def permission_tables(self) -> tuple[KindTable, ...]:
+        """List every held kind's table, with its standing rows (ADR-0418 §9:2).
 
-        Each made line not removed, with its identifier and its maker; and the default
-        line of each tool the running hub declares, with that tool's id and no
-        identifier (§3:1, §3:3). **And each reply line** (ADR-0397 §6:7): the default
-        line of each kind of connection that declares one, its entry carrying that kind
-        in place of a tool's id (a :class:`~ai_assistant.core.types.LineDeclarer` of kind
-        ``connection_kind``) and no identifier, with ADR-0397 §6:2's parts: a grant to
-        anyone of the ``text`` tool's capability, allowed, at its kind's bar, with no
-        thing and no condition; one entry for each such kind. A hub lists the reply lines
-        from ADR-0397 §7's switch and none before it (§1:3), so a listing holding none
-        keeps this contract either way. In no contractual order. No entry carries a
-        secret or says whether its line has covered a call (§5:2). **Not paged, and never
-        truncated**: a listing that does not fit the contract limit is refused whole, as
-        ``linked_accounts`` is (ADR-0373 §2:2).
+        By kind, in code-point order of capability, then name, as the store lists them.
+        **Not paged, and never truncated**: a listing that does not fit the contract
+        limit is refused whole, as ``linked_accounts`` is (ADR-0373 §2:2).
 
         Returns:
-            The entries; empty where no line stands and the hub declares no tool with a
-            default grant.
+            The tables; empty where no kind is held.
 
         Raises:
-            PermissionLineStoreError: If the line store cannot be read.
+            PermissionTableStoreError: If the table store cannot be read, or none is
+                wired.
         """
         ...
 
-    async def make_grant(  # noqa: PLR0913 — ADR-0376 §4:3's six parts of a grant, keyword-only
-        self,
-        *,
-        who: Identifier,
-        action: Identifier,
-        how: GrantHow,
-        bar: Sureness,
-        thing: Identifier | None = None,
-        condition: Identifier | None = None,
-    ) -> MakeLineResult:
-        """Make a grant, by the owner's act (ADR-0376 §4:3, §4:5).
+    async def add_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Make a row naming ``speaker`` on ``kind``, by the owner's act (§9:3, §3:4).
 
-        The outcome is decided in this order, writing nothing in the first five (§4:5):
-        ``refused`` with ``unknown_who`` where ``who`` is neither the owner's identity nor
-        anyone; ``refused``, ``unknown_action``, where no tool the running hub declares has
-        the capability ``action``; ``refused``, ``no_thing``, where a ``thing`` is given
-        and the action's calls have none (§2:3); ``refused``, ``unknown_connection``,
-        where ``thing`` or ``condition`` names no connection a line may name (§2:4) that
-        the hub has; ``unchanged``, with the standing line, where a made grant with exactly
-        the same parts stands, so repeating the call makes no second line; and otherwise
-        ``made``, with the line as the store recorded it, made by the owner (§6:3).
+        The row is made at the kind's default row's threshold, or at ``weak`` where it
+        has none; where one naming the speaker stands, nothing is written.
 
         Args:
-            who: The owner's identity or anyone. No default.
-            action: The capability it allows, by its ``capability`` value. No default.
-            how: How it allows: ``allowed``, or ``with_approval``. No default.
-            bar: The least level it accepts, one of the four (ADR-0366 §5:1). No default.
-            thing: The one connection its calls must act through (§2:5), or ``None`` for
-                any.
-            condition: The one connection its work's senders' inputs must all have come
-                by (§2:6), or ``None`` for none.
+            kind: The kind, by its capability and name.
+            speaker: A person's or an entity's identifier.
 
         Returns:
-            What it did.
+            What it did: ``refused`` with ``unknown_kind`` or ``unknown_speaker`` first,
+            then as the store answers.
 
         Raises:
-            ValueError: If an identifier is blank or unwritable, ``how`` is not one of its
-                two values, or ``bar`` is not one of the four. Refused locally.
-            PermissionLineStoreError: If the line store cannot be read or written.
+            ValueError: If ``kind`` is not a kind, or ``speaker`` is not an identifier of
+                the scheme. Refused locally.
+            PermissionTableStoreError: If the store cannot be read or written.
         """
         ...
 
-    async def make_limit(
-        self, *, who: Identifier, action: Identifier, thing: Identifier | None = None
-    ) -> MakeLineResult:
-        """Make a limit, by the owner's act (ADR-0376 §4:4, §4:5).
+    async def set_row_threshold(
+        self, *, kind: CallKind, speaker: Identifier, threshold: Sureness
+    ) -> RowChange:
+        """Replace ``speaker``'s row on ``kind`` by one at ``threshold`` (§9:3, §3:5).
 
-        A limit says no to its calls at every level (ADR-0367 §3:2), with no how, no bar
-        and no condition (§2:6). The outcome is decided in :meth:`make_grant`'s order, on
-        the parts a limit has: ``unknown_who``, ``unknown_action``, ``no_thing`` and
-        ``unknown_connection`` refused and nothing written; ``unchanged`` where a made
-        limit with exactly the same parts stands; and otherwise ``made``, with the line
-        as the store recorded it, made by the owner (§6:3).
+        Any speaker's row, by whoever runs the commands (ADR-0415's Consequences).
 
         Args:
-            who: The owner's identity or anyone. No default.
-            action: The capability it says no to, by its ``capability`` value. No default.
-            thing: The one connection its calls must act through (§2:5), or ``None`` for
-                any.
+            kind: The kind, by its capability and name.
+            speaker: A person's or an entity's identifier.
+            threshold: ``weak``, ``normal`` or ``confirmed``.
 
         Returns:
-            What it did.
+            What it did: ``refused`` with ``unknown_kind`` or ``unknown_speaker`` first,
+            then as the store answers.
 
         Raises:
-            ValueError: If an identifier is blank or unwritable. Refused locally.
-            PermissionLineStoreError: If the line store cannot be read or written.
+            ValueError: If an argument is malformed, ``threshold`` being ``none`` or
+                ``strong`` among them. Refused locally.
+            PermissionTableStoreError: If the store cannot be read or written.
         """
         ...
 
-    async def remove_line(self, line_id: Identifier) -> RemoveLineResult:
-        """Remove a made line, by the owner's act (ADR-0376 §4:6).
+    async def remove_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Remove ``speaker``'s standing row on ``kind``, by the owner's act (§9:3, §3:6).
 
-        Records the removal, by the owner (§6:3), and returns ``removed`` with the line as
-        it stood; the store keeps it with its removal recorded (§4:8). Where no standing made line
-        has that identifier, because none was made or it was already removed, it writes
-        nothing and returns ``not_standing``, which is not an error. A default line has no
-        identifier, so none is removed here (§3:3, §3:4).
+        The store keeps the row, its removal recorded, so an identifier a ruling names
+        still reads it.
 
         Args:
-            line_id: The line, by the identifier :meth:`permission_lines` shows.
+            kind: The kind, by its capability and name.
+            speaker: A person's or an entity's identifier.
 
         Returns:
-            What it did.
+            What it did: ``refused`` with ``unknown_kind`` or ``unknown_speaker`` first,
+            then as the store answers.
 
         Raises:
-            ValueError: If ``line_id`` is blank or unwritable. Refused locally.
-            PermissionLineStoreError: If the line store cannot be read or written.
+            ValueError: If an argument is malformed. Refused locally.
+            PermissionTableStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def set_default_rows(
+        self, *, kind: CallKind, unknown_may: bool, default_threshold: Sureness | None = None
+    ) -> RowChange:
+        """Set ``kind``'s default row and whether Unknown may, together (§9:3, §3:7).
+
+        Args:
+            kind: The kind, by its capability and name.
+            unknown_may: Whether Unknown's row stands.
+            default_threshold: The default row's threshold, ``weak``, ``normal`` or
+                ``confirmed``, or ``None``, the default, for no default row: absent on the
+                wire as every ``None`` argument is (ADR-0085 §10).
+
+        Returns:
+            What it did: ``refused`` with ``unknown_kind`` first, then as the store
+            answers, ``stricter_than_unknowns`` among them.
+
+        Raises:
+            ValueError: If an argument is malformed. Refused locally.
+            PermissionTableStoreError: If the store cannot be read or written.
         """
         ...
 
@@ -16645,127 +16617,6 @@ class IdentityStore(Protocol):
 
         Raises:
             IdentityStoreError: If the store cannot be read, or a stored row is corrupt.
-        """
-        ...
-
-
-@runtime_checkable
-class PermissionLineStore(Protocol):
-    """The lines people make, kept under identifiers never reused (ADR-0367 §3:5, §3:6).
-
-    **What it holds**: each line a person made by their own act (ADR-0376 §4, §6:3), a
-    grant or a limit, under a stable identifier never another line's, with who made it and
-    when; and each removal, by whom and when, keeping the removed line's record, so that an
-    identifier a ruling names resolves to its line after the line is removed (ADR-0376
-    §4:8). It records; it does not decide. Nothing here says whether a line covers a call or
-    which of several decides (the check's, ADR-0367 §4), and nothing here validates that a
-    line's action is a capability the hub declares, that its connections exist, or that the
-    person acting may make or remove it (the acts', ADR-0376 §4:5, §6). Nothing here is
-    ADR-0097's source grant (ADR-0367 §14), and no tool's default line is held here: a
-    default line is its tool's declaration's (ADR-0376 §3:3).
-
-    **It starts empty.** No line is seeded, on creation or on any opening.
-
-    **A making that repeats a standing line makes no second one** (ADR-0376 §4:5): where a
-    standing line of the same kind with exactly the same parts is held, :meth:`record_making`
-    writes nothing and answers ``unchanged`` with that line. The store holds this rule, not
-    its caller, because only the step that writes can decide it against every other writer:
-    a caller that listed and then made could race another making between the two. Who made
-    the standing line is not one of its parts. A line removed and then made again is a new
-    line, under a new identifier.
-
-    **Each member that writes does so in one atomic step**, observing the store, deciding
-    and writing against every other member, across processes as well as coroutines; a
-    making that repeats a line, or a removal of nothing, writes nothing. **Every read
-    returns a detached snapshot**: the exchanged types are frozen pydantic models.
-
-    **Listing is the check's read on every call** (ADR-0367 §4:1), so it returns the
-    standing lines alone, without the removed ones' history.
-
-    Every member raises :class:`~ai_assistant.core.errors.PermissionLineStoreError` for a
-    store fault, a stored row that is not a line included. A malformed argument is a
-    ``ValueError``, raised before anything is read; a model argument is validated again
-    whole, since ``model_copy`` and ``model_construct`` skip validation. Cancelling any
-    member is governed by this module's cancellation clause (ADR-0060). Every argument is
-    immutable, so input observation (ADR-0065) asks nothing further of it.
-
-    A store of ``permissions/`` under ADR-0326 in the hub's data directory (ADR-0367 §3:6).
-
-    **A BREAKING contract change under golden rule 5**, named by ADR-0367 §16's first
-    bullet and ADR-0376 §9, landing with its conformance suite, its canonical fake in
-    :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` → "Adding a Protocol",
-    ADR-0137 §2).
-    """
-
-    async def standing(self) -> tuple[PermissionLine, ...]:
-        """Every line that stands: made and not removed, in the order made.
-
-        Returns:
-            The standing lines; none on a store that holds none.
-
-        Raises:
-            PermissionLineStoreError: If the store cannot be read, or a stored row is
-                corrupt.
-        """
-        ...
-
-    async def line(self, line_id: str) -> PermissionLine | None:
-        """Read one line by its identifier, standing or removed (ADR-0376 §4:8).
-
-        Args:
-            line_id: The line's identifier, as given.
-
-        Returns:
-            The line, with its removal where it was removed; ``None`` where no line was
-            ever made under ``line_id``.
-
-        Raises:
-            ValueError: If ``line_id`` is not a non-blank ``str``.
-            PermissionLineStoreError: If the store cannot be read, or a stored row is
-                corrupt.
-        """
-        ...
-
-    async def record_making(self, parts: LineParts, *, by: str) -> LineMaking:
-        """Record a line with ``parts``, made by ``by``'s act, in one step (ADR-0376 §4:3, §4:4).
-
-        The line is made at the store's clock's reading, standing, under an identifier no
-        line the store holds or held carries.
-
-        Args:
-            parts: What the line says.
-            by: The person whose act made it, by their identity's id.
-
-        Returns:
-            ``made`` with the new line; or ``unchanged`` with the standing line where one
-            of the same kind with exactly the same parts is held, so repeating the making
-            makes no second line (§4:5).
-
-        Raises:
-            ValueError: If ``parts`` is not a valid ``LineParts``, or ``by`` is not a
-                non-blank ``str``.
-            PermissionLineStoreError: If the store cannot be read or written.
-        """
-        ...
-
-    async def record_removal(self, line_id: str, *, by: str) -> LineRemoval:
-        """Record the removal of the standing line ``line_id``, by ``by``'s act, in one step.
-
-        ADR-0376 §4:6, §4:8: the line is kept, removed at the store's clock's reading, and
-        stands no more; its identifier still reads it.
-
-        Args:
-            line_id: The line's identifier.
-            by: The person whose act removed it, by their identity's id.
-
-        Returns:
-            ``removed`` with the line as now kept, its removal recorded; or
-            ``not_standing`` where no standing line has that identifier, because none was
-            made or it was already removed, having written nothing.
-
-        Raises:
-            ValueError: If ``line_id`` or ``by`` is not a non-blank ``str``.
-            PermissionLineStoreError: If the store cannot be read or written.
         """
         ...
 

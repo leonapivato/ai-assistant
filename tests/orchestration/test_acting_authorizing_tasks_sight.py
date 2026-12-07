@@ -617,7 +617,7 @@ async def test_a_tasks_lineage_is_read_by_its_works_sight() -> None:
 async def test_in_the_counting_build_every_read_is_counted_as_a_works() -> None:
     """§11:1: the stores answer as today, and each read the stages make for a work writes
     its count with the reader ``work`` and the work's bounds."""
-    hub = _Hub(policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(policy=FakeActionPolicy())
     requested = _requested()
     await hub.approved(requested)
     manager = _manager(hub.plans, hub.memory)

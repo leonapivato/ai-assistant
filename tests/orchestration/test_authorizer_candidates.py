@@ -1,34 +1,59 @@
 """Authorizing a ``remember`` that records a candidate (ADR-0329 §5:2-§5:4, §5:6).
 
-No ``MemoryPolicy``, which the stage no longer holds: *confirm* needs you by rule, and
-under a ticket the call runs as any approved call does (ADR-0361 §5:4, §5:10). ADR-0328
+No ``MemoryPolicy``, which the stage no longer holds. *Confirm* is no rule that asks
+(ADR-0418 §6:20): a call setting it is sorted into ``remember_fact``'s ``with_confirm`` kind,
+whose rows start at confirmed (ADR-0415 §5:3, §4:6), so the owner at normal falls short of
+them and is asked; under a ticket the call runs as any approved call does (ADR-0361 §5:4,
+§5:10). ADR-0328
 §13's interim, under which remembering passed ``MemoryPolicy`` here, is retired with the
 composition root's switch.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import replace
+from typing import Any, Final
 
-import pytest
 import test_authorizer as plain
 import test_authorizer_approvals as cards
 from sight_support import SIGHT
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    ApprovalGiver,
+    ApprovalTap,
+    CallCheck,
+    CallCheckKind,
+    CheckedFor,
+    CheckOutcome,
+    CheckOutcomeKind,
+    CheckRun,
     PermissionOutcome,
     RequestedCall,
     RiskLevel,
+    Sureness,
     TapOnCard,
 )
-from ai_assistant.orchestration.authorizer import CallToAuthorize, Verdict
+from ai_assistant.orchestration import authorizer
+from ai_assistant.orchestration.authorizer import CallToAuthorize, RoundToAuthorize, Verdict
+from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.remembering import (
     EPISODE_ARGUMENT,
     OUTSIDE_CONTENT_ARGUMENT,
     REMEMBER_CANDIDATE,
 )
-from ai_assistant.testing import FakeActionPolicy
+from ai_assistant.permissions.starting_tables import starting_tables
+from ai_assistant.testing import FakeActionPolicy, FakePermissionTableStore
+
+_NORMAL: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
+
+#: The owner's tap at normal, on the hub's page.
+_OWNERS_TAP: Final = ApprovalTap(
+    who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
+    at=cards._AT,
+    person=OWNER_PERSON_ID,
+    level=Sureness.NORMAL,
+)
 
 
 def _candidate(**fields: Any) -> dict[str, Any]:
@@ -37,6 +62,18 @@ def _candidate(**fields: Any) -> dict[str, Any]:
 
 def _hub(**knobs: Any) -> plain._Hub:
     return plain._Hub(REMEMBER_CANDIDATE, **knobs)
+
+
+async def _tables() -> FakePermissionTableStore:
+    """``remember_fact``'s two kinds' starting tables (ADR-0418 §3's table)."""
+    store = FakePermissionTableStore(now=plain._now)
+    await store.write_starting_tables(starting_tables((REMEMBER_CANDIDATE,)))
+    return store
+
+
+def _owners(given: RoundToAuthorize) -> RoundToAuthorize:
+    """``given`` in the owner's work, checked for them at normal."""
+    return replace(given, check_for=CheckSubject(runs=(_NORMAL,)), person=OWNER_PERSON_ID)
 
 
 async def test_a_candidate_is_filled_by_the_hub() -> None:
@@ -56,25 +93,30 @@ async def test_a_candidate_is_filled_by_the_hub() -> None:
     }
 
 
-async def test_a_candidate_with_confirm_set_needs_you_by_rule() -> None:
-    """§5:2: by rule, with no model, and the policy's allow does not let it run."""
-    hub = _hub()
+async def test_a_candidate_with_confirm_set_is_its_own_kind_and_needs_you() -> None:
+    """ADR-0418 §4:6, §6:20: ``with_confirm``, whose default row is confirmed, so the owner
+    at normal falls short of it and is asked; the policy's allow does not let it run."""
+    hub = _hub(tables=await _tables())
 
     decided = await hub.authorize(
-        plain._round(plain._call("c1", "remember_fact", **_candidate(confirm=True)))
+        _owners(plain._round(plain._call("c1", "remember_fact", **_candidate(confirm=True))))
     )
 
     (verdict,) = decided.verdicts
-    assert verdict.verdict is Verdict.NEEDS_YOU
-    assert verdict.reason == "the user is asked to confirm this wording before it is kept"
+    shortfall = CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.CONFIRMED)
+    assert verdict.check == CallCheck(
+        kind=CallCheckKind.CHECKED, runs=(CheckRun(checked_for=_NORMAL, outcome=shortfall),)
+    )
+    assert (verdict.verdict, verdict.reason) == (Verdict.NEEDS_YOU, authorizer._NOT_SURE_ENOUGH)
     assert decided.allowed == ()
 
 
 async def test_a_candidate_with_confirm_unset_runs() -> None:
-    hub = _hub()
+    """``without_confirm``, whose default row is weak: the owner at normal meets it."""
+    hub = _hub(tables=await _tables())
 
     decided = await hub.authorize(
-        plain._round(plain._call("c1", "remember_fact", **_candidate(confirm=False)))
+        _owners(plain._round(plain._call("c1", "remember_fact", **_candidate(confirm=False))))
     )
 
     assert decided.verdicts[0].verdict is Verdict.ALLOWED
@@ -117,26 +159,14 @@ def _requested_candidate(**fields: Any) -> RequestedCall:
     )
 
 
-@pytest.mark.parametrize(
-    "outcome", [PermissionOutcome.ALLOW, PermissionOutcome.CONFIRM], ids=["allow", "confirm"]
-)
-async def test_a_confirmed_candidate_runs_under_the_ticket(
-    outcome: PermissionOutcome,
-) -> None:
-    """§5:3: confirm is a source of *needs you* the ticket answers; the policy's allow decides.
-
-    An allow is recorded naming the tap's approval, and a confirm is resolved on route (a)
-    (ADR-0321 §4:7, §4:17); either way an effect record is claimed, which the
-    candidate is joined to (§3:3).
-    """
-    hub = cards._Hub(
-        tools=(REMEMBER_CANDIDATE,),
-        policy=FakeActionPolicy(
-            confirm_at=RiskLevel.LOW if outcome is PermissionOutcome.CONFIRM else None
-        ),
-    )
+async def test_a_confirmed_candidate_runs_under_the_ticket() -> None:
+    """§5:3: the ticket answers the shortfall: checked for its tapper at confirmed, it meets
+    ``with_confirm``'s confirmed row (ADR-0418 §10:2), and the policy's allow decides,
+    recorded naming the tap's approval, with an effect record claimed, which the candidate
+    is joined to (§3:3)."""
+    hub = cards._Hub(tools=(REMEMBER_CANDIDATE,), policy=FakeActionPolicy(), tables=await _tables())
     requested = _requested_candidate()
-    request = await cards._approved(hub.plans, call=requested)
+    request = await cards._approved(hub.plans, call=requested, tap=_OWNERS_TAP)
 
     decided = await hub.stage.authorize(
         cards._ticket_round(hub, request, tickets=frozenset({str(request.id)})), sight=SIGHT
@@ -155,13 +185,14 @@ async def test_a_confirmed_candidate_runs_under_the_ticket(
 
 async def test_without_the_ticket_the_same_candidate_needs_you_again() -> None:
     """§5:4, ADR-0361 §5:9: a deny or an expiry records nothing, and no ticket runs it."""
-    hub = cards._Hub(tools=(REMEMBER_CANDIDATE,))
+    hub = cards._Hub(tools=(REMEMBER_CANDIDATE,), tables=await _tables())
     requested = _requested_candidate()
     await cards._approved(hub.plans, call=requested)
 
     decided = await hub.authorize(
         CallToAuthorize(plain._call("c1", "remember_fact", **_candidate(confirm=True))),
         person=OWNER_PERSON_ID,
+        check_for=CheckSubject(runs=(_NORMAL,)),
     )
 
     assert decided.verdicts[0].verdict is not Verdict.ALLOWED

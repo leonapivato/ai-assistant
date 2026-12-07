@@ -101,8 +101,9 @@ line's gate, which stays in front of the link (ADR-0377 §2:3). **Who tapped, an
 level**, are read through the link of the Telegram account the callback names as its
 sender, exactly as a message from that account is read (ADR-0377 §2:1, §2:2, by
 :func:`~ai_assistant.orchestration.work_facts.sender_of`). A tap whose token resolves to a
-request whose person that is answers it only at or above the level its call needs
-(§3:1, :func:`~ai_assistant.orchestration.permission_check.level_needed`), and below it
+request whose person that is answers it only at or above ``normal`` (§3:1 as ADR-0413
+§4:8 replaces it, :data:`~ai_assistant.orchestration.permission_check.TAP_LEVEL_NEEDED`),
+and below it
 changes nothing and is answered with :data:`TAP_NOT_ANSWERED_LINE` alone (§3:3, §3:4); a
 tap read as anyone else's is dealt with as another account's update (§3:5). A tap
 answered is recorded answered on the intake record as ``/stop`` is, which claims its
@@ -181,7 +182,7 @@ from ai_assistant.orchestration.channel_kinds import (
 )
 from ai_assistant.orchestration.chat import CHAT_WINDOW_SIZE, COULDNT_FINISH
 from ai_assistant.orchestration.defects import is_defect, log_defect
-from ai_assistant.orchestration.permission_check import level_needed
+from ai_assistant.orchestration.permission_check import TAP_LEVEL_NEEDED
 from ai_assistant.orchestration.phase_path import Delivery, Fitted
 from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.understanding import (
@@ -199,7 +200,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import (
         IdentityStore,
         MemoryStore,
-        PermissionLineStore,
         PlanStore,
         TelegramBotClient,
         TelegramIntakeRecord,
@@ -966,8 +966,8 @@ class TelegramCards:
     (ADR-0377 §2:1, §2:2). A tap whose token resolves to no request, or to a request
     whose person is not the one read, identified, is left unanswered (ADR-0362 §4:4,
     ADR-0377 §3:5): a tapper at none is an unidentified sender (ADR-0368 §9:4).
-    One from the request's person below the level its call needs, read from the lines as
-    they stand when it lands, changes nothing and is answered with
+    One from the request's person below ``normal``, read when it lands, changes nothing and
+    is answered with
     :data:`TAP_NOT_ANSWERED_LINE` (§3:1 to §3:4). Otherwise the request is marked approved
     or denied with the tap's instant as the line's ``ApprovalGiver`` and the person and
     level read (§4:1), in one step where the first tap wins, the callback answered, the
@@ -986,7 +986,6 @@ class TelegramCards:
         identities: IdentityStore | None,
         person: str,
         now: Clock,
-        lines: PermissionLineStore | None = None,
         mint: Callable[[], str] = _mint_token,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -1008,9 +1007,6 @@ class TelegramCards:
                 edit (§4:3, §4:5). Whom a tap may answer is read through the tapper's
                 link instead (ADR-0377 §3:1).
             now: The wall clock, in UTC.
-            lines: The line store, whose standing lines a tap's level is read against
-                (ADR-0377 §3:2), or ``None`` where none is wired, which holds no made
-                line: the tools' default lines alone then decide it.
             mint: Mints a card's token.
             sleep: How a retry waits.
         """
@@ -1023,7 +1019,6 @@ class TelegramCards:
         self._identities = identities
         self._person = person
         self._now = now
-        self._lines = lines
         self._mint = mint
         self._sleep = sleep
         self._wake: Callable[[], None] | None = None
@@ -1446,11 +1441,10 @@ class TelegramCards:
         phone, as ADR-0323 §5:2 leaves another account's update (ADR-0377 §3:5).
 
         A tap from the request's person on a request it could answer now, pending and
-        before its expiry, answers it only at or above the level its call needs, read from
-        the lines as they stand now (§3:1, §3:2). Below it, or where the level cannot be
-        read, it changes nothing: the request is not marked, no card is edited, and the
-        callback is answered with :data:`TAP_NOT_ANSWERED_LINE` alone (§3:3, §3:4), or,
-        where another tap answered the request meanwhile, with its state (§4:9). On a
+        before its expiry, answers it only at or above ``normal`` (§3:1 as ADR-0413 §4:8
+        replaces it). Below it, it changes nothing: the request is not marked, no card is
+        edited, and the callback is answered with :data:`TAP_NOT_ANSWERED_LINE` alone (§3:3,
+        §3:4), or, where another tap answered the request meanwhile, with its state (§4:9). On a
         request no tap can answer now the tap is carried out as before, and the store's
         step answers it with the request's state.
 
@@ -1477,7 +1471,7 @@ class TelegramCards:
             _log.info("approval_tap_refused", stage="reader", reason="not_the_persons")
             return
         now = self._now()
-        short = await self._falls_short(request, tapper, now=now)
+        short = self._falls_short(request, tapper, now=now)
         first = await claim()
         if first is None:
             return  # held already: a repeat carries nothing out (§5:9)
@@ -1490,26 +1484,18 @@ class TelegramCards:
         self._watched[str(shown.id)] = None
         await self._edited(shown, _EDITS_PER_READ)
 
-    async def _falls_short(
-        self, request: ApprovalRequest, tapper: InputSender, *, now: datetime
-    ) -> bool:
-        """Whether a tap by the request's person falls below its call's level (§3:1).
+    @staticmethod
+    def _falls_short(request: ApprovalRequest, tapper: InputSender, *, now: datetime) -> bool:
+        """Whether a tap by the request's person falls below ``normal`` (§3:1).
 
         Only a request a tap could answer now, pending and before its expiry, is weighed:
-        on any other the store's step changes nothing whoever tapped. The level is read
-        from the lines as they stand now (§3:2); where they cannot be read, or the reading
-        fails, it falls short, the closed direction, logged under a fixed event name with
-        a code-owned reason. Never raises but for a cancellation.
+        on any other the store's step changes nothing whoever tapped. The level is
+        ``normal`` (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it), the built condition kept
+        beside a ticket's call being checked at ``confirmed`` (ADR-0418 §10:2).
         """
         if card_state(request, now=now) != "pending":
             return False
-        try:
-            lines = () if self._lines is None else await self._lines.standing()
-            needed = level_needed(lines, request.call, person=request.person)
-        except Exception:  # a fault in the read is no level, never a lower one
-            _log.warning("approval_tap_not_answered", stage="reader", reason="lines_unread")
-            return True
-        if tapper.level < needed:
+        if tapper.level < TAP_LEVEL_NEEDED:
             _log.info("approval_tap_not_answered", stage="reader", reason="below_level")
             return True
         return False
@@ -1517,7 +1503,7 @@ class TelegramCards:
     async def _unanswered(self, request: ApprovalRequest, *, now: datetime) -> str:
         """What a tap that marked nothing is answered with (ADR-0377 §3:4, §4:9).
 
-        The request is read again: another tap may have answered it while the lines were
+        The request is read again: another tap may have answered it while the tap was
         read, and a later tap is answered with the state the first gave it. Where it still
         waits, or cannot be read again, the one fixed text. Never raises but for a
         cancellation.

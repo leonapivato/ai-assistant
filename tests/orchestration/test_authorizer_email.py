@@ -1,20 +1,33 @@
 """ADR-0364 §9:7-§9:14 in authorizing: ``send_email``'s own checks, and its approval.
 
 Over the stage and the canonical fakes, with ``tools``' own declaration of ``send_email``:
-what comes back before any ruling, and that every email needs approval by rule, from
-whichever account, whatever the policy says (§9:12). ``from`` reaches authorizing as the
-account planning's check mapped its ``L`` label to, the person's own (§9:11).
+what comes back before any ruling, and that every email needs approval, from whichever
+account, whatever the policy says (§9:12): from ADR-0418's lane R by the email kind's
+default row, which starts at confirmed (ADR-0415 §5:1, §5:9), in place of the register.
+``from`` reaches authorizing as the account planning's check mapped its ``L`` label to, the
+person's own (§9:11).
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from test_authorizer import _call, _Hub, _round
+from test_authorizer import _call, _Hub, _now, _round
 
-from ai_assistant.core.types import PermissionOutcome, PermissionRuling
+from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    CheckedFor,
+    PermissionOutcome,
+    PermissionRuling,
+    Sureness,
+)
+from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import Verdict
+from ai_assistant.orchestration.permission_check import CheckSubject
+from ai_assistant.permissions.starting_tables import starting_tables
+from ai_assistant.testing import FakePermissionTableStore
 from ai_assistant.tools.send_email import EMAIL, FROM_THE_PERSONS_ACCOUNT
 
 if TYPE_CHECKING:
@@ -46,19 +59,26 @@ def _email(**arguments: Any) -> dict[str, Any]:
 
 
 async def _decided(policy: object | None = None, **arguments: Any) -> Any:
-    hub = _Hub(EMAIL, policy=policy)  # type: ignore[arg-type]  # a policy of the test's own
-    decided = await hub.authorize(_round(_call("c1", "send_email", **_email(**arguments))))
+    tables = FakePermissionTableStore(now=_now)
+    await tables.write_starting_tables(starting_tables((EMAIL,)))
+    hub = _Hub(EMAIL, policy=policy, tables=tables)  # type: ignore[arg-type]  # a policy of the test's own
+    decided = await hub.authorize(
+        replace(
+            _round(_call("c1", "send_email", **_email(**arguments))),
+            check_for=CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)),
+            person=OWNER_PERSON_ID,
+        )
+    )
     (verdict,) = decided.verdicts
     return hub, decided, verdict
 
 
 async def test_every_email_needs_approval_whatever_allows_it() -> None:
-    """§9:12, §14:4: whatever allows it, it needs approval by rule, and nothing runs."""
+    """§9:12, §14:4: whatever allows it, the owner at normal falls short of the email kind's
+    confirmed row, so it needs their yes, and nothing runs."""
     hub, decided, verdict = await _decided(_Allowing())
 
-    assert verdict.verdict is Verdict.NEEDS_YOU
-    assert verdict.reason is not None
-    assert "every email needs approval" in verdict.reason
+    assert (verdict.verdict, verdict.reason) == (Verdict.NEEDS_YOU, authorizer._NOT_SURE_ENOUGH)
     assert decided.allowed == ()
     # The policy's allow stays the deciding decision, recorded as ruled.
     assert verdict.decision_id is not None

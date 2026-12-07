@@ -61,7 +61,7 @@ from ai_assistant.testing import (
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
-    from ai_assistant.core.protocols import ActionPolicy
+    from ai_assistant.core.protocols import ActionPolicy, PermissionTableStore
     from ai_assistant.orchestration.authorizer import RoundAuthorization
 
 _AT: Final = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
@@ -138,10 +138,11 @@ class _Hub:
         at: datetime = _AT,
         tools: tuple[ToolDefinition, ...] = (),
         policy: ActionPolicy | None = None,
+        tables: PermissionTableStore | None = None,
     ) -> None:
         self.at = at
         self.plans = FakePlanStore()
-        self.trail = FakeAuditTrail(now=lambda: self.at)
+        self.trail = FakeAuditTrail(now=lambda: self.at, tables=tables)
         self.stage = AuthorizingStage(
             stores=holder(
                 stories=FakeStoryStore(now=lambda: self.at),
@@ -151,6 +152,7 @@ class _Hub:
             registry=FakeToolRegistry((_BOOK, _ALLOWED, REQUEST_APPROVAL, *tools)),
             policy=_Policy() if policy is None else policy,
             trail=self.trail,
+            tables=tables,
             now=lambda: self.at,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -237,8 +239,10 @@ async def _approved(
     person: str = OWNER_PERSON_ID,
     state: ApprovalRequestState = ApprovalRequestState.APPROVED,
     call: RequestedCall | None = None,
+    tap: ApprovalTap | None = None,
 ) -> ApprovalRequest:
-    """A request written and answered by a tap, as ``request_approval`` and a tap leave it."""
+    """A request written and answered by a tap, as ``request_approval`` and a tap leave it;
+    by ``tap`` where given, else by a tap recording no one."""
     request = ApprovalRequest(
         placement=OWNERS_SCORE,
         mark=OWNERS_MARK,
@@ -267,7 +271,9 @@ async def _approved(
     )
     await plans.write_approval_request(request, effect, match=None)
     step = await plans.answer_approval_request(
-        request.id, state, ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
+        request.id,
+        state,
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT) if tap is None else tap,
     )
     return step.request
 

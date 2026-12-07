@@ -3056,7 +3056,18 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``linked_accounts``, ``lower_link`` and ``withdraw_lowering`` answer, may be
 #:     ``unknown``, which a peer at 157 refuses, and never ``none`` for a lowering. So a
 #:     frame carrying either is invalid for the other. The method set does not move.
-PROTOCOL_VERSION: Final[int] = 158
+#: 159: ADR-0124 §9:2 advances the version, as ADR-0418 §10:7 has each lane of its build
+#:     do, in lane R's change, on two limbs. The method-set limb: ``AssistantEngine`` loses
+#:     ``permission_lines``, ``make_grant``, ``make_limit`` and ``remove_line`` and gains
+#:     ``permission_tables``, ``add_row``, ``set_row_threshold``, ``remove_row`` and
+#:     ``set_default_rows`` (§9:1), carrying ``KindTable``, ``CallKind``, ``Row`` and
+#:     ``RowChange`` with the closed ``RowChangeKind`` and ``RowRefusal``, which no frame
+#:     carried before; a peer at 158 may send a line member a hub at 159 no longer serves.
+#:     And the type limb: ``CheckOutcome.bar``, on every episode a frame carries in
+#:     ``EpisodicMemory.processing_record``, admits ``confirmed`` (§10:2), which a peer at
+#:     158 refuses; and a ``ToolDefinition`` may carry ``kinds``, which a peer at 158
+#:     refuses as extra (§4:1). So a frame carrying either is invalid for the older peer.
+PROTOCOL_VERSION: Final[int] = 159
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

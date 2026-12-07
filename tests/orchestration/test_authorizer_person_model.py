@@ -1,14 +1,17 @@
-"""Authorizing the person model's calls: each needs the person's yes, by rule (ADR-0338 §8:5).
+"""Authorizing the person model's calls: each needs the person's yes (ADR-0338 §8:5).
 
-``set_profile``, ``pin`` and ``unpin`` are a source of *needs you* beside the policy's
-confirm, the stand-in's and a candidate's *confirm*, with the policy's recorded allow as
-the deciding decision (ADR-0321 §4:17). A deny still refuses one, and under a ticket each
-runs as any approved call does (ADR-0361 §5:4).
+``set_profile``, ``pin`` and ``unpin`` each have one kind whose default row starts at
+confirmed (ADR-0415 §5:1, ADR-0418 §3's table), in place of the register's rule (§6:20):
+the owner at normal falls short of it, so each needs their yes, with the policy's recorded
+allow as the deciding decision (ADR-0321 §4:17). A deny still refuses one, and under a
+ticket each runs as any approved call does, checked for its tapper at confirmed (ADR-0361
+§5:4, ADR-0418 §10:2).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import replace
+from typing import Any, Final
 
 import pytest
 import test_authorizer as plain
@@ -17,14 +20,21 @@ from sight_support import SIGHT
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    ApprovalGiver,
+    ApprovalTap,
+    CheckedFor,
     PermissionOutcome,
     RequestedCall,
     RiskLevel,
+    Sureness,
     TapOnCard,
 )
+from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import CallToAuthorize, Verdict
+from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.person_calls import PIN, SET_PROFILE, UNPIN
-from ai_assistant.testing import FakeActionPolicy
+from ai_assistant.permissions.starting_tables import starting_tables
+from ai_assistant.testing import FakeActionPolicy, FakePermissionTableStore
 
 #: Each call, with arguments it is proposed with.
 _CALLS: list[tuple[str, dict[str, Any]]] = [
@@ -33,21 +43,39 @@ _CALLS: list[tuple[str, dict[str, Any]]] = [
     ("unpin_memory", {"memory": "m:diet"}),
 ]
 
+_OWNER: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),))
+
+#: The owner's tap at normal, on the hub's page.
+_OWNERS_TAP: Final = ApprovalTap(
+    who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
+    at=cards._AT,
+    person=OWNER_PERSON_ID,
+    level=Sureness.NORMAL,
+)
+
+
+async def _tables() -> FakePermissionTableStore:
+    store = FakePermissionTableStore(now=plain._now)
+    await store.write_starting_tables(starting_tables((SET_PROFILE, PIN, UNPIN)))
+    return store
+
 
 @pytest.mark.parametrize(("name", "arguments"), _CALLS, ids=[name for name, _ in _CALLS])
-async def test_each_call_needs_the_persons_yes_by_rule(
-    name: str, arguments: dict[str, Any]
-) -> None:
-    """§8:5: the policy allows, and the call still needs you; nothing runs."""
-    hub = plain._Hub(SET_PROFILE, PIN, UNPIN)
+async def test_each_call_needs_the_persons_yes(name: str, arguments: dict[str, Any]) -> None:
+    """§8:5: the policy allows, and the call still needs you, falling short of its kind's
+    confirmed row; nothing runs."""
+    hub = plain._Hub(SET_PROFILE, PIN, UNPIN, tables=await _tables())
 
-    decided = await hub.authorize(plain._round(plain._call("c1", name, **arguments)))
+    decided = await hub.authorize(
+        replace(
+            plain._round(plain._call("c1", name, **arguments)),
+            check_for=_OWNER,
+            person=OWNER_PERSON_ID,
+        )
+    )
 
     (verdict,) = decided.verdicts
-    assert verdict.verdict is Verdict.NEEDS_YOU
-    assert verdict.reason == (
-        "a change to the profile or the pins of the person this work is for needs approval first"
-    )
+    assert (verdict.verdict, verdict.reason) == (Verdict.NEEDS_YOU, authorizer._NOT_SURE_ENOUGH)
     assert decided.allowed == ()
     # ADR-0321 §4:17: the policy's recorded allow is the deciding decision.
     deciding = await plain._recorded(hub.trail, verdict.decision_id)
@@ -55,7 +83,7 @@ async def test_each_call_needs_the_persons_yes_by_rule(
 
 
 async def test_a_deny_still_refuses_one() -> None:
-    """ADR-0306 §4:1: the policy is asked first, as for every call."""
+    """ADR-0306 §4:1: the policy is asked, as for every call."""
     hub = plain._Hub(SET_PROFILE, PIN, UNPIN, policy=FakeActionPolicy(deny_at=RiskLevel.LOW))
 
     decided = await hub.authorize(plain._round(plain._call("c1", "pin_memory", memory="m:diet")))
@@ -74,15 +102,12 @@ async def test_where_none_is_offered_a_call_names_no_tool_and_is_not_done() -> N
     assert verdict.reason == "no tool satisfies this capability"
 
 
-@pytest.mark.parametrize(
-    "outcome", [PermissionOutcome.ALLOW, PermissionOutcome.CONFIRM], ids=["allow", "confirm"]
-)
-async def test_under_a_ticket_a_pin_runs_as_any_approved_call(outcome: PermissionOutcome) -> None:
-    """§8:5, ADR-0361 §5:4: the ticket's checks hold, the rule is the yes's, an effect claimed."""
-    confirm_at = RiskLevel.LOW if outcome is PermissionOutcome.CONFIRM else None
-    hub = cards._Hub(tools=(PIN,), policy=FakeActionPolicy(confirm_at=confirm_at))
+async def test_under_a_ticket_a_pin_runs_as_any_approved_call() -> None:
+    """§8:5, ADR-0361 §5:4: the ticket's checks hold, its tapper at confirmed meets the
+    pin's confirmed row, and an effect is claimed."""
+    hub = cards._Hub(tools=(PIN,), policy=FakeActionPolicy(), tables=await _tables())
     request = await cards._approved(
-        hub.plans, call=RequestedCall(tool=PIN, values={"memory": "m:diet"})
+        hub.plans, call=RequestedCall(tool=PIN, values={"memory": "m:diet"}), tap=_OWNERS_TAP
     )
 
     decided = await hub.stage.authorize(
@@ -101,12 +126,15 @@ async def test_under_a_ticket_a_pin_runs_as_any_approved_call(outcome: Permissio
 
 
 async def test_without_the_ticket_the_same_pin_needs_you_again() -> None:
-    hub = cards._Hub(tools=(PIN,), policy=FakeActionPolicy(confirm_at=None))
-    await cards._approved(hub.plans, call=RequestedCall(tool=PIN, values={"memory": "m:diet"}))
+    hub = cards._Hub(tools=(PIN,), tables=await _tables())
+    await cards._approved(
+        hub.plans, call=RequestedCall(tool=PIN, values={"memory": "m:diet"}), tap=_OWNERS_TAP
+    )
 
     decided = await hub.authorize(
         CallToAuthorize(plain._call("c1", "pin_memory", memory="m:diet")),
         person=OWNER_PERSON_ID,
+        check_for=_OWNER,
     )
 
     assert decided.verdicts[0].verdict is Verdict.NEEDS_YOU

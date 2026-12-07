@@ -118,6 +118,7 @@ _UNDERSTANDING = default_prompt(UNDERSTANDING_PROMPT)
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
+    from ai_assistant.core.protocols import PermissionTableStore
     from ai_assistant.core.types import (
         ActionRequest,
         EpisodicMemory,
@@ -342,8 +343,11 @@ class _Hub:
         stories_shown: bool = False,
         telegram: TelegramLineSeams | None = None,
         person: Callable[[FakeMemoryStore], PersonBlocks] | None = None,
+        tables: PermissionTableStore | None = None,
     ) -> None:
         self.planner = _Planner()
+        # ADR-0418 §10:2: the kinds' tables the check reads, where a case wires them.
+        self.tables = tables
         self.reader = _Reader()
         self.world = _World()
         self.policy = _Policy()
@@ -401,6 +405,7 @@ class _Hub:
                 policy=self.policy,
                 trail=harness.trail,
                 stores=holder,
+                tables=self.tables,
                 now=lambda: AT,
             ),
             acting=ActingStage(
@@ -427,6 +432,7 @@ class _Hub:
             recall_digest_wait=timedelta(seconds=5),
             now=lambda: AT,
             digesting_prompt=default_prompt(DIGESTING_PROMPT),
+            tables=self.tables,
         )
 
     async def turn(

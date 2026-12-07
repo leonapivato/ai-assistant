@@ -14,19 +14,16 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 
 from ai_assistant.core.types import (
-    ActionRequest,
     CapabilityEffect,
     DataTier,
     Reversibility,
     RoundResponse,
 )
-from ai_assistant.orchestration.approval_rules import ALWAYS_NEEDS_APPROVAL, approval_rule
 from ai_assistant.orchestration.approvals import (
     REQUEST_APPROVAL,
     RUN_APPROVED_DESCRIPTION,
     RUN_APPROVED_TOOL,
 )
-from ai_assistant.orchestration.authorizer import _needs_you_by_rule
 from ai_assistant.orchestration.lookups import LOOK_UPS
 from ai_assistant.orchestration.matter_calls import MATTER_CALLS
 from ai_assistant.orchestration.message_tools import TEXT_CALL
@@ -69,18 +66,20 @@ _OFFERED: Final[tuple[ToolDefinition, ...]] = (
 
 _OWN: Final = "It changes only the system's own records."
 _NOTHING: Final = "It changes nothing."
-_ASK: Final = "Always needs approval first: ask for it with request_approval."
+#: §7:5's sentence, retired with the register it read (ADR-0418 §6:20): no line says it.
+_ASK: Final = "Always needs approval first"
 
-#: §14:2: each capability's effects line as lane B wrote it by hand, the agreed text.
+#: §14:2: each capability's effects line as lane B wrote it by hand, the agreed text, less
+#: §7:5's sentence, which ADR-0418 §6:20 retired.
 _AGREED: Final[dict[str, str]] = {
     "send_text": "It acts outside the system and can't be undone. Safe to repeat.",
-    "send_email": f"It acts outside the system and can't be undone. Not safe to repeat. {_ASK}",
+    "send_email": "It acts outside the system and can't be undone. Not safe to repeat.",
     "search_web": "It changes nothing, but what it sends leaves the system.",
     "read_forecast": "It changes nothing, but what it sends leaves the system.",
     "request_approval": f"{_OWN} Not safe to repeat.",
-    "set_profile_field": f"{_OWN} Safe to repeat. {_ASK}",
-    "pin_memory": f"{_OWN} Safe to repeat. {_ASK}",
-    "unpin_memory": f"{_OWN} Safe to repeat. {_ASK}",
+    "set_profile_field": f"{_OWN} Safe to repeat.",
+    "pin_memory": f"{_OWN} Safe to repeat.",
+    "unpin_memory": f"{_OWN} Safe to repeat.",
     "search_memories": _NOTHING,
     "read_matter": _NOTHING,
     "reread_result": _NOTHING,
@@ -246,10 +245,10 @@ def test_the_line_is_read_from_the_declaration(fields: dict[str, Any], line: str
     assert effects_line(_declared(**fields)) == line
 
 
-def test_a_tool_that_changes_nothing_and_always_needs_approval_says_both() -> None:
-    """§7:5: the approval sentence follows whatever the call changes."""
+def test_an_email_that_changes_nothing_says_only_that() -> None:
+    """ADR-0418 §6:20: no approval sentence follows what the call changes any more."""
     tool = _declared(effect=CapabilityEffect.NONE, capability="send_email")
-    assert effects_line(tool) == f"It changes nothing. {_ASK}"
+    assert effects_line(tool) == "It changes nothing."
 
 
 @pytest.mark.parametrize(
@@ -283,21 +282,11 @@ def test_a_capability_whose_tools_would_say_different_lines_is_not_offered(
     assert alike.description.endswith(effects_line(base))
 
 
-# --- the register (§7:5) ---------------------------------------------------------------------
+# --- the register, retired (ADR-0418 §6:20) ------------------------------------------------
 
 
 @pytest.mark.parametrize("tool", _OFFERED, ids=lambda tool: str(tool.capability))
-def test_the_line_and_authorizing_read_one_register(tool: ToolDefinition) -> None:
-    """§7:5: a tool's line says it always needs approval exactly where authorizing rules
-    its every call needs the person, so the two cannot disagree."""
-    says = effects_line(tool).endswith(_ASK)
-    rules = _needs_you_by_rule(ActionRequest.model_construct(tool=tool, parameters={}))
-    assert says == (approval_rule(str(tool.capability)) is not None) == (rules is not None)
-
-
-def test_the_register_holds_email_and_the_person_models_calls() -> None:
-    """§7:5: today that is ``send_email`` and the person model's three calls."""
-    assert set(ALWAYS_NEEDS_APPROVAL) == {
-        "send_email",
-        *(str(one.capability) for one in PERSON_MODEL_CALLS),
-    }
+def test_no_line_says_a_tool_always_needs_approval(tool: ToolDefinition) -> None:
+    """ADR-0418 §6:20: the register and the effects line's sentence read from it are gone;
+    whether a call needs a yes is its kind's rows', and no line says it."""
+    assert _ASK not in effects_line(tool)

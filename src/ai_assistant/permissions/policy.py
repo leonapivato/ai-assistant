@@ -1,5 +1,13 @@
 """A rule-table :class:`~ai_assistant.core.protocols.ActionPolicy` (ADR-0036 §1).
 
+**From ADR-0418's lane R its table holds no rule** (§6:17, §6:19; ADR-0423 §4:1): the
+disclosure floor, the unknown-cost floor and the two thresholds that asked fire on no
+request, each a kind's starting row now (ADR-0415 §5:1 to §5:4), and the two refusal
+settings are retired. So ``decide`` allows every request it is asked about, naming the row
+the request rests on, and never asks; the policy stays the ruling every call the check
+does not refuse is recorded under (§6:17). Route (c) is kept as built and reached by no
+request, since it answers only a request the disclosure floor alone held (§6's table).
+
 The default gate in front of every side-effecting tool call (ADR-0004 §7). It is
 a **pure function of its argument**: no clock, no id minting, no store — ADR-0021
 §3 puts all three in the caller so ``decide`` stays checkable against the
@@ -36,13 +44,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ai_assistant.core.types import (
-    CostBasis,
     CoverageUnrecordedBinding,
     OriginUnrecordedBinding,
     PermissionOutcome,
     PermissionRuling,
-    Reversibility,
-    RiskLevel,
 )
 
 if TYPE_CHECKING:
@@ -92,24 +97,6 @@ class _Rule:
     because: Callable[[ToolDefinition], str]
 
 
-def _risk_rule(at: RiskLevel, outcome: PermissionOutcome) -> _Rule:
-    """A clause firing at or above ``at`` on the risk scale."""
-    return _Rule(
-        outcome=outcome,
-        applies=lambda tool: tool.risk_level >= at,
-        because=lambda tool: f"its risk is {tool.risk_level}",
-    )
-
-
-def _reversibility_rule(at: Reversibility, outcome: PermissionOutcome) -> _Rule:
-    """A clause firing at or above ``at`` on the reversibility scale."""
-    return _Rule(
-        outcome=outcome,
-        applies=lambda tool: tool.reversibility >= at,
-        because=lambda tool: f"its effect is {tool.reversibility}",
-    )
-
-
 #: Off-device disclosure is never auto-granted (ADR-0021 §5). Over *any*
 #: non-empty ``discloses`` rather than a list of tiers: ``OPERATIONAL`` is the
 #: tier a tool assigns to a disclosure it considers unremarkable, so exempting
@@ -122,25 +109,9 @@ _DISCLOSURE_FLOOR = _Rule(
     ),
 )
 
-#: An ``UNKNOWN`` cost is never auto-granted — ADR-0016 §4's "the author does
-#: not know, so policy must fail closed", acquiring an enforcer.
-_UNKNOWN_COST_FLOOR = _Rule(
-    outcome=PermissionOutcome.CONFIRM,
-    applies=lambda tool: tool.cost.basis is CostBasis.UNKNOWN,
-    because=lambda _tool: "its cost is undeclared",
-)
-
-#: The two ADR-0021 §5 floors, in the order their reasons are rendered. They
-#: are module-level constants and no constructor argument reaches them: a
-#: threshold is the user's, a floor is the contract's (ADR-0036 §1).
-#:
-#: **A configured provider does not reach them either.** What route (c) discharges
-#: is the *ground* :data:`_DISCLOSURE_FLOOR` stands on, not the constant: ADR-0021
-#: §5's floor forbids an ``ALLOW`` with ``authorised_by`` **unset** for a
-#: non-empty ``discloses``, and a route-(c) ``ALLOW`` sets it (ADR-0247 §2).
-#: :data:`_UNKNOWN_COST_FLOOR` is untouched by that and keeps firing, which is why
-#: the two are named separately below rather than tested as a pair.
-_FLOORS = (_DISCLOSURE_FLOOR, _UNKNOWN_COST_FLOOR)
+#: The disclosure floor is in no table from ADR-0418's lane R (§6:19): it fires on no
+#: request, and is kept only as the ground route (c) is read by
+#: (:func:`_only_the_disclosure_floor`), which so answers no request (§6's table).
 
 #: The ground a route-(c) ``ALLOW`` is rendered with (ADR-0247 §2's last normative
 #: clause). It names the **basis** — that this deployment's owner configured the
@@ -410,22 +381,13 @@ class ThresholdActionPolicy:
     the old path, and with them ADR-0254 §6's route (d), ADR-0267 §5's quote read and
     ADR-0270 §1's ``coverage_met`` face. The authority milestone redoes them.
 
-    The rule table, combined by taking the **most restrictive** result:
-
-    * a non-empty ``discloses`` — ``CONFIRM``. Not configurable.
-    * an ``UNKNOWN`` cost — ``CONFIRM``. Not configurable.
-    * ``risk_level`` at or above ``confirm_at_risk`` — ``CONFIRM``.
-    * ``reversibility`` at or above ``confirm_at_reversibility`` — ``CONFIRM``.
-    * ``risk_level`` at or above ``deny_at_risk`` — ``DENY``.
-    * ``reversibility`` at or above ``deny_at_reversibility`` — ``DENY``.
-    * nothing applies — ``ALLOW``.
-
-    **The thresholds cannot configure it out of conformance.** Each clause is a
-    monotone step function of one field and the combination is a maximum, so every
-    setting of the four knobs yields a monotone policy; the floors are module
-    constants no argument reaches. A policy configurable into violating its own
-    conformance suite would be a trap for the user it is meant to protect, and
-    ADR-0036 §1 records the shape as the reason it is not one.
+    **The rule table holds no rule** (ADR-0418 §6:17, §6:19; ADR-0423 §4:1): the
+    disclosure floor, the unknown-cost floor and the ``confirm_at_risk`` and
+    ``confirm_at_reversibility`` rules fire on no request, and the ``deny_at_risk`` and
+    ``deny_at_reversibility`` rules are retired. Nothing applies, so every request is
+    ``ALLOW``: the check has already read the call's kind's rows, which ask where the
+    retired rules asked (ADR-0415 §5:1 to §5:4). The table's shape, monotone clauses
+    combined by maximum, stands (ADR-0036 §1), and an empty table is monotone.
 
     **No row reads whether a call was planned over outside content** (ADR-0398 §2:4).
     ADR-0181 §5's lineage floor, which was this table's one row reading the
@@ -459,35 +421,17 @@ class ThresholdActionPolicy:
     (ADR-0321 §7:1), so this policy holds no grant seam, sets no
     ``authorised_subject`` (§7:7), and answers every other ``CONFIRM`` by asking.
 
-    The defaults are deliberately unremarkable and are **not** a decision the
-    contract makes for the user (ADR-0021 §5): confirm at or above ``MEDIUM``
-    risk, confirm on an ``IRREVERSIBLE`` effect, deny nothing outright. A
-    deployment wanting something stricter passes it in.
     """
 
-    def __init__(  # noqa: PLR0913 — four thresholds the user sets, and the configured values the composition root supplies; each is one thing a deployment decides on its own
+    def __init__(
         self,
         *,
-        confirm_at_risk: RiskLevel | None = RiskLevel.MEDIUM,
-        confirm_at_reversibility: Reversibility | None = Reversibility.IRREVERSIBLE,
-        deny_at_risk: RiskLevel | None = None,
-        deny_at_reversibility: Reversibility | None = None,
         configured_search: ConfiguredSearchDestination | None = None,
         configured_forecast: ConfiguredForecastDestination | None = None,
     ) -> None:
         """Create the policy.
 
         Args:
-            confirm_at_risk: Risk level at or above which an action needs the
-                user's confirmation; ``None`` never confirms on risk alone.
-            confirm_at_reversibility: Reversibility at or above which an action
-                needs confirmation; ``None`` never confirms on reversibility
-                alone.
-            deny_at_risk: Risk level at or above which an action is refused
-                outright; ``None`` never denies on risk. ``RiskLevel.LOW``
-                refuses every action.
-            deny_at_reversibility: Reversibility at or above which an action is
-                refused outright; ``None`` never denies on reversibility.
             configured_search: The search destination this deployment is
                 configured with (ADR-0247 §1, §2) — the connection reference and
                 the canonical destination set, and never a ``Settings`` object,
@@ -508,24 +452,11 @@ class ThresholdActionPolicy:
                 configured provider* fact false for every forecast read, and a
                 deployment configured for one kind and not the other reaches route
                 (c) on the kind it configured and on no other.
-        A ``deny`` threshold below its matching ``confirm`` threshold is
-        accepted rather than rejected: the combination is still a maximum, so
-        the result is a policy that denies where it would otherwise have asked —
-        strictly safer, and refusing it would be this contract deciding how
-        cautious its user is allowed to be.
         """
         self._configured_search = configured_search
         self._configured_forecast = configured_forecast
-        rules = list(_FLOORS)
-        if confirm_at_risk is not None:
-            rules.append(_risk_rule(confirm_at_risk, PermissionOutcome.CONFIRM))
-        if confirm_at_reversibility is not None:
-            rules.append(_reversibility_rule(confirm_at_reversibility, PermissionOutcome.CONFIRM))
-        if deny_at_risk is not None:
-            rules.append(_risk_rule(deny_at_risk, PermissionOutcome.DENY))
-        if deny_at_reversibility is not None:
-            rules.append(_reversibility_rule(deny_at_reversibility, PermissionOutcome.DENY))
-        self._rules: tuple[_Rule, ...] = tuple(rules)
+        # ADR-0418 §6:19, ADR-0423 §4:1: no rule is in the table.
+        self._rules: tuple[_Rule, ...] = ()
 
     # The rule table stays private. Rendering a configured gate to the user is
     # a plausible want and is not on `ActionPolicy`, so a public accessor would
@@ -553,7 +484,11 @@ class ThresholdActionPolicy:
         return max((outcome for outcome, _ in grounds), default=PermissionOutcome.ALLOW)
 
     async def decide(self, request: ActionRequest) -> PermissionRuling:
-        """Rule on ``request`` by the table in the class docstring.
+        """Rule on ``request`` by the table in the class docstring, which holds no rule.
+
+        So every request is ``ALLOW``, naming the row it rests on where it rests on one
+        (ADR-0418 §6:15, §6:17), and no ruling is ``CONFIRM``. What follows describes the
+        table's shape and route (c), kept as built and reached by no request (§6's table).
 
         Reads ``request.tool``, ``request.rests_on`` — the grant the person made that the
         call rests on, where it rests on one (ADR-0367 §4:6, ADR-0379 §4:1) — and, for
@@ -594,10 +529,7 @@ class ThresholdActionPolicy:
         a request, carrying covered content or not, is ruled as any request bound
         elsewhere is.
 
-        **Every other ground is independent and survives the configuration.** An
-        ``UNKNOWN`` cost still draws ``CONFIRM``; a ``risk_level`` or a
-        ``reversibility`` at this policy's own threshold still draws ``CONFIRM``; a
-        threshold ``DENY`` still stands.
+        **No other ground is in the table** (ADR-0418 §6:19, ADR-0423 §4:1).
 
         **It does not discharge ADR-0148 §8's third clause's other limb** — no
         ``ALLOW`` where the request carries no canonical destination set, no
@@ -605,8 +537,8 @@ class ThresholdActionPolicy:
         derivation §6 requires. This policy adds no check for that limb and takes
         none away.
 
-        **A request resting on a grant the person made** (ADR-0367 §4:6, ADR-0379 §4).
-        Every ``ALLOW`` on it names that grant in ``authorised_by``: one no rule stood in
+        **A request resting on a row** (ADR-0418 §6:15, ADR-0379 §4 read of rows).
+        Every ``ALLOW`` on it names that row in ``authorised_by``: one no rule stood in
         the way of, and one only the disclosure floor stood in the way of, the grant
         meeting that floor, which bars only an ``ALLOW`` naming nothing (ADR-0021 §5).
         Where any other clause fired, the grant changes nothing. Route (c) is taken

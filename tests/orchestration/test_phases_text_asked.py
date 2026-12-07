@@ -7,10 +7,11 @@ hub page as on the line, names that place by its kind and shows the text the sen
 carry (§4). A yes lets the approval's work send that very text, once, into that place
 (lane B, §5); a no sends nothing.
 
-Each case wires the check over no made line, the owner linked at normal, and hands the
-asking work's rounds to authorizing read at none, below ``send_text``'s bar of weak: so the
-text needs the owner's yes, as a work holding anyone's voice does (ADR-0407 §8), while the
-tap, at normal, is the yes it needs (§5:6).
+Each case wires the check over the starting rows, ``send_text``'s ``to_self`` and
+``to_household`` kinds set at normal as a command would set them, the owner linked at
+normal, and hands the asking work's rounds to authorizing read at weak, below them: so the
+text needs the owner's yes, while the tap, at normal, is the yes it needs, its ticket's text
+checked for its tapper at confirmed (ADR-0418 §10:2).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from exchange_support import section, tags
 from phases_support import phases_harness, until
+from tables_support import BOOK_STARTS, started_tables
 from test_engine import AT
 from test_phases_approvals import (
     _ask,
@@ -43,10 +45,12 @@ from test_phases_ticket_text import _LINE, _Approval, _approvals_end, _Line
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ApprovalRequestState,
+    CallKind,
     CheckedFor,
     ProposedCall,
     RequestedCall,
     RoundResponse,
+    StartingTable,
     Sureness,
     TicketState,
 )
@@ -54,7 +58,7 @@ from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.task_manager import PlaceLists
-from ai_assistant.testing import FakePermissionLineStore, FakePlanStore
+from ai_assistant.testing import FakePlanStore
 
 if TYPE_CHECKING:
     from test_engine import Harness
@@ -71,24 +75,35 @@ _WORDS: Final = "Running late, <exact>back by six</exact>."
 _SENT: Final = "Running late, back by six."
 _WHY: Final = "You asked me to text you on Telegram."
 #: The owner, as the asking work's rounds are handed to authorizing: below the bar.
-_AT_NONE: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE),))
+_AT_WEAK: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),))
+
+#: ``send_text``'s kinds into a person's own place and a household's, at normal, Unknown
+#: may not, as a command would set them (ADR-0418 §9).
+_TEXTS_AT_NORMAL: Final = tuple(
+    StartingTable(
+        kind=CallKind(capability="send_text", name=name),
+        default_threshold=Sureness.NORMAL,
+        unknown_may=False,
+    )
+    for name in ("to_self", "to_household")
+)
 
 
 def _short(plans: FakePlanStore) -> type[AuthorizingStage]:
-    """Authorizing as the approvals' cases wire it, the asking work read at none."""
+    """Authorizing as the approvals' cases wire it, the asking work read at weak."""
     build = _authorizing(plans)
 
     def short(**seams: Any) -> AuthorizingStage:
         stage = build(**seams)
         authorize = stage.authorize
 
-        async def at_none(given: RoundToAuthorize, *, sight: Sight) -> RoundAuthorization:
+        async def at_weak(given: RoundToAuthorize, *, sight: Sight) -> RoundAuthorization:
             if given.asked_from is None:
-                # Not an approval's work: the person's own, read below the bar.
-                given = replace(given, check_for=_AT_NONE)
+                # Not an approval's work: the person's own, read below the rows.
+                given = replace(given, check_for=_AT_WEAK)
             return await authorize(given, sight=sight)
 
-        stage.authorize = at_none  # type: ignore[method-assign]
+        stage.authorize = at_weak  # type: ignore[method-assign]
         return stage
 
     return cast("type[AuthorizingStage]", short)
@@ -143,7 +158,7 @@ def _hub(line: _Line, person: _Texting, approval: _Approval) -> Harness:
             "policy": _Policy(),
             "round_limit": 8,
             "authorizing": _short(plans),
-            "lines": FakePermissionLineStore(),
+            "tables": started_tables(extra=(BOOK_STARTS, *_TEXTS_AT_NORMAL)),
         },
     )
     harness.engine._line_connected = line.is_connected  # type: ignore[method-assign]  # the case's switch

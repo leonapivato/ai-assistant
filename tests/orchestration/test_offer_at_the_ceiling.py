@@ -3,11 +3,12 @@
 ADR-0397 §5:1: the capabilities offered to a work and its Connections section are weighed for
 its ceiling, each one whose authority it carries as its facts record it, at its sureness, no
 one else in its say counted, never for the check's subject; §5:2: fixed as its first round is
-briefed, so a fall in its level, say or facts hides and shows nothing; §5:4's reply-line half
-and §6:3, #3877: a message into a place an input came from is offered as that place's reply
-line covers it, weighed beside every other line, so a limit on ``text`` takes ``send_text``
-away and ADR-0367 §4:7's exemption is read nowhere; §6:7: ``permission_lines`` lists each
-reply line; §7:4: the ceiling's count is written only while the check counts.
+briefed, so a fall in its level, say or facts hides and shows nothing; §5:4's reply half and
+§6:3, #3877: a message into a place an input came from is offered as ``send_text``'s
+``reply`` kind's rows let it (ADR-0418 §4:8, §6:20, which retired the reply lines), so
+``send_text``'s kinds left with no rows take it away and ADR-0367 §4:7's exemption is read
+nowhere; §7:4: the ceiling's count is written only while the check counts. The tables are
+the starting rows, ``starting_tables`` gives them, beside the owner's own row on the booking.
 
 The mode is set by hand on the work's state, or on the engine, as the merged lanes do it
 (``test_facts_and_sight_decide``, ``test_phases_tap_carries_authority``): no composed hub
@@ -23,14 +24,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
-from permission_lines_contract import (
-    DECLARED,
-    HELD,
-    LINES_LIMIT,
-    PermissionLinesContract,
-    PermissionLinesSubject,
-    assert_reply_lines,
-)
 from phases_support import (
     chat_turn,
     open_conversation,
@@ -42,7 +35,6 @@ from phases_support import (
 )
 from structlog.testing import capture_logs
 from task_support import seams
-from test_engine_contract import _wire
 from test_engine_phases import _CAPABILITIES
 from test_facts_and_sight_decide import (
     _UNLINKED,
@@ -55,26 +47,23 @@ from test_facts_and_sight_decide import (
 from test_phases_approval_outcome import _asks, _checked_harness, _Rounds, _Telling
 from test_phases_approvals import _approving, _Planner
 from test_phases_check import _linked, _texting_its_place
-from test_phases_could_use import _DECLARED_BOOK, _calling_unoffered
+from test_phases_could_use import _DECLARED_BOOK, _calling_unoffered, tables_as_started
 from test_phases_tap_carries_authority import State, _answered_at
 from test_phases_task_scheduler import _responder, _spawning, _until_scheduled
 from test_phases_work_facts import _one_frozen
 from test_said import OWNERS, _block
 
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     AuthorityKind,
+    CallKind,
     CallOutcomeKind,
     CheckedFor,
-    GrantHow,
     InputSender,
-    LineDeclarer,
-    LineParts,
+    KindTable,
     MessageAuthor,
     PeopleSet,
-    PermissionLineEntry,
-    PermissionLineKind,
     Sureness,
     ToolDefinition,
     WorkAuthority,
@@ -91,28 +80,29 @@ from ai_assistant.orchestration.could_use import (
     capabilities_it_could_use,
     connections_it_could_use,
     could_reply,
-    reply_lines,
+    reply_kinds,
 )
 from ai_assistant.orchestration.cut import BlockKind, handed_round
+from ai_assistant.orchestration.matter_calls import MATTER_CALLS
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.planning import ConnectionShown
+from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.say_check import CEILING_OFFER_COUNTED, SayCheckMode
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     FakeIdentityStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakeThingRecordStore,
     FakeToolCallingCompleter,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, MutableMapping
+    from collections.abc import MutableMapping
 
     from test_engine import Harness
 
-    from ai_assistant.core.protocols import AssistantEngine
-    from ai_assistant.core.types import PermissionLine
     from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.phase_path import PhasePass, PhasePath, PhaseWorking
     from ai_assistant.orchestration.planning import PlanningWork
@@ -133,78 +123,89 @@ _OWNER_AT_NORMAL: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL
 _TEXT: Final = str(TEXT_CALL.capability)
 
 
-async def _lines(*parts: LineParts) -> tuple[PermissionLine, ...]:
-    store = FakePermissionLineStore()
-    for one in parts:
-        await store.record_making(one, by=OWNER_PERSON_ID)
-    return tuple(await store.standing())
+#: ``send_text``'s kinds (ADR-0418 §4:8).
+_TEXT_KINDS: Final = tuple(CallKind(capability=_TEXT, name=one) for one in TEXT_CALL.kinds or ())
+_BOOK_KIND: Final = CallKind(capability="book", name=SOLE_KIND)
 
 
-def _limit(who: str = OWNER_PERSON_ID, action: str = _TEXT) -> LineParts:
-    """A limit the owner made on ``action`` for ``who``, through no connection."""
-    return LineParts(kind=PermissionLineKind.LIMIT, who=who, action=action)
-
-
-def _grant(action: str = "book") -> LineParts:
-    """A grant the owner made themselves of ``action``, allowed from weak."""
-    return LineParts(
-        kind=PermissionLineKind.GRANT,
-        who=OWNER_PERSON_ID,
-        action=action,
-        how=GrantHow.ALLOWED,
-        bar=Sureness.WEAK,
+async def _store(
+    tools: tuple[ToolDefinition, ...] = (),
+    *,
+    emptied: tuple[CallKind, ...] = (),
+    owners: tuple[CallKind, ...] = (_BOOK_KIND,),
+) -> FakePermissionTableStore:
+    """A table store holding the starting tables of ``send_text``, ``remember_fact``, the
+    calls on running work and ``tools``, each of ``emptied`` left with no rows, nobody may
+    call it (ADR-0415 §3:5), and the owner's own row on each of ``owners``."""
+    store = FakePermissionTableStore()
+    await store.write_starting_tables(
+        starting_tables((TEXT_CALL, REMEMBER_CANDIDATE, *MATTER_CALLS, *tools, _DECLARED_BOOK))
     )
+    for kind in emptied:
+        await store.set_default_rows(kind, None, unknown_may=False, by=OWNER_PERSON_ID)
+    for kind in owners:
+        await store.add_row(kind, OWNER_PERSON_ID, by=OWNER_PERSON_ID)
+    return store
+
+
+async def _tables(*, emptied: tuple[CallKind, ...] = ()) -> tuple[KindTable, ...]:
+    return tuple(await (await _store(emptied=emptied)).tables())
 
 
 def _authority(
-    lines: tuple[PermissionLine, ...] | None,
+    tables: tuple[KindTable, ...] | None,
     *runs: CheckedFor,
-    replies: dict[str, Sureness] | None,
+    replies: dict[str, str] | None,
     person: str | None = OWNER_PERSON_ID,
 ) -> Authority:
     return Authority(
-        lines=lines,
+        tables=tables,
         subject=CheckSubject(runs=runs or (_OWNER_AT_NORMAL,)),
         person=person,
         replies=replies,
     )
 
 
-# --- the reply line, weighed (§6:3, #3877) -------------------------------------------------
+# --- the reply kind, weighed (§6:3, #3877, ADR-0418 §4:8) ---------------------------------
 
 
-def test_each_place_whose_kind_declares_a_reply_line_is_a_reply_place_at_its_bar() -> None:
-    """§6:1: the system's own chat and the line's chat at none; the schedule, the approvals
-    and an event's place declare none, so a message into one is weighed by the lines alone."""
-    places = ("conversation:c-1", _LINE_PLACE, _APPROVALS, _SCHEDULE, "informational_event:t-1")
-    assert reply_lines((*places, _LINE_PLACE)) == {
-        "conversation:c-1": Sureness.NONE,
-        _LINE_PLACE: Sureness.NONE,
+def test_each_place_that_takes_a_text_is_a_reply_place_under_the_reply_kind() -> None:
+    """§6:3 read of kinds: a message into each place a reply goes into is ``send_text``'s
+    ``reply`` kind; the schedule and the approvals take no text, so a message into one is
+    no reply; a person's own place is ``to_self``, a reply's deciding first."""
+    places = ("conversation:c-1", _LINE_PLACE, _APPROVALS, _SCHEDULE)
+    assert reply_kinds((*places, _LINE_PLACE)) == {
+        "conversation:c-1": "reply",
+        _LINE_PLACE: "reply",
+    }
+    assert reply_kinds((_LINE_PLACE,), (_LINE_PLACE, _OTHER)) == {
+        _LINE_PLACE: "reply",
+        _OTHER: "to_self",
     }
 
 
-async def test_a_reply_runs_under_its_reply_line_and_a_limit_on_text_takes_it_away() -> None:
-    """§6:2, §6:3: the reply line is a default line, so a limit still covers the reply."""
-    replies = reply_lines((_LINE_PLACE,))
-    free = _authority(await _lines(), replies=replies)
-    limited = _authority(await _lines(_limit()), replies=replies)
+async def test_a_reply_runs_under_its_kind_and_its_kind_with_no_rows_takes_it_away() -> None:
+    """§6:3: the reply kind's rows decide it, so with none it is not usable."""
+    replies = reply_kinds((_LINE_PLACE,))
+    free = _authority(await _tables(), replies=replies)
+    emptied = _authority(await _tables(emptied=_TEXT_KINDS[:1]), replies=replies)
 
     assert could_reply(free, TEXT_CALL, place=_LINE_PLACE)
-    assert not could_reply(limited, TEXT_CALL, place=_LINE_PLACE)
-    # A place no input came from is no reply, whatever the lines.
+    assert not could_reply(emptied, TEXT_CALL, place=_LINE_PLACE)
+    # A place no input came from is no reply, whatever the tables.
     assert not could_reply(free, TEXT_CALL, place=_OTHER)
 
 
-async def test_an_unidentified_senders_reply_runs_at_none_on_its_reply_line_alone() -> None:
-    """At none no default grant applies (``send_text``'s is at weak): only the reply line's
-    bar of none lets it run, and a limit on ``text`` for anyone takes it away."""
-    replies = reply_lines((_LINE_PLACE,))
+async def test_an_unidentified_senders_reply_runs_on_the_reply_kinds_row_for_unknown() -> None:
+    """Anyone's voice is Unknown, which reads Unknown's row on the reply kind, standing as
+    it starts (ADR-0415 §5:7); with no rows it is taken away."""
+    replies = reply_kinds((_LINE_PLACE,))
     anyone = CheckedFor.anyone()
     assert could_reply(
-        _authority(await _lines(), anyone, replies=replies), TEXT_CALL, place=_LINE_PLACE
+        _authority(await _tables(), anyone, replies=replies), TEXT_CALL, place=_LINE_PLACE
     )
     assert not could_reply(
-        _authority(await _lines(_limit(ANYONE_GROUP_ID)), anyone, replies=replies),
+        _authority(await _tables(emptied=_TEXT_KINDS[:1]), anyone, replies=replies),
         TEXT_CALL,
         place=_LINE_PLACE,
     )
@@ -212,50 +213,50 @@ async def test_an_unidentified_senders_reply_runs_at_none_on_its_reply_line_alon
 
 async def test_a_work_with_no_authority_replies_as_a_member_of_anyone_at_none() -> None:
     """§6:5: its check runs for a reply alone as for a member of anyone at none."""
-    replies = reply_lines((_LINE_PLACE,))
-    no_one = _authority(await _lines(), CheckedFor.no_one(), replies=replies, person=None)
+    replies = reply_kinds((_LINE_PLACE,))
+    no_one = _authority(await _tables(), CheckedFor.no_one(), replies=replies, person=None)
     assert could_reply(no_one, TEXT_CALL, place=_LINE_PLACE)
     assert capabilities_it_could_use(no_one, (TEXT_CALL,), had=(), own_place=True) == {_TEXT}
 
 
-async def test_lines_that_could_not_be_read_leave_no_reply() -> None:
+async def test_tables_that_could_not_be_read_leave_no_reply() -> None:
     """The check would not run, so no message it reaches could be sent (ADR-0398 §2:2)."""
-    authority = _authority(None, replies=reply_lines((_LINE_PLACE,)))
+    authority = _authority(None, replies=reply_kinds((_LINE_PLACE,)))
     assert not could_reply(authority, TEXT_CALL, place=_LINE_PLACE)
     assert capabilities_it_could_use(authority, (TEXT_CALL,), had=(), own_place=True) == set()
 
 
 @_MODES
-async def test_a_limit_on_text_takes_send_text_out_of_the_offer_only_once_deciding(
+async def test_text_with_no_rows_takes_send_text_out_of_the_offer_only_once_deciding(
     *, decides: bool
 ) -> None:
     """#3877, §5:4, ADR-0367 §4:7: while the check counts the reply exemption offers
-    ``send_text`` whatever the lines, as built; once it decides the limit takes it away,
-    and with no limit it is offered in both."""
-    replies = reply_lines((_LINE_PLACE,)) if decides else None
-    for parts, offered in (((), True), ((_limit(),), not decides)):
-        authority = _authority(await _lines(*parts), replies=replies)
+    ``send_text`` whatever the tables, as built; once it decides, ``send_text``'s kinds with
+    no rows take it away, and with their starting rows it is offered in both."""
+    replies = reply_kinds((_LINE_PLACE,)) if decides else None
+    for emptied, offered in (((), True), (_TEXT_KINDS, not decides)):
+        authority = _authority(await _tables(emptied=emptied), replies=replies)
         usable = capabilities_it_could_use(authority, (TEXT_CALL,), had=(), own_place=True)
-        assert (_TEXT in usable) is offered, parts
+        assert (_TEXT in usable) is offered, emptied
 
 
 @_MODES
-async def test_an_inputs_place_is_shown_as_its_reply_line_covers_it(*, decides: bool) -> None:
+async def test_an_inputs_place_is_shown_as_its_reply_kind_covers_it(*, decides: bool) -> None:
     """§5:1, §6:3: the Connections section shows the input's place by the exemption while
-    counting; once deciding, only where a reply into it could run, so a limit on ``text``
-    hides it as it takes ``send_text`` away."""
-    replies = reply_lines((_LINE_PLACE,)) if decides else None
+    counting; once deciding, only where a reply into it could run, so ``send_text``'s kinds
+    with no rows hide it as they take ``send_text`` away."""
+    replies = reply_kinds((_LINE_PLACE,)) if decides else None
     had = (ConnectionShown(place=_LINE_PLACE, kind=CONNECTION_KINDS["telegram"]),)
-    for parts, shown in (((), True), ((_limit(),), not decides)):
+    for emptied, shown in (((), True), (_TEXT_KINDS, not decides)):
         could = connections_it_could_use(
-            _authority(await _lines(*parts), replies=replies),
+            _authority(await _tables(emptied=emptied), replies=replies),
             had,
             declarations=(TEXT_CALL,),
             accounts={},
             own=(_LINE_PLACE,),
             whose={},
         )
-        assert could.shows(_LINE_PLACE) is shown, parts
+        assert could.shows(_LINE_PLACE) is shown, emptied
 
 
 # --- the offer, weighed by the phases for each kind of work (§5:1, §5:2, §7:4) --------------
@@ -272,22 +273,21 @@ _HAD: Final = (
 async def _narrowed(
     state: ActivationState,
     working: PhaseWorking,
-    lines: tuple[LineParts, ...] = (_grant(),),
+    emptied: tuple[CallKind, ...] = (),
     *,
     tools: tuple[ToolDefinition, ...] = (_DECLARED_BOOK,),
     had: tuple[ConnectionShown, ...] = _HAD,
 ) -> tuple[frozenset[str] | None, tuple[str, ...], list[dict[str, Any]]]:
     """``_narrowed`` as planning runs it on a round: what is offered, what is shown, and
-    the ceiling's count events, over a line store holding ``lines``, ``tools`` declared
-    and ``had`` the connections the hub has."""
-    store = FakePermissionLineStore()
-    for one in lines:
-        await store.record_making(one, by=OWNER_PERSON_ID)
+    the ceiling's count events, over a table store holding the starting tables, each of
+    ``emptied`` with no rows and the owner's own row on the booking, ``tools`` declared and
+    ``had`` the connections the hub has."""
+    store = await _store(tools, emptied=emptied)
     harness = phases_harness(
         tools=tools,
         identities=_linked(),
         phases={
-            "lines": store,
+            "tables": store,
             "capabilities": (*_CAPABILITIES, *(str(one.capability) for one in tools)),
         },
     )
@@ -354,7 +354,7 @@ def _kind_of_work(kind: str, *, decides: bool) -> tuple[ActivationState, PhaseWo
     return state, _in_advance(state, relayed=kind == "task, relayed")
 
 
-#: The owner's tools in these cases: the booking the owner granted, the candidate's
+#: The owner's tools in these cases: the booking the owner's own row covers, the candidate's
 #: ``remember_fact``, the calls on running work the engine attaches, and ``send_text``.
 _OWNERS_TOOLS: Final = frozenset({"book", "remember_fact", "stop_work", "answer_offer", _TEXT})
 _REPLY_ALONE: Final = frozenset({_TEXT})
@@ -379,7 +379,9 @@ _TABLE: Final = {
     "search": ((_OWNERS_TOOLS, _EVERY_PLACE, []), (_OWNERS_TOOLS, _EVERY_PLACE)),
     "forward": ((_REPLY_ALONE, _ITS_OWN, [_WOULD_ADD_FOUR]), (_OWNERS_TOOLS, _EVERY_PLACE)),
     "relayed": ((_REPLY_ALONE, _ITS_OWN, [_WOULD_ADD_FOUR]), (_OWNERS_TOOLS, _EVERY_PLACE)),
-    "unidentified": ((_REPLY_ALONE, _ITS_OWN, []), (_REPLY_ALONE, _ITS_OWN)),
+    # Unknown may text where ``send_text``'s kinds start as anyone (ADR-0415 §5:7, §5:8),
+    # so the other conversation is shown too.
+    "unidentified": ((_REPLY_ALONE, _EVERY_PLACE, []), (_REPLY_ALONE, _EVERY_PLACE)),
     "task": ((_OWNERS_TOOLS, _EVERY_PLACE, []), (_OWNERS_TOOLS, _EVERY_PLACE)),
 }
 
@@ -393,7 +395,8 @@ async def test_each_kind_of_work_is_offered_its_ceiling_only_once_deciding(
     before this one offered it, the ceiling's count written where it differs. Deciding: the
     owner's own words, and after a search (a search hides nothing, §5's closing note), the
     same; a forward's and a relayed paste's work its author's tools (ADR-0392 §6's note); an
-    unidentified sender's its reply alone; a task's its author's; and no count is written."""
+    unidentified sender's what Unknown may, ``send_text``; a task's its author's; and no
+    count is written."""
     state, working = _kind_of_work(kind, decides=decides)
     counting, deciding = _TABLE[kind]
 
@@ -424,16 +427,16 @@ async def test_a_tasks_relayed_work_is_offered_its_authors_tools_only_once_decid
 
 
 @_MODES
-async def test_a_limit_on_text_takes_send_text_away_and_hides_the_place_once_deciding(
+async def test_text_with_no_rows_takes_send_text_away_and_hides_the_place_once_deciding(
     *, decides: bool
 ) -> None:
-    """#3877 through the phases: the owner's own words, and a limit the owner made on
-    ``text``. Counting, the exemption still offers ``send_text`` and shows its place, as
-    built; deciding, the reply line is weighed beside the limit, which covers it. The other
-    conversation is hidden in both, the limit covering every message into it."""
+    """#3877 through the phases: the owner's own words, and ``send_text``'s kinds left with
+    no rows. Counting, the exemption still offers ``send_text`` and shows its place, as
+    built; deciding, the reply kind's rows decide it, and there are none. The other
+    conversation is hidden in both, no kind of a message into it holding a row."""
     state, working = _owners(decides=decides)
 
-    usable, shown, _ = await _narrowed(state, working, (_grant(), _limit()))
+    usable, shown, _ = await _narrowed(state, working, _TEXT_KINDS)
 
     tools = _OWNERS_TOOLS - {_TEXT}
     assert usable == (tools if decides else tools | {_TEXT})
@@ -481,15 +484,15 @@ def _deciding(harness: Harness, *, decides: bool, authorizer: bool = False) -> N
 
 
 async def _chat_rounds(
-    *parts: LineParts, decides: bool
+    emptied: tuple[CallKind, ...] = (), *, decides: bool
 ) -> tuple[list[tuple[list[str], str]], list[MutableMapping[str, Any]]]:
-    """The owner's own words in their own chat, over a line store holding ``parts``: each
-    round's request, its tools and its exchange, and the logs."""
-    store = FakePermissionLineStore()
-    for one in parts:
-        await store.record_making(one, by=OWNER_PERSON_ID)
+    """The owner's own words in their own chat, over a table store holding the starting
+    tables, each of ``emptied`` with no rows: each round's request, its tools and its
+    exchange, and the logs."""
     planning = replying()
-    harness = phases_harness(planning, identities=_linked(), phases={"lines": store})
+    harness = phases_harness(
+        planning, identities=_linked(), phases={"tables": await _store(emptied=emptied)}
+    )
     _deciding(harness, decides=decides)
     try:
         with capture_logs() as logs:
@@ -507,8 +510,8 @@ async def test_the_owners_own_words_are_offered_and_shown_the_same_in_both_modes
     """#3798, "nothing changes": every round's request, its tools and its exchange, its
     Connections section among it, is byte for byte the same counting and deciding, and no
     ceiling count is written in either."""
-    counting, counting_logs = await _chat_rounds(_grant(), decides=False)
-    deciding, deciding_logs = await _chat_rounds(_grant(), decides=True)
+    counting, counting_logs = await _chat_rounds(decides=False)
+    deciding, deciding_logs = await _chat_rounds(decides=True)
 
     assert len(counting) >= 2
     assert deciding == counting
@@ -517,10 +520,10 @@ async def test_the_owners_own_words_are_offered_and_shown_the_same_in_both_modes
 
 
 @_MODES
-async def test_a_limit_on_text_through_the_engine(*, decides: bool) -> None:
-    """#3877 end to end: the owner's limit on ``text`` takes ``send_text`` out of the offer
-    once deciding; counting, the exemption offers it, as built."""
-    requests, _ = await _chat_rounds(_limit(), decides=decides)
+async def test_text_with_no_rows_through_the_engine(*, decides: bool) -> None:
+    """#3877 end to end: ``send_text``'s kinds with no rows take it out of the offer once
+    deciding; counting, the exemption offers it, as built."""
+    requests, _ = await _chat_rounds(_TEXT_KINDS, decides=decides)
 
     first = [json.loads(one)["name"] for one in requests[0][0]]
     assert (_TEXT in first) is not decides
@@ -534,7 +537,7 @@ async def _task_rounds(*, decides: bool) -> list[RoundCall]:
         tools=(_DECLARED_BOOK,),
         task_scheduler=seams(),
         identities=_linked(),
-        phases={"lines": FakePermissionLineStore(), "things": FakeThingRecordStore()},
+        phases={"tables": await tables_as_started(), "things": FakeThingRecordStore()},
     )
     _deciding(harness, decides=decides)
     await harness.engine.start()
@@ -613,13 +616,13 @@ async def test_a_taps_work_is_offered_its_tappers_tools_once_deciding() -> None:
 
 async def test_a_call_on_a_tool_not_shown_is_still_checked_once_deciding() -> None:
     """§5:3, ADR-0368 §8:5 with both the engine and its authorizer deciding: an unidentified
-    sender's work is offered its reply alone; a ``remember_fact`` it was not offered is
-    checked for a member of anyone at none, falls short, has no one to ask, and is refused."""
+    sender's work is offered only what Unknown may, ``send_text``; a ``remember_fact`` it
+    was not offered is checked for a member of anyone at none, reads no row, and is refused."""
     completer = FakeToolCallingCompleter(response=_calling_unoffered)
     harness = phases_harness(
         completer,
         identities=FakeIdentityStore(),
-        phases={"lines": FakePermissionLineStore(), "things": FakeThingRecordStore()},
+        phases={"tables": await tables_as_started(), "things": FakeThingRecordStore()},
     )
     _deciding(harness, decides=True, authorizer=True)
     conversation = await open_conversation(harness)
@@ -635,73 +638,8 @@ async def test_a_call_on_a_tool_not_shown_is_still_checked_once_deciding() -> No
     assert [run.checked_for for run in entry.check.runs] == [CheckedFor.anyone()]
 
 
-# --- the listing (§6:7) -----------------------------------------------------------------------
-
-
-class TestTheListingOnceDeciding(PermissionLinesContract):
-    """``permission_lines``' suite, over the production engine with its check deciding."""
-
-    @pytest.fixture
-    async def permission_lines_subject(self) -> AsyncIterator[PermissionLinesSubject]:
-        lines = FakePermissionLineStore()
-        built = _wire(max_payload_bytes=LINES_LIMIT, lines=lines, held_things=HELD)
-        built._say_check = SayCheckMode.DECIDE
-        await built.start()
-        try:
-            yield PermissionLinesSubject(engine=built, lines=lines)
-        finally:
-            await built.aclose()
-
-    @pytest.fixture
-    async def permission_lines_storeless(self) -> AsyncIterator[AssistantEngine]:
-        built = _wire(max_payload_bytes=LINES_LIMIT, lines=None, held_things=HELD)
-        built._say_check = SayCheckMode.DECIDE
-        await built.start()
-        try:
-            yield built
-        finally:
-            await built.aclose()
-
-    async def test_each_kind_that_declares_a_reply_line_lists_it(
-        self, permission_lines_subject: PermissionLinesSubject
-    ) -> None:
-        """§6:1, §6:7: the system's own chat's and the line's chat's, each at none, its kind
-        in place of a tool's id; the schedule, the approvals and the accounts list none."""
-        listed = await permission_lines_subject.engine.permission_lines()
-
-        assert [one for one in listed if one.reply_line] == [
-            PermissionLineEntry(
-                kind=PermissionLineKind.GRANT,
-                who=ANYONE_GROUP_ID,
-                action=_TEXT,
-                how=GrantHow.ALLOWED,
-                bar=Sureness.NONE,
-                declared_by=LineDeclarer.connection_kind(kind),
-            )
-            for kind in ("conversation", "telegram")
-        ]
-        assert [one.tool_id for one in listed if one.reply_line] == [None, None]
-
-
-@_MODES
-async def test_the_engine_lists_reply_lines_only_once_deciding(*, decides: bool) -> None:
-    """§1:3, §6:7: while the check counts the listing is as built, and holds none."""
-    built = _wire(max_payload_bytes=LINES_LIMIT, lines=FakePermissionLineStore(), held_things=HELD)
-    if decides:
-        built._say_check = SayCheckMode.DECIDE
-    await built.start()
-    try:
-        listed = await built.permission_lines()
-    finally:
-        await built.aclose()
-
-    assert len([one for one in listed if one.reply_line]) == (2 if decides else 0)
-    assert_reply_lines(listed)
-    assert len([one for one in listed if not one.reply_line]) == len(DECLARED)
-
-
-#: ``send_email``, its default grant allowed from normal (as the tool's own declaration),
-#: and an email account the hub has, which it acts in (ADR-0364 §3:3).
+#: ``send_email``, its one kind starting at confirmed (ADR-0418 §3's table), and an email
+#: account the hub has, which it acts in (ADR-0364 §3:3).
 _SEND_EMAIL: Final = ToolDefinition.model_validate(
     {**_DECLARED_BOOK.model_dump(), "id": "mail", "capability": "send_email"}
 )
@@ -714,8 +652,8 @@ _MAIL: Final = ConnectionShown(
 async def test_a_join_that_leaves_the_work_no_ones_hides_no_card_usable_connection(
     *, decides: bool
 ) -> None:
-    """§5:2, round 1's finding: the owner's work at weak, where ``send_email``'s default
-    grant at normal falls short, so the email account is one a card could use. An
+    """§5:2, round 1's finding: the owner's work at weak, where ``send_email``'s kind at
+    confirmed falls short, so the email account is one a card could use. An
     unidentified sender's words joining it leave it no person's, so no card could ask;
     counting, a later round hides the account, as built; deciding, whose work it is was
     fixed with its ceiling as its first round was briefed, and the account stays shown."""

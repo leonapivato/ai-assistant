@@ -20,6 +20,7 @@ import pytest
 from exchange_support import section, tags, text_call
 from phases_support import open_conversation, phases_harness, said, until, written
 from structlog.testing import capture_logs
+from tables_support import started_tables
 from test_engine import AT
 from test_phases_approvals import (
     _ask,
@@ -50,7 +51,7 @@ from ai_assistant.core.types import (
     RoundResponse,
 )
 from ai_assistant.orchestration.approvals import AskedFrom
-from ai_assistant.testing import FakePermissionLineStore, FakePlanStore
+from ai_assistant.testing import FakePlanStore
 
 if TYPE_CHECKING:
     from test_engine import Harness
@@ -95,7 +96,7 @@ def _recording(plans: FakePlanStore, rounds: _Rounds) -> type[AuthorizingStage]:
 def _checked_harness(
     planner: _Planner, rounds: _Rounds, *, clock: _Clock | None = None, **stores: Any
 ) -> Harness:
-    """The approvals' harness, with the check over no made line and the owner linked."""
+    """The approvals' harness, with the check over the starting rows and the owner linked."""
     plans = FakePlanStore(now=lambda: AT)
     knobs: dict[str, Any] = {
         "approvals": _seams(),
@@ -106,7 +107,7 @@ def _checked_harness(
             "policy": _Policy(),
             "round_limit": 8,
             "authorizing": _recording(plans, rounds),
-            "lines": FakePermissionLineStore(),
+            "tables": started_tables(),
         },
         **stores,
     }

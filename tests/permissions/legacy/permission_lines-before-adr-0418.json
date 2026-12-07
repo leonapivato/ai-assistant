@@ -1,0 +1,76 @@
+{
+  "lines": {
+    "line:legacy-grant": {
+      "action": "search_memories",
+      "bar": "weak",
+      "condition": null,
+      "how": "allowed",
+      "id": "line:legacy-grant",
+      "kind": "grant",
+      "made_at": "2026-12-06T09:00:00Z",
+      "made_by": "person:owner",
+      "removed_at": null,
+      "removed_by": null,
+      "thing": null,
+      "who": "person:owner"
+    },
+    "line:legacy-limit": {
+      "action": "send_email",
+      "bar": null,
+      "condition": null,
+      "how": null,
+      "id": "line:legacy-limit",
+      "kind": "limit",
+      "made_at": "2026-12-06T09:00:01Z",
+      "made_by": "person:owner",
+      "removed_at": null,
+      "removed_by": null,
+      "thing": null,
+      "who": "group:anyone"
+    },
+    "line:legacy-removed": {
+      "action": "report_current_time",
+      "bar": "normal",
+      "condition": null,
+      "how": "with_approval",
+      "id": "line:legacy-removed",
+      "kind": "grant",
+      "made_at": "2026-12-06T09:00:02Z",
+      "made_by": "person:owner",
+      "removed_at": "2026-12-06T09:00:03Z",
+      "removed_by": "person:owner",
+      "thing": null,
+      "who": "group:anyone"
+    }
+  },
+  "standing": [
+    {
+      "action": "search_memories",
+      "bar": "weak",
+      "condition": null,
+      "how": "allowed",
+      "id": "line:legacy-grant",
+      "kind": "grant",
+      "made_at": "2026-12-06T09:00:00Z",
+      "made_by": "person:owner",
+      "removed_at": null,
+      "removed_by": null,
+      "thing": null,
+      "who": "person:owner"
+    },
+    {
+      "action": "send_email",
+      "bar": null,
+      "condition": null,
+      "how": null,
+      "id": "line:legacy-limit",
+      "kind": "limit",
+      "made_at": "2026-12-06T09:00:01Z",
+      "made_by": "person:owner",
+      "removed_at": null,
+      "removed_by": null,
+      "thing": null,
+      "who": "group:anyone"
+    }
+  ]
+}

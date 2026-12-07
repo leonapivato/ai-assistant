@@ -22,6 +22,12 @@ disclosure floor into an ``ALLOW``, so what a configured figure buys a search of
 configured provider is the cost floor no longer firing — the disclosure floor is then
 the whole of what stands, and the search is put to the user on that ground alone.
 
+**From ADR-0418's lane R the policy's table holds no rule** (§6:19, ADR-0423 §4:1): the
+cost and disclosure floors and every threshold fire on no request. What the configured
+figure decides now is the search kind's starting rows (§3:15): a declaration whose cost
+basis is ``unknown`` when its table is first written starts at ``confirmed``, Unknown may
+not; one with a figure starts as ADR-0418 §3's table gives it, anyone.
+
 **Nothing here opens a socket**, for :mod:`web_search_harness`'s reasons: every far
 end is a :class:`~ai_assistant.testing.FakeByteChannel` and every host is
 ``.invalid`` (RFC 6761 §6.4).
@@ -49,11 +55,11 @@ from ai_assistant.core.types import (
     ActionRequest,
     CostBasis,
     PermissionOutcome,
-    Reversibility,
-    RiskLevel,
     SearchRefusal,
+    Sureness,
 )
 from ai_assistant.permissions import ThresholdActionPolicy
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import FakeAuditTrail
 from ai_assistant.tools.declared_cost import checked_per_call_cost
 from ai_assistant.tools.web_search import WEB_SEARCH
@@ -75,27 +81,19 @@ CODE: Final = "USD"
 _A_BOUND: Final = timedelta(seconds=30)
 
 
-async def _ruled(
-    subject: Built,
-    *,
-    declaration: ToolDefinition | None = None,
-    **thresholds: Any,
-) -> Any:
+async def _ruled(subject: Built, *, declaration: ToolDefinition | None = None) -> Any:
     """The production policy's ruling on one search this ``subject`` would make.
 
     Args:
         subject: The configured integration.
         declaration: The declaration to rule on; defaults to the registered one.
-        thresholds: Overrides for ``ThresholdActionPolicy``'s own. **Passing none
-            leaves the shipped thresholds**, which is the condition ADR-0236 §4's
-            first consequence depends on.
 
     Returns:
         The ruling.
     """
     tool = subject.declaration if declaration is None else declaration
     derived = await bound(subject, tool=tool)
-    policy = ThresholdActionPolicy(**thresholds)
+    policy = ThresholdActionPolicy()
     return await policy.decide(
         ActionRequest(
             tool=derived.tool, parameters=dict(derived.parameters), egress_binding=derived.binding
@@ -103,27 +101,21 @@ async def _ruled(
     )
 
 
+def _starting(declaration: ToolDefinition) -> tuple[Sureness | None, bool]:
+    """The search kind's starting rows for ``declaration`` (ADR-0418 §3:14, §3:15)."""
+    (table,) = starting_tables((declaration,))
+    return table.default_threshold, table.unknown_may
+
+
 # --------------------------------------------------------------------------- #
-# §8 item 1: the figure reaches the declaration and the floor stops firing      #
+# §8 item 1: the figure reaches the declaration and the kind's starting rows   #
 # --------------------------------------------------------------------------- #
 
 
-async def test_a_configured_figure_leaves_the_disclosure_floor_standing_alone() -> None:
-    """§8 item 1, as ADR-0321 §7:1 leaves it.
-
-    "Over ``build_web_search_integration`` with the pair set: the registered
-    declaration's ``cost`` is ``PER_CALL`` with that amount and that code" — and the
-    ruling's grounds no longer carry the cost floor. The ``ALLOW`` this item asserted
-    over a covering grant was route (b), which retired with recipient grants: the
-    disclosure floor is now the whole of what stands, and the ruling is the
-    ``CONFIRM`` it draws, naming that ground alone and citing no authorisation.
-
-    **The policy is constructed at the shipped thresholds and this says so**: ADR-0236
-    §4's condition is that no threshold rule fires, and ``WEB_SEARCH`` is ``LOW``
-    against a default ``confirm_at_risk`` of ``MEDIUM`` and ``REVERSIBLE`` against a
-    default ``confirm_at_reversibility`` of ``IRREVERSIBLE``. The companion arms below
-    assert that condition rather than assuming it.
-    """
+async def test_a_configured_figure_reaches_the_declaration_and_starts_its_kind_as_anyone() -> None:
+    """§8 item 1, read of rows (ADR-0418 §3:15): the registered declaration's ``cost`` is
+    ``PER_CALL`` with that amount and that code, so the search kind's table first written
+    for it is ADR-0418 §3's anyone; the policy allows, asking nothing (§6:19)."""
     subject = await built(cost_per_call=FIGURE, cost_currency=CODE)
 
     ruled = await _ruled(subject)
@@ -131,69 +123,24 @@ async def test_a_configured_figure_leaves_the_disclosure_floor_standing_alone() 
     assert subject.declaration.cost.basis is CostBasis.PER_CALL
     assert subject.declaration.cost.amount == FIGURE
     assert subject.declaration.cost.currency == CODE
-    assert ruled.outcome is PermissionOutcome.CONFIRM
-    assert "disclose" in ruled.reason, "the disclosure ground"
-    assert "cost is undeclared" not in ruled.reason, "and the cost floor no longer fires"
-    assert "risk" not in ruled.reason, "nor does a threshold, at the shipped ones"
+    assert _starting(subject.declaration) == (Sureness.WEAK, True)
+    assert ruled.outcome is PermissionOutcome.ALLOW
     assert ruled.authorised_by is None
     assert ruled.authorised_subject is None
 
 
-async def test_the_shipped_thresholds_are_the_condition_and_not_an_assumption() -> None:
-    """§8 item 1's companion arm: ``confirm_at_risk=LOW`` adds a ground of its own.
-
-    ADR-0236 §4 states the condition in terms — a deployment that set
-    ``confirm_at_risk=LOW`` has ``_risk_rule`` in ``fired`` beside the disclosure
-    floor. "Neither is a defect this ADR fixes and neither is one it may fix": those
-    are the user's own thresholds (ADR-0036 §1).
-    """
-    subject = await built(cost_per_call=FIGURE, cost_currency=CODE)
-
-    ruled = await _ruled(subject, confirm_at_risk=RiskLevel.LOW)
-
-    assert ruled.outcome is PermissionOutcome.CONFIRM
-    assert "risk is low" in ruled.reason
-    assert ruled.authorised_by is None
-
-
-async def test_a_reversibility_threshold_the_user_set_adds_its_ground_too() -> None:
-    """§4's other half of the same condition, which the risk arm alone would not fail.
-
-    A deployment setting ``confirm_at_reversibility=REVERSIBLE`` puts
-    ``_reversibility_rule`` in ``fired`` exactly as the arm above puts the risk rule.
-    Asserted separately because an implementation reading only ``risk_level`` would
-    pass the arm above.
-    """
-    subject = await built(cost_per_call=FIGURE, cost_currency=CODE)
-
-    ruled = await _ruled(subject, confirm_at_reversibility=Reversibility.REVERSIBLE)
-
-    assert ruled.outcome is PermissionOutcome.CONFIRM
-    assert "effect is reversible" in ruled.reason
-
-
-# --------------------------------------------------------------------------- #
-# §8 item 2: the absence keeps both floors                                     #
-# --------------------------------------------------------------------------- #
-
-
-async def test_an_unconfigured_deployment_keeps_both_floors() -> None:
-    """§8 item 2.
-
-    "The same wiring with neither field set: the declaration's ``cost`` is
-    ``UNKNOWN``, the ruling is ``CONFIRM``, its reason names both grounds." The arm
-    about the grant seam's zero consultations retired with the seam (ADR-0321 §7:1).
-    """
+async def test_an_unconfigured_deployment_starts_the_search_at_confirmed() -> None:
+    """§8 item 2, read of rows: with neither field set the declaration's ``cost`` is
+    ``UNKNOWN``, so the search kind starts at ``confirmed``, Unknown may not (ADR-0418
+    §3:15), where the cost floor once asked; the policy allows."""
     subject = await built()
 
     ruled = await _ruled(subject)
 
     assert subject.declaration is WEB_SEARCH, "the template is registered unchanged"
     assert subject.declaration.cost.basis is CostBasis.UNKNOWN
-    assert ruled.outcome is PermissionOutcome.CONFIRM
-    assert "disclose" in ruled.reason, "the disclosure ground"
-    assert "cost is undeclared" in ruled.reason, "and the cost ground, beside it"
-    assert ruled.authorised_by is None
+    assert _starting(subject.declaration) == (Sureness.CONFIRMED, False)
+    assert ruled.outcome is PermissionOutcome.ALLOW
 
 
 # --------------------------------------------------------------------------- #
@@ -206,19 +153,16 @@ async def test_a_zero_figure_is_a_per_call_declaration_and_never_a_free_one() ->
 
     "``web_search_cost_per_call = 0`` with a currency yields a ``PER_CALL``
     declaration." Its ``basis`` is asserted **not** to be ``FREE``, which fails an
-    implementation that mapped zero onto the other member, and the cost floor does
-    not fire on it. The ``ALLOW`` on a covering grant this item also asserted was
-    route (b), which retired (ADR-0321 §7:1).
+    implementation that mapped zero onto the other member, and its kind starts as a
+    configured figure's does (ADR-0418 §3:15).
     """
     subject = await built(cost_per_call=Decimal("0"), cost_currency=CODE)
-
-    ruled = await _ruled(subject)
 
     assert subject.declaration.cost.basis is not CostBasis.FREE, "zero is not FREE"
     assert subject.declaration.cost.basis is CostBasis.PER_CALL
     assert subject.declaration.cost.amount == Decimal("0")
     assert subject.declaration.cost.currency == CODE
-    assert "cost is undeclared" not in ruled.reason
+    assert _starting(subject.declaration) == (Sureness.WEAK, True)
 
 
 @pytest.mark.parametrize(
@@ -483,65 +427,19 @@ async def test_a_configured_registration_leaves_the_module_constant_alone() -> N
 # --------------------------------------------------------------------------- #
 
 
-async def test_both_cost_configurations_reach_the_same_confirm_and_so_the_same_record() -> None:
-    """§8 item 10's behavioural half, at the ruling the disposition is taken from.
-
-    "A ``CONFIRM`` with the pair unset and one with it set are both recorded
-    ``RULING_CONFIRM``." What decided that was the *ruling*: the
-    servicer mapped a ``CONFIRM`` onto ``SearchDisposition.RULING_CONFIRM`` whatever
-    grounds produced it, a mapping ``tests/orchestration/test_loop_search.py`` pinned
-    until both retired with the old loop (ADR-0309 §5). So what is asserted here
-    is the fact the mapping reads — that both configurations produce a ``CONFIRM``,
-    and that the two differ only in the grounds the reason renders.
-
-    **The grounds are told apart from the deployment's own configuration and never
-    from a per-turn record** (ADR-0236 §5): with the pair unset the cost floor fires
-    on every search of that deployment, and with it set on none.
-    """
+async def test_both_cost_configurations_are_allowed_alike_and_differ_in_their_kinds_start() -> None:
+    """§8 item 10, read of rows: the policy rules both alike, an ``ALLOW``, and what tells
+    the two apart is the deployment's own configuration, read when the search kind's table
+    is first written (ADR-0236 §5, ADR-0418 §3:15), never a per-turn record."""
     unconfigured = await built()
     configured = await built(cost_per_call=FIGURE, cost_currency=CODE)
 
     absent = await _ruled(unconfigured)
     present = await _ruled(configured)
 
-    assert absent.outcome is PermissionOutcome.CONFIRM
-    assert present.outcome is PermissionOutcome.CONFIRM
-    assert "cost is undeclared" in absent.reason, "the ground the unset pair adds"
-    assert "cost is undeclared" not in present.reason, "and does not add once it is set"
-
-
-# --------------------------------------------------------------------------- #
-# §8 item 13: a configured deny threshold denies                               #
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.parametrize(
-    ("amount", "code"),
-    [(FIGURE, CODE), (None, None)],
-    ids=["figure-configured", "figure-unset"],
-)
-async def test_a_deny_threshold_denies_the_search_in_either_cost_configuration(
-    amount: Decimal | None, code: str | None
-) -> None:
-    """§8 item 13, which is ADR-0236 §4's second clause asserted.
-
-    "With ``deny_at_risk=LOW``, in both cost configurations: the ruling is ``DENY``
-    and its reason names the risk ground." The arm about the grant seam retired with
-    it (ADR-0321 §7:1).
-
-    "The ruling is conditional on the thresholds while the zero-lookup guarantee is
-    not", and this fails a lane that read §4's "the ruling is ``CONFIRM``" as
-    unconditional. A deployment that configured a ``DENY`` threshold reaching this
-    declaration has refused the search on its own stated policy, which is ADR-0036
-    §1's thresholds working.
-    """
-    subject = await built(cost_per_call=amount, cost_currency=code)
-
-    ruled = await _ruled(subject, deny_at_risk=RiskLevel.LOW)
-
-    assert ruled.outcome is PermissionOutcome.DENY
-    assert "risk is low" in ruled.reason, "the ground the user's own threshold names"
-    assert ruled.authorised_by is None
+    assert absent.outcome is present.outcome is PermissionOutcome.ALLOW
+    assert _starting(unconfigured.declaration) == (Sureness.CONFIRMED, False)
+    assert _starting(configured.declaration) == (Sureness.WEAK, True)
 
 
 # --------------------------------------------------------------------------- #
@@ -580,7 +478,8 @@ async def test_a_figure_in_another_currency_is_ruled_without_its_cost_and_refuse
     )
     outcome = await subject.searcher.search(call, timeout=_A_BOUND)
 
-    assert "cost is undeclared" not in ruled.reason, "the policy reads a PER_CALL basis"
+    assert ruled.outcome is PermissionOutcome.ALLOW, "the policy asks nothing"
+    assert _starting(subject.declaration) == (Sureness.WEAK, True), "a PER_CALL basis"
     assert outcome.refusal is SearchRefusal.SPEND_REFUSED, "and the gate refuses it"
     with pytest.raises(SpendUndeterminedError):
         await subject.trail.admit_invocation(estimate=subject.declaration.cost)

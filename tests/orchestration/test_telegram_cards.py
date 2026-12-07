@@ -34,15 +34,11 @@ from ai_assistant.core.types import (
     CapabilityResult,
     CostBasis,
     DataTier,
-    DefaultGrant,
     DeliveryStatus,
-    GrantHow,
     Idempotency,
     InputSender,
-    LineParts,
+    Link,
     PermissionDecision,
-    PermissionLine,
-    PermissionLineKind,
     PermissionOutcome,
     PermissionRuling,
     RecordHome,
@@ -83,7 +79,6 @@ from ai_assistant.testing import (
     OWNERS_SCORE,
     FakeIdentityStore,
     FakeMemoryStore,
-    FakePermissionLineStore,
     FakePlanStore,
     FakeTelegramBotClient,
     FakeTelegramIntakeRecord,
@@ -92,7 +87,7 @@ from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.telegram import EDIT_MESSAGE_TEXT
 
 if TYPE_CHECKING:
-    from ai_assistant.core.protocols import IdentityStore, PermissionLineStore
+    from ai_assistant.core.protocols import IdentityStore
     from ai_assistant.core.types import FrozenJson
 
 pytestmark = pytest.mark.anyio
@@ -150,7 +145,6 @@ class _Rig:
         plans: FakePlanStore | None = None,
         memory: FakeMemoryStore | None = None,
         identities: IdentityStore | None | Literal["owners"] = "owners",
-        lines: PermissionLineStore | None = None,
     ):
         self.clock = _Clock()
         self.fake = FakeTelegramBotClient(chat_id=CHAT, first_message_id=500)
@@ -162,8 +156,6 @@ class _Rig:
         self.identities = (
             FakeIdentityStore(configured=(_LINE_ACCOUNT,)) if identities == "owners" else identities
         )
-        # ADR-0377 §3:2: the lines a tap's level is read against; none made by default.
-        self.lines = lines
         self.woken = 0
         self.rests: list[float] = []
         self.cards = self.over(self.fake)
@@ -188,7 +180,6 @@ class _Rig:
             identities=self.identities,
             person=person,
             now=self.clock,
-            lines=self.lines,
             sleep=self._rest,
         )
         cards.wake_with(self._wake)
@@ -437,19 +428,19 @@ async def _lowered(store: FakeIdentityStore, level: Sureness | Unknown) -> None:
 
 
 async def test_a_tap_records_its_link_at_the_level_it_now_stands_at() -> None:
-    """§2:1, §4:1: read as a message by the account now would be, lowering included; at
-    weak it answers a card whose call needs weak (§3:1, §3:2)."""
+    """§2:1, §4:1: read as a message by the account now would be: the configured link at
+    normal answers (§3:1 as ADR-0413 §4:8 replaces it) and is recorded at normal; lowered,
+    the same account's tap answers nothing (below)."""
     store = FakeIdentityStore(configured=(_LINE_ACCOUNT,))
     rig = _Rig(identities=store)
     _, request = await rig.ask()
-    await _lowered(store, Sureness.WEAK)
 
     await rig.tapped(rig.tap(request))
 
     held = await rig.request(str(request.id))
     assert held.state is ApprovalRequestState.APPROVED
     assert held.answer is not None
-    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.WEAK)
+    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
     assert rig.fake.answered == (("callback-1", "Approved."),)
 
 
@@ -504,16 +495,12 @@ async def test_a_tap_whose_link_cannot_be_read_changes_nothing(wired: bool) -> N
     await _changes_nothing(rig, request, 9)
 
 
-# --- a tap answers only at the level its call needs (ADR-0377 §3) ---------------------------
+# --- a tap answers only at normal or above (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it) -----
 
-#: A call whose default line asks normal of a tap, as what leaves the hub does (#3678).
+#: A second call, which leaves the hub: whatever its kind's rows ask, a tap answers it only at
+#: normal or above (ADR-0418 §10:2 keeps the built condition beside the ticket's check).
 _SEND: Final = ToolDefinition.model_validate(
-    {
-        **_BOOK.model_dump(),
-        "id": "send",
-        "capability": "send",
-        "default_grant": DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NORMAL).model_dump(),
-    }
+    {**_BOOK.model_dump(), "id": "send", "capability": "send"}
 )
 
 
@@ -529,8 +516,8 @@ async def _below_level(rig: _Rig, request: ApprovalRequest, update_id: int) -> N
 
 @pytest.mark.parametrize("approve", [True, False], ids=["approve", "deny"])
 async def test_a_tap_from_the_person_below_the_calls_level_does_not_answer(approve: bool) -> None:
-    """§3:1, §3:2: at weak, a card whose call's default bar is normal is not answered,
-    Approve and Deny alike (§10's "a Deny needs the same level as an Approve")."""
+    """§3:1 as ADR-0413 §4:8 replaces it: at weak, a card is not answered, Approve and Deny
+    alike (§10's "a Deny needs the same level as an Approve")."""
     store = FakeIdentityStore(configured=(_LINE_ACCOUNT,))
     rig = _Rig(identities=store)
     _, request = await rig.ask(tool=_SEND)
@@ -542,7 +529,7 @@ async def test_a_tap_from_the_person_below_the_calls_level_does_not_answer(appro
 
 
 async def test_a_tap_at_the_calls_level_answers_it() -> None:
-    """§3:1: the owner at normal answers a card whose call needs normal, as on 348ff39e7."""
+    """§3:1: the owner at normal answers a card, as on 348ff39e7."""
     rig = _Rig()
     _, request = await rig.ask(tool=_SEND)
 
@@ -554,60 +541,6 @@ async def test_a_tap_at_the_calls_level_answers_it() -> None:
     assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
     assert rig.fake.answered == (("callback-1", "Approved."),)
     assert rig.woken == 1
-
-
-async def test_a_made_grant_raising_the_level_is_read_when_the_tap_lands() -> None:
-    """§3:2: the lines as they stand when the tap lands. The owner's grant for the call at
-    strong, made after the card was posted, is the only one covering it: the owner at
-    normal does not answer; once it is removed, no grant covers it, and weak would do."""
-    lines = FakePermissionLineStore(now=lambda: AT)
-    rig = _Rig(lines=lines)
-    _, request = await rig.ask()
-    made = await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action="book",
-            how=GrantHow.ALLOWED,
-            bar=Sureness.STRONG,
-        ),
-        by=OWNER_PERSON_ID,
-    )
-
-    await rig.tapped(rig.tap(request), 9)
-
-    await _below_level(rig, request, 9)
-    await lines.record_removal(str(made.line.id), by=OWNER_PERSON_ID)
-    await rig.tapped(rig.tap(request), 10)
-    assert (await rig.request(str(request.id))).state is ApprovalRequestState.APPROVED
-
-
-async def test_a_tap_whose_lines_cannot_be_read_does_not_answer() -> None:
-    """§3:2 cannot be read, so no level is reached: the closed direction, as below it."""
-    lines = FakePermissionLineStore(now=lambda: AT)
-    rig = _Rig(lines=lines)
-    _, request = await rig.ask()
-    lines.fail_next()
-
-    await rig.tapped(rig.tap(request), 9)
-
-    await _below_level(rig, request, 9)
-
-
-async def test_a_limit_leaves_the_level_to_the_grants() -> None:
-    """A limit decides that the call is not done when its ticket's call is checked
-    (ADR-0367 §5:5), never the level a tap needs: the owner at normal still answers."""
-    lines = FakePermissionLineStore(now=lambda: AT)
-    rig = _Rig(lines=lines)
-    _, request = await rig.ask(tool=_SEND)
-    await lines.record_making(
-        LineParts(kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send"),
-        by=OWNER_PERSON_ID,
-    )
-
-    await rig.tapped(rig.tap(request))
-
-    assert (await rig.request(str(request.id))).state is ApprovalRequestState.APPROVED
 
 
 async def test_below_the_level_a_tap_on_an_expired_request_is_answered_with_its_state() -> None:
@@ -625,42 +558,48 @@ async def test_below_the_level_a_tap_on_an_expired_request_is_answered_with_its_
     assert (await rig.request(str(request.id))).answer is None
 
 
-class _HeldLines:
-    """Over a :class:`FakePermissionLineStore`, ``store``: its first read waits until a case
-    lets it go, so a tap's level is read while another tap lands; later reads do not."""
+class _HeldIdentities:
+    """Over a :class:`FakeIdentityStore`, ``store``: its first ``find_link`` after
+    :meth:`hold` waits until a case lets it go, so a tap's tapper is read while another tap
+    lands; later reads do not wait."""
 
-    def __init__(self) -> None:
-        self.store = FakePermissionLineStore(now=lambda: AT)
+    def __init__(self, store: FakeIdentityStore) -> None:
+        self.store = store
+        self.held = False
         self.reading = asyncio.Event()
         self.go = asyncio.Event()
-        read = self.store.standing
+        read = store.find_link
 
-        async def standing() -> tuple[PermissionLine, ...]:
-            if not self.reading.is_set():
+        async def find_link(account: Account) -> Link | None:
+            if self.held and not self.reading.is_set():
                 self.reading.set()
                 await self.go.wait()
-            return await read()
+            return await read(account)
 
-        self.store.standing = standing  # type: ignore[method-assign]  # the read a case holds
+        store.find_link = find_link  # type: ignore[method-assign]  # the read a case holds
+
+    def hold(self) -> None:
+        self.held = True
 
 
 async def test_below_the_level_a_tap_another_answered_meanwhile_is_answered_its_state() -> None:
-    """§4:9: the owner's weak tap reads the lines; the request is denied meanwhile; the weak
-    tap marks nothing and is answered with the state the first tap gave it."""
+    """§4:9: the owner's weak tap is read through its link; the request is denied meanwhile;
+    the weak tap marks nothing and is answered with the state the first tap gave it."""
     store = FakeIdentityStore(configured=(_LINE_ACCOUNT,))
-    lines = _HeldLines()
-    rig = _Rig(identities=store, lines=lines.store)
+    rig = _Rig(identities=store)
     _, request = await rig.ask(tool=_SEND)
     await _lowered(store, Sureness.WEAK)
+    holding = _HeldIdentities(store)
+    holding.hold()
 
     weak = asyncio.ensure_future(rig.tapped(rig.tap(request), 9))
-    await lines.reading.wait()
+    await holding.reading.wait()
     await rig.plans.answer_approval_request(
         str(request.id),
         ApprovalRequestState.DENIED,
         ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
     )
-    lines.go.set()
+    holding.go.set()
     await weak
 
     assert rig.fake.answered == (("callback-1", "This request was already denied."),)

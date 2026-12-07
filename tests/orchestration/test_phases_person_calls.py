@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 from exchange_support import says
+from tables_support import started_tables
 from test_engine import AT
 from test_phases_yes_path import (
     _DONE,
@@ -37,7 +38,7 @@ from ai_assistant.core.types import (
     SuggestionKind,
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
-from ai_assistant.orchestration.person_calls import PERSON_MODEL_CAPABILITIES
+from ai_assistant.orchestration.person_calls import PERSON_MODEL_CALLS, PERSON_MODEL_CAPABILITIES
 from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.testing import OWNERS_SCORE, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support, said_support
@@ -78,9 +79,11 @@ class _People:
         return PersonBlocks(store=self.store, memory=memory_store)
 
 
-async def _hub(held: Memory = DIET) -> tuple[_Hub, _People]:
+async def _hub(held: Memory = DIET, *, tables: bool = False) -> tuple[_Hub, _People]:
     people = _People()
-    hub = _Hub(person=people)
+    # ADR-0418 §10:2: where a case wires the tables, the person model's three kinds start
+    # at confirmed (ADR-0415 §5:1), which is what asks for the person's yes.
+    hub = _Hub(person=people, tables=started_tables(*PERSON_MODEL_CALLS) if tables else None)
     await hub.memory.add(held)
     # The observer's pin suggestion, which shows the memory to planning under M1 (§7:9).
     await people.store.record_suggestion(
@@ -153,9 +156,10 @@ async def test_wired_the_three_are_offered_and_refused_without_a_block() -> None
 
 
 async def test_a_pin_needing_a_yes_is_asked_and_a_yes_pins_nothing() -> None:
-    """§8:5: needs you by rule, and is spoken of in prose; ADR-0361 §4:10: a typed yes
-    approves nothing, so nothing is pinned."""
-    hub, people = await _hub()
+    """ADR-0418 §10:2: needs you, its kind's default row at confirmed (ADR-0415 §5:1, in
+    place of §8:5's register, ADR-0418 §6:20), and is spoken of in prose; ADR-0361 §4:10: a
+    typed yes approves nothing, so nothing is pinned."""
+    hub, people = await _hub(tables=True)
     hub.reader.nothing()
     hub.planner.then(
         RoundResponse(calls=(_call("c1", "pin_memory", memory="M1"),)), _ask(_ASKING_PIN)
@@ -181,9 +185,10 @@ async def test_a_pin_needing_a_yes_is_asked_and_a_yes_pins_nothing() -> None:
 
 
 async def test_a_set_profile_is_asked_and_a_yes_sets_nothing() -> None:
-    """§8:5: needs you, and is spoken of in prose; ADR-0361 §4:10: a typed yes approves
-    nothing, so the field and the clock stay as they were."""
-    hub, people = await _hub()
+    """ADR-0418 §10:2: needs you, its kind's default row at confirmed (ADR-0415 §5:1), and
+    is spoken of in prose; ADR-0361 §4:10: a typed yes approves nothing, so the field and
+    the clock stay as they were."""
+    hub, people = await _hub(tables=True)
     hub.reader.nothing()
     hub.planner.then(
         RoundResponse(

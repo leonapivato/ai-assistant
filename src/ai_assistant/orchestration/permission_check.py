@@ -1,45 +1,42 @@
-"""The check: a call's outcome against the lines, for one person at one level.
+"""The check: a call's outcome against its kind's rows, for one person at one level.
 
-ADR-0367 §4:1 has code check every call a work makes against lines, with no model, before it
-runs, for the person whose authority the work carries, at its level. ADR-0379 §2 gives the
-order that joins the lines that cover a call into exactly one of §3:1's six outcomes, and
-ADR-0376 §2 says what a line names and when it covers a call. This module is that check,
-and **nothing else**: a function of its arguments, with no model, no store and no clock of
-its own, so the authorizer, which joins it to ADR-0306 §4:1's checks first (ADR-0367 §4:5),
-reads the standing lines once and hands them in.
+ADR-0367 §4:1 has code check every call a work makes, with no model, before it runs, for
+the person whose authority the work carries, at its level, and ADR-0379 §3:1 gives the six
+outcomes. **From ADR-0418's lane R, rows decide inside this check** (§10:2): for each one
+the check runs for, it reads the row :func:`~ai_assistant.core.types.read_row` gives on the
+call's kind (ADR-0415 §4:3) and maps what it finds onto those outcomes. This module is that
+check, and **nothing else**: a function of its arguments, with no model, no store and no
+clock of its own, so the authorizer, which joins it to ADR-0306 §4:1's checks first,
+reads the kinds' tables and hands the call's table in.
 
-**Which lines it weighs** (:func:`check_call`): the standing made lines the line store
-holds (ADR-0367 §3:6), and the default line the call's declaration holds, where it holds
-one (ADR-0376 §3:1, §3:2; ADR-0380 §2:2): a line to anyone, the tool's capability, no
-thing, the declaration's how and bar, no condition, made by no one.
+**Whom it reads a row for** (:func:`check_call`, §10:2): a person at the run's level, a
+person at ``none`` read as Unknown and ``strong`` as ``normal``; Unknown for a member of
+anyone; and no row for no one (ADR-0368 §7:5). Unknown carries no sureness (ADR-0413
+§2:2).
 
-**When a line covers a call** (ADR-0376 §2:7): its who includes whom the check runs for,
-its action is the call's capability, its thing is none or the call's thing (§2:5), and its
-condition, where it has one, is the one connection the work's senders' inputs all came by
-(§2:6, ADR-0368 §4:2, §6:4). A line's bar is not part of it. No line covers a call for no
-one (ADR-0368 §7:5); a member of anyone alone is covered by lines to anyone only (§7:2).
+**What a row comes to** (§6's table of ADR-0379 §3:1's outcomes, §2:11): a voice meets the
+row read where it is Unknown's row or its threshold is at or below the voice's sureness. A
+voice that meets a speaker's own row is *allowed, resting on a made grant*, naming that
+row (§6:14); one that meets the default row or Unknown's is *allowed, on no line*, since
+neither is ever named. A row read and not met is *needs a yes: a shortfall*, its bar the
+row's threshold, ``confirmed`` among them; no row read is *not done: no grant covers it*.
+No row has a how or limits a call (ADR-0415 §4:10, §4:11), so neither *needs a yes: a
+grant allows with approval* nor *not done: a limit covers it* is reached.
 
-**Which decides** (ADR-0379 §2), the first that applies: a covering limit; a grant that
-allows and applies at the level, the outcome naming the earliest made one among them, or
-none where only the default allows; a grant that asks and applies; a covering grant that
-applies at no level reached, a shortfall at the least level at which one would; and no
-grant. A grant applies where the level is at or above its bar (ADR-0367 §5:1), and a
-grant to a named person only at weak or above (§5:2).
-
-**A call's thing** (:func:`call_thing`, ADR-0376 §2:3): for ``send_text``, the connection
-its place is in, the system's own chat as one connection; for ``send_email``, the account
-connection its ``from`` names, which planning has written as the person's own account and
-the hub has bound the call to (:class:`~ai_assistant.core.types.EgressBinding`'s account);
-for every other capability, none.
+**A call under a ticket** (:func:`check_confirmed`, §6:9 read inside the built check,
+§10:2): checked for the tapper at ``confirmed``, which meets every row read, so it passes
+where a row is read and is not done where none is; a tapper read as anyone or no one reads
+no row. Its run is recorded at the level the tap came by. **And the built condition stands
+beside it**: the tap arrived at ``normal`` or above, else it falls short at ``normal``
+(ADR-0377 §3:1 as ADR-0413 §4:8 replaces it), which ADR-0418 §7:3 makes the answer's own
+rule from lane Q. :data:`TAP_LEVEL_NEEDED` is that level, read where a tap lands too.
 
 **Whom it runs for** (:class:`CheckSubject`) is handed to the authorizer, which decides
 none of it (ADR-0368 §7, :func:`~ai_assistant.orchestration.work_facts.check_runs_for`).
 
-**The level a request's call needs** (:func:`level_needed`, ADR-0377 §3:2): the least level
-at which this check, over the standing lines, finds a grant covering and applying to the
-call for the request's person, a grant that allows with approval counted alike; weak where
-that is none or where no grant covers it. It is what a tap on the request's card must reach
-to answer it (§3:1), on the line and on the hub page alike.
+**A call's thing** (:func:`call_thing`, ADR-0376 §2:3) is no longer read by the check, a
+row having no thing (ADR-0415 §4:11): the check of a send reads it, for whether a call
+reaches the addresses it names (ADR-0396 §2:1).
 """
 
 from __future__ import annotations
@@ -50,8 +47,8 @@ from typing import TYPE_CHECKING, Final
 from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
     OWN_CHAT_CONNECTION,
+    UNKNOWN,
     CallCheck,
     CallCheckKind,
     CheckedFor,
@@ -60,61 +57,54 @@ from ai_assistant.core.types import (
     CheckOutcomeKind,
     CheckRun,
     EgressBinding,
-    GrantHow,
     LineConnection,
-    PermissionLineKind,
     Sureness,
+    Unknown,
+    read_row,
 )
 from ai_assistant.orchestration.channel_kinds import ACCOUNT_PREFIX
 from ai_assistant.orchestration.message_tools import EMAIL_CAPABILITY, TEXT_CAPABILITY
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
-    from datetime import datetime
+    from collections.abc import Iterable
 
-    from ai_assistant.core.types import PermissionLine, RequestedCall, ToolDefinition
+    from ai_assistant.core.types import CallKind, KindTable, Row
 
 __all__ = [
+    "TAP_LEVEL_NEEDED",
     "CheckSubject",
     "call_thing",
     "check_call",
+    "check_confirmed",
     "checked",
-    "level_needed",
     "place_connection",
+    "table_of",
 ]
 
 #: The hub chat's channel type, whose conversations are one connection (ADR-0376 §2:4).
 _OWN_CHAT_KIND: Final = OWN_CHAT_CONNECTION
 
-#: A connection as a line names it, which a call's thing is spelled as (ADR-0376 §2:4).
+#: A connection as ADR-0376 §2:4 spells one, which a call's thing is spelled as.
 _LINE_CONNECTION: Final = TypeAdapter[str](LineConnection)
 
-#: The outcomes at which the check finds a grant covering a call and applying at the
-#: level, one that allows with approval counted (ADR-0377 §3:2, ADR-0379 §2:3, §2:4).
-_A_GRANT_APPLIES: Final = frozenset(
-    {
-        CheckOutcomeKind.ALLOWED_ON_NO_LINE,
-        CheckOutcomeKind.ALLOWED_ON_MADE_GRANT,
-        CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL,
-    }
-)
-
-#: The levels, least first, that :func:`level_needed` tries in turn.
-_LEVELS: Final = tuple(sorted(set(Sureness) - {Sureness.CONFIRMED}, key=lambda one: one.rank))
+#: The level a tap must arrive at to answer a request, and a ticket's call to run on it
+#: (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it; ADR-0418 §7:3 from lane Q).
+TAP_LEVEL_NEEDED: Final = Sureness.NORMAL
 
 
 @dataclass(frozen=True, slots=True)
 class CheckSubject:
-    """Whom the check runs for in a work, at what level, and where a condition is met.
+    """Whom the check runs for in a work, at what level.
 
     The authorizer is handed it and decides none of it (ADR-0367 §4:1, ADR-0368 §7).
 
     Attributes:
         runs: Each one the check runs for, at the level it runs at (ADR-0368 §7's table):
             one, save a work of several senders, which it runs for each of (§7:3). No one,
-            at none, by default: a round handed nothing holds no grant.
-        met: The one connection a grant's condition naming a connection is met for in the
-            work (ADR-0368 §4:2, §6:4), or ``None`` where no one connection is.
+            at none, by default: a round handed nothing holds no row.
+        met: The one connection the work's inputs all came by (ADR-0368 §4:2, §6:4), or
+            ``None`` where no one connection is. A row names no condition (ADR-0415
+            §4:11), so the check reads it no more; it is kept as the work records it.
 
     Raises:
         ValueError: If it runs for no one at all.
@@ -130,153 +120,105 @@ class CheckSubject:
             raise ValueError(msg)
 
 
-@dataclass(frozen=True, slots=True)
-class _Line:
-    """A line as the check weighs it: a made one, or a tool's default."""
+def table_of(tables: Iterable[KindTable], kind: CallKind | None) -> KindTable | None:
+    """The table of ``kind`` among ``tables``, or ``None`` where none is held or no kind.
 
-    kind: PermissionLineKind
-    who: str
-    thing: str | None
-    how: GrantHow | None
-    bar: Sureness | None
-    condition: str | None
-    made: tuple[datetime, str] | None
-    """Where the store recorded it: when, then its identifier; ``None`` for a default."""
-
-    @property
-    def line_id(self) -> str | None:
-        return None if self.made is None else self.made[1]
+    A declaration that names no kind sorts its calls into none, and a kind the store does
+    not hold has no table: either way no row is read, so the call is one nobody may make
+    (ADR-0418 §4:3, ADR-0415 §3:5).
+    """
+    if kind is None:
+        return None
+    return next((one for one in tables if one.kind == kind), None)
 
 
-def _made(lines: Iterable[PermissionLine], capability: str) -> list[_Line]:
-    """The standing made lines naming ``capability``, as the check weighs them."""
-    return [
-        _Line(
-            kind=one.kind,
-            who=str(one.who),
-            thing=one.thing,
-            how=one.how,
-            bar=one.bar,
-            condition=one.condition,
-            made=(one.made_at, str(one.id)),
-        )
-        for one in lines
-        if one.standing and str(one.action) == capability
-    ]
+def _voice(checked_for: CheckedFor) -> tuple[str | Unknown, Sureness | None] | None:
+    """The voice a run reads a row for (§10:2), or ``None`` for no one.
 
-
-def _default(tool: ToolDefinition) -> list[_Line]:
-    """The tool's default line, where its declaration holds one (ADR-0376 §3:1, ADR-0380)."""
-    grant = tool.default_grant
-    if grant is None:
-        return []
-    return [
-        _Line(
-            kind=PermissionLineKind.GRANT,
-            who=ANYONE_GROUP_ID,
-            thing=None,
-            how=grant.how,
-            bar=grant.bar,
-            condition=None,
-            made=None,
-        )
-    ]
-
-
-def _includes(who: str, checked_for: CheckedFor) -> bool:
-    """Whether a line's who includes whom the check runs for (ADR-0367 §2:3, ADR-0368 §7)."""
+    A person at the run's level, ``none`` read as Unknown and ``strong`` as ``normal``;
+    Unknown, carrying no sureness, for a member of anyone.
+    """
     if checked_for.kind is CheckedForKind.NO_ONE:
-        return False
-    if who == ANYONE_GROUP_ID:
-        return True
-    return checked_for.kind is CheckedForKind.PERSON and who == checked_for.person
+        return None
+    if checked_for.kind is CheckedForKind.ANYONE or checked_for.person is None:
+        return UNKNOWN, None
+    level = checked_for.level
+    if level is Sureness.NONE:
+        return UNKNOWN, None
+    if level is Sureness.STRONG:
+        return checked_for.person, Sureness.NORMAL
+    return checked_for.person, level
 
 
-def _covers(line: _Line, *, thing: str | None, checked_for: CheckedFor, met: str | None) -> bool:
-    """ADR-0376 §2:7, its action already matched: who, thing and condition."""
-    return (
-        _includes(line.who, checked_for)
-        and (line.thing is None or line.thing == thing)
-        and (line.condition is None or line.condition == met)
-    )
+def _allowed(row: Row) -> CheckOutcome:
+    """An allowing outcome, naming the row where it is a speaker's own (§6:14)."""
+    if isinstance(row.subject, str):
+        return CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=row.id)
+    return CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_NO_LINE)
 
 
-def _least_level(line: _Line) -> Sureness:
-    """The least level at which a grant applies (ADR-0367 §5:1, §5:2, ADR-0379 §2:5)."""
-    bar = Sureness.NONE if line.bar is None else line.bar
-    if line.who == ANYONE_GROUP_ID:
-        return bar
-    return max(bar, Sureness.WEAK)
-
-
-def _first(lines: Iterable[_Line]) -> str | None:
-    """The made line recorded first, of two at one moment the identifier sorting first (§2:8)."""
-    made = sorted(one.made for one in lines if one.made is not None)
-    return made[0][1] if made else None
-
-
-def check_call(
-    lines: Sequence[PermissionLine],
-    tool: ToolDefinition,
-    *,
-    thing: str | None,
-    checked_for: CheckedFor,
-    met: str | None,
-) -> CheckOutcome:
-    """The check's outcome for one call, for one person at one level (ADR-0379 §2, §3:1).
+def check_call(table: KindTable | None, *, checked_for: CheckedFor) -> CheckOutcome:
+    """The check's outcome for one call, for one run, from its kind's rows (§10:2).
 
     Args:
-        lines: The standing made lines, as the line store lists them; a removed one is
-            weighed as no line.
-        tool: The declaration the call was selected under, whose default grant is one of
-            the lines weighed.
-        thing: The call's thing (:func:`call_thing`), or ``None``.
+        table: The call's kind's table, or ``None`` where it has none.
         checked_for: Whom the check runs for, and the level it runs at.
-        met: The one connection a grant's condition is met for, or ``None``.
 
     Returns:
-        Exactly one of the six outcomes, carrying what it carries.
+        Exactly one of ADR-0379 §3:1's outcomes, carrying what it carries.
     """
-    capability = str(tool.capability)
-    covering = [
-        one
-        for one in (*_made(lines, capability), *_default(tool))
-        if _covers(one, thing=thing, checked_for=checked_for, met=met)
-    ]
-    limits = [one for one in covering if one.kind is PermissionLineKind.LIMIT]
-    if limits:
-        return CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_LIMIT, line=_first(limits))
-    grants = [one for one in covering if one.kind is PermissionLineKind.GRANT]
-    level = checked_for.level
-    applying = [one for one in grants if level >= _least_level(one)]
-    allowing = [one for one in applying if one.how is GrantHow.ALLOWED]
-    if allowing:
-        named = _first(allowing)
-        if named is None:
-            return CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_NO_LINE)
-        return CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=named)
-    if applying:
-        return CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL)
-    if grants:
-        bar = min(_least_level(one) for one in grants)
-        return CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=bar)
-    return CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT)
+    voice = _voice(checked_for)
+    if voice is None:
+        return CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT)
+    speaker, sureness = voice
+    row = read_row(table, speaker)
+    if row is None:
+        return CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT)
+    threshold = row.threshold
+    if threshold is None or (sureness is not None and sureness.rank >= threshold.rank):
+        return _allowed(row)
+    return CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=threshold)
+
+
+def check_confirmed(table: KindTable | None, *, tapper: CheckedFor) -> CheckOutcome:
+    """A call under a ticket, checked for its tapper at ``confirmed`` (§6:9, §10:2).
+
+    It passes where :func:`~ai_assistant.core.types.read_row` gives the tapper a row, and
+    is not done where it gives none; a tapper read as anyone or no one reads no row. Beside
+    it the built condition stands: a tap that arrived below :data:`TAP_LEVEL_NEEDED` falls
+    short at it, and answers nothing.
+
+    Args:
+        table: The call's kind's table, or ``None`` where it has none.
+        tapper: Whom the tap is read as, at the level it came by (``tap_runs_for``), which
+            the run is recorded at.
+
+    Returns:
+        The outcome.
+    """
+    if tapper.kind is not CheckedForKind.PERSON or tapper.person is None:
+        return CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT)
+    row = read_row(table, tapper.person)
+    if row is None:
+        return CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT)
+    if tapper.level.rank < TAP_LEVEL_NEEDED.rank:
+        return CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=TAP_LEVEL_NEEDED)
+    return _allowed(row)
 
 
 def checked(
-    lines: Sequence[PermissionLine],
-    tool: ToolDefinition,
+    table: KindTable | None,
     *,
-    thing: str | None,
     subject: CheckSubject,
+    confirmed: bool = False,
 ) -> CallCheck:
     """The check run for each one ``subject`` names, recorded whole (ADR-0379 §3:2).
 
     Args:
-        lines: The standing made lines.
-        tool: The declaration the call was selected under.
-        thing: The call's thing, or ``None``.
-        subject: Whom the check runs for, and where a condition is met.
+        table: The call's kind's table, or ``None`` where it has none.
+        subject: Whom the check runs for.
+        confirmed: Whether the call runs under a ticket, so each run is its tapper's
+            (:func:`check_confirmed`).
 
     Returns:
         The call's check, an outcome for each one it ran for, in ``subject``'s order.
@@ -286,7 +228,9 @@ def checked(
         runs=tuple(
             CheckRun(
                 checked_for=one,
-                outcome=check_call(lines, tool, thing=thing, checked_for=one, met=subject.met),
+                outcome=check_confirmed(table, tapper=one)
+                if confirmed
+                else check_call(table, checked_for=one),
             )
             for one in subject.runs
         ),
@@ -294,10 +238,10 @@ def checked(
 
 
 def place_connection(place: str | None) -> str | None:
-    """The connection a place is in, as a line names it (ADR-0376 §2:4).
+    """The connection a place is in, as ADR-0376 §2:4 spells one.
 
     The system's own chat is one connection, whichever conversation; any other place is the
-    connection it names. A place no line can name, such as the schedule, is in none.
+    connection it names. A place no such spelling names, such as the schedule, is in none.
 
     Args:
         place: The place, as an effect record names it, ``<channel type>:<instance id>``.
@@ -334,7 +278,7 @@ def call_thing(
         place: For a ``send_text`` call, the place it goes into.
 
     Returns:
-        The connection, as a line names it, or ``None``.
+        The connection, or ``None``.
     """
     if capability == TEXT_CAPABILITY:
         return place_connection(place)
@@ -344,49 +288,3 @@ def call_thing(
         except ValidationError:
             return None
     return None
-
-
-def level_needed(lines: Sequence[PermissionLine], call: RequestedCall, *, person: str) -> Sureness:
-    """The level a tap must reach to answer a request for ``call`` (ADR-0377 §3:2).
-
-    The least level at which :func:`check_call`, over ``lines`` and the call's declared
-    default, finds a grant covering the call for ``person`` and applying at that level,
-    counting one that allows with approval; and weak where that level is none or where no
-    grant covers it. A shortfall's card needs its grant's bar (ADR-0367 §5:4), which is
-    this same least level (ADR-0379 §2:5), so one computation serves every card.
-
-    A limit is not weighed: it decides that the call is not done, at every level, and never
-    which level a grant applies at (ADR-0379 §2:2). A ticket the tap grants is still checked
-    when its call runs (ADR-0367 §5:5), and a limit refuses it there.
-
-    The call is checked as a ticket's call is checked for its tapper: its thing derived
-    from its values and its binding, or for a text from the place its request records
-    (:func:`call_thing`, ADR-0408 §4:5), and no connection met for a
-    condition, since a tap arrives by none a condition names. So a tap that reaches the
-    level this gives is not refused for its level when its ticket's call is checked,
-    unless the lines change in between.
-
-    Args:
-        lines: The standing made lines, as the line store lists them, read when the tap
-            lands; a removed one is weighed as no line.
-        call: The request's call, as the request records it.
-        person: The request's person.
-
-    Returns:
-        The level, never below weak.
-    """
-    grants = [one for one in lines if one.kind is PermissionLineKind.GRANT]
-    tool = call.tool
-    # ADR-0408 §4:5: a text's thing is read from the place its request records.
-    thing = call_thing(str(tool.capability), binding=call.binding, place=call.place)
-    for level in _LEVELS:
-        outcome = check_call(
-            grants,
-            tool,
-            thing=thing,
-            checked_for=CheckedFor.for_person(person, level),
-            met=None,
-        )
-        if outcome.kind in _A_GRANT_APPLIES:
-            return max(level, Sureness.WEAK)
-    return Sureness.WEAK

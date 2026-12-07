@@ -5,7 +5,9 @@ call naming its ticket, its words and place the request's, as the phases filled 
 It is sent only where ADR-0361 §5:3's checks hold against the request as the plan store
 holds it, where it is that request's text into that request's place, where that place
 still stands (admitted for that text alone, whatever list the work keeps), where the check
-allows it for its tapper alone, and past the mark as a ticket's call is. No policy rules it.
+allows it for its tapper alone, at ``confirmed`` with the tap at normal or above (ADR-0418
+§10:2), sorted into its kind by its place, the owner's alone here, so ``to_household``
+(§4:8), and past the mark as a ticket's call is. No policy rules it.
 No model can ask for such a ticket yet (lane C), so each case writes one into the store.
 """
 
@@ -28,13 +30,12 @@ from ai_assistant.core.types import (
     ApprovalTap,
     CallCheck,
     CallCheckKind,
+    CallKind,
     CheckedFor,
     CheckOutcome,
     CheckOutcomeKind,
     CheckRun,
-    LineParts,
     PeopleSet,
-    PermissionLineKind,
     PlanningRound,
     ProposedCall,
     RecordHome,
@@ -53,13 +54,14 @@ from ai_assistant.orchestration.authorizer import (
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SendCheckMode
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_MARK,
     OWNERS_SCORE,
     FakeActionPolicy,
     FakeAuditTrail,
     FakeMemoryStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePlanStore,
     FakeStoryStore,
     FakeToolRegistry,
@@ -89,18 +91,18 @@ class _Ids:
 
 
 class _Hub:
-    """The stage over fakes, at ``at``, its line store ``lines`` or none, its send check."""
+    """The stage over fakes, at ``at``, its table store ``tables`` or none, its send check."""
 
     def __init__(
         self,
         *,
-        lines: FakePermissionLineStore | None = None,
+        tables: FakePermissionTableStore | None = None,
         send_check: SendCheckMode = SendCheckMode.COUNT,
     ) -> None:
         self.at = _AT
         self.plans = FakePlanStore()
         self.policy = FakeActionPolicy()
-        self.lines = lines
+        self.tables = tables
         self.stage = AuthorizingStage(
             stores=holder(
                 stories=FakeStoryStore(now=lambda: self.at),
@@ -110,7 +112,7 @@ class _Hub:
             registry=FakeToolRegistry(()),
             policy=self.policy,
             trail=FakeAuditTrail(now=lambda: self.at),
-            lines=lines,
+            tables=tables,
             now=lambda: self.at,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -118,6 +120,8 @@ class _Hub:
         )
 
     async def run(self, given: RoundToAuthorize) -> RoundAuthorization:
+        if self.tables is not None:
+            await self.tables.write_starting_tables(starting_tables((TEXT_CALL,)))
         return await self.stage.authorize(given, sight=SIGHT)
 
 
@@ -203,7 +207,7 @@ def _round(
 
 def _text(text: str = _SENT, place: str | None = _LINE, *, call_id: str = "run-1") -> RoundMessage:
     """The ticket's text as the phases fill it in from its request (§5:1)."""
-    return RoundMessage(text, place, call_id, ticket=_REQUEST)
+    return RoundMessage(text, place, call_id, audience=PeopleSet.owner(), ticket=_REQUEST)
 
 
 def _ran(who: CheckedFor, kind: CheckOutcomeKind, **carried: Any) -> CallCheck:
@@ -224,7 +228,7 @@ def _one(decided: RoundAuthorization) -> MessageVerdict:
 async def test_a_held_tickets_text_into_its_standing_place_is_sent_and_ruled_by_no_policy() -> None:
     """§5:1-§5:3, §5:6: allowed into the request's place, with the record it is claimed
     under; checked for its tapper; no call, no policy ruling and nothing spent here."""
-    hub = _Hub(lines=FakePermissionLineStore(now=lambda: _AT))
+    hub = _Hub(tables=FakePermissionTableStore(now=lambda: _AT))
     await _ticket(hub.plans)
 
     decided = await hub.run(_round(_text()))
@@ -365,18 +369,19 @@ async def test_its_place_is_admitted_off_the_works_list_for_that_text_alone() ->
 @pytest.mark.parametrize(
     ("level", "allowed", "reason"),
     [
-        (Sureness.WEAK, True, None),
+        (Sureness.NORMAL, True, None),
+        (Sureness.WEAK, False, authorizer._TAPPED_SHORT),
         (None, False, authorizer._TAPPED_SHORT),
     ],
-    ids=["tapped-at-weak", "level-not-recorded"],
+    ids=["tapped-at-normal", "tapped-at-weak", "level-not-recorded"],
 )
 async def test_it_is_checked_for_its_tapper_alone_whatever_the_work_carries(
     level: Sureness | None, allowed: bool, reason: str | None
 ) -> None:
-    """§5:6-§5:7, ADR-0407 §10:1: the work carries anyone's voice at none, which a direct
-    text would fall short on; the ticket's text is checked for its tapper alone, at the
-    level the tap came by, and one that then needs another yes is not sent."""
-    hub = _Hub(lines=FakePermissionLineStore(now=lambda: _AT))
+    """§5:6-§5:7, ADR-0418 §10:2: the work carries anyone's voice alone; the ticket's text
+    is checked for its tapper alone, at ``confirmed``, its run recorded at the level the tap
+    came by, and a tap that arrived below normal answers nothing, so it is not sent."""
+    hub = _Hub(tables=FakePermissionTableStore(now=lambda: _AT))
     await _ticket(hub.plans, tap=_tap(level))
 
     decided = await hub.run(_round(_text(), check_for=CheckSubject(runs=(CheckedFor.anyone(),))))
@@ -388,21 +393,23 @@ async def test_it_is_checked_for_its_tapper_alone_whatever_the_work_carries(
     assert [run.checked_for for run in one.check.runs] == [tapper]
 
 
-async def test_a_limit_on_texting_its_place_leaves_it_not_sent() -> None:
-    """§5:6, ADR-0367 §5:5: a yes gives no more than the tapper holds."""
-    lines = FakePermissionLineStore(now=lambda: _AT)
-    await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action="send_text", thing=_LINE
-        ),
+async def test_a_kind_with_no_rows_leaves_it_not_sent() -> None:
+    """§5:6, ADR-0418 §6:9: a yes gives no more than the tapper holds: no row read, not
+    sent."""
+    tables = FakePermissionTableStore(now=lambda: _AT)
+    await tables.write_starting_tables(starting_tables((TEXT_CALL,)))
+    await tables.set_default_rows(
+        CallKind(capability="send_text", name="to_household"),
+        None,
+        unknown_may=False,
         by=OWNER_PERSON_ID,
     )
-    hub = _Hub(lines=lines)
+    hub = _Hub(tables=tables)
     await _ticket(hub.plans)
 
     decided = await hub.run(_round(_text()))
 
-    assert (_one(decided).allowed, _one(decided).reason) == (False, authorizer._LIMITED)
+    assert (_one(decided).allowed, _one(decided).reason) == (False, authorizer._NOT_GRANTED)
 
 
 # --- §5:6: the mark, as every ticket's call meets it ------------------------------------

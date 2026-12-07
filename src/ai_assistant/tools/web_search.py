@@ -77,15 +77,14 @@ from ai_assistant.core.errors import (
     TransportError,
 )
 from ai_assistant.core.types import (
+    SOLE_KIND,
     ActionRequest,
     Attestation,
     CapabilityEffect,
     CapabilityResult,
     CostBasis,
     DataTier,
-    DefaultGrant,
     DestinationProtocol,
-    GrantHow,
     Idempotency,
     MemorySource,
     Provenance,
@@ -94,7 +93,6 @@ from ai_assistant.core.types import (
     SearchOutcome,
     SearchRefusal,
     SemanticMemory,
-    Sureness,
     ToolCost,
     ToolDefinition,
     ToolFailure,
@@ -207,7 +205,7 @@ WEB_SEARCH: Final = ToolDefinition(
     outcome_can_be_unknown=True,
     safe_to_repeat=True,
     # Anyone's voice may, with no card (ADR-0407 §8:2).
-    default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE),
+    kinds=(SOLE_KIND,),
     parameters_schema={
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

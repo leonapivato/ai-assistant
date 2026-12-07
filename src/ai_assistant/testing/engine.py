@@ -155,7 +155,7 @@ from ai_assistant.core.types import (
     user_message,
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
-from ai_assistant.orchestration import permission_lines as owners_lines
+from ai_assistant.orchestration import permission_tables as owners_tables
 from ai_assistant.orchestration import person_panel, place_acts
 from ai_assistant.orchestration.candidates import held_candidates
 from ai_assistant.orchestration.change_stream import Activity, ChangeStream
@@ -239,7 +239,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import (
         AuditTrail,
         IdentityStore,
-        PermissionLineStore,
+        PermissionTableStore,
         PlaceSettingsStore,
         SourceReadTrail,
         SpendLedger,
@@ -249,6 +249,7 @@ if TYPE_CHECKING:
         ApprovalPanel,
         ApprovalPanelTap,
         ApprovalRequest,
+        CallKind,
         ChatChanges,
         ChatDevice,
         ChatStreamChunk,
@@ -256,24 +257,22 @@ if TYPE_CHECKING:
         ConnectedAccount,
         ConnectionAct,
         EncodableText,
-        GrantHow,
         HeldNotification,
         Identifier,
+        KindTable,
         LinkedAccount,
         LowerLinkResult,
-        MakeLineResult,
         MessageReceipt,
         NonBlankEncodableText,
         NotificationPreferences,
-        PermissionLineEntry,
         PersonModelEdit,
         PersonModelList,
         PersonModelView,
         PlaceView,
         ProfileChange,
         ProfileField,
-        RemoveLineResult,
         ReplyCapability,
+        RowChange,
         SecretValue,
         SourceReadRecord,
         StoryHeader,
@@ -431,19 +430,16 @@ class FakeAssistantEngine:
         #: hub that holds no link, which lists none and names none. A consumer gives it
         #: a :class:`~ai_assistant.testing.FakeIdentityStore`.
         self.identities: IdentityStore | None = None
-        #: The line store the four members for lines answer from (ADR-0376 §4), and a
-        #: panel tap's level is read against (ADR-0377 §3:2), as the engine's ``lines``
-        #: is: ``None``, the default, is a hub that holds no made line, which lists the
-        #: default lines alone and weighs a tap against them alone. A consumer gives it a
-        #: :class:`~ai_assistant.testing.FakePermissionLineStore`.
-        self.lines: PermissionLineStore | None = None
-        #: The tools this hub declares, whose capabilities a line may name and whose
-        #: default lines the listing shows (ADR-0376 §3:1, §4:5), as the engine's phases
-        #: declare them. None, the default.
+        #: The table store the five members for rows answer from (ADR-0418 §9), as the
+        #: engine's ``tables`` is: ``None``, the default, is a hub that holds no table,
+        #: whose five members raise the store's error. A consumer gives it a
+        #: :class:`~ai_assistant.testing.FakePermissionTableStore`.
+        self.tables: PermissionTableStore | None = None
+        #: The tools this hub declares, whose kinds a row command may name (ADR-0418
+        #: §9:3), as the engine's phases declare them. None, the default.
         self.declared_tools: tuple[ToolDefinition, ...] = ()
-        #: The things this hub holds as it starts (ADR-0381 §2:1), whose connections a
-        #: line may name (ADR-0376 §2:4, §4:5), as the engine's ``held_things`` are. None,
-        #: the default.
+        #: The things this hub holds as it starts (ADR-0381 §2:1), as the engine's
+        #: ``held_things`` are. None, the default.
         self.held_things: tuple[ThingKey, ...] = ()
         #: The store of place settings the owner's two acts on a place read and write
         #: (ADR-0393 §3:6), as the engine's ``place_settings`` is; the places it lists
@@ -1277,13 +1273,12 @@ class FakeAssistantEngine:
         self.calls.append(("tap_approval", {"request_id": named, "choice": chosen}))
         # ADR-0377 §2:4: the tapper is read through the requesting device's hub chat
         # account, over :attr:`identities`, as the engine reads it; and it answers only
-        # at the level the request's call needs over :attr:`lines` (§3:1, §3:2).
+        # at normal (§3:1 as ADR-0413 §4:8 replaces it).
         tapped, landed = await tap_on_approval_panel(
             self.plan_store,
             self._approval_facts,
             named,
             chosen,
-            lines=self.lines,
             identities=self.identities,
             device=current_requesting_device(),
             now=self.approval_clock(),
@@ -1330,64 +1325,100 @@ class FakeAssistantEngine:
             await owners_links.withdraw_lowering(self.identities, named), "withdraw_lowering"
         )
 
-    # --- the owner's permission lines (ADR-0376 §4 to §7) ---------------------
+    # --- the owner's permission tables (ADR-0418 §9) -----------------------------
     #
-    # The engine's own answers (:mod:`~ai_assistant.orchestration.permission_lines`), over
-    # :attr:`lines`, :attr:`declared_tools` and :attr:`held_things`, so the suite compares
+    # The engine's own answers (:mod:`~ai_assistant.orchestration.permission_tables`), over
+    # :attr:`tables`, :attr:`declared_tools` and :attr:`identities`, so the suite compares
     # two implementations of the surface rather than two of the store. Arguments are
     # validated first, then measured.
 
-    async def permission_lines(self) -> tuple[PermissionLineEntry, ...]:
-        """Every line that stands, never truncated (ADR-0376 §4:2, §5)."""
-        self.calls.append(("permission_lines", {}))
+    async def permission_tables(self) -> tuple[KindTable, ...]:
+        """Every held kind's table, never truncated (ADR-0418 §9:2)."""
+        self.calls.append(("permission_tables", {}))
         return self._checked(
-            await owners_lines.permission_lines(self.lines, self.declared_tools),
-            "permission_lines",
+            await owners_tables.permission_tables(self.tables), "permission_tables"
         )
 
-    async def make_grant(  # noqa: PLR0913 — ADR-0376 §4:3's six parts of a grant, keyword-only
-        self,
-        *,
-        who: Identifier,
-        action: Identifier,
-        how: GrantHow,
-        bar: Sureness,
-        thing: Identifier | None = None,
-        condition: Identifier | None = None,
-    ) -> MakeLineResult:
-        """Make a grant, by the owner's act (ADR-0376 §4:3, §4:5)."""
-        line = owners_lines.grant_arguments(
-            who=who, action=action, how=how, bar=bar, thing=thing, condition=condition
+    async def add_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Make a row naming ``speaker`` on ``kind``, by the owner's act (§9:3)."""
+        held = owners_tables.kind_argument(kind)
+        named = owners_tables.speaker_argument(speaker)
+        check_arguments("add_row", max_bytes=self._max_payload_bytes, kind=held, speaker=named)
+        self.calls.append(("add_row", {"kind": held, "speaker": named}))
+        changed = await owners_tables.add_row(
+            self.tables, held, named, tools=self.declared_tools, identities=self.identities
         )
-        return await self._make("make_grant", line)
+        return self._checked(changed, "add_row")
 
-    async def make_limit(
-        self, *, who: Identifier, action: Identifier, thing: Identifier | None = None
-    ) -> MakeLineResult:
-        """Make a limit, by the owner's act (ADR-0376 §4:4, §4:5)."""
-        line = owners_lines.limit_arguments(who=who, action=action, thing=thing)
-        return await self._make("make_limit", line)
-
-    async def _make(self, method: str, line: owners_lines.LineArguments) -> MakeLineResult:
-        arguments = line.arguments()
-        check_arguments(method, max_bytes=self._max_payload_bytes, **arguments)
+    async def set_row_threshold(
+        self, *, kind: CallKind, speaker: Identifier, threshold: Sureness
+    ) -> RowChange:
+        """Replace ``speaker``'s row on ``kind`` by one at ``threshold`` (§9:3)."""
+        held = owners_tables.kind_argument(kind)
+        named = owners_tables.speaker_argument(speaker)
+        level = owners_tables.threshold_argument(threshold)
+        check_arguments(
+            "set_row_threshold",
+            max_bytes=self._max_payload_bytes,
+            kind=held,
+            speaker=named,
+            threshold=level,
+        )
         self.calls.append(
-            (method, {name: value for name, value in arguments.items() if value is not None})
+            ("set_row_threshold", {"kind": held, "speaker": named, "threshold": level})
         )
-        made = await owners_lines.make_line(
-            self.lines,
-            line,
+        changed = await owners_tables.set_row_threshold(
+            self.tables,
+            held,
+            named,
+            level,
             tools=self.declared_tools,
-            connections=owners_lines.nameable_connections(self.held_things),
+            identities=self.identities,
         )
-        return self._checked(made, method)
+        return self._checked(changed, "set_row_threshold")
 
-    async def remove_line(self, line_id: Identifier) -> RemoveLineResult:
-        """Remove a made line, by the owner's act (ADR-0376 §4:6)."""
-        named = identifier(line_id, name="line_id")
-        check_arguments("remove_line", max_bytes=self._max_payload_bytes, line_id=named)
-        self.calls.append(("remove_line", {"line_id": named}))
-        return self._checked(await owners_lines.remove_line(self.lines, named), "remove_line")
+    async def remove_row(self, *, kind: CallKind, speaker: Identifier) -> RowChange:
+        """Remove ``speaker``'s standing row on ``kind``, by the owner's act (§9:3)."""
+        held = owners_tables.kind_argument(kind)
+        named = owners_tables.speaker_argument(speaker)
+        check_arguments("remove_row", max_bytes=self._max_payload_bytes, kind=held, speaker=named)
+        self.calls.append(("remove_row", {"kind": held, "speaker": named}))
+        changed = await owners_tables.remove_row(
+            self.tables, held, named, tools=self.declared_tools, identities=self.identities
+        )
+        return self._checked(changed, "remove_row")
+
+    async def set_default_rows(
+        self, *, kind: CallKind, unknown_may: bool, default_threshold: Sureness | None = None
+    ) -> RowChange:
+        """Set ``kind``'s default row and whether Unknown may, together (§9:3)."""
+        held = owners_tables.kind_argument(kind)
+        level = (
+            None
+            if default_threshold is None
+            else owners_tables.threshold_argument(default_threshold, name="default_threshold")
+        )
+        may: object = unknown_may
+        if not isinstance(may, bool):
+            msg = f"unknown_may must be a bool, got {describe_untrusted(may)}"
+            raise ValueError(msg)
+        check_arguments(
+            "set_default_rows",
+            max_bytes=self._max_payload_bytes,
+            kind=held,
+            default_threshold=level,
+            unknown_may=may,
+        )
+        self.calls.append(
+            (
+                "set_default_rows",
+                {"kind": held, "default_threshold": level, "unknown_may": may},
+            )
+        )
+        changed = await owners_tables.set_default_rows(
+            self.tables, held, level, unknown_may=may, tools=self.declared_tools
+        )
+        return self._checked(changed, "set_default_rows")
 
     # --- the person model, for the panels (ADR-0338 §8:1-§8:3) ------------
     #

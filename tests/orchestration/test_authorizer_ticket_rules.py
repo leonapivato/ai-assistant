@@ -2,9 +2,10 @@
 
 A call that passes §5:3's checks is checked, claimed and recorded as the call its ticket
 holds, and ADR-0321 §4:3, §4:7, §4:8, §4:10, §4:11, §4:15-§4:17 and §6 hold for it:
-the policy is asked fresh and a deny is never overridden, a confirm is resolved on
-route (a), the stand-in is lifted, an egress call is rebound to the binding the card
-showed, and a deliberate repeat's retry is admitted under it. The yes path these rules
+the policy is asked fresh and a deny is never overridden (a policy never asks now,
+ADR-0418 §6:17, so no confirm is resolved on route (a)), the stand-in is lifted, an
+egress call is rebound to the binding the card showed, and a deliberate repeat's retry is
+admitted under it. The yes path these rules
 first served retired with ADR-0361 §11; a ticket is the only approval made now.
 """
 
@@ -327,8 +328,9 @@ async def _recorded(trail: FakeAuditTrail, decision_id: str | None) -> Permissio
 # --- a ticket's call, ruled fresh (ADR-0321 §4:3, §4:7, §4:8, §4:10) ------------------------
 
 
-async def test_a_confirmed_booking_runs_on_route_a_under_the_ticket() -> None:
-    """The confirm ruled fresh is resolved on route (a), and both decisions name the tap."""
+async def test_a_booking_runs_under_the_ticket_and_its_decision_names_the_tap() -> None:
+    """The policy is asked fresh and allows (it never asks, ADR-0418 §6:17); the decision
+    names the tap and an effect, and resolves no confirm."""
     hub = _Hub()
     requested = _requested()
     await hub.approved(requested)
@@ -339,16 +341,12 @@ async def test_a_confirmed_booking_runs_on_route_a_under_the_ticket() -> None:
     assert verdict.verdict is Verdict.ALLOWED, verdict.reason
     deciding = await _recorded(hub.trail, verdict.decision_id)
     assert deciding.ruling.outcome is PermissionOutcome.ALLOW
-    assert deciding.resolves is not None
-    confirm = await _recorded(hub.trail, deciding.resolves)
-    assert confirm.ruling.outcome is PermissionOutcome.CONFIRM
-    ((resolved, approved),) = hub.policy.resolutions
-    assert resolved == confirm
-    assert approved is True
-    for one in (confirm, deciding):
-        assert one.approval is not None
-        assert one.approved_part is None
-        assert one.effect == verdict.effect_id
+    assert deciding.resolves is None
+    assert hub.policy.resolutions == []
+    assert len(hub.policy.requests) == 1
+    assert deciding.approval is not None
+    assert deciding.approved_part is None
+    assert deciding.effect == verdict.effect_id
     approval = deciding.approval
     assert approval is not None
     assert approval.who is ApprovalGiver.USER_TAP_ON_HUB_PANEL
@@ -377,7 +375,7 @@ async def test_the_values_are_the_requests_whatever_the_proposal_carries() -> No
 
 async def test_an_allow_outright_still_names_the_approval_and_an_effect() -> None:
     """ADR-0321 §4:10: every call under an approval gets an effect record."""
-    hub = _Hub(policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(policy=FakeActionPolicy())
     requested = _requested(_LOOKUP, q="trains to Lyon")
     await hub.approved(requested)
 
@@ -426,39 +424,13 @@ async def test_a_deny_refuses_a_tickets_call() -> None:
     assert decided.allowed == ()
 
 
-class _RefusingResolution(FakeActionPolicy):
-    """A policy that no longer accepts a confirmation it is asked to resolve."""
-
-    async def resolve(self, confirmed: PermissionDecision, *, approved: bool) -> PermissionRuling:
-        self.resolutions.append((confirmed, approved))
-        return PermissionRuling(outcome=PermissionOutcome.DENY, reason="the ceiling is spent")
-
-
-async def test_a_resolution_that_denies_refuses_the_call() -> None:
-    """ADR-0321 §4:3, §4:7: route (a)'s resolve may deny, and then nothing runs."""
-    hub = _Hub(policy=_RefusingResolution())
-    requested = _requested()
-    await hub.approved(requested)
-
-    decided = await hub.authorize(_round(_ticketed(requested)))
-
-    (verdict,) = decided.verdicts
-    assert verdict.verdict is Verdict.NOT_DONE
-    deciding = await _recorded(hub.trail, verdict.decision_id)
-    assert deciding.ruling.outcome is PermissionOutcome.DENY
-    assert deciding.resolves is not None
-    assert deciding.approval is None
-    assert decided.allowed == ()
-
-
 # --- egress: the binding the card showed, through rebind (ADR-0321 §4:16, #2847) ------------
 
 
 async def test_a_tickets_egress_call_rebinds_to_the_binding_requested() -> None:
-    # At MEDIUM risk, so the policy confirms it on its own ground and the ticket's yes
-    # resolves that confirm: the lineage floor that once confirmed a call planned over
-    # outside content retired (ADR-0398 §2:3), and the fact on the binding is ruled on
-    # by nothing (§2:4) while the binding still carries it to rebind (§2:5).
+    # The lineage floor that once confirmed a call planned over outside content retired
+    # (ADR-0398 §2:3), and the fact on the binding is ruled on by nothing (§2:4) while
+    # the binding still carries it to rebind (§2:5).
     tool = _tool("lookup", risk_level=RiskLevel.MEDIUM)
     binder = FakeEgressBinder()
     binder.register_egress(tool, reference="conn-1", identity="me@example.com")
@@ -477,15 +449,17 @@ async def test_a_tickets_egress_call_rebinds_to_the_binding_requested() -> None:
     (allowed,) = decided.allowed
     assert allowed.call.request.egress_binding == requested.binding
     deciding = await _recorded(hub.trail, verdict.decision_id)
-    # The policy's confirm, resolved on route (a) (ADR-0321 §4:7).
-    assert deciding.resolves is not None
+    # The policy allows; it never asks, so there is no confirm to resolve (ADR-0418 §6:17).
+    assert deciding.ruling.outcome is PermissionOutcome.ALLOW
+    assert deciding.resolves is None
+    assert deciding.approval is not None
 
 
 async def test_an_egress_call_requested_without_its_binding_is_not_the_call_shown() -> None:
     tool = _tool("lookup")
     binder = FakeEgressBinder()
     binder.register_egress(tool, reference="conn-1", identity="me@example.com")
-    hub = _Hub(tool, binder=binder, policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(tool, binder=binder, policy=FakeActionPolicy())
     requested = _requested(tool, q="trains to Lyon")
     await hub.approved(requested)
 
@@ -539,7 +513,7 @@ async def test_a_deliberate_repeat_of_an_unknown_effect_needs_you(
     outcome: ToolOutcome | None, verdict: Verdict
 ) -> None:
     """§6:1: authorizing rules it so, reading the effect records the claim would match."""
-    hub = _Hub(policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(policy=FakeActionPolicy())
     await _earlier(hub, outcome)
 
     decided = await hub.authorize(
@@ -554,7 +528,7 @@ async def test_a_deliberate_repeat_of_an_unknown_effect_needs_you(
 
 async def test_a_retry_under_a_ticket_runs_under_the_approval() -> None:
     """§6:2: the claim admits a deliberate repeat under an approval; nothing else does."""
-    hub = _Hub(policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(policy=FakeActionPolicy())
     await _earlier(hub, ToolOutcome.INDETERMINATE)
     requested = _requested(deliberate_repeat=True)
     await hub.approved(requested)
@@ -637,7 +611,7 @@ async def test_a_waiting_email_from_before_the_build_runs_as_the_send_email_it_r
     before.register_egress(old, reference="conn-1", identity="me@example.com")
     binder = FakeEgressBinder()
     binder.register_egress(EMAIL, reference="conn-1", identity="me@example.com")
-    hub = _Hub(EMAIL, binder=binder, policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(EMAIL, binder=binder, policy=FakeActionPolicy())
     values = {
         "to": "maren@example.org",
         "subject": "Dinner",
@@ -669,7 +643,7 @@ async def test_an_unknown_effect_recorded_under_an_old_name_still_needs_you() ->
     """ADR-0364 §8:5: an effect recorded as ``web_search`` is ``search_web``'s, so a deliberate
     repeat of it, whose earlier outcome is unknown, is ruled as one of the same tool."""
     sends = _tool("book", capability="search_web")
-    hub = _Hub(sends, policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(sends, policy=FakeActionPolicy())
     request = ActionRequest(tool=sends, parameters={"q": "the invoice to Maren"})
     effect = ActivationEffect(
         placement=OWNERS_SCORE,
@@ -717,7 +691,7 @@ async def test_a_ticket_from_before_the_renames_is_claimed_and_runs() -> None:
     from ai_assistant.orchestration.phase_path import authorized_round  # noqa: PLC0415
 
     current = _tool("book", id="spawn", capability="spawn_task")
-    hub = _Hub(current, policy=FakeActionPolicy(confirm_at=None))
+    hub = _Hub(current, policy=FakeActionPolicy())
     before = current.model_copy(update={"capability": "spawn"})
     await hub.approved(RequestedCall(tool=before, values={"q": "remind me at 9"}))
 

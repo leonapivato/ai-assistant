@@ -267,7 +267,7 @@ SHOWN_RECORD_FORMAT: Final[int] = 31
 #: refuses a file at 32, whose records it would not read (ADR-0326 §5:3).
 SAID_RECORD_FORMAT: Final[int] = 32
 
-#: The memory store's own label, the one this build writes. It advances to 33 for
+#: The memory store's label for ADR-0401's step. It advances to 33 for
 #: ADR-0401's step (§3:1) under ADR-0407 §11's rule as ADR-0409 §5 replaces it, at the same
 #: label (ADR-0409 §6:1), which changes no shape: every record a file at 32 holds is given
 #: its home's people's say at normal, an episode's taken together with its own inputs',
@@ -277,7 +277,19 @@ SAID_RECORD_FORMAT: Final[int] = 32
 #: a person is left below normal. The label moves so the step runs once and
 #: an older build, which serves 12 to 32 and folds inputs the old way, refuses a file at
 #: 33 (ADR-0326 §5:3, ADR-0401 §3's note).
-MEMORY_RECORD_FORMAT: Final[int] = 33
+VOICES_RECORD_FORMAT: Final[int] = 33
+
+#: The memory store's own label, the one this build writes. It advances to 34 for
+#: ADR-0418 §10:2's own schema change: ``CheckOutcome.bar``, on each call entry's check in
+#: every episode with a processing record, admits ``confirmed``, the threshold of the row
+#: a shortfall falls short of, a stored requirement (ADR-0415 §4:1) and never a voice's
+#: sureness; and ``CheckOutcome.line`` names a row's identifier in the table store, as
+#: text it already held (ADR-0326 §2:3). A file at 33 is upgraded in place by the label
+#: alone, since no stored value changes: every outcome written at 33 validates unchanged,
+#: its bar one of the levels it held (§10's note). An older build, which serves 12 to 33,
+#: refuses a file at 34, whose outcomes it could not read once one holds ``confirmed``
+#: (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 34
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -315,6 +327,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         SCORED_RECORD_FORMAT,
         SHOWN_RECORD_FORMAT,
         SAID_RECORD_FORMAT,
+        VOICES_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

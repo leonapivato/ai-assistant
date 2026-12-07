@@ -15,8 +15,9 @@ builds it and the canonical fakes:
 - **§4 and §5:1, the check** (:func:`~ai_assistant.orchestration.say_check.runs_for`,
   :func:`~ai_assistant.orchestration.say_check.worked_out`): a work carrying an
   unidentified sender's authority and no person's runs for anyone alone; a person's work
-  runs for each voice, its person's limit binding; a ruling names the grant anyone's run
-  rests on; and no work that is no person's writes a card.
+  runs for each voice, each reading its row on the call's kind (ADR-0418 §10:2); a ruling
+  names a row only where the one run, or anyone's, rests on a speaker's own (Unknown's row
+  is never named, §6:14); and no work that is no person's writes a card.
 
 The guard (the owner's own chats change only where a row of §7 says so) is pinned here at
 the cut and the check, and through the engine and the production root beside it
@@ -48,27 +49,29 @@ from test_cut_grounds import (
 )
 from test_rerun_grounds_decide import _first_pass, _keeping
 from test_rerun_grounds_decide import _work as _owners_work
-from test_say_check import _BOOK, _LOOKUP, _WRITE, _facts
+from test_say_check import _facts
 from test_shown_by_own_inputs import _fact, _World
 from understanding_support import OWNERS_SIGHT
 
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
+    ANY_KNOWN_SPEAKER,
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
+    CallKind,
     ChannelIdentity,
     ChannelInput,
     CheckedFor,
     CheckOutcomeKind,
     ClaimedAuthor,
-    GrantHow,
     InputSender,
-    LineParts,
+    KindTable,
     NewConversation,
     PeopleSet,
-    PermissionLineKind,
     ProfileField,
     RecordedInputMessage,
+    Row,
     Say,
     Sureness,
     TextChannelPayload,
@@ -96,14 +99,9 @@ from ai_assistant.orchestration.say_check import (
     say_check_facts,
     worked_out,
 )
-from ai_assistant.testing import FakePermissionLineStore
 from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
-from ai_assistant.tools.send_email import EMAIL
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from ai_assistant.core.types import PermissionLine, ToolDefinition
     from ai_assistant.orchestration.say_check import SayCheckFacts, WorkedOut
 
 pytestmark = pytest.mark.anyio
@@ -471,31 +469,62 @@ SEVERAL_SENDERS: Final = _facts(
 )
 
 
-async def _lines(*made: LineParts) -> tuple[PermissionLine, ...]:
-    lines = FakePermissionLineStore(now=lambda: AT)
-    for one in made:
-        await lines.record_making(one, by=OWNER_PERSON_ID)
-    return tuple(await lines.standing())
-
-
-def _grant(action: str, *, who: str = ANYONE_GROUP_ID, bar: Sureness = Sureness.NONE) -> LineParts:
-    return LineParts(
-        kind=PermissionLineKind.GRANT, who=who, action=action, how=GrantHow.ALLOWED, bar=bar
+def _table(
+    capability: str,
+    default: Sureness | None,
+    *,
+    unknown_may: bool = False,
+    own: Sureness | None = None,
+) -> KindTable:
+    """A kind's table: the owner's own row at ``own``, the default row at ``default``, and
+    Unknown's row where ``unknown_may`` (ADR-0418 §2)."""
+    kind = CallKind(capability=capability, name="any")
+    held: list[tuple[str | object, Sureness | None]] = []
+    if own is not None:
+        held.append((OWNER_PERSON_ID, own))
+    if default is not None:
+        held.append((ANY_KNOWN_SPEAKER, default))
+    if unknown_may:
+        held.append((UNKNOWN, None))
+    return KindTable(
+        kind=kind,
+        rows=tuple(
+            Row.model_validate(
+                {
+                    "id": f"row:{capability}-{number}",
+                    "kind": kind,
+                    "subject": subject,
+                    "threshold": threshold,
+                    "made_by": HUB_ENTITY_ID,
+                    "made_at": AT,
+                }
+            )
+            for number, (subject, threshold) in enumerate(held, 1)
+        ),
     )
 
 
-def _limit(action: str) -> LineParts:
-    return LineParts(kind=PermissionLineKind.LIMIT, who=OWNER_PERSON_ID, action=action)
+#: A look-up's kind, as every look-up's starts: anyone (ADR-0415 §5:11).
+_LOOKUP: Final = _table("lookup", Sureness.WEAK, unknown_may=True)
+#: A write's kind, at weak: a person's, Unknown may not (ADR-0415 §5:11).
+_WRITE: Final = _table("book", Sureness.WEAK)
+#: A booking's kind holding the owner's own row alone, at weak.
+_OWNERS_BOOK: Final = _table("book", None, own=Sureness.WEAK)
+#: An email's kind, at confirmed (ADR-0415 §5:1).
+_EMAIL: Final = _table("send_email", Sureness.CONFIRMED)
+#: An email's kind the owner opened to everyone, Unknown included.
+_EMAIL_TO_ANYONE: Final = _table("send_email", Sureness.WEAK, unknown_may=True)
+#: A kind nobody may make calls of (ADR-0415 §3:5).
+_NOBODY: Final = _table("lookup", None)
 
 
 def _work(
     facts: SayCheckFacts,
-    tool: ToolDefinition,
-    lines: Sequence[PermissionLine] = (),
+    table: KindTable | None,
     *,
     person: str | None = OWNER_PERSON_ID,
 ) -> WorkedOut:
-    return worked_out(lines, tool, facts=facts, thing=None, met=None, person=person)
+    return worked_out(table, facts=facts, person=person)
 
 
 def test_a_work_that_is_no_person_s_runs_for_anyone_alone_whatever_its_voices_name() -> None:
@@ -536,81 +565,75 @@ def test_a_person_s_work_and_a_work_of_several_senders_run_for_each_voice_as_bui
     )
 
 
-async def test_a_stranger_s_work_runs_what_a_grant_to_anyone_allows_naming_it() -> None:
-    """§4:1, §4:3, §7's third row: a disclosing call a made grant to anyone allows is
-    allowed, the ruling naming that grant; a limit naming the owner does not bind it."""
-    lines = await _lines(_grant("send_email"), _limit("send_email"))
-    (grant,) = [one for one in lines if one.kind is PermissionLineKind.GRANT]
-
-    found = _work(STRANGER_KEEPING_THE_OWNERS, EMAIL, lines, person=None)
+def test_a_stranger_s_work_runs_what_unknown_s_row_lets_naming_no_row() -> None:
+    """§4:1, §7's third row under rows: a disclosing call whose kind lets Unknown is allowed,
+    checked as anyone alone, on no line, so the ruling names no row (ADR-0418 §6:14)."""
+    found = _work(STRANGER_KEEPING_THE_OWNERS, _EMAIL_TO_ANYONE, person=None)
 
     assert found.outcome is WorkedOutcome.ALLOWED
     assert [one.checked_for for one in found.runs] == [CheckedFor.anyone()]
-    assert found.rests_on == str(grant.id)
+    assert [one.outcome.kind for one in found.runs] == [CheckOutcomeKind.ALLOWED_ON_NO_LINE]
+    assert found.rests_on is None
     assert found.refused is None
 
 
-@pytest.mark.parametrize("tool", [_WRITE, _BOOK, EMAIL], ids=["write", "booking", "email"])
-async def test_a_stranger_s_work_writes_no_card_for_what_anyone_may_not_do(
-    tool: ToolDefinition,
-) -> None:
-    """§5:1, as built: a call anyone's run does not allow is not done, no one asked, the
-    owner's own grant covering it or not."""
-    lines = await _lines(_grant(str(tool.capability), who=OWNER_PERSON_ID, bar=Sureness.WEAK))
-
-    found = _work(STRANGER_KEEPING_THE_OWNERS, tool, lines, person=None)
+@pytest.mark.parametrize(
+    "table", [_WRITE, _OWNERS_BOOK, _EMAIL], ids=["write", "owners-booking", "email"]
+)
+def test_a_stranger_s_work_writes_no_card_for_what_anyone_may_not_do(table: KindTable) -> None:
+    """§5:1, as built: a call Unknown's row does not let is not done, no one asked, the
+    owner's own row covering it or not."""
+    found = _work(STRANGER_KEEPING_THE_OWNERS, table, person=None)
 
     assert found.outcome in {WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK, WorkedOutcome.NOT_DONE}
     assert found.bar is None
     assert found.rests_on is None
 
 
-async def test_a_stranger_s_work_looks_up_within_what_anyone_may() -> None:
+def test_a_stranger_s_work_looks_up_within_what_anyone_may() -> None:
     """§7's first row: look-ups run, checked as anyone alone."""
     found = _work(STRANGER_KEEPING_THE_OWNERS, _LOOKUP, person=None)
     assert found.outcome is WorkedOutcome.ALLOWED
     assert [one.checked_for for one in found.runs] == [CheckedFor.anyone()]
 
 
-async def test_the_owner_after_a_search_runs_a_disclosing_call_a_grant_to_anyone_allows() -> None:
-    """§4:3, §7's web-search row: both runs allow it on the grant to anyone, which applies
-    to every voice (ADR-0407 §2:4); the ruling names it, where built it named none."""
-    lines = await _lines(_grant("send_email"))
-
-    found = _work(OWNER_AFTER_A_SEARCH, EMAIL, lines)
+def test_the_owner_after_a_search_runs_a_disclosing_call_whose_kind_lets_anyone() -> None:
+    """§4:3, §7's web-search row: both runs allow it, the owner's on the default row and
+    anyone's on Unknown's, neither a speaker's own, so the ruling names none."""
+    found = _work(OWNER_AFTER_A_SEARCH, _EMAIL_TO_ANYONE)
 
     assert found.outcome is WorkedOutcome.ALLOWED
     assert len(found.runs) == 2
-    assert [one.outcome.kind for one in found.runs] == [CheckOutcomeKind.ALLOWED_ON_MADE_GRANT] * 2
-    assert found.rests_on == str(lines[0].id)
-
-
-async def test_the_owner_after_a_search_still_takes_the_first_card_for_a_write() -> None:
-    """§4:2, §4:4, §7's web-search row: every other write or send asks the first card, as
-    built; a limit naming the owner still binds the owner's work."""
-    wrote = _work(OWNER_AFTER_A_SEARCH, _WRITE)
-    assert wrote.outcome is WorkedOutcome.FIRST_CARD_ON_ANOTHER
-    assert wrote.bar is Sureness.WEAK
-    assert wrote.rests_on is None
-    sent = _work(OWNER_AFTER_A_SEARCH, EMAIL)
-    assert sent.outcome is WorkedOutcome.FIRST_CARD_ON_BOTH
-    assert sent.bar is Sureness.NORMAL
-
-    limited = await _lines(_grant("lookup"), _limit("lookup"))
-    found = _work(OWNER_AFTER_A_SEARCH, _LOOKUP, limited)
-    assert found.outcome is WorkedOutcome.NOT_DONE
-    assert found.refused is CheckOutcomeKind.NOT_DONE_LIMIT
+    assert [one.outcome.kind for one in found.runs] == [CheckOutcomeKind.ALLOWED_ON_NO_LINE] * 2
     assert found.rests_on is None
 
 
-async def test_a_ruling_names_a_grant_only_where_anyone_s_run_or_the_one_run_rests_on_it() -> None:
-    """§4:3's "otherwise", ADR-0397 §2:6: where anyone's run allows on no line and the
-    owner's on the owner's own grant, the check ran for two and anyone's rested on none, so
-    no grant is named; run for the owner alone, the owner's is."""
-    lines = await _lines(_grant("lookup", who=OWNER_PERSON_ID, bar=Sureness.WEAK))
+def test_the_owner_after_a_search_still_takes_the_first_card_for_a_write() -> None:
+    """§4:2, §4:4, §7's web-search row: every other write or send asks the first card, as
+    built; a kind with no rows is not done for the owner's work."""
+    wrote = _work(OWNER_AFTER_A_SEARCH, _WRITE)
+    assert wrote.outcome is WorkedOutcome.FIRST_CARD_ON_ANOTHER
+    # The level a tap must reach to answer the card, whichever row it asks about.
+    assert wrote.bar is Sureness.NORMAL
+    assert wrote.rests_on is None
+    sent = _work(OWNER_AFTER_A_SEARCH, _EMAIL)
+    assert sent.outcome is WorkedOutcome.FIRST_CARD_ON_BOTH
+    assert sent.bar is Sureness.NORMAL
 
-    both = _work(OWNER_AFTER_A_SEARCH, _LOOKUP, lines)
-    alone = _work(_facts(), _LOOKUP, lines)
+    found = _work(OWNER_AFTER_A_SEARCH, _NOBODY)
+    assert found.outcome is WorkedOutcome.NOT_DONE
+    assert found.refused is CheckOutcomeKind.NOT_DONE_NO_GRANT
+    assert found.rests_on is None
+
+
+def test_a_ruling_names_a_row_only_where_anyone_s_run_or_the_one_run_rests_on_it() -> None:
+    """§4:3's "otherwise", ADR-0397 §2:6: where anyone's run allows on no line and the
+    owner's on the owner's own row, the check ran for two and anyone's rested on none, so
+    no row is named; run for the owner alone, the owner's is."""
+    owners_lookup = _table("lookup", Sureness.WEAK, unknown_may=True, own=Sureness.WEAK)
+
+    both = _work(OWNER_AFTER_A_SEARCH, owners_lookup)
+    alone = _work(_facts(), owners_lookup)
 
     assert both.outcome is alone.outcome is WorkedOutcome.ALLOWED
     assert [one.outcome.kind for one in both.runs] == [
@@ -618,18 +641,15 @@ async def test_a_ruling_names_a_grant_only_where_anyone_s_run_or_the_one_run_res
         CheckOutcomeKind.ALLOWED_ON_NO_LINE,
     ]
     assert both.rests_on is None
-    assert alone.rests_on == str(lines[0].id)
+    assert alone.rests_on == owners_lookup.rows[0].id
 
 
-async def test_the_owner_s_own_words_are_checked_exactly_as_built() -> None:
-    """The guard, §7's last row: the owner at normal alone, one run, the owner's own grant
-    named, a limit binding, nothing else changed."""
-    granted = await _lines(_grant("book", who=OWNER_PERSON_ID, bar=Sureness.WEAK))
-    limited = await _lines(_limit("lookup"))
-
+def test_the_owner_s_own_words_are_checked_exactly_as_built() -> None:
+    """The guard, §7's last row: the owner at normal alone, one run, the owner's own row
+    named, a kind with no rows not done, nothing else changed."""
     assert runs_for(_facts(), reply=False) == (
         SayRun(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL), carried=True),
     )
-    booked = _work(_facts(), _BOOK, granted)
-    assert (booked.outcome, booked.rests_on) == (WorkedOutcome.ALLOWED, str(granted[0].id))
-    assert _work(_facts(), _LOOKUP, limited).outcome is WorkedOutcome.NOT_DONE
+    booked = _work(_facts(), _OWNERS_BOOK)
+    assert (booked.outcome, booked.rests_on) == (WorkedOutcome.ALLOWED, _OWNERS_BOOK.rows[0].id)
+    assert _work(_facts(), _NOBODY).outcome is WorkedOutcome.NOT_DONE

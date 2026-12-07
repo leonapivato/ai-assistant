@@ -47,7 +47,6 @@ from ai_assistant.core.types import (
     derived_placement,
     derived_reach,
     derived_say,
-    grant_bar,
     holders_of,
     home_may_be_written,
     identity_kind,
@@ -166,11 +165,10 @@ def test_no_write_and_no_argument_carries_confirmed() -> None:
     assert level_field_may_be_written(Sureness.STRONG)
     with pytest.raises(ValueError, match="a level no write may carry"):
         checked_said(Say.owner(), Sureness.CONFIRMED)
-    for parse in (sureness_level, grant_bar):
-        for given in (Sureness.CONFIRMED, "confirmed"):
-            with pytest.raises(ValueError, match="none, weak, normal and strong"):
-                parse(given)
-        assert parse("strong") is Sureness.STRONG
+    for given in (Sureness.CONFIRMED, "confirmed"):
+        with pytest.raises(ValueError, match="none, weak, normal and strong"):
+            sureness_level(given)
+    assert sureness_level("strong") is Sureness.STRONG
 
 
 def test_unknown_is_one_value_a_speaker_and_never_a_sureness() -> None:

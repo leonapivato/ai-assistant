@@ -107,6 +107,7 @@ from ai_assistant.testing.parties import OWNERS_WORDS, UNIDENTIFIED_WORDS
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from ai_assistant.core.protocols import PermissionTableStore
     from ai_assistant.core.types import PermissionDecision
 
 _AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
@@ -265,7 +266,7 @@ class _Ids:
 class _Hub:
     """The stage and every fake it reads, wired once per test."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 — one keyword per seam a case varies
         self,
         *tools: ToolDefinition,
         policy: FakeActionPolicy | None = None,
@@ -273,6 +274,7 @@ class _Hub:
         trail: FakeAuditTrail | None = None,
         episode: EpisodicMemory | None = None,
         diagnostics: FakeDiagnosticSink | None = None,
+        tables: PermissionTableStore | None = None,
     ) -> None:
         self.registry = FakeToolRegistry(
             tools or (_tool("lookup"), _tool("book"), REMEMBER_CANDIDATE)
@@ -288,6 +290,7 @@ class _Hub:
             policy=self.policy,
             trail=self.trail,
             binder=binder,
+            tables=tables,
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -374,28 +377,26 @@ def test_which_calls_get_a_record_is_actings_rule() -> None:
 # --- the policy's rulings ---------------------------------------------------------------------
 
 
-async def test_a_deny_is_not_done_and_a_confirm_needs_you() -> None:
-    """§4:2, §4:8, §4:9: neither runs, both are recorded, and nothing parks."""
-    hub = _Hub(policy=FakeActionPolicy(confirm_at=RiskLevel.MEDIUM, deny_at=RiskLevel.HIGH))
+async def test_a_deny_is_not_done_and_recorded() -> None:
+    """§4:2, §4:9: a deny runs nothing, is recorded, and nothing parks. The policy never
+    asks (ADR-0418 §6:17): a call below the deny threshold is allowed."""
+    hub = _Hub(policy=FakeActionPolicy(deny_at=RiskLevel.HIGH))
     hub.registry.register(_tool("lookup", id="ask", capability="ask", risk_level=RiskLevel.MEDIUM))
     hub.registry.register(_tool("lookup", id="no", capability="no", risk_level=RiskLevel.HIGH))
 
     decided = await hub.authorize(_round(_call("c1", "ask", q="x"), _call("c2", "no", q="y")))
 
     asked, denied = decided.verdicts
-    assert asked.verdict is Verdict.NEEDS_YOU
-    assert asked.reason is not None
+    assert asked.verdict is Verdict.ALLOWED
     assert (await _recorded(hub.trail, asked.decision_id)).ruling.outcome is (
-        PermissionOutcome.CONFIRM
+        PermissionOutcome.ALLOW
     )
     assert denied.verdict is Verdict.NOT_DONE
     assert denied.reason is not None
     assert (await _recorded(hub.trail, denied.decision_id)).ruling.outcome is (
         PermissionOutcome.DENY
     )
-    assert decided.allowed == ()
-    # §4:8: nothing resumes a confirm, so it carries no lifetime and no question.
-    assert (await _recorded(hub.trail, asked.decision_id)).expires_at is None
+    assert [one.call.request.tool.id for one in decided.allowed] == ["ask"]
 
 
 # --- selection --------------------------------------------------------------------------------

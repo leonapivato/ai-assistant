@@ -1,12 +1,13 @@
 """What a work's authority could use: the offer and the connections it is shown (ADR-0368 §8).
 
-The reading is a function of the standing lines, the declarations and whom the check runs
-for, using the one check (ADR-0379 §2), with what an outcome comes to mirrored from the
-authorizer: allowed is usable; a limit or no grant is not; a yes is usable only by a card in
-a person's work, never for a message or ``request_approval``; a ticket the work holds is
-checked for its tapper (ADR-0367 §5:5); and a reply into the work's own place is outside the
-check (§4:7). A connection a grant that asks covers is usable only where its record names
-the work's person (ADR-0381 §6:3).
+The reading is a function of the kinds' tables, the declarations and whom the check runs
+for, using the one check read of rows (ADR-0418 §6:21, §10:2), a tool weighed under each
+kind its declaration names, with what an outcome comes to mirrored from the authorizer:
+allowed is usable; no row read is not; a yes is usable only by a card in a person's work,
+never for a message or ``request_approval``; a ticket the work holds is checked for its
+tapper at confirmed (§10:2); and a reply into the work's own place is outside the check
+(ADR-0367 §4:7) while the check counts. The tables are ADR-0418 §3's starting values,
+``starting_tables`` gives them, the search's as with a cost entered (§3:15).
 """
 
 from __future__ import annotations
@@ -18,21 +19,25 @@ import pytest
 from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.types import (
+    ANY_KNOWN_SPEAKER,
     APPROVALS_CONNECTION,
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     SCHEDULE_CONNECTION,
+    UNKNOWN,
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
     ApprovalTap,
+    CallKind,
     CheckedFor,
-    GrantHow,
-    PermissionLine,
-    PermissionLineKind,
+    KindTable,
     RecordHome,
     RequestedCall,
+    Row,
+    StartingTable,
     Sureness,
     TicketState,
 )
@@ -57,6 +62,7 @@ from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import OWNERS_MARK, OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
 from ai_assistant.testing.scores import OWNERS_SAY
 from ai_assistant.testing.searching import FAKE_WEB_SEARCH
@@ -94,38 +100,65 @@ _HAD: Final = (
 _EVERY_CAPABILITY: Final = frozenset(str(one.capability) for one in _DECLARED)
 
 
-def _owner(level: Sureness, *lines: PermissionLine) -> WorkAuthority:
+_SEARCH_KIND: Final = CallKind(capability=str(FAKE_WEB_SEARCH.capability), name="any")
+_TEXT_KINDS: Final = tuple(
+    CallKind(capability=str(TEXT_CALL.capability), name=one) for one in TEXT_CALL.kinds or ()
+)
+
+
+def _table(start: StartingTable) -> KindTable:
+    """A kind's table holding its starting rows, as the store first writes them."""
+    rows: list[Row] = []
+    if start.default_threshold is not None:
+        rows.append(
+            Row(
+                id=f"row:{start.kind.capability}/{start.kind.name}/default",
+                kind=start.kind,
+                subject=ANY_KNOWN_SPEAKER,
+                threshold=start.default_threshold,
+                made_by=HUB_ENTITY_ID,
+                made_at=_AT,
+            )
+        )
+    if start.unknown_may:
+        rows.append(
+            Row(
+                id=f"row:{start.kind.capability}/{start.kind.name}/unknown",
+                kind=start.kind,
+                subject=UNKNOWN,
+                made_by=HUB_ENTITY_ID,
+                made_at=_AT,
+            )
+        )
+    return KindTable(kind=start.kind, rows=tuple(rows))
+
+
+#: §3:15: the search, its cost entered, starts as §3's table gives it, anyone.
+_TABLES: Final = tuple(
+    _table(
+        StartingTable(kind=one.kind, default_threshold=Sureness.WEAK, unknown_may=True)
+        if one.kind == _SEARCH_KIND
+        else one
+    )
+    for one in starting_tables(_DECLARED)
+)
+
+
+def _emptied(*kinds: CallKind) -> tuple[KindTable, ...]:
+    """:data:`_TABLES`, each of ``kinds`` left with no rows: nobody may call it (ADR-0415 §3:5)."""
+    return tuple(KindTable(kind=one.kind, rows=()) if one.kind in kinds else one for one in _TABLES)
+
+
+def _owner(level: Sureness, tables: tuple[KindTable, ...] = _TABLES) -> WorkAuthority:
     return WorkAuthority(
-        lines=lines,
+        tables=tables,
         subject=CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, level),)),
         person=OWNER_PERSON_ID,
     )
 
 
-def _no_ones(runs: CheckedFor) -> WorkAuthority:
-    return WorkAuthority(lines=(), subject=CheckSubject(runs=(runs,)), person=None)
-
-
-def _line(  # noqa: PLR0913 — one keyword per part of a line a case varies
-    kind: PermissionLineKind,
-    action: str,
-    *,
-    thing: str | None = None,
-    how: GrantHow | None = None,
-    bar: Sureness | None = None,
-    number: int = 1,
-) -> PermissionLine:
-    return PermissionLine(
-        id=f"line:{number}",
-        kind=kind,
-        who=OWNER_PERSON_ID,
-        action=action,
-        thing=thing,
-        how=how,
-        bar=bar,
-        made_at=_AT,
-        made_by=OWNER_PERSON_ID,
-    )
+def _no_ones(runs: CheckedFor, tables: tuple[KindTable, ...] = _TABLES) -> WorkAuthority:
+    return WorkAuthority(tables=tables, subject=CheckSubject(runs=(runs,)), person=None)
 
 
 def _shown(could: CouldUse) -> list[str]:
@@ -153,15 +186,16 @@ def _capabilities(
     )
 
 
-def test_the_owner_at_normal_could_use_everything_the_default_grants_hold() -> None:
-    """With no made line, the owner at normal could use every capability and connection."""
+def test_the_owner_at_normal_could_use_everything_the_starting_rows_hold() -> None:
+    """With the starting rows, the owner at normal could use every capability and connection,
+    the email by a card, its kind starting at confirmed."""
     authority = _owner(Sureness.NORMAL)
 
     assert _capabilities(authority) == _EVERY_CAPABILITY
     assert _shown(_connections(authority)) == [one.place for one in _HAD]
 
 
-def test_the_owner_at_weak_could_use_a_normal_bar_by_a_card() -> None:
+def test_the_owner_at_weak_could_use_a_kind_above_weak_by_a_card() -> None:
     """ADR-0367 §5:3: a shortfall is a card to the work's person, so it is still usable."""
     authority = _owner(Sureness.WEAK)
 
@@ -169,60 +203,65 @@ def test_the_owner_at_weak_could_use_a_normal_bar_by_a_card() -> None:
     assert _shown(_connections(authority)) == [one.place for one in _HAD]
 
 
-@pytest.mark.parametrize(
-    ("runs", "anyones"),
-    [
-        (CheckedFor.anyone(), frozenset({"search_web"})),
-        (CheckedFor.no_one(), frozenset()),
-    ],
-    ids=["an unidentified sender, at none", "a work carrying no authority"],
-)
-def test_a_work_that_is_no_persons_could_use_only_a_reply_into_its_own_place(
-    runs: CheckedFor, anyones: frozenset[str]
-) -> None:
-    """ADR-0368 §7:2, §7:4, §7:5: no default grant above a bar of none applies to anyone at
-    none, and no card is asked in a work that is no person's, so only a reply into its own
-    place is left (§4:7), with what anyone's voice may do with no card: the search, and its
-    account (ADR-0407 §8:2). ``request_approval`` and ``list_tasks``, though anyone's voice
-    may make them in a person's work, run only in one: a work that is no person's has no
-    one to ask (ADR-0361 §2:5) and is offered no spawn (ADR-0350 §3:4)."""
-    authority = _no_ones(runs)
+def test_an_unidentified_senders_work_could_use_what_unknown_may() -> None:
+    """ADR-0368 §7:2, §10:2: anyone's voice is Unknown, who reads Unknown's row alone: the
+    search, its cost entered, and ``send_text``'s kinds that start as anyone (ADR-0415 §5:7,
+    §5:8), into its own place or not; and their connections. ``request_approval`` and
+    ``list_tasks`` run only in a person's work (ADR-0361 §2:5, ADR-0350 §3:4)."""
+    authority = _no_ones(CheckedFor.anyone())
 
-    assert _capabilities(authority) == {"send_text"} | anyones
-    assert _capabilities(authority, own_place=False) == anyones
+    assert _capabilities(authority) == {"send_text", "search_web"}
+    assert _capabilities(authority, own_place=False) == {"send_text", "search_web"}
     could = _connections(authority, own=(_HERE,))
-    accounts = [_SEARCH] if anyones else []
-    assert _shown(could) == [_HERE, *accounts]
-    assert could.connections == frozenset(accounts)
+    assert _shown(could) == [_HERE, _OTHER, _LINE, _SEARCH]
 
 
-def test_a_limit_takes_its_capability_out_of_the_offer() -> None:
-    """ADR-0379 §2:2: a limit decides at every level, so its capability is not usable."""
-    authority = _owner(Sureness.NORMAL, _line(PermissionLineKind.LIMIT, "remember_fact"))
+def test_a_work_carrying_no_authority_could_use_only_a_reply_into_its_own_place() -> None:
+    """ADR-0368 §7:5: no row is read for no one, so only a reply into its own place is
+    left while the check counts (§4:7)."""
+    authority = _no_ones(CheckedFor.no_one())
 
-    assert _capabilities(authority) == _EVERY_CAPABILITY - {"remember_fact"}
+    assert _capabilities(authority) == {"send_text"}
+    assert _capabilities(authority, own_place=False) == frozenset()
+    could = _connections(authority, own=(_HERE,))
+    assert _shown(could) == [_HERE]
+    assert could.connections == frozenset()
 
 
-def test_a_limit_on_one_connection_hides_it_and_nothing_else() -> None:
-    """ADR-0376 §2:5: a line naming the line's chat covers only a text into it."""
-    authority = _owner(Sureness.NORMAL, _line(PermissionLineKind.LIMIT, "send_text", thing=_LINE))
+def test_a_kind_with_no_rows_takes_its_capability_out_of_the_offer() -> None:
+    """ADR-0415 §3:5: a kind with no rows is one nobody may call, so a capability whose
+    every kind has none is not usable."""
+    remember = tuple(one.kind for one in _TABLES if one.kind.capability == "remember_fact")
 
-    assert _LINE not in _shown(_connections(authority))
-    assert _HERE in _shown(_connections(authority))
+    assert _capabilities(_owner(Sureness.NORMAL, _emptied(*remember))) == (
+        _EVERY_CAPABILITY - {"remember_fact"}
+    )
+
+
+def test_one_kind_with_no_rows_leaves_the_capabilitys_other_kinds() -> None:
+    """ADR-0418 §4:5: a tool is weighed under each kind it names, so emptying one of
+    ``send_text``'s leaves it offered and its connections shown."""
+    authority = _owner(Sureness.NORMAL, _emptied(_TEXT_KINDS[-1]))
+
     assert "send_text" in _capabilities(authority, own_place=False)
+    assert _LINE in _shown(_connections(authority))
 
 
 def test_a_message_needing_a_yes_is_usable_by_a_card_where_a_card_can_name_its_place() -> None:
     """ADR-0408 §2:2: a ``send_text`` is a tool a work could use by a card, as any call is,
-    so a shortfall leaves it usable into the line's chat; never into the system's own chat,
-    whose conversations no card can tell apart (§3:7). ``request_approval``, never asked
-    about, needs no yes at none: anyone's voice may ask (ADR-0407 §8:2)."""
-    authority = _owner(Sureness.NONE)
+    so where its every kind asks more than the owner has it stays usable into the line's
+    chat; never into the system's own chat, whose conversations no card can tell apart
+    (§3:7). ``request_approval`` is never checked on its own kinds (ADR-0418 §4:2)."""
+    asking = tuple(
+        _table(StartingTable(kind=one, default_threshold=Sureness.NORMAL, unknown_may=False))
+        for one in _TEXT_KINDS
+    )
+    tables = tuple(one for one in _TABLES if one.kind not in _TEXT_KINDS) + asking
+    authority = _owner(Sureness.WEAK, tables)
 
     usable = _capabilities(authority, own_place=False)
 
     assert "remember_fact" in usable
-    assert "search_web" in usable
     assert "send_text" in usable
     assert "request_approval" in usable
     could = _connections(authority)
@@ -233,34 +272,16 @@ def test_a_message_needing_a_yes_is_usable_by_a_card_where_a_card_can_name_its_p
     assert SCHEDULE_CONNECTION in _shown(could)
 
 
-def test_lines_that_cannot_be_read_leave_only_the_own_place() -> None:
+def test_tables_that_cannot_be_read_leave_only_the_own_place() -> None:
     """The check would not run, so no call it reaches could be done (ADR-0379 §3:2)."""
     authority = WorkAuthority(
-        lines=None,
+        tables=None,
         subject=CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)),
         person=OWNER_PERSON_ID,
     )
 
     assert _capabilities(authority) == {"send_text"}
     assert _shown(_connections(authority, own=(_HERE,))) == [_HERE]
-
-
-def test_a_connection_a_grant_that_asks_covers_is_shown_only_where_its_record_names_one() -> None:
-    """ADR-0381 §6:3: one usable only by its person's yes, with no record, is not usable;
-    the offer reads no record (§6:4), so the capability stays offered to a person's work."""
-    asking = _line(
-        PermissionLineKind.GRANT,
-        "send_email",
-        thing=_MAIL,
-        how=GrantHow.WITH_APPROVAL,
-        bar=Sureness.WEAK,
-    )
-    # At weak the default's normal bar does not apply, so the grant that asks decides.
-    authority = _owner(Sureness.WEAK, asking)
-
-    assert _MAIL in _shown(_connections(authority, whose={_MAIL: OWNER_PERSON_ID}))
-    assert _MAIL not in _shown(_connections(authority))
-    assert "send_email" in _capabilities(authority)
 
 
 def _ticket(level: Sureness) -> Ticket:
@@ -302,14 +323,14 @@ def _ticket(level: Sureness) -> Ticket:
 
 @pytest.mark.parametrize(
     ("level", "usable"),
-    [(Sureness.WEAK, True), (Sureness.NONE, False)],
-    ids=["tapped at the bar", "tapped below it"],
+    [(Sureness.NORMAL, True), (Sureness.WEAK, False)],
+    ids=["tapped at normal", "tapped below it"],
 )
 def test_a_ticket_the_work_holds_puts_its_call_in_the_offer_where_the_tap_could_run_it(
     level: Sureness, usable: bool
 ) -> None:
-    """ADR-0367 §5:4, §5:5: a ticket's call is checked for its tapper at the tap's level,
-    whatever the work carries; a tap below the bar runs nothing."""
+    """ADR-0418 §10:2: a ticket's call is checked for its tapper at confirmed, whatever the
+    work carries, the tap having arrived at normal or above; a tap below it runs nothing."""
     authority = _no_ones(CheckedFor.no_one())
 
     offered = _capabilities(authority, tickets=(_ticket(level),))
@@ -326,27 +347,22 @@ def _text_ticket(place: str) -> Ticket:
     return Ticket(request=held.request.model_copy(update={"call": call}))
 
 
-@pytest.mark.parametrize(("place", "runs"), [(_LINE, False), (_HERE, True)])
-def test_a_text_tickets_thing_is_read_from_the_place_its_request_records(
-    place: str, *, runs: bool
-) -> None:
-    """ADR-0408 §3:5: the ticket's text goes into the place its request records, so a limit
-    on texts into the line's chat takes it out of the offer there, and nowhere else."""
-    authority = WorkAuthority(
-        lines=(_line(PermissionLineKind.LIMIT, "send_text", thing=_LINE),),
-        subject=CheckSubject(runs=(CheckedFor.no_one(),)),
-        person=None,
-    )
+def test_a_text_ticket_runs_where_a_kind_of_send_text_holds_a_row_for_its_tapper() -> None:
+    """ADR-0418 §10:2: a text's kind turns on the work it runs in, so its ticket is weighed
+    under each of ``send_text``'s kinds; with every one emptied, it runs nowhere."""
+    held = _no_ones(CheckedFor.no_one())
+    emptied = _no_ones(CheckedFor.no_one(), _emptied(*_TEXT_KINDS))
 
-    assert ticket_could_run(authority, _text_ticket(place)) is runs
+    assert ticket_could_run(held, _text_ticket(_LINE))
+    assert not ticket_could_run(emptied, _text_ticket(_LINE))
 
 
 def test_a_work_of_several_senders_could_use_only_what_every_one_of_them_could() -> None:
     """ADR-0368 §7:3: done only where the check allows it for every one; anyone's voice may
-    search with no card (ADR-0407 §8:2), and this work is no person's, so it may not list
-    tasks (ADR-0350 §3:4)."""
+    search, its cost entered, and text where ``send_text``'s kinds start as anyone; and this
+    work is no person's, so it may not list tasks (ADR-0350 §3:4)."""
     authority = WorkAuthority(
-        lines=(),
+        tables=_TABLES,
         subject=CheckSubject(
             runs=(
                 CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
@@ -382,7 +398,8 @@ def test_a_connection_no_call_is_made_on_is_shown_only_as_an_inputs_own() -> Non
     assert not owners.shows(SCHEDULE_CONNECTION)
     assert not owners.shows(_SEARCH)
     assert owners.shows(_LINE)
-    at_none = could(_no_ones(CheckedFor.anyone()))
+    # Unknown with no row on any of ``send_text``'s kinds: only its own input's place.
+    at_none = could(_no_ones(CheckedFor.anyone(), _emptied(*_TEXT_KINDS)))
     assert at_none.shows(_HERE)
     assert not at_none.shows(_OTHER)
     assert not at_none.shows(_LINE)
@@ -390,7 +407,7 @@ def test_a_connection_no_call_is_made_on_is_shown_only_as_an_inputs_own() -> Non
 
 def test_a_place_the_hub_no_longer_lists_is_weighed_as_the_listed_ones_are() -> None:
     """A place an item names by ``where``, absent from the connections the hub lists, is
-    shown only where a call into it could run: a blanket limit on ``send_text`` hides it."""
+    shown only where a call into it could run: ``send_text``'s kinds with no rows hide it."""
     gone = "telegram:previous-line"
 
     def shows(authority: WorkAuthority) -> bool:
@@ -399,8 +416,10 @@ def test_a_place_the_hub_no_longer_lists_is_weighed_as_the_listed_ones_are() -> 
         ).shows(gone)
 
     assert shows(_owner(Sureness.NORMAL))
-    assert not shows(_owner(Sureness.NORMAL, _line(PermissionLineKind.LIMIT, "send_text")))
-    assert not shows(_no_ones(CheckedFor.anyone()))
+    assert not shows(_owner(Sureness.NORMAL, _emptied(*_TEXT_KINDS)))
+    assert shows(_no_ones(CheckedFor.anyone()))
+    assert not shows(_no_ones(CheckedFor.anyone(), _emptied(*_TEXT_KINDS)))
+    assert not shows(_no_ones(CheckedFor.no_one()))
     assert not CouldUse(connections=frozenset(), own=frozenset()).shows(gone)
 
 
@@ -414,21 +433,9 @@ def test_a_conversation_is_shown_as_the_systems_own_chat_is() -> None:
     assert not could.shows(_LINE)
 
 
-def test_a_record_is_read_only_where_an_outcome_needs_its_things_yes() -> None:
-    """ADR-0381 §6:1, §6:3: none where every outcome is decided without one, a grant that
-    asks on a capability whose calls have no thing included; the thing's alone where one
-    needs it."""
-    no_thing = _line(
-        PermissionLineKind.GRANT, "search_web", how=GrantHow.WITH_APPROVAL, bar=Sureness.WEAK
-    )
-    on_mail = _line(
-        PermissionLineKind.GRANT,
-        "send_email",
-        thing=_MAIL,
-        how=GrantHow.WITH_APPROVAL,
-        bar=Sureness.WEAK,
-        number=2,
-    )
+def test_no_record_is_read_where_no_outcome_needs_a_things_yes() -> None:
+    """ADR-0381 §6:1, §6:3: a record is read only where an outcome needs its thing's yes,
+    which only a grant that asks gave; no row has a how (ADR-0418 §6's note), so none is."""
 
     def needed(authority: WorkAuthority) -> frozenset[str]:
         return records_it_needs(
@@ -436,9 +443,8 @@ def test_a_record_is_read_only_where_an_outcome_needs_its_things_yes() -> None:
         )
 
     assert needed(_owner(Sureness.NORMAL)) == frozenset()
-    assert needed(_owner(Sureness.NORMAL, no_thing, on_mail)) == frozenset()
-    assert needed(_owner(Sureness.WEAK, no_thing)) == frozenset()
-    assert needed(_owner(Sureness.WEAK, on_mail)) == {_MAIL}
+    assert needed(_owner(Sureness.WEAK)) == frozenset()
+    assert needed(_no_ones(CheckedFor.anyone())) == frozenset()
 
 
 def test_a_ticket_the_work_holds_shows_the_connection_its_call_acts_in() -> None:
@@ -550,11 +556,12 @@ async def test_a_connections_search_finds_where_an_approvals_request_was_asked()
 
 
 def test_a_persons_work_holding_anyones_voice_lists_tasks_and_asks_with_no_card() -> None:
-    """ADR-0407 §8:2, §15's forward: the owner at normal and anyone at none. The list pull
-    and ``request_approval`` are allowed for both; a spawn, a write, is usable by the first
-    card to the owner (§8:3)."""
+    """ADR-0407 §8:2, §15's forward: the owner at normal and anyone at none. The list pull,
+    which Unknown may make, and ``request_approval``, never checked on its own kinds, are
+    usable; a spawn is not, Unknown reading no row on its kinds (ADR-0415 §5:12), which
+    ADR-0418 §10:2 reads as not done for that run."""
     authority = WorkAuthority(
-        lines=(),
+        tables=_TABLES,
         subject=CheckSubject(
             runs=(
                 CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
@@ -566,6 +573,5 @@ def test_a_persons_work_holding_anyones_voice_lists_tasks_and_asks_with_no_card(
 
     usable = _capabilities(authority, own_place=False)
 
-    assert {"list_tasks", "request_approval", "spawn_task", "search_web"} <= usable
-    # ADR-0408 §2:2: a text into the line's chat, by the first card to the owner.
-    assert "send_text" in usable
+    assert {"list_tasks", "request_approval", "search_web", "send_text"} <= usable
+    assert "spawn_task" not in usable

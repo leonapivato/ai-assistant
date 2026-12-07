@@ -104,7 +104,7 @@ async def test_the_episode_reads_back_as_the_previous_release_wrote_it(legacy: P
     (round_,) = episode.processing_record.rounds
     assert [one.tool.default_grant for one in round_.asked] == [None, None]
     for asked, current in zip(round_.asked, (EMAIL, PIN), strict=True):
-        assert asked.tool == current.model_copy(update={"default_grant": None})
+        assert asked.tool == current.model_copy(update={"kinds": None})
     # ADR-0394 §3:2's and §4:6's fields, unset, are held by their own test.
     assert without_reading_side(
         json.loads(episode.model_dump_json(exclude={"revision"}))

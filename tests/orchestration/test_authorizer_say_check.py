@@ -11,6 +11,7 @@ deciding, which only the switch builds (§7:1, §7:6).
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
@@ -22,7 +23,6 @@ from test_authorizer import _AT, _call, _episode, _Ids, _now, _round, _tool
 from test_authorizer_send_check import _ASK_EMAIL, _Allowing, _asking, _email_values, _sends
 
 from ai_assistant.core.types import (
-    ANYONE_GROUP_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ActivationEffect,
@@ -31,19 +31,16 @@ from ai_assistant.core.types import (
     ApprovalRequestState,
     ApprovalTap,
     CallCheckKind,
+    CallKind,
     CheckedFor,
-    DefaultGrant,
-    GrantHow,
-    LineParts,
+    KindTable,
     PeopleSet,
-    PermissionLineKind,
     PlanningRound,
     ProposedCall,
     RecordHome,
     Say,
+    StartingTable,
     Sureness,
-    ThingKey,
-    ThingRecord,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL, AskedFrom
@@ -56,6 +53,7 @@ from ai_assistant.orchestration.authorizer import (
     Verdict,
     WorkingRecord,
 )
+from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.said import say_kind
 from ai_assistant.orchestration.say_check import (
@@ -64,13 +62,14 @@ from ai_assistant.orchestration.say_check import (
     SayCheckMode,
     WouldCarry,
 )
+from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_MARK,
     OWNERS_SCORE,
     FakeAuditTrail,
     FakeEgressBinder,
     FakeMemoryStore,
-    FakePermissionLineStore,
+    FakePermissionTableStore,
     FakePlanStore,
     FakeStoryStore,
     FakeToolRegistry,
@@ -81,7 +80,7 @@ from ai_assistant.tools.send_email import EMAIL
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
 
-    from ai_assistant.core.types import PermissionLine, RequestedCall
+    from ai_assistant.core.types import RequestedCall
 
 pytestmark = pytest.mark.anyio
 
@@ -91,13 +90,33 @@ _APPROVALS: Final = "approvals:approvals"
 _SCHEDULE: Final = "task_scheduler:schedule"
 _WORDS: Final = "On my way."
 
-#: A look-up, its default grant to anyone at none, as every look-up is declared (ADR-0407
-#: §8:2).
-_LOOKUP: Final = _tool(
-    "lookup", default_grant=DefaultGrant(how=GrantHow.ALLOWED, bar=Sureness.NONE)
+#: A look-up, its one kind's table anyone, as every look-up's starts (ADR-0418 §3's table).
+_LOOKUP: Final = _tool("lookup", kinds=("any",))
+#: A booking whose kind has no rows: only a row the owner adds lets anyone make it.
+_BOOK: Final = _tool("book", kinds=("any",))
+_BOOK_KIND: Final = CallKind(capability="book", name="any")
+
+#: The tables a hub here starts with: the look-up's anyone, the booking's none, and the
+#: email's and ``text``'s as the starting values give them.
+_STARTING: Final = (
+    StartingTable(
+        kind=CallKind(capability="lookup", name="any"),
+        default_threshold=Sureness.WEAK,
+        unknown_may=True,
+    ),
+    StartingTable(kind=_BOOK_KIND, default_threshold=None, unknown_may=False),
+    *starting_tables((EMAIL, TEXT_CALL)),
 )
-#: A booking with no default line: only a grant the owner makes covers it.
-_BOOK: Final = _tool("book")
+
+
+async def _started() -> tuple[KindTable, ...]:
+    store = FakePermissionTableStore(now=_now)
+    await store.write_starting_tables(_STARTING)
+    return await store.tables()
+
+
+#: :data:`_STARTING` as a store holds it, which planning's offer read for the round.
+_STARTING_TABLES: Final = asyncio.run(_started())
 
 _OWNER_AT_NORMAL: Final = CheckSubject(
     runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)
@@ -105,6 +124,7 @@ _OWNER_AT_NORMAL: Final = CheckSubject(
 _NO_ONE: Final = CheckSubject(runs=(CheckedFor.no_one(),))
 _ANYONE: Final = CheckSubject(runs=(CheckedFor.anyone(),))
 _OWNERS: Final = WouldCarry(persons=(OWNER_PERSON_ID,))
+_OWNERS_AUDIENCE: Final = PeopleSet.owner()
 
 
 def _read(
@@ -113,8 +133,10 @@ def _read(
     carries: WouldCarry = _OWNERS,
     sureness: Sureness = Sureness.NORMAL,
 ) -> SayCheckFacts:
-    # The lines planning's offer read for the round: a store holding no made line.
-    return SayCheckFacts(say=say, level=level, sureness=sureness, carries=carries, lines=())
+    # The tables planning's offer read for the round, as the hub starts them.
+    return SayCheckFacts(
+        say=say, level=level, sureness=sureness, carries=carries, tables=_STARTING_TABLES
+    )
 
 
 #: §2's table, row by row, as the round would be handed what it reads.
@@ -133,23 +155,22 @@ _NO_AUTHORITY: Final = _read(level=Sureness.NONE, carries=WouldCarry(), sureness
 
 
 class _Hub:
-    """The stage counting, with a line store, the owner's email account bound, over fakes."""
+    """The stage counting, with a table store, the owner's email account bound, over fakes."""
 
-    def __init__(self, lines: Any = None, things: Any = None) -> None:
-        self.lines: Any = FakePermissionLineStore(now=_now) if lines is None else lines
+    def __init__(self, tables: Any = None) -> None:
+        self.tables: Any = FakePermissionTableStore(now=_now) if tables is None else tables
         binder = FakeEgressBinder()
         binder.register_egress(EMAIL, reference="conn-a", identity="me@example.invalid")
         self.memory = FakeMemoryStore(now=_now)
         self.plans = FakePlanStore()
-        self.trail = FakeAuditTrail(now=_now, lines=self.lines)
+        self.trail = FakeAuditTrail(now=_now, tables=self.tables)
         self.stage = AuthorizingStage(
             stores=holder(stories=FakeStoryStore(now=_now), memory=self.memory, plans=self.plans),
             registry=FakeToolRegistry((_LOOKUP, _BOOK, EMAIL, REQUEST_APPROVAL)),
             policy=_Allowing(),
             trail=self.trail,
             binder=binder,
-            lines=self.lines,
-            things=things,
+            tables=self.tables,
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -157,23 +178,18 @@ class _Hub:
         )
 
     async def authorize(self, given: RoundToAuthorize) -> RoundAuthorization:
+        await self.tables.write_starting_tables(_STARTING)
         episode = _episode()
         if await self.memory.get(episode.id) is None:
             await self.memory.add(episode)
         return await self.stage.authorize(given, sight=SIGHT)
 
 
-async def _grant(lines: FakePermissionLineStore, action: str, bar: Sureness) -> None:
-    await lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action=action,
-            how=GrantHow.ALLOWED,
-            bar=bar,
-        ),
-        by=OWNER_PERSON_ID,
-    )
+async def _own_row(tables: FakePermissionTableStore, kind: CallKind, at: Sureness) -> None:
+    """The owner's own row on ``kind``, at ``at``."""
+    await tables.write_starting_tables(_STARTING)
+    await tables.add_row(kind, OWNER_PERSON_ID, by=OWNER_PERSON_ID)
+    await tables.set_threshold(kind, OWNER_PERSON_ID, at, by=OWNER_PERSON_ID)
 
 
 def _counted(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
@@ -207,14 +223,14 @@ def _event(  # noqa: PLR0913 — §7:3's fields a case varies
 
 
 async def _as_built(
-    given: RoundToAuthorize, *, grants: Sequence[tuple[str, Sureness]] = ()
+    given: RoundToAuthorize, *, rows: Sequence[tuple[CallKind, Sureness]] = ()
 ) -> list[MutableMapping[str, Any]]:
     """``given`` decided with what it reads handed in, and without: alike, every verdict,
     call handed on, message and ruling (§1:3, §7:2). The events counting wrote."""
     counting, plain = _Hub(), _Hub()
     for hub in (counting, plain):
-        for action, bar in grants:
-            await _grant(hub.lines, action, bar)
+        for kind, at in rows:
+            await _own_row(hub.tables, kind, at)
     with capture_logs() as logs:
         decided = await counting.authorize(given)
     before = await plain.authorize(replace(given, say_check=None))
@@ -224,10 +240,16 @@ async def _as_built(
 
 
 def _messages(
-    *, place: str, input_place: str = _CHAT, own: bool = True, text: bool = True, **facts: Any
+    *,
+    place: str,
+    input_place: str = _CHAT,
+    own: bool = True,
+    text: bool = True,
+    audience: PeopleSet = _OWNERS_AUDIENCE,
+    **facts: Any,
 ) -> RoundToAuthorize:
     """A ``send_text`` into ``place`` and the round's own message into it too, the work's
-    input from ``input_place``."""
+    input from ``input_place``, the place's audience ``audience``."""
     call = ProposedCall(call_id="t1", name="send_text", arguments={"words": _WORDS})
     return _sends(
         RoundToAuthorize(
@@ -237,10 +259,8 @@ def _messages(
             input_place=input_place,
             input_places=(input_place,),
             shown_places=(place,),
-            message=RoundMessage(_WORDS, place, audience=PeopleSet.owner()) if own else None,
-            call_messages=(RoundMessage(_WORDS, place, "t1", audience=PeopleSet.owner()),)
-            if text
-            else (),
+            message=RoundMessage(_WORDS, place, audience=audience) if own else None,
+            call_messages=(RoundMessage(_WORDS, place, "t1", audience=audience),) if text else (),
         ),
         **facts,
     )
@@ -267,28 +287,26 @@ async def test_the_owners_own_words_nothing_outside_write_no_event() -> None:
         assert await _as_built(given) == []
 
 
-async def test_after_a_search_an_email_writes_the_first_card_and_a_look_up_none() -> None:
-    """Row 2 (OUT-02, OUT-03): the look-up's bar is weak and it runs; the email's is normal,
-    so it writes "the first card, on the level", the mark's yes and the email rule's also
-    needed, as one card carries them (§3:5)."""
-    given = _calls("lookup", "send_email", check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
-    assert await _as_built(given) == [
-        _event(
-            "send_email", _SEARCHED, built="allowed", worked="first_card_on_the_level", also="both"
-        )
+async def test_after_a_search_a_booking_writes_the_first_card_and_a_look_up_none() -> None:
+    """Row 2 (OUT-02, OUT-03): the look-up's table is anyone and it runs; the booking's row
+    for the owner is normal, so at the work's weak context it writes "the first card, on the
+    level". An email asks either way, its kind's row confirmed (ADR-0415 §5:1), so it writes
+    none."""
+    given = _calls("lookup", "book", "send_email", check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    assert await _as_built(given, rows=[(_BOOK_KIND, Sureness.NORMAL)]) == [
+        _event("book", _SEARCHED, built="allowed", worked="first_card_on_the_level")
     ]
 
 
 async def test_a_forwards_look_up_is_worked_out_allowed_and_its_email_carded() -> None:
     """ADR-0407 §15's forward: built, the check runs for no one and neither is done; worked
-    out, the owner at normal and anyone at none both may look up, and anyone's voice falls
-    short of the email, which takes the first card."""
+    out, the owner at normal and anyone at none both may look up, and the email takes the
+    first card on both grounds: the owner falls short of its confirmed row, and anyone's
+    voice reads no row (ADR-0418 §10:2), the mark's yes also needed."""
     given = _calls("lookup", "send_email", check_for=_NO_ONE, say_check=_FORWARD)
     assert await _as_built(given) == [
         _event("lookup", _FORWARD, built="not_done", worked="allowed"),
-        _event(
-            "send_email", _FORWARD, built="not_done", worked="first_card_on_another", also="both"
-        ),
+        _event("send_email", _FORWARD, built="not_done", worked="first_card_on_both", also="mark"),
     ]
 
 
@@ -312,7 +330,7 @@ async def test_a_task_whose_say_holds_a_stranger_writes_the_first_card_on_anothe
     """Row 5: its author, and anyone; a booking only the owner's grant covers is allowed for
     its author and not for the stranger, so its author is asked on the first card."""
     given = _calls("book", check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
-    assert await _as_built(given, grants=[("book", Sureness.WEAK)]) == [
+    assert await _as_built(given, rows=[(_BOOK_KIND, Sureness.WEAK)]) == [
         _event("book", _TASK_WITH_A_STRANGER, built="allowed", worked="first_card_on_another")
     ]
 
@@ -345,20 +363,20 @@ async def test_an_approvals_reply_where_the_request_was_asked_writes_none() -> N
     assert await _as_built(given) == []
 
 
-async def test_a_limit_on_text_for_anyone_still_covers_a_reply() -> None:
-    """§6:3, ADR-0379 §2:2: a reply built outside the check is counted not done."""
+async def test_a_reply_kind_with_no_rows_still_covers_a_reply() -> None:
+    """§6:3, ADR-0418 §4:8: a reply built outside the check is counted not done where the
+    reply kind reads no row."""
     counting = _Hub()
-    await counting.lines.record_making(
-        LineParts(kind=PermissionLineKind.LIMIT, who=ANYONE_GROUP_ID, action="send_text"),
-        by=OWNER_PERSON_ID,
-    )
+    reply = CallKind(capability="send_text", name="reply")
+    await counting.tables.write_starting_tables(_STARTING)
+    await counting.tables.set_default_rows(reply, None, unknown_may=False, by=OWNER_PERSON_ID)
     given = _messages(
         place=_CHAT,
         input_place=_APPROVALS,
         own=False,
         check_for=_NO_ONE,
         asked_from=AskedFrom(places=(_CHAT,), read=True),
-        say_check=replace(_NO_AUTHORITY, lines=tuple(await counting.lines.standing())),
+        say_check=replace(_NO_AUTHORITY, tables=tuple(await counting.tables.tables())),
     )
     with capture_logs() as logs:
         decided = await counting.authorize(given)
@@ -372,23 +390,26 @@ async def test_a_limit_on_text_for_anyone_still_covers_a_reply() -> None:
 
 
 async def test_a_message_that_would_need_a_yes_a_round_s_not_sent_a_texts_carded() -> None:
-    """§3:6: in a forward's work, into the line's chat, which no input came from: the round's
-    own message would need a yes and is not sent; a ``send_text`` would be asked on its card,
-    where built it is not sent."""
-    given = _messages(place=_LINE, check_for=_NO_ONE, say_check=_FORWARD)
+    """§3:6: in a forward's work, into the line's chat, which no input came from, its
+    audience anyone, so ``to_contact`` (ADR-0418 §4:8): anyone's voice reads no row, so the
+    round's own message would need a yes and is not sent; a ``send_text`` would be asked on
+    its card, where built it is not sent."""
+    given = _messages(
+        place=_LINE, check_for=_NO_ONE, say_check=_FORWARD, audience=PeopleSet.anyone()
+    )
     assert await _as_built(given) == [
-        _event(None, _FORWARD, built="allowed", worked="not_done"),
-        _event("send_text", _FORWARD, built="not_done", worked="first_card_on_another"),
+        _event(None, _FORWARD, built="allowed", worked="not_done", also="mark"),
+        _event(
+            "send_text", _FORWARD, built="not_done", worked="first_card_on_another", also="mark"
+        ),
     ]
 
 
-async def test_request_approval_s_own_check_is_worked_out_and_never_carded() -> None:
-    """§5:4, ADR-0407 §8:2: in a forward's work its own check, at a bar of none, allows it
-    for the owner and anyone, where built, for no one, it falls short and is not done."""
+async def test_request_approval_is_never_checked_on_its_own_kinds_so_writes_none() -> None:
+    """ADR-0418 §4:2, §4:3: ``request_approval`` names no kind and is checked on none, built
+    or worked out; the call it asks about is checked for its verdict alone, uncounted."""
     given = _asking(_ASK_EMAIL, check_for=_NO_ONE, say_check=_FORWARD)
-    assert await _as_built(given) == [
-        _event("request_approval", _FORWARD, built="not_done", worked="allowed")
-    ]
+    assert await _as_built(given) == []
 
 
 async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None:
@@ -504,11 +525,11 @@ async def test_a_fault_in_working_it_out_is_logged_and_changes_no_verdict(
 
 
 class _Reads:
-    """The canonical line store, counting its reads of the standing lines, which fail
-    from the ``failing``-th on, or never return where ``stalls``."""
+    """The canonical table store, counting its reads of the tables, which fail from the
+    ``failing``-th on, or never return where ``stalls``."""
 
     def __init__(self, *, failing: int | None = None, stalls: bool = False) -> None:
-        self._store = FakePermissionLineStore(now=_now)
+        self._store = FakePermissionTableStore(now=_now)
         self.reads = 0
         self._failing = failing
         self._stalls = stalls
@@ -516,17 +537,20 @@ class _Reads:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._store, name)
 
-    async def standing(self) -> tuple[PermissionLine, ...]:
+    async def write_starting_tables(self, tables: Sequence[StartingTable]) -> tuple[CallKind, ...]:
+        return await self._store.write_starting_tables(tables)
+
+    async def tables(self) -> tuple[KindTable, ...]:
         self.reads += 1
         if self._stalls:
             await anyio.sleep_forever()
         if self._failing is not None and self.reads >= self._failing:
             msg = "the store is gone"
             raise OSError(msg)
-        return await self._store.standing()
+        return await self._store.tables()
 
 
-async def test_the_count_reads_no_line_of_its_own() -> None:
+async def test_the_count_reads_no_table_of_its_own() -> None:
     """§7:2: whatever the round, the store is read exactly as often with the count as
     without it, and a store that fails fails the built check alike."""
     given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_FORWARD)
@@ -534,7 +558,7 @@ async def test_the_count_reads_no_line_of_its_own() -> None:
         counting, plain = _Hub(_Reads(failing=failing)), _Hub(_Reads(failing=failing))
         decided = await counting.authorize(given)
         assert decided == await plain.authorize(replace(given, say_check=None))
-        assert counting.lines.reads == plain.lines.reads == 1
+        assert counting.tables.reads == plain.tables.reads == 1
 
 
 async def test_a_message_only_round_is_decided_with_the_store_stalled() -> None:
@@ -547,92 +571,18 @@ async def test_a_message_only_round_is_decided_with_the_store_stalled() -> None:
     assert decided.message is not None
     assert decided.message.allowed
     assert [one.allowed for one in decided.call_messages] == [True]
-    assert hub.lines.reads == 0
+    assert hub.tables.reads == 0
     assert _counted(logs) == []
 
 
-async def test_a_round_handed_no_lines_works_out_no_message_its_check_did_not_read() -> None:
-    """§7:2: with no lines read for the round, nothing is worked out of what the built
-    check read none for: no event, where with the lines it is counted."""
+async def test_a_round_handed_no_tables_works_out_no_message_its_check_did_not_read() -> None:
+    """§7:2: with no tables read for the round, nothing is worked out of what the built
+    check read none for: no event, where with the tables it is counted."""
     given = _messages(
         place=_CHAT,
         input_place=_SCHEDULE,
         text=False,
         check_for=_NO_ONE,
-        say_check=replace(_NO_AUTHORITY, lines=None),
+        say_check=replace(_NO_AUTHORITY, tables=None),
     )
     assert await _as_built(given) == []
-
-
-class _Holders:
-    """A record store counting its reads, holding the owner's account, a store with no
-    record, or one that cannot be read."""
-
-    def __init__(self, held: str) -> None:
-        self.held = held
-        self.reads = 0
-
-    async def whose(self, key: ThingKey) -> ThingRecord | None:
-        self.reads += 1
-        if self.held == "unreadable":
-            msg = "the store is gone"
-            raise OSError(msg)
-        if self.held == "none":
-            return None
-        return ThingRecord.model_construct(key=key, person=OWNER_PERSON_ID, recorded_at=_AT)
-
-
-async def _asking_grant(hub: _Hub, bar: Sureness) -> None:
-    await hub.lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action="send_email",
-            how=GrantHow.WITH_APPROVAL,
-            bar=bar,
-            thing="account:conn-a",
-        ),
-        by=OWNER_PERSON_ID,
-    )
-
-
-@pytest.mark.parametrize("held", ["owner", "none", "unreadable"])
-async def test_a_second_card_is_settled_by_the_holder_the_built_check_read(held: str) -> None:
-    """§3:7, ADR-0381 §5:2: the count settles a second card by whose the call's thing is, as
-    the built check read it in the round, so the two agree and write nothing."""
-    hub = _Hub(things=_Holders(held))
-    await _asking_grant(hub, Sureness.WEAK)
-    given = _calls(
-        "send_email",
-        check_for=CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),)),
-        say_check=_SEARCHED,
-    )
-    with capture_logs() as logs:
-        await hub.authorize(given)
-    assert _counted(logs) == []
-    assert hub.stage._things is not None
-    assert hub.stage._things.reads == 1  # type: ignore[attr-defined]  # the counting double
-
-
-async def test_a_holder_the_built_check_did_not_read_leaves_the_call_unworked() -> None:
-    """§7:2: the count reads no record of its own; where the built check read none, the
-    second card cannot be settled, and nothing is counted."""
-    things = _Holders("none")
-    hub = _Hub(things=things)
-    await _asking_grant(hub, Sureness.WEAK)
-    await hub.lines.record_making(
-        LineParts(
-            kind=PermissionLineKind.GRANT,
-            who=OWNER_PERSON_ID,
-            action="send_email",
-            how=GrantHow.ALLOWED,
-            bar=Sureness.NORMAL,
-        ),
-        by=OWNER_PERSON_ID,
-    )
-    given = _calls("send_email", check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
-    with capture_logs() as logs:
-        decided = await hub.authorize(given)
-    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU]
-    assert things.reads == 0
-    assert _counted(logs) == []
