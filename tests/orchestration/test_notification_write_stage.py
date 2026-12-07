@@ -326,18 +326,15 @@ async def test_the_record_is_scored_for_its_home_s_people_when_it_was_noticed() 
     assert record.placement.reach == PeopleSet.owner()
 
 
-@pytest.mark.parametrize("mode", list(SightMode))
-async def test_a_candidate_of_a_stranger_s_voice_alone_is_refused_and_nothing_is_written(
-    mode: SightMode,
-) -> None:
-    """ADR-0388 §6:2: the write is made only where the run's sight sees its record's home.
+async def test_a_stranger_s_candidate_is_refused_where_the_store_withholds() -> None:
+    """ADR-0388 §6:2: withholding, the write is made only where the run's sight sees its home.
 
     A candidate no one but a stranger speaks in makes a record whose score derives the
     shared things (ADR-0417 §9), beside a run of the owner's domain whose sight does not
-    see them: the store refuses it before its atomic act, in either mode, so nothing is
+    see them: the withholding store refuses it before its atomic act, so nothing is
     ruled, written or handed off.
     """
-    store = FakeNotificationStore(now=lambda: _NOW, sight_mode=mode)
+    store = FakeNotificationStore(now=lambda: _NOW, sight_mode=SightMode.WITHHOLD)
     await store.set_preferences(
         NotificationPreferences(
             reaches=(ClassReach(notification_class=_CLASS, reach=NotificationReach.INTERRUPT),)
@@ -350,6 +347,52 @@ async def test_a_candidate_of_a_stranger_s_voice_alone_is_refused_and_nothing_is
         await stage.offer(_candidate(score=STRANGERS_STAMPS))
 
     assert await store.held(limit=10) == []
+    assert await outbox.claim() is None
+
+
+async def test_a_counting_store_rules_a_stranger_s_candidate_as_an_unbound_store_does() -> None:
+    """ADR-0388 §1, ruling A9: the counting mode changes nothing a bound store answers.
+
+    The same candidate of a stranger's voice alone, whose record derives the shared things
+    beside a run of the owner's domain, is ruled through the stage's counting store exactly
+    as an unbound store rules it: it interrupts, spending the one unit of budget, so a
+    second perishable offer of another key is held on the budget; its record is written
+    in the shared things and handed off once.
+    """
+    preferences = NotificationPreferences(
+        interruption_budget=1,
+        reaches=(ClassReach(notification_class=_CLASS, reach=NotificationReach.INTERRUPT),),
+    )
+    unbound = FakeNotificationStore(now=lambda: _NOW)
+    await unbound.set_preferences(preferences)
+    expected = [
+        await unbound.admit(
+            _candidate(key=key, score=STRANGERS_STAMPS),
+            policy=FakeNotificationPolicy(),
+            score=rule_score(Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED)),
+        )
+        for key in ("first", "second")
+    ]
+    store = FakeNotificationStore(now=lambda: _NOW, sight_mode=SightMode.COUNT)
+    await store.set_preferences(preferences)
+    outbox = FakeNotificationOutbox(records=store, now=lambda: _NOW)
+    stage = _stage(store, policy=FakeNotificationPolicy(), outbox=outbox)
+
+    first = await stage.offer(_candidate(key="first", score=STRANGERS_STAMPS))
+    second = await stage.offer(_candidate(key="second", score=STRANGERS_STAMPS))
+
+    assert [(one.kind, one.reason) for one in (first, second)] == [
+        (one.kind, one.reason) for one in expected
+    ]
+    assert first.kind is NotificationDispositionKind.INTERRUPT
+    assert (second.kind, second.reason) == (
+        NotificationDispositionKind.HOLD,
+        NotificationCondition.BUDGET,
+    )
+    records = await store.held(limit=10)
+    assert [one.home for one in records] == [RecordHome.shared()] * 2
+    assert [one.score for one in records] == [one.score for one in await unbound.held(limit=10)]
+    assert await outbox.claim() is not None
     assert await outbox.claim() is None
 
 

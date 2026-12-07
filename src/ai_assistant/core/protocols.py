@@ -8372,18 +8372,22 @@ class StoryStore(Protocol):
     :meth:`create` the story's (the creating write's) and each first note's, :meth:`split`
     the new story's, :meth:`append_note` the note's and :meth:`write_summary` the draft's,
     each set by its caller and never by a model. The store records the score it is
-    handed, taken together (:func:`~ai_assistant.core.types.scores_together`) with the
-    scores of its own records the new one is written from: the story a split mints, with
-    the story it was split from; a summary version, with each note it takes in, each other
-    story's version its run read and the version it replaces. **Along a story's members**
+    handed; a summary version's taken together
+    (:func:`~ai_assistant.core.types.scores_together`) with the scores of each note it
+    takes in, each other story's version its run read and the version it replaces. **A
+    story's score is its creating write's** (ruling A7 for the format step's build,
+    ADR-0433): a later write adds no speaker to it, so its derived home, say and level
+    never change (ADR-0431 §2:3); a write that changes a story narrows its privacy alone
+    (:func:`~ai_assistant.core.types.narrowed_to`: a stamp under each speaker it already
+    holds). The story a split mints takes the score of the story it was split from,
+    narrowed to the privacy of the score the split is handed. **Along a story's members**
     (ADR-0390 §5:5): a write that gives a story a story member, a create, a link, a split
-    or a merge, takes the member's score into the story's; a merge takes the absorbed
-    story's into the story merged into; and a write that narrows a story narrows, in the
-    same step, each story holding it, and so on up. A write that changes a story takes the
-    score its own rule gives into the story's (ADR-0417 §4:5): a split, the score it is
-    handed, into the story split; a link, an unlink, a merge, a move and a
-    ``leave_flag``, the ``score`` they are handed, where one is, into each story they
-    change; and every write answering a flag, the same into each story its ``decided``
+    or a merge, narrows the story to the member's privacy; a merge narrows the story merged
+    into to the absorbed story's; and a write that narrows a story narrows, in the same
+    step, each story holding it to its privacy, and so on up. A split narrows the story
+    split to the privacy of the score it is handed; a link, an unlink, a merge, a move and
+    a ``leave_flag`` each story they change to that of the ``score`` they are handed,
+    where one is; and every write answering a flag, the same each story its ``decided``
     line is written on. No other write changes a score: a note carried by a merge, a split
     or a move keeps its own, and an activation member, whose episode another store holds,
     bounds no story's score here. A log line carries its story's score and holds none of
@@ -8395,7 +8399,8 @@ class StoryStore(Protocol):
 
     **A story's home** (ADR-0383 §3, ADR-0386 §2) is derived from its score
     (:func:`~ai_assistant.core.types.derived_home`, ADR-0417 §9:2): the story a
-    :meth:`split` mints takes the score of the story it was split from, so its home. A
+    :meth:`split` mints takes the score of the story it was split from, narrowed, so its
+    home. A
     note, a summary, a version and a log line take their story's home (§3:2). A story
     whose score derives a home
     :func:`~ai_assistant.core.types.home_may_be_written` does not allow is refused with
@@ -8618,8 +8623,9 @@ class StoryStore(Protocol):
             actor: Who is linking.
             trigger: The activation that triggered it, where there was one.
             answers: The flag this link decides, where it decides one.
-            score: The score the writer's own rule gives the story it changes, taken
-                into it (ADR-0417 §4:5); ``None`` where that rule gives nothing.
+            score: The score the writer's own rule gives the story it changes, whose
+                privacy it is narrowed to (ruling A7); ``None`` where that rule gives
+                nothing.
 
         Returns:
             The story's id with the count of lines appended, or a refusal:
@@ -8659,8 +8665,8 @@ class StoryStore(Protocol):
             members: The members to remove, at least one.
             actor: Who is unlinking.
             trigger: The activation that triggered it, where there was one.
-            score: The score the writer's own rule gives the story it changes, taken
-                into it (ADR-0417 §4:5); ``None`` where it gives nothing.
+            score: The score the writer's own rule gives the story it changes, whose
+                privacy it is narrowed to (ruling A7); ``None`` where it gives nothing.
 
         Returns:
             The story's id with the count of lines appended, or a refusal:
@@ -8684,9 +8690,9 @@ class StoryStore(Protocol):
     ) -> StoryOutcome:
         """Merge story A (``story_id``) into story B (``into``) (ADR-0289 §3).
 
-        Logs ``merged_into`` on A and ``absorbed`` on B, each naming the other. B's score
-        takes A's into its own, and each story holding B narrows with it (ADR-0390 §5:5);
-        A's does not change. Each
+        Logs ``merged_into`` on A and ``absorbed`` on B, each naming the other. B is
+        narrowed to A's privacy, and each story holding B narrows with it (ADR-0390 §5:5);
+        A's score does not change. Each
         of A's members is removed from A, logged ``removed`` on A, and added to B
         where B does not already hold it, logged ``added`` on B; a member B already
         holds keeps its existing entry, link instant, actor and place. Where B was
@@ -8707,7 +8713,8 @@ class StoryStore(Protocol):
             trigger: The activation that triggered it, where there was one.
             answers: The flag this merge decides, where it decides one.
             score: The score the writer's own rule gives the two stories it changes,
-                taken into each (ADR-0417 §4:5); ``None`` where it gives nothing.
+                whose privacy each is narrowed to (ruling A7); ``None`` where it gives
+                nothing.
 
         Returns:
             B's id with the count of lines appended, or a refusal: ``unknown_story``
@@ -8739,9 +8746,9 @@ class StoryStore(Protocol):
         Mints story C, removes ``members`` from A logged ``removed`` on A, and adds
         them to C, which logs ``created`` and each as ``added``. Both log
         ``split_off`` naming the other. The moved members keep A's link order. C is
-        not made a member of A. C's score is ``score``, the score the caller's rule
-        gives it, taken together with A's, which C is written from, so C derives A's
-        home (ADR-0386 §2:3); ``score`` is taken into A's too.
+        not made a member of A. C's score is A's, which C is written from, narrowed to
+        the privacy of ``score``, the score the caller's rule gives it, so C derives A's
+        home (ADR-0386 §2:3); A is narrowed to that privacy too (ruling A7).
 
         In the same transaction it moves to C exactly the notes named in ``notes``
         that A holds, whoever wrote them; a note named that A does not hold is passed
@@ -8757,9 +8764,9 @@ class StoryStore(Protocol):
         Args:
             story_id: The story split, A.
             members: The members to move, every one a current member of A.
-            score: The score the caller's rule gives C, taken with A's, and taken into
-                A, which the split changes too (ADR-0417 §4:5). Required, with no
-                default.
+            score: The score the caller's rule gives C, whose privacy C, A's score
+                narrowed, and A, which the split changes too, are narrowed to (ruling
+                A7). Required, with no default.
             actor: Who is splitting.
             trigger: The activation that triggered it, where there was one.
             notes: The notes that go with the split; none by default.
@@ -8823,7 +8830,8 @@ class StoryStore(Protocol):
             notes: The notes that go with the move; none by default.
             answers: The flag this move decides, where it decides one.
             score: The score the writer's own rule gives the two stories it changes,
-                taken into each (ADR-0417 §4:5); ``None`` where it gives nothing.
+                whose privacy each is narrowed to (ruling A7); ``None`` where it gives
+                nothing.
 
         Returns:
             The second story's id with the count of lines appended, or a refusal:
@@ -8865,8 +8873,8 @@ class StoryStore(Protocol):
             actor: Who decided.
             outcome: ``left`` by default, or ``not_applied``.
             score: The score the decider's own rule gives each story a ``decided``
-                line is written on, taken into each (ADR-0417 §4:5); ``None`` where it
-                gives nothing.
+                line is written on, whose privacy each is narrowed to (ruling A7);
+                ``None`` where it gives nothing.
 
         Returns:
             The first story it wrote a line on, in the order the stories a flag
@@ -9729,8 +9737,10 @@ class NotificationStore(Protocol):
     (:func:`~ai_assistant.core.types.scores_together`): what its producer read, and the
     stamps the rule adds. :meth:`reconsider`, :meth:`dismiss` and :meth:`set_preferences`,
     each of which changes a held record, take the score their own rule gives as an optional
-    ``score`` and give each record they change its score taken together with that one
-    (ADR-0417 §4:5); ``None`` is a rule adding nothing. No other write moves a score. A
+    ``score`` and narrow each record they change to that one's privacy, adding no speaker
+    (:func:`~ai_assistant.core.types.narrowed_to`; ruling A8, ADR-0433), so a held record's
+    say, level and home never change after its admission; ``None`` is a rule narrowing
+    nothing. No other write moves a score. A
     score :func:`~ai_assistant.core.types.checked_stamps` refuses, one naming a person other
     than the owner among them (ADR-0417 §10:1), is refused with ``ValueError`` before the
     atomic act, so no record and no unit of budget (ADR-0386 §6:2). A record's built home,
@@ -9843,12 +9853,12 @@ class NotificationStore(Protocol):
         Raises:
             ValueError: If the record's score is one
                 :func:`~ai_assistant.core.types.checked_stamps` refuses (ADR-0417
-                §10:1), or, for a store bound to a sight, derives a home that sight does
-                not see (ADR-0388 §6:2: the cap and the duplicate lookup are figures of
-                the records the bound store holds, so the write is made only where its
-                sight sees the home the record lands in, the one its score derives under
-                ADR-0417 §9). Raised before the atomic act: the policy is not asked, and
-                no record and no unit of budget is written (ADR-0386 §6:2).
+                §10:1), or, for a store bound to a sight and withholding, derives a home
+                that sight does not see (ADR-0388 §6:2: the cap and the duplicate lookup
+                are figures of the records the bound store holds, so the write is made
+                only where its sight sees the home the record lands in, the one its score
+                derives under ADR-0417 §9). Raised before the atomic act: the policy is not
+                asked, and no record and no unit of budget is written (ADR-0386 §6:2).
             NotificationStoreError: If the store cannot be read or written.
         """
         ...
@@ -9879,8 +9889,8 @@ class NotificationStore(Protocol):
         the same rule. **It never deletes a record and never writes a second
         one**: ruled ``DROP`` — by expiry, or by a reach level lowered to ``off``
         since the hold — it records that disposition, the record ceases to be
-        actionable, and §7's retention is what removes it. The record re-ruled takes its
-        score taken together with ``score`` (ADR-0417 §4:5).
+        actionable, and §7's retention is what removes it. The record re-ruled keeps its
+        score, narrowed to ``score``'s privacy, adding no speaker (ruling A8).
 
         Args:
             notification_id: The record to re-rule.
@@ -9979,8 +9989,9 @@ class NotificationStore(Protocol):
 
         **A dismissal is not a deletion.** The record stays enumerable and stays
         in :meth:`export`; what ends is its actionability, which frees a slot
-        under the cap **at once**. The record dismissed takes its score taken together
-        with ``score`` (ADR-0417 §4:5); one not dismissed is left as it is.
+        under the cap **at once**. The record dismissed keeps its score, narrowed to
+        ``score``'s privacy, adding no speaker (ruling A8); one not dismissed is left as
+        it is.
 
         **It does not free the record's key** (ADR-0215 §§1-2, replacing the rule
         §7 stated here). The record goes on suppressing candidates carrying that
@@ -10089,8 +10100,8 @@ class NotificationStore(Protocol):
                 held rather than merging into it. They are no domain's record and
                 carry no score.
             score: The score the write's rule gives, or ``None`` for one adding
-                nothing: each record it re-arms takes its score taken together with
-                this one (ADR-0417 §4:5).
+                nothing: each record it re-arms is narrowed to this one's privacy,
+                adding no speaker (ruling A8).
 
         Returns:
             How many records the write made due for reconsideration.
@@ -10248,8 +10259,8 @@ class NotificationStore(Protocol):
           records it holds under the key, and the cap counts the actionable records it
           holds (§8:1, §8:2), so a withheld record neither suppresses an offer nor fills a
           slot, and no admission drops, displaces or changes a record it does not hold,
-          as the cap never evicts and a ``DROP`` writes nothing. In either mode it writes
-          no record of a home the sight does not see, the home its score derives
+          as the cap never evicts and a ``DROP`` writes nothing. It writes no record of
+          a home the sight does not see, the home its score derives
           (ADR-0417 §9): the admission is refused before the act (ADR-0388 §6:2). The
           cap and the duplicate lookup are limits of ADR-0388 §6:1: a check a write
           makes over records other than the one written, a cap, a count, a chain or

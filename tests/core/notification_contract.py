@@ -85,6 +85,8 @@ from ai_assistant.core.types import (
     Sureness,
     Viewers,
     converted_score,
+    narrowed_to,
+    privacy_of,
     rule_score,
     scores_together,
 )
@@ -100,6 +102,7 @@ if TYPE_CHECKING:
         NotificationStore,
         NotificationWriter,
     )
+    from ai_assistant.core.types import HeldNotification
 
 #: The instant every case below is anchored on. Midday UTC, so a quiet window
 #: placed on either side of it does not accidentally wrap a day boundary.
@@ -173,6 +176,9 @@ OWNERS_AT_ANYONE: Final = converted_score(OWNERS_SAY, LOWERS_NOTHING, ANYONE_SCO
 #: stranger's at none (ADR-0395 §3's producer row, converted). The owner does not speak in
 #: it, so a record holding it derives the shared things as its home (§9's note).
 A_STRANGERS_STAMPS: Final = converted_score(Say.a_stranger(), Sureness.NONE, OWNERS_SCORE)
+
+#: A candidate's score of Unknown's voice, seen by anyone: the shared things', widest.
+_STRANGERS_AT_ANYONE: Final = converted_score(Say.a_stranger(), Sureness.NONE, ANYONE_SCORE)
 
 #: Each candidate score a case reads, by name: the owner's, a stranger's, both at weak, and
 #: the hub's alone (ADR-0395 §2:4's writable says, converted).
@@ -1026,10 +1032,11 @@ class NotificationStoreContract(ABC):
         assert (record.home, record.say, record.level) == (before.home, before.say, before.level)
 
     @pytest.mark.parametrize("handed", ["narrower", "wider", "none"])
-    async def test_a_reconsideration_takes_its_score_with_the_record_s(
+    async def test_a_reconsideration_narrows_the_record_to_its_score_s_privacy(
         self, factory: StoreFactory, policy: NotificationPolicy, handed: str
     ) -> None:
-        """ADR-0417 §4:5: the record re-ruled takes both; ``None`` keeps it; it only narrows."""
+        """Ruling A8 (ADR-0433): the record re-ruled is narrowed to the privacy of the score
+        handed, adding no speaker; a wider one and ``None`` leave it as it is."""
         clock = MutableClock()
         store = factory(now=clock)
         held = await self._held_for_the_quiet_window(store, policy, ANYONE_SCORE)
@@ -1043,9 +1050,13 @@ class NotificationStoreContract(ABC):
 
         record = await store.get(held)
         assert record is not None
-        assert record.score == (
-            before.score if written is None else scores_together(before.score, written)
-        )
+        if handed == "narrower":
+            assert written is not None
+            assert record.score == narrowed_to(before.score, privacy_of(written))
+            assert privacy_of(record.score) == Viewers.named((HUB_ENTITY_ID, OWNER_PERSON_ID))
+        else:
+            assert record.score == before.score
+        assert record.home == before.home
         expected = PeopleSet.owner() if handed == "narrower" else PeopleSet.anyone()
         assert record.placement.reach == expected
 
@@ -1065,10 +1076,11 @@ class NotificationStoreContract(ABC):
         assert record.placement.reach == PeopleSet.no_one()
 
     @pytest.mark.parametrize("handed", ["narrower", "wider", "none"])
-    async def test_a_dismissal_takes_its_score_with_the_record_s(
+    async def test_a_dismissal_narrows_the_record_to_its_score_s_privacy(
         self, factory: StoreFactory, policy: NotificationPolicy, handed: str
     ) -> None:
-        """ADR-0417 §4:5: the record dismissed takes both; ``None`` keeps it."""
+        """Ruling A8 (ADR-0433): the record dismissed is narrowed to the privacy of the score
+        handed, adding no speaker; a wider one and ``None`` leave it as it is."""
         store = factory(now=MutableClock())
         held = await self._held_for_the_quiet_window(store, policy, OWNERS_SCORE)
         before = await store.get(held)
@@ -1080,9 +1092,13 @@ class NotificationStoreContract(ABC):
 
         record = await store.get(held)
         assert record is not None
-        assert record.score == (
-            before.score if written is None else scores_together(before.score, written)
-        )
+        if handed == "narrower":
+            assert written is not None
+            assert record.score == narrowed_to(before.score, privacy_of(written))
+            assert privacy_of(record.score) == Viewers.named((HUB_ENTITY_ID,))
+        else:
+            assert record.score == before.score
+        assert record.home == before.home
         expected = PeopleSet.no_one() if handed == "narrower" else PeopleSet.owner()
         assert record.placement.reach == expected
 
@@ -1099,13 +1115,16 @@ class NotificationStoreContract(ABC):
 
         assert await store.get(held) == before
 
-    async def test_a_settings_write_takes_its_score_with_each_record_it_re_arms(
+    async def test_a_settings_write_narrows_each_record_it_re_arms(
         self, factory: StoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0417 §4:5: a re-armed record takes both; one it does not reach does not."""
+        """Ruling A8: a re-armed record is narrowed to the privacy of the score handed,
+        adding no speaker; one it does not reach is left as it is."""
         clock = MutableClock()
         store = factory(now=clock)
         held = await self._held_for_the_quiet_window(store, policy, ANYONE_SCORE)
+        before = await store.get(held)
+        assert before is not None
         clock.advance(timedelta(hours=2))
         interrupting = await store.admit(
             candidate(key="k2", expires_at=NOW + timedelta(days=1), score=OWNERS_AT_ANYONE),
@@ -1127,8 +1146,63 @@ class NotificationStoreContract(ABC):
         untouched = await store.get(interrupting.notification_id)
         assert rearmed is not None
         assert untouched is not None
+        assert rearmed.score == narrowed_to(before.score, privacy_of(rule_score(OWNERS_SCORE)))
+        assert privacy_of(rearmed.score) == Viewers.named((HUB_ENTITY_ID, OWNER_PERSON_ID))
+        assert rearmed.home == before.home
         assert rearmed.placement.reach == PeopleSet.owner()
         assert untouched.placement.reach == PeopleSet.anyone()
+
+    @pytest.mark.parametrize("write", ["dismiss", "reconsider", "re-arm"])
+    async def test_the_owner_s_stamps_narrow_a_shared_record_and_move_no_home(
+        self, factory: StoreFactory, policy: NotificationPolicy, write: str
+    ) -> None:
+        """Ruling A8 (ADR-0433), ADR-0431 §2:3: a record admitted with Unknown's voice and
+        the hub's admission stamp, both seen by anyone, is the shared things'; a dismissal,
+        a reconsideration or a re-arming handed the owner's stamps narrows its privacy to the
+        owner and adds no speaker, so it stays the shared things'."""
+        clock = MutableClock()
+        store = factory(now=clock)
+        await store.set_preferences(
+            NotificationPreferences(
+                quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
+                reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
+            )
+        )
+        ruling = await store.admit(
+            candidate(expires_at=NOW + timedelta(days=1), score=_STRANGERS_AT_ANYONE),
+            policy=policy,
+            score=rule_score(ANYONE_SCORE),
+        )
+        assert ruling.kind is NotificationDispositionKind.HOLD
+        assert ruling.notification_id is not None
+        held = ruling.notification_id
+        before = await store.get(held)
+        assert before is not None
+        assert before.home == RecordHome.shared()
+        assert privacy_of(before.score) == Viewers.anyone()
+
+        if write == "dismiss":
+            assert await store.dismiss(held, score=OWNERS_STAMPS)
+        elif write == "reconsider":
+            clock.advance(timedelta(hours=1))
+            assert await store.reconsider(held, policy=policy, score=OWNERS_STAMPS) is not None
+        else:
+            touched = await store.set_preferences(
+                NotificationPreferences(
+                    reaches=(
+                        ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),
+                    ),
+                ),
+                score=OWNERS_STAMPS,
+            )
+            assert touched == 1
+
+        record = await store.get(held)
+        assert record is not None
+        assert record.home == RecordHome.shared()
+        assert record.score == narrowed_to(before.score, privacy_of(OWNERS_STAMPS))
+        assert privacy_of(record.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert (record.say, record.level) == (before.say, before.level)
 
     @pytest.mark.parametrize("score", list(REFUSED_SCORES), ids=list(REFUSED_SCORES))
     async def test_a_score_no_write_may_carry_is_refused_before_anything_is_written(
@@ -2614,20 +2688,19 @@ class NotificationStoreContract(ABC):
         )
         assert [record.id for record in await store.held()] == [first.notification_id]
 
-    @pytest.mark.parametrize("mode", list(SightMode))
-    async def test_an_admission_whose_record_lands_outside_the_sight_is_refused(
-        self, sight_factory: SightStoreFactory, policy: NotificationPolicy, mode: SightMode
+    async def test_a_withholding_admission_whose_record_lands_outside_the_sight_is_refused(
+        self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0388 §6:2: the write is made only where the sight sees the record's home.
+        """ADR-0388 §6:2: withholding, the write is made only where the sight sees its home.
 
         A candidate whose only speaker is Unknown makes a record whose score derives the
-        shared things (ADR-0417 §9). Bound to a run over the owner's domain, in either
-        mode, the store refuses it before its atomic act: twice offered, neither is
+        shared things (ADR-0417 §9). Bound to a run over the owner's domain and
+        withholding, the store refuses it before its atomic act: twice offered, neither is
         written, so nothing lands in a home the sight's limits do not read, and no unit
         of budget is spent; the same offer through a run over the shared things is made.
         """
         clock = MutableClock()
-        store = sight_factory(mode=mode, now=clock)
+        store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
         await store.set_preferences(
             NotificationPreferences(
                 interruption_budget=1,
@@ -2657,6 +2730,56 @@ class NotificationStoreContract(ABC):
             score=rule_score(OWNERS_SCORE),
         )
         assert shared.notification_id is not None
+
+    async def test_a_counting_admission_answers_as_an_unbound_store_does(
+        self, sight_factory: SightStoreFactory, policy: NotificationPolicy
+    ) -> None:
+        """ADR-0388 §1 ("changes nothing a bound store in the counting mode answers"),
+        ruling A9: the refusal outside the sight is the withholding mode's alone.
+
+        Bound to a run over the owner's domain in the counting mode, offers whose records
+        land in the shared things are ruled and written exactly as an unbound store rules
+        and writes them: the first interrupts and spends the one unit of budget, a second
+        offer of its key is dropped as a duplicate, and an offer of another key is held on
+        the spent budget. The dispositions, the records and the budget match the unbound
+        store's, step by step.
+        """
+        offers = [
+            candidate(key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
+            candidate(key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
+            candidate(key="k2", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
+        ]
+        answered: list[list[NotificationDisposition]] = []
+        records: list[list[HeldNotification]] = []
+        for binding in ("unbound", "counting"):
+            store = sight_factory(mode=SightMode.COUNT, now=MutableClock())
+            await store.set_preferences(
+                NotificationPreferences(
+                    interruption_budget=1,
+                    reaches=(
+                        ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),
+                    ),
+                )
+            )
+            admitting = (
+                store if binding == "unbound" else store.bound(SIGHTS["run-over-the-owners-domain"])
+            )
+            answered.append(
+                [
+                    await admitting.admit(offered, policy=policy, score=rule_score(OWNERS_SCORE))
+                    for offered in offers
+                ]
+            )
+            records.append(await store.held())
+        unbound, counting = answered
+        assert counting == unbound
+        assert [(one.kind, one.reason) for one in counting] == [
+            (NotificationDispositionKind.INTERRUPT, NotificationCondition.PERISHABLE),
+            (NotificationDispositionKind.DROP, NotificationCondition.DUPLICATE),
+            (NotificationDispositionKind.HOLD, NotificationCondition.BUDGET),
+        ]
+        assert records[1] == records[0]
+        assert [one.home for one in records[1]] == [RecordHome.shared()] * 2
 
     async def test_the_budget_is_spent_alike_bound_or_not(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
