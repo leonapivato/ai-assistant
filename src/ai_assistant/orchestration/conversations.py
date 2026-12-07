@@ -509,6 +509,11 @@ def shipped_score(home: RecordHome, placement: Placement) -> Score:
     lands in that home as the built one did and a reply to it from that home stands
     (ADR-0383 §4:7).
 
+    This holds for the length of the build only, while homes are still read: the
+    stamps beside the hub's are there so a reply to the text is not refused as written
+    in another home. Issue #4045 records the duty to make it the hub's stamp alone when
+    homes retire.
+
     Args:
         home: The home the writing work gives.
         placement: The message's placement.
