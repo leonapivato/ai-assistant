@@ -69,7 +69,6 @@ from ai_assistant.memory._episode_format import (
 from ai_assistant.memory._episode_guard import is_open
 from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory.sqlite_store import (
-    _ADAPTER,
     SqliteMemoryStore,
     _to_micros,
 )
@@ -429,11 +428,17 @@ def _decode(data: str, record_id: object) -> MemoryRecord:
     of the store's read paths, so failing here, loudly and by id, is strictly
     better than copying it into the new store unexamined.
 
+    **It is the store's own decoder** (ADR-0417 §9:1, §10:1, §10:2): a row the store's
+    reads refuse (one holding a built field where it stores a score, or any score, its
+    parts' included, that :func:`~ai_assistant.core.types.checked_stamps` refuses) is
+    refused here too, before it is embedded or copied and again when the built store is
+    verified, rather than carried into the new store as a constructor would convert it.
+
     Raises:
-        MemoryStoreError: If the stored JSON is not a valid record.
+        MemoryStoreError: If the stored JSON is not a record the store would read.
     """
     try:
-        return _ADAPTER.validate_json(data)
+        return SqliteMemoryStore._decode(data)
     except Exception as exc:
         msg = f"the record stored as {record_id!r} could not be decoded: {exc}"
         raise MemoryStoreError(msg) from exc

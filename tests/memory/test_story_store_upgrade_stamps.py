@@ -97,6 +97,21 @@ def _rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
         }
 
 
+def _every_row(path: Path) -> dict[str, list[tuple[Any, ...]]]:
+    """Every row of every table the file holds, by the table, the file's own list of them."""
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        tables = [
+            str(name)
+            for (name,) in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        ]
+        return {
+            table: sorted(conn.execute(f'SELECT * FROM "{table}"').fetchall())  # noqa: S608 — names the file itself lists
+            for table in tables
+        }
+
+
 def _copy(tmp_path: Path, source: Path) -> Path:
     """A copy of a file an earlier build wrote, so the fixture itself never changes."""
     target = tmp_path / "stories.db"
@@ -156,6 +171,32 @@ async def test_an_earlier_file_is_stepped_to_hold_what_a_new_store_holds(
         assert header.score == _OWNERS
     finally:
         store.close()
+
+
+@pytest.mark.parametrize(("source", "label"), list(_EARLIER.values()), ids=list(_EARLIER))
+async def test_a_file_holding_a_table_no_build_made_is_left_as_first_created(
+    tmp_path: Path, source: Path, label: int
+) -> None:
+    """§8:3: the step drops every record the file holds, those of a populated table the
+    store never made among them, and leaves exactly a new store's schema and rows."""
+    path = _copy(tmp_path, source)
+    assert _label(path) == label
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.execute("CREATE TABLE retired_records(id TEXT PRIMARY KEY, data TEXT)")
+        conn.execute("INSERT INTO retired_records VALUES ('r-1', 'a record no build reads')")
+        conn.commit()
+    fresh = tmp_path / "fresh.db"
+    _store(fresh).close()
+
+    store = _store(path)
+    try:
+        assert (await store.export()).stories == ()
+    finally:
+        store.close()
+
+    assert _label(path) == _LABEL
+    assert _schema(path) == _schema(fresh)
+    assert _every_row(path) == _every_row(fresh)
 
 
 def test_a_step_that_fails_leaves_the_file_as_it_was(

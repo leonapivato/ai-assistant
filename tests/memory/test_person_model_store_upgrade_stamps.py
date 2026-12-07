@@ -184,6 +184,49 @@ async def test_the_upgraded_file_is_as_the_store_first_creates_it(
     }
 
 
+def _every_row(path: Path) -> dict[str, list[tuple[Any, ...]]]:
+    """Every row of every table the file holds, by the table, the file's own list of them."""
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        tables = [
+            str(name)
+            for (name,) in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        ]
+        return {
+            table: sorted(conn.execute(f'SELECT * FROM "{table}"').fetchall())  # noqa: S608 — names the file itself lists
+            for table in tables
+        }
+
+
+@pytest.mark.parametrize("earlier", list(_EARLIER), ids=list(_EARLIER))
+async def test_a_file_holding_a_table_no_build_made_is_left_as_first_created(
+    tmp_path: Path, earlier: str
+) -> None:
+    """§8:3: the step drops every record the file holds, those of a populated table the
+    store never made among them, and leaves exactly a new store's schema and rows, the
+    owner kept as created."""
+    source, _ = _EARLIER[earlier]
+    path = _copy(tmp_path, source)
+    created = _owner_created(path)
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.execute("CREATE TABLE retired_records(id TEXT PRIMARY KEY, data TEXT)")
+        conn.execute("INSERT INTO retired_records VALUES ('r-1', 'a record no build reads')")
+        conn.commit()
+    fresh = tmp_path / "fresh.db"
+    _open(fresh).close()
+    # A new store's owner, created when the upgraded one was: the one value §8:3 keeps.
+    with contextlib.closing(sqlite3.connect(fresh)) as conn:
+        conn.execute("UPDATE persons SET created_at = ? WHERE id = ?", (created, OWNER_PERSON_ID))
+        conn.commit()
+
+    _open(path).close()
+
+    assert _label(path) == _STAMPS_LABEL
+    assert _schema(path) == _schema(fresh)
+    assert _every_row(path) == _every_row(fresh)
+
+
 async def test_the_store_takes_a_read_and_a_write_after_a_reopen(legacy: Path) -> None:
     """ADR-0417 §8:7: the owner's profile among them, and a pin beside it."""
     _open(legacy).close()

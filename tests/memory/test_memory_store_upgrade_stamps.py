@@ -103,7 +103,7 @@ def _rows(path: Path) -> dict[str, list[tuple[Any, ...]]]:
             )
         ]
         return {
-            table: sorted(conn.execute(f'SELECT * FROM "{table}"').fetchall())  # noqa: S608 — names read from the file's own schema
+            table: sorted(conn.execute(f'SELECT * FROM "{table.replace('"', '""')}"').fetchall())  # noqa: S608 — names read from the file's own schema
             for table in tables
         }
 
@@ -212,19 +212,24 @@ def test_a_step_that_fails_leaves_the_file_as_it_was(
     assert _rows(path)["records"] == []
 
 
-def test_a_table_the_store_never_made_goes_with_the_drop(tmp_path: Path) -> None:
-    """ADR-0428 §4:1: the step leaves the store as first created, so no other table stays."""
+@pytest.mark.parametrize("table", ["turns", 'left"over'])
+def test_a_table_the_store_never_made_goes_with_the_drop(tmp_path: Path, table: str) -> None:
+    """ADR-0428 §4:1: the step leaves the store as first created, so no other table stays,
+    whatever name SQLite holds it under (one with a quote in it included)."""
     path = _copy(tmp_path, _FIXTURE)
+    quoted = '"' + table.replace('"', '""') + '"'
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        conn.execute("CREATE TABLE turns(id TEXT)")
-        conn.execute("INSERT INTO turns VALUES ('left over')")
+        conn.execute(f"CREATE TABLE {quoted}(id TEXT)")
+        conn.execute(f"INSERT INTO {quoted} VALUES ('left over')")  # noqa: S608 — test literals
         conn.commit()
     fresh = tmp_path / "fresh.db"
     _store(fresh).close()
 
     _store(path).close()
 
+    assert _label(path) == _LABEL
     assert _schema(path) == _schema(fresh)
+    assert _rows(path) == _rows(fresh)
 
 
 @pytest.mark.parametrize("found", [_LABEL + 1, 11])
