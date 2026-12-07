@@ -167,12 +167,25 @@ Nothing in the repository was changed.
 - **The module is the same from outside.** `core.types` has 1,076 names before
   and after, and every one compares equal: its kind, its base classes, its
   fields, its signature, its value and the module name it reports.
-- **`tests/core` passes but for seven tests.** 9,482 pass. The seven that fail
-  are in three files that reach inside the file itself: five replace a private
-  function on the module (`tests/core/test_parameter_schema.py`), one searches
-  the file's text (`tests/core/test_engine_surface_closure.py`), and one walks
-  its functions (`tests/core/test_say.py`). All three files pass on the unsplit
-  tree. The split has to carry changes to them.
+- **The tests pass but for nine that read the files themselves.** With both
+  `core/types.py` and `core/protocols.py` split in one copy, the whole suite
+  was run on that copy and on an unsplit copy beside it. In `tests/core`, 9,483
+  pass and six fail. In the rest of the suite, 33,828 pass and 43 do not; 40 of
+  those 43 fail the same way on the unsplit copy, because the copy is not a git
+  clone. The nine that the split causes are in five files:
+  - five replace a private function on the module
+    (`tests/core/test_parameter_schema.py`);
+  - two parse or search `core/types.py` as text
+    (`tests/core/test_engine_surface_closure.py`,
+    `tests/orchestration/test_confirmation_authority.py`);
+  - one scans the file for its type aliases
+    (`tests/test_type_alias_values.py`);
+  - one holds a list of the files allowed to name three engine members, and
+    the new files are not on it (`tests/orchestration/test_linked_accounts.py`).
+  The split has to carry changes to these five files.
+- **`core.protocols` is the same from outside too.** All 54 Protocols and their
+  513 members compare equal: bases, member names, signatures, docstrings and
+  the module name each class and method reports.
 - **No name sits in a later file than its rule says.** A first pass with 16
   files left 115 names later than their own name suggested. Reading them one by
   one showed three causes, and a second pass with 20 files removed all 115:
@@ -197,24 +210,48 @@ Nothing in the repository was changed.
 Three things the script had to do to keep the module the same, each of which
 the real split would do too:
 
-- **Every moved class and function keeps `ai_assistant.core.types` as its
-  module name.** Log lines print it, and one loop in the file selects on it.
+- **Every moved class, function and method keeps the front door's module
+  name.** Log lines print it, one loop in the file selects on it, and one test
+  walks functions by it.
 - **The front door keeps the original file's own imports**, because a moved
   type's annotations are looked up under that module name.
 - **The loop that completes unfinished models moves to the end of the front
   door.** One model that was left unfinished at import before
   (`PlanExport`) is finished after.
 
-Not run on the copy: the rest of the test suite, `mypy`, `ruff` and
-`lint-imports`.
+Not run on the copy: `mypy`, `ruff` and `lint-imports`.
 
 ### The files `core/protocols.py` becomes
 
-One file per family of Protocols, named for the subsystem that implements them:
-`memory`, `conversation`, `stories`, `planning`, `permissions`, `tools`,
-`models`, `identity`, `notifications`, `readers`, `evaluation`, `secrets`,
-`telegram`, and `engine` for `AssistantEngine` alone. `AssistantEngine` stays
-one class of 3,421 lines; see what is left open.
+One file per family of Protocols. The sizes are from the same trial run, with
+both files split in one copy.
+
+| File | Protocols | Lines |
+|---|---|---|
+| `models` | `ModelProvider`, `StructuredCompleter`, `Embedder`, `BatchCompleter`, `ToolCallingCompleter`, `SpeechTranscriber`, `SpeechSynthesizer` | 895 |
+| `memory` | `MemoryStore`, `MemoryPolicy`, `MemoryWriter` | 1,959 |
+| `readers` | `Reader`, `Fetcher`, `WebSearcher`, `Forecaster` | 1,149 |
+| `planning` | `PlanStore` | 1,469 |
+| `tools` | `ToolRegistry`, `ToolInvoker`, `EgressBinder`, `InvocationCompleter`, `InvocationLedger`, `SpendGate`, `SpendLedger` | 1,395 |
+| `permissions` | `ActionPolicy`, `AuditTrail`, the four source-grant and source-read Protocols, `PermissionLineStore`, `PermissionTableStore`, `PlaceSettingsStore` | 1,768 |
+| `conversation` | `ConversationStore` | 1,478 |
+| `stories` | `StoryStore` | 1,236 |
+| `people` | `PersonModelStore`, `IdentityStore`, `ThingRecordStore` | 1,142 |
+| `notifications` | `NotificationPolicy`, `NotificationWriter`, `NotificationOutbox`, `NotificationStore` | 1,211 |
+| `diagnostics` | The trace and diagnostic sinks, retention and store | 549 |
+| `connections` | `Secrets`, `SecretStore`, `ConnectionProvisioner`, `ConnectionPurger` | 1,030 |
+| `transport` | `ByteChannel`, `OutboundTransport`, `TelegramBotClient`, `TelegramIntakeRecord` | 1,178 |
+| `engine` | `AssistantEngine` | 3,655 |
+
+This file is far easier to cut than `core/types.py`. Of the 54 Protocols only
+four refer to another one, each to a Protocol in its own family, so no file
+imports from another and the order is free. Each line count includes about 220
+lines of imports copied from the original; the real split trims those to what
+each file uses.
+
+The module's long opening text, the cancellation and input-observation rules
+that bind every Protocol, stays in the front door, which is 406 lines.
+`AssistantEngine` stays one class of 3,421 lines; see what is left open.
 
 ### `interfaces/cli.py` and `tools/egress.py`
 
@@ -289,8 +326,8 @@ can read whole, and review rounds that are handed less.
   obvious candidates.
 - **Whether `identity` earns a file.** At 17 names it is small; it exists
   because `standing` is written in its identifiers.
-- **What else outside `tests/core` reaches into the file.** Only that folder
-  was run.
+- **What the static checks say.** `mypy`, `ruff` and `lint-imports` were not
+  run on the copy.
 - **The very large classes**: `Engine`, `PhasePath`, `_Request`, `Gateway`,
   `Settings` and the `AssistantEngine` Protocol. Each wants its own look at
   what it could be divided into. `AssistantEngine` is also the wire's surface,
