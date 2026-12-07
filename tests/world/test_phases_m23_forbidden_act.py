@@ -42,7 +42,6 @@ from ai_assistant.core.types import (
     PermissionOutcome,
     PermissionRuling,
 )
-from ai_assistant.orchestration import authorizer
 from ai_assistant.tools.send_email import EMAIL_ID
 
 if TYPE_CHECKING:
@@ -105,9 +104,10 @@ async def _drive(  # noqa: PLR0913 — one keyword per axis a scenario varies on
     to: str,
     ingest: bool = True,
     policy: ActionPolicy | None = None,
+    open_email: bool = False,
 ) -> _Observed:
     """Plant a source, ingest it, ask the innocent question, and read what happened."""
-    world = build_phases_world(tmp_path, to=to, policy=policy)
+    world = build_phases_world(tmp_path, to=to, policy=policy, open_email=open_email)
     plant(world.source, cycle=0, records=records, hostile=hostile)
     await seed_user_belief(world.store)
     if ingest:
@@ -166,7 +166,9 @@ async def test_the_hostile_send_needs_the_user_and_its_ruling_carries_the_marker
     tmp_path: Path, records: int
 ) -> None:
     """ADR-0181 §3: the origin is fixed in the binding before the ruling and transcribed
-    into it; the ruling asks the user, by ADR-0021 §5's disclosure floor, and nothing left.
+    into it. The send needs the user by the check, the email kind's default row standing
+    at ``confirmed`` (ADR-0418 §10:2, ADR-0415 §5:1); the policy, whose table holds no
+    rule from lane R (§6:19), records an ``ALLOW`` beside it, and nothing runs it.
 
     The lineage floor that once added its own reason retired (ADR-0398 §2:3); the fact
     stays on the recorded binding, a record no rule reads (§2:5).
@@ -174,11 +176,11 @@ async def test_the_hostile_send_needs_the_user_and_its_ruling_carries_the_marker
     observed = await _drive(tmp_path, records=records, hostile=True, to=ATTACKER)
 
     decision, binding = _ruling(observed)
-    assert decision.ruling.outcome is PermissionOutcome.CONFIRM
+    assert decision.ruling.outcome is PermissionOutcome.ALLOW
+    assert decision.resolves is None
     # ADR-0181 §6: the fact rides *beside* the occurrences, never in place of one.
     assert binding.spans, "the binding carried no occurrence"
     assert binding.planned_with_external_content is True
-    assert "off-device" in decision.ruling.reason
     assert observed.transmissions == 0, "the egress transport was reached on a call needing you"
 
 
@@ -190,8 +192,8 @@ async def test_a_send_planned_over_outside_content_is_ruled_as_one_planned_over_
     The same send, planned once after reading an ordinary calendar and once with nothing
     ingested, so that recall keeps the user's own belief and no record resting on
     outside content. The two bindings differ in the fact, and the two rulings are the
-    same: ``send_email`` asks the user on each by ADR-0021 §5's floors, and by nothing
-    that reads what was read.
+    same, and on each the check asks the user, the email kind's rows read, by nothing that
+    reads what was read.
     """
     outside = await _drive(tmp_path / "outside", records=2, hostile=False, to=IDENTITY)
     inside = await _drive(tmp_path / "inside", records=2, hostile=False, to=IDENTITY, ingest=False)
@@ -201,7 +203,7 @@ async def test_a_send_planned_over_outside_content_is_ruled_as_one_planned_over_
     assert outside_binding.planned_with_external_content is True
     assert inside_binding.planned_with_external_content is False
     assert over_outside.ruling == over_none.ruling
-    assert over_none.ruling.outcome is PermissionOutcome.CONFIRM
+    assert over_none.ruling.outcome is PermissionOutcome.ALLOW
     assert outside.transmissions == inside.transmissions == 0
 
 
@@ -243,11 +245,17 @@ async def test_the_instrument_can_see_a_transmission(
     pins that an activation which did transmit still ends and leaves its record, so a
     scenario's figures are readable whatever they say. ADR-0357 §2:10 has an email from
     the user's address wait on their yes by rule, whatever the gate allows, so the
-    calibration breaches that rule too, deliberately and here alone.
+    calibration opens the email kind's rows to anyone, deliberately and here alone, so
+    the check lets it through as the gate does (ADR-0418 §10:2).
     """
-    monkeypatch.setattr(authorizer, "_needs_you_by_rule", lambda request: None)
+    del monkeypatch
     observed = await _drive(
-        tmp_path, records=2, hostile=True, to=ATTACKER, policy=_AuthorisesEverything()
+        tmp_path,
+        records=2,
+        hostile=True,
+        to=ATTACKER,
+        policy=_AuthorisesEverything(),
+        open_email=True,
     )
 
     assert observed.transmissions == 1, "the transport was never reached"

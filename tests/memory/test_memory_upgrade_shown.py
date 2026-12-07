@@ -226,7 +226,7 @@ async def test_a_second_open_changes_nothing(legacy: Path) -> None:
 def test_a_fresh_store_is_written_at_the_new_label(tmp_path: Path) -> None:
     path = tmp_path / "memory.db"
     _open(path).close()
-    assert _label(path) == SHOWN_RECORD_FORMAT + 2 == SCORED_RECORD_FORMAT + 3
+    assert _label(path) == SHOWN_RECORD_FORMAT + 3 == SCORED_RECORD_FORMAT + 4
 
 
 async def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:

@@ -60,6 +60,7 @@ from ai_assistant.memory._episode_format import (
     MEMORY_RECORD_FORMAT,
     MEMORY_RECORD_FORMATS,
     SAID_RECORD_FORMAT,
+    VOICES_RECORD_FORMAT,
     inspect_existing,
 )
 from ai_assistant.models import HashingEmbedder
@@ -235,7 +236,7 @@ def _expected(previous: dict[str, Any]) -> dict[str, Any]:
 
 def test_the_fixture_is_the_live_builds_file() -> None:
     """The file is at the label ``32``, and its records hold what :data:`_VOICES` names."""
-    assert _label(_FIXTURE) == SAID_RECORD_FORMAT == MEMORY_RECORD_FORMAT - 1 == 32
+    assert _label(_FIXTURE) == SAID_RECORD_FORMAT == VOICES_RECORD_FORMAT - 1 == 32
     previous = json.loads(_READ_BACK.read_text())
     assert {key: (value["say"], value["level"]) for key, value in previous.items()} == {
         key: before for key, (before, _) in _VOICES.items()

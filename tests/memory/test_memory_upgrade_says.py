@@ -270,7 +270,7 @@ async def test_an_older_build_refuses_the_upgraded_file(legacy: Path) -> None:
 def test_a_fresh_store_is_written_at_the_new_label(tmp_path: Path) -> None:
     path = tmp_path / "memory.db"
     _open(path).close()
-    assert _label(path) == MEMORY_RECORD_FORMAT == SHOWN_RECORD_FORMAT + 2
+    assert _label(path) == MEMORY_RECORD_FORMAT == SHOWN_RECORD_FORMAT + 3
 
 
 async def test_the_upgrades_outside_episode_is_the_phases_outside_episode(legacy: Path) -> None:
