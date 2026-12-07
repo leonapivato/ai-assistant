@@ -2619,7 +2619,11 @@ class AuthorizingStage:
         ruled = await self._ruled(inner, selected, state, keep=False)
         if isinstance(ruled, CallVerdict):
             state.note(call, "request", ruled.verdict.value, ruled.reason)
-            state.verdicts.append(_not_done(call, _not_asked(ruled.reason)))
+            # ADR-0423 §3:2: a nested broken call comes back as one its tool's own checks
+            # stop, as the same call made directly does.
+            state.verdicts.append(
+                replace(_not_done(call, _not_asked(ruled.reason)), tool_check=ruled.tool_check)
+            )
             return
         verdict = await self._after_the_policy(inner, ruled, state)
         if verdict.verdict is Verdict.NOT_DONE:
@@ -2756,7 +2760,11 @@ class AuthorizingStage:
         ruled = await self._text_ruled(snapshot, message, state, asked=True)
         if ruled.verdict is Verdict.NOT_DONE:
             state.note(call, "request", Verdict.NOT_DONE.value, ruled.reason)
-            state.verdicts.append(_not_done(call, _not_asked(ruled.reason)))
+            # ADR-0423 §3:2: a broken text comes back as one its tool's own checks stop, as
+            # the same text sent directly does.
+            state.verdicts.append(
+                replace(_not_done(call, _not_asked(ruled.reason)), tool_check=ruled.broken)
+            )
             return
         if message.place is None or message.place not in snapshot.card_places:
             state.note(call, "request", Verdict.NOT_DONE.value, _REQUEST_NOT_ASKED_THERE)

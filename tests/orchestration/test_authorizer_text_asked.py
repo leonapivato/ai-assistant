@@ -54,6 +54,7 @@ from ai_assistant.orchestration.authorizer import (
     Verdict,
     WorkingRecord,
 )
+from ai_assistant.orchestration.call_kinds import BROKEN_CALL
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SendCheckMode
@@ -221,6 +222,30 @@ async def test_a_request_for_a_text_records_its_place_and_keeps_its_label(
         tool=TEXT_CALL, values={"connection": _LABEL, "words": _WORDS}, place=_LINE
     )
     assert hub.policy.asked == []
+
+
+async def test_a_broken_text_asked_about_comes_back_as_the_direct_text_does() -> None:
+    """ADR-0423 §3:2: a text whose place's audience was not looked up is a broken call,
+    asked about or sent directly: not asked about, and not done as a call its tool's own
+    checks stop, so planning sees it not done rather than refused."""
+    hub = _Hub()
+    await hub.tables.write_starting_tables(_STARTING)
+    call, proposed = _asking()
+    assert call.asked_text is not None
+    assert call.asked_text.message is not None
+    unlooked = replace(
+        call, asked_text=AskedText(message=replace(call.asked_text.message, audience=None))
+    )
+
+    decided = await hub.authorize(_round((unlooked,), proposed=(proposed,)))
+
+    (verdict,) = decided.verdicts
+    assert (verdict.verdict, verdict.reason, verdict.tool_check) == (
+        Verdict.NOT_DONE,
+        authorizer._not_asked(BROKEN_CALL),
+        True,
+    )
+    assert decided.allowed == ()
 
 
 async def test_a_text_the_check_leaves_not_done_is_not_asked_about() -> None:

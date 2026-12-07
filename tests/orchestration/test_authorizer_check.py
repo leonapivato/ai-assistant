@@ -325,11 +325,19 @@ class _Held:
 
 
 class _Unread(_Held):
-    """A table store whose every read of the tables fails the test: none may be made."""
+    """A table store counting each read of the tables, which a test asserts none of.
+
+    Counted rather than raised: the authorizer reads a failed read as tables unread, so a
+    raise would be caught and the read go unseen.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
 
     async def tables(self) -> tuple[KindTable, ...]:
-        msg = "a broken call reads no table"
-        raise AssertionError(msg)
+        self.reads += 1
+        return await super().tables()
 
 
 @pytest.mark.parametrize(
@@ -347,7 +355,8 @@ async def test_a_broken_call_is_not_done_by_its_tools_own_checks_reading_no_tabl
 ) -> None:
     """ADR-0423 §3:2, §3:3: not done as a call its tool's own checks stop (ADR-0364 §6:2),
     no ruling sought, no decision recorded, no table read, and nothing run."""
-    hub = _Hub(tool, tables=_Unread())
+    unread = _Unread()
+    hub = _Hub(tool, tables=unread)
     name = str(tool.capability)
     arguments: dict[str, Any] = (
         {"fact": "likes window seats", "why": "travel", "rests_on_this_stimulus": True}
@@ -367,13 +376,45 @@ async def test_a_broken_call_is_not_done_by_its_tools_own_checks_reading_no_tabl
     assert (verdict.decision_id, verdict.check) == (None, None)
     assert decided.allowed == ()
     assert await hub.trail.export() == []
+    assert unread.reads == 0
+
+
+async def test_a_broken_call_asked_about_comes_back_as_the_direct_call_does() -> None:
+    """ADR-0423 §3:2: a ``request_approval`` whose call is broken is not asked about, and
+    not done as a call its tool's own checks stop, as the same call made directly is; no
+    table is read for it."""
+    remember = REMEMBER_CANDIDATE.model_copy(update={"kinds": ("without_confirm",)})
+    unread = _Unread()
+    hub = _Hub(remember, REQUEST_APPROVAL, tables=unread)
+    nested = {
+        "fact": "likes window seats",
+        "why": "travel",
+        "rests_on_this_stimulus": True,
+        "confirm": True,
+    }
+    asking = _call(
+        "ask-1",
+        "request_approval",
+        call={"tool": "remember_fact", "arguments": nested},
+        why="Asked.",
+    )
+
+    decided = await hub.authorize(replace(_round(asking), check_for=_OWNER))
+
+    (verdict,) = decided.verdicts
+    assert (verdict.verdict, verdict.tool_check) == (Verdict.NOT_DONE, True)
+    assert verdict.reason is not None
+    assert BROKEN_CALL in verdict.reason
+    assert decided.allowed == ()
+    assert unread.reads == 0
 
 
 async def test_a_text_whose_audience_was_not_looked_up_is_broken() -> None:
     """ADR-0423 §3:2, ADR-0418 §4:8: a text into a place no reply goes into and no
     requester owns, whose audience could not be looked up, is sorted into no kind: not
     sent, as a call its tool's own checks stop, and no table is read."""
-    hub = _Hub(tables=_Unread())
+    unread = _Unread()
+    hub = _Hub(tables=unread)
 
     decided = await hub.authorize(_texts(_LINE, audience=None))
 
@@ -384,6 +425,7 @@ async def test_a_text_whose_audience_was_not_looked_up_is_broken() -> None:
         True,
     )
     assert into_line.check is None
+    assert unread.reads == 0
 
 
 # --- a change bears on the calls checked after it --------------------------------------------
