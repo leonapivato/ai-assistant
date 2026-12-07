@@ -591,6 +591,9 @@ class CouldUse:
             replies do not hold (:meth:`finds`); ``None`` reads none.
         requesters: The persons among the activation's requesters, as the check reads
             them, a place owned by one of whom is sorted into ``to_self`` (ADR-0418 §4:8).
+        texts: Whether the work could use ``send_text`` on some place it was weighed for,
+            as :func:`capabilities_it_could_use` offers it: where it could not, it is not
+            offered, so no place a search reaches is one the work could use by it.
     """
 
     connections: frozenset[str]
@@ -600,6 +603,7 @@ class CouldUse:
     asked: frozenset[str] = frozenset()
     owner_of: Callable[[str], Awaitable[str | None]] | None = None
     requesters: frozenset[str] = frozenset()
+    texts: bool = True
 
     def shows(self, place: str) -> bool:
         """Whether the place may be shown to the work.
@@ -627,7 +631,8 @@ class CouldUse:
         not hold, and that is the own place of a person among the requesters: a text into
         it is sorted into ``to_self`` (ADR-0418 §4:8), as the check sorts it, so it is
         found only where a text of that kind could run there, whatever its connection was
-        weighed as.
+        weighed as, and only where ``send_text`` is one the work could use at all
+        (:attr:`texts`), a work's tools being fixed at its first round (ADR-0368 §8:1).
         """
         authority = self.authority
         if (
@@ -643,6 +648,8 @@ class CouldUse:
         owner = await self.owner_of(place)
         if owner is None or owner not in self.requesters:
             return self.shows(place)
+        if not self.texts:
+            return False
         owned = replace(authority, replies={**authority.replies, place: TO_SELF_KIND})
         return could_reply(owned, TEXT_CALL, place=place)
 
@@ -737,9 +744,16 @@ def connections_it_could_use(  # noqa: PLR0913 — the authority, what the hub h
             if any(could_reply(authority, tool, place=place) for tool in tools[TEXT_CAPABILITY])
         ]
         asked = ()
+    # As :func:`capabilities_it_could_use` offers ``send_text`` once the check decides: a
+    # reply into a place, or a text into a person's own, that could run, or a connection
+    # taking a text that could be used.
+    texts = bool(own) or any(
+        TEXT_CAPABILITY in acted_on[key][0] for key in usable if key in acted_on
+    )
     return CouldUse(
         connections=frozenset(usable),
         own=frozenset(own),
+        texts=texts,
         weighed=frozenset(acted_on),
         authority=authority,
         asked=frozenset(asked),

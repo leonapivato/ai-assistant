@@ -769,3 +769,36 @@ async def test_an_own_conversation_whose_to_self_kind_holds_no_row_is_not_found(
 
     assert could.shows(owned_place)
     assert not await could.finds(owned_place)
+
+
+async def test_a_search_finds_no_own_conversation_where_send_text_is_not_offered() -> None:
+    """ADR-0368 §8:1, §8:2: with ``reply``, ``to_household`` and ``to_contact`` emptied, no
+    place the work was weighed for takes a text it could send, so ``send_text`` is not
+    offered, and a work's tools are fixed at its first round: an older conversation that
+    is the owner's own, which a text of ``to_self`` could reach, is not one the work could
+    use, and a search does not find it."""
+    owned_place = "conversation:c-older"
+
+    async def owner_of(place: str) -> str | None:
+        return OWNER_PERSON_ID if place == owned_place else None
+
+    tables = _emptied(
+        _text_kind(REPLY_KIND), _text_kind(TO_HOUSEHOLD_KIND), _text_kind(TO_CONTACT_KIND)
+    )
+    authority = replace(
+        _owner(Sureness.NORMAL, tables), replies=reply_kinds((_HERE,)), audience=_audience
+    )
+    could = connections_it_could_use(
+        authority,
+        _HAD,
+        declarations=_DECLARED,
+        accounts=_ACCOUNTS,
+        own=(),
+        whose={},
+        owner_of=owner_of,
+        requesters=frozenset({OWNER_PERSON_ID}),
+    )
+
+    assert "send_text" not in _capabilities(authority, own_place=False)
+    assert not could.texts
+    assert not await could.finds(owned_place)

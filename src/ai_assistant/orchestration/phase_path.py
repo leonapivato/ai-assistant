@@ -2795,11 +2795,12 @@ class PhaseWorking:
         # worked-out check reads where the round's own check reads none; ``None`` unread.
         self.tables_read: tuple[KindTable, ...] | None = None
         # ADR-0397 §5:1, §5:2: once its check decides, whom what the work is offered and
-        # shown is weighed for, its ceiling, and whose work it is, whom a card in it would
-        # ask, both fixed as its first round is briefed, so a fall in its level, its say or
+        # shown is weighed for, its ceiling, whose work it is, whom a card in it would ask,
+        # and the persons among its requesters (ADR-0418 §4:8), each fixed as its first
+        # round is briefed, so a fall in its level, its say or
         # its facts after it hides nothing and shows nothing; ``None`` until then, and for
         # every round while the check counts.
-        self.ceiling: tuple[CheckSubject, str | None] | None = None
+        self.ceiling: tuple[CheckSubject, str | None, frozenset[str]] | None = None
         # ADR-0382 §2:2: for an approval's work, where its request was asked, as code read
         # it from the asking activation; ``None`` for every other work.
         self.asked_from: AskedFrom | None = None
@@ -6387,15 +6388,21 @@ class PhasePath:
         decides = state is not None and state.check_decides
         if state is not None and decides:
             if working.ceiling is None:
-                working.ceiling = (_ceiling(state, met=subject.met), person)
-            subject, person = working.ceiling
+                # ADR-0418 §4:8: the requesters, as the check reads them, fixed with the
+                # ceiling, so a fall after the first round hides nothing (ADR-0392 §4).
+                working.ceiling = (
+                    _ceiling(state, met=subject.met),
+                    person,
+                    _requesters(state),
+                )
+            subject, person, _ = working.ceiling
         persons_own: tuple[str, ...] = ()
         requesters: frozenset[str] = frozenset()
-        if state is not None and decides:
+        if working.ceiling is not None and decides:
             # ADR-0411 §2:3, ADR-0418 §4:8: each connection the work may write into that is
-            # the own place of a person among its requesters, as the check reads them, is
-            # weighed under ``send_text``'s ``to_self``.
-            requesters = _requesters(state)
+            # the own place of a person among its requesters, as the check read them when
+            # the ceiling was fixed, is weighed under ``send_text``'s ``to_self``.
+            requesters = working.ceiling[2]
             try:
                 async with asyncio.timeout_at(given.deadline):
                     owned = await self._places_owned(_writable(working))
