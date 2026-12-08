@@ -224,7 +224,7 @@ def test_each_run_carries_the_works_say_and_level_with_its_shown_as_viewers(
     *,
     records_mark: bool,
 ) -> None:
-    """ADR-0417 §6's row and §9:8, ruling A5: an understanding version's, a round's and a
+    """ADR-0417 §6's row and §9:8, ADR-0436 §3:1: an understanding version's, a round's and a
     digest's score is the work's say and level as they stood when the pass ran, converted
     with the run's shown as its reach: here every run is handed the owner's block alone,
     so its shown is the owner's once the mark is recorded, and none (anyone) while
@@ -287,7 +287,7 @@ def test_each_run_carries_the_works_say_and_level_with_its_shown_as_viewers(
 
 
 def test_a_digest_written_with_viewers_while_no_shown_is_recorded_keeps_who_spoke() -> None:
-    """ADR-0394 §3:3, ruling A5: while ADR-0393 §4:4 holds no digest's shown is kept, so a
+    """ADR-0394 §3:3, ADR-0436 §3:1: while ADR-0393 §4:4 holds no digest's shown is kept, so a
     digest given narrower viewers is recorded with anyone's; each speaker of its score is
     kept, at its own sureness, and none is replaced by the hub's stamp."""
     state = _admitted()
@@ -775,7 +775,7 @@ _STORED_TWICE = Score.of(
 def test_a_work_falling_to_none_takes_no_person_out_at_its_writes_own_privacy(
     viewers: Viewers, kept_at: Viewers
 ) -> None:
-    """The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: the
+    """ADR-0435 §3: the
     owner's work writes its episode with the owner's stamps, then an input whose identified
     sender stands at none joins it (``joined`` in ``work_facts``), so its state holds none
     (ADR-0395 §5:1's fold, never a union of stamps). A write from then is built whole, as
@@ -824,7 +824,7 @@ def test_a_work_not_at_none_scores_each_write_as_built() -> None:
 
 
 def test_a_work_at_none_from_its_start_stores_exactly_each_write_it_builds() -> None:
-    """The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: a work
+    """ADR-0435 §3: a work
     at none from its start (a stranger's) stands at none and holds no person, so each of
     its writes is exactly the one it builds, a later wider one included: its freeze widens
     to the mark as built, the open writes' narrower viewers not kept."""

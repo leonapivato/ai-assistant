@@ -2707,8 +2707,8 @@ class SqliteConversationStore:
         name gives the naming record the meet of its privacy and the named one's: its own
         score narrowed to the replied message's privacy, a stamp under each speaker it
         already holds and the hub's where those alone would not reach the meet
-        (:func:`~ai_assistant.core.types.narrowed_to_the_meet`; the coordinator's P1 on
-        PR #4021, issuecomment-7500036163), which adds no voice and leaves its derived
+        (:func:`~ai_assistant.core.types.narrowed_to_the_meet`; ADR-0436 §2), which adds no voice
+        and leaves its derived
         home, say and level as they were (ADR-0417 §4:5). A deleted
         message is no longer held, so its marker bounds nothing; a message that replies to
         nothing carries the score it was handed.

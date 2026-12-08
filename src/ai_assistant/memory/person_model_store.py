@@ -1860,8 +1860,8 @@ class SqlitePersonModelStore:
             proposed = found.proposed
             # The change a field's acceptance makes names the suggestion, so it carries the
             # suggestion's score as it was recorded (ADR-0417 §4:14), narrowed to the
-            # acceptance's privacy exactly (`narrowed_to_the_meet`, the coordinator's P1 on
-            # PR #4021, issuecomment-7500036163): a stamp under its own speakers and the hub's
+            # acceptance's privacy exactly (`narrowed_to_the_meet`, ADR-0436 §2): a stamp under its
+            # own speakers and the hub's
             # where those alone would not reach the meet. The suggestion narrows in this
             # step, so the change and its part narrow with it (ADR-0390 §5:5).
             # Accepting is no review (ADR-0395 §3:6): the hub adds no speaker to the say and

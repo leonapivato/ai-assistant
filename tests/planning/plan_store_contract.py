@@ -6217,7 +6217,7 @@ class PlanStoreContract:
             pytest.param(
                 _WRITABLE_SCORES["the-owners"],
                 _WRITABLE_SCORES["no-ones"],
-                # The coordinator's P1 on PR #4021 (issuecomment-7500036163): the owner alone
+                # ADR-0436 §2: the owner alone
                 # speaks in the spawn, so §4:3 keeps the owner among the narrowing stamp's
                 # viewers, and the hub's stamp is added at no one's viewers (``entity:hub``):
                 # the meet, no one, is reached, as the tree ``14a5cad43`` held it.
@@ -6267,7 +6267,7 @@ class PlanStoreContract:
     ) -> None:
         """ADR-0393 §4:3, ADR-0417 §6's plans row: a replace takes the replaced task's places,
         so its task's score is the spawn's narrowed exactly to the meet with the replaced
-        one's privacy (the coordinator's P1 on PR #4021, issuecomment-7500036163,
+        one's privacy (ADR-0436 §2,
         :func:`~ai_assistant.core.types.narrowed_to_the_meet`): every stamp of the spawn
         kept and a stamp under each of its speakers, so its say and level stay the spawn's
         alone (ADR-0395 §4:1); where the spawn's one speaker is a person §4:3 keeps among

@@ -429,7 +429,7 @@ async def test_a_work_falling_to_none_after_its_episode_stored_the_owner_keeps_t
     """ADR-0402 §3:1, once the check decides: the owner's work at normal asks, and its
     episode is written with the owner's stamp; it then takes a tap at none over, which
     lowers its sureness to none, so it stands at none (its state's level, ADR-0395 §5:1).
-    The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: each write
+    ADR-0435 §3: each write
     from then is built whole, as every write is, and holds besides, for each person the
     stored episode's score holds, one stamp of that person at their lowest sureness in it
     with the write's own privacy as viewers. So no write takes the owner out or moves the

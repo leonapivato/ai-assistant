@@ -4126,7 +4126,7 @@ def episode_taken_parts(
     - a run of recall is taken in from the first write at which the work's say, as the
       build counts it (ADR-0395 §5:1), takes in what that run showed, and not before: from
       the moment a run of the work is handed it, whether or not that run then records a
-      version (the coordinator's ruling on PR #4021, reading 93 corrected). The record
+      version (ADR-0435 §2:2). The record
       cannot say when that was, so the writer says it: ``recall_taken`` for the first
       run (``recall``), ``second_recall_taken`` for the second (``recall_second_run``),
       ``rerun_recall_taken`` for the re-run's (``rerun.recall``). A run not yet taken in
@@ -4295,8 +4295,8 @@ def _episode_holds_its_parts(whole: object, processing: EpisodeProcessingRecord)
     either as it is or held as Unknown at its viewers: a write while the work stood at none
     takes it so, and a write before then stored it whole, which no later write drops
     (ADR-0434 §3:1, §3:3). A run of recall is taken in only from the write at which the
-    work's say took in what it showed (the coordinator's ruling on PR #4021, reading 93
-    corrected), which the record alone cannot tell: so an item's stamps of any run of
+    work's say took in what it showed (ADR-0435 §2:2), which the record alone cannot tell: so an
+    item's stamps of any run of
     recall may be held or not, and every other part's must be.
     """
     if not isinstance(whole, Score):
@@ -32032,8 +32032,8 @@ def narrowed_to(score: Score, viewers: Viewers) -> Score:
 def narrowed_to_the_meet(score: Score, viewers: Viewers) -> Score:
     """``score`` narrowed exactly to its privacy met with ``viewers`` (§4:7, §4:9, §4:13).
 
-    The narrowing of every write outside ADR-0433 §2's later writes, as the coordinator's
-    rulings on PR #4021 (issuecomment-7500036163, P1) give it for the length of the build:
+    The narrowing of every write outside ADR-0433 §2's later writes, as ADR-0436 §2 gives it for the
+    length of the build:
     a reply, an acceptance's change and part, a replacing task, a fold's narrowing and a
     split's new story. It is :func:`narrowed_to`'s result and, where that result's privacy
     is not ``viewers_meet(privacy_of(score), viewers)`` (one speaker alone that is not

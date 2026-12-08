@@ -617,8 +617,8 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             # task's privacy narrows to the meet with the replaced one's; ADR-0417 §6's
             # plans row: the spawn's score narrowed to the replaced task's privacy under
             # the spawn's own speakers and the hub's where those alone would not reach the
-            # meet (`narrowed_to_the_meet`, the coordinator's P1 on PR #4021,
-            # issuecomment-7500036163), so no voice is added and its say and level stay the
+            # meet (`narrowed_to_the_meet`, ADR-0436 §2), so no voice is added and its say and level
+            # stay the
             # spawn's alone (ADR-0395 §4:1, §4:3); its mark is derived from the score.
             score=(
                 spawn.score

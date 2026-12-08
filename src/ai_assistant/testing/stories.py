@@ -1188,7 +1188,7 @@ class FakeStoryStore:
         stamp = self._stamp(checked_actor, checked_trigger)
         # The story a split mints takes its source's score narrowed to the privacy of the
         # split's rule's exactly, so its source's home (ADR-0386 §2:3), adding no voice
-        # (reading 97, `narrowed_to_the_meet`: the coordinator's P1 on PR #4021).
+        # (ADR-0436 §4:1, `narrowed_to_the_meet`).
         narrower = privacy_of(score)
         split_off = self._mint(
             state, stamp, narrowed_to_the_meet(state.stories[source].score, narrower)

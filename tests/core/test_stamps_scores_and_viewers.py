@@ -693,20 +693,20 @@ def test_narrowed_to_a_single_named_speaker_keeps_that_speaker_among_its_viewers
     assert privacy_of(narrowed_to(owners, _named(OWNER, SEARCH))) == _named(OWNER, SEARCH)
 
 
-# --- the coordinator's P1: a narrowing outside ADR-0433 §2's later writes is exact ---------
+# --- ADR-0436 §2: a narrowing outside ADR-0433 §2's later writes is exact ---------
 #
-# PR #4021 issuecomment-7500036163, P1: a reply, an acceptance's change and part, a
+# ADR-0436 §2: a reply, an acceptance's change and part, a
 # replacing task, a fold's narrowing and a split's new story take ``narrowed_to``'s result
 # and, where its privacy is not the meet, one stamp of the hub at the handed viewers.
 
 
 def _hubs_at(viewers: Viewers) -> Stamp:
-    """The hub's stamp P1 adds for ``viewers``: ``entity:hub`` added where named."""
+    """The hub's stamp ADR-0436 §2:2 adds for ``viewers``: ``entity:hub`` added where named."""
     return _stamp(HUB, _with(viewers, HUB), Sureness.NORMAL)
 
 
 def test_narrowed_to_the_meet_keeps_every_stamp_adds_no_voice_and_gives_the_meet() -> None:
-    """P1: every stamp of ``narrowed_to``'s result kept, the derived say, level and home
+    """ADR-0436 §2: every stamp of ``narrowed_to``'s result kept, the derived say, level and home
     unchanged, and the privacy exactly the meet, save that it names ``entity:hub`` where
     the hub is the score's only speaker (ADR-0417 §4's closing paragraph)."""
     added = 0
@@ -798,7 +798,7 @@ def test_narrowed_to_the_meet_keeps_every_stamp_adds_no_voice_and_gives_the_meet
 def test_narrowed_to_the_meet_states_the_privacy_and_the_hubs_stamp(
     score: Score, viewers: Viewers, privacy: Viewers, hubs_added: bool
 ) -> None:
-    """P1, case by case: a sole person outside the viewers, a sole entity other than the
+    """ADR-0436 §2, case by case: a sole person outside the viewers, a sole entity other than the
     hub, the hub alone, two speakers, Unknown and anyone. The hub's stamp (``entity:hub``,
     the viewers with ``entity:hub`` added where named, ``normal``) is added exactly where
     ``narrowed_to`` alone does not reach the meet; no Unknown stamp is ever added."""
