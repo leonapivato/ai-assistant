@@ -8380,7 +8380,10 @@ class StoryStore(Protocol):
     never change (ADR-0431 §2:3); a write that changes a story narrows its privacy alone
     (:func:`~ai_assistant.core.types.narrowed_to`: a stamp under each speaker it already
     holds). The story a split mints takes the score of the story it was split from,
-    narrowed to the privacy of the score the split is handed. **Along a story's members**
+    narrowed exactly to the meet with the privacy of the score the split is handed
+    (:func:`~ai_assistant.core.types.narrowed_to_the_meet`, the coordinator's P1 on PR
+    #4021, which adds the hub's stamp where the source's speakers alone would not reach
+    it). **Along a story's members**
     (ADR-0390 §5:5): a write that gives a story a story member, a create, a link, a split
     or a merge, narrows the story to the member's privacy; a merge narrows the story merged
     into to the absorbed story's; and a write that narrows a story narrows, in the same

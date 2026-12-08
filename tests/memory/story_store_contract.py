@@ -91,12 +91,14 @@ from pydantic import BaseModel, ValidationError
 
 from ai_assistant.core.types import (
     HUB_ENTITY_ID,
+    HUB_STAMP,
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
     OWNER_PERSON_ID,
     STORY_ID_PREFIX,
     STORY_NOTE_MAX_CHARS,
     STORY_SUMMARY_CAP_CHARS,
+    UNKNOWN,
     ExportedStory,
     PeopleSet,
     Placement,
@@ -134,6 +136,8 @@ from ai_assistant.core.types import (
     Sureness,
     Viewers,
     converted_score,
+    derived_level,
+    derived_say,
     narrowed_to,
     privacy_of,
     rule_score,
@@ -609,6 +613,40 @@ class StoryStoreContract:
         assert minted.home == RecordHome.owners()
         assert minted.placement.reach == PeopleSet.owner()
 
+    async def test_a_split_by_no_ones_score_mints_no_ones_story_and_narrows_the_source_alone(
+        self, store: StoryStore
+    ) -> None:
+        """Reading 97 and the coordinator's P1 on PR #4021 (issuecomment-7500036163): the
+        new story takes the source's score narrowed exactly to the meet. The owner alone
+        speaks in the source, so §4:3 keeps the owner among the narrowing stamp's viewers
+        and the hub's stamp is added at the split's privacy: the minted story comes back
+        no one's, in the source's home, its say and level the source's. The source is a
+        later write (ADR-0433 §2:1), narrowed under its own speaker alone."""
+        source = await store.create([act("a1"), act("a2")], actor=_OWNER, score=_OWNERS_ANYONE)
+        assert source.story_id is not None
+        no_ones = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+        split = await store.split(source.story_id, [act("a2")], score=no_ones, actor=_OWNER)
+        assert split.story_id is not None
+        minted = await store.header(split.story_id)
+        left = await store.header(source.story_id)
+        assert minted is not None
+        assert left is not None
+        hubs = Stamp(
+            speaker=HUB_ENTITY_ID, viewers=Viewers.named((HUB_ENTITY_ID,)), sureness=Sureness.NORMAL
+        )
+        assert minted.score == scores_together(
+            narrowed_to(_OWNERS_ANYONE, Viewers.no_one()), Score.of(hubs)
+        )
+        assert privacy_of(minted.score) == Viewers.no_one()
+        assert minted.placement.reach == PeopleSet.no_one()
+        assert minted.home == RecordHome.owners()
+        assert (derived_say(minted.score), derived_level(minted.score)) == (
+            derived_say(_OWNERS_ANYONE),
+            derived_level(_OWNERS_ANYONE),
+        )
+        assert left.score == narrowed_to(_OWNERS_ANYONE, Viewers.no_one())
+        assert hubs not in left.score.stamps
+
     async def test_a_merge_narrows_the_target_to_the_absorbed_story_s_privacy(
         self, store: StoryStore
     ) -> None:
@@ -657,6 +695,37 @@ class StoryStoreContract:
         holding = await store.header(holder.story_id)
         assert holding is not None
         assert holding.score == narrowed, "a story given a member is narrowed to its privacy"
+
+    async def test_a_narrowing_leaving_the_privacy_as_it_was_still_adds_its_stamps(
+        self, store: StoryStore
+    ) -> None:
+        """ADR-0433 §2:1 (the review's architecture 10 on tree ``15fa636afaf0``): a later
+        write adds a stamp under each speaker the story holds, at the privacy handed,
+        whether or not the story's privacy moves. A story the owner may see alone, with
+        the hub's public stamp, narrowed to the owner keeps its privacy and gains the hub's
+        stamp at the owner's privacy; and a story holding it is passed that privacy, and
+        gains its own stamps alike."""
+        owners_with_the_hub = Score.of(*_OWNERS_NARROW.stamps, HUB_STAMP)
+        inner = await store.create([act("a1")], actor=_OWNER, score=owners_with_the_hub)
+        assert inner.story_id is not None
+        outer = await store.create([sub(inner.story_id)], actor=_OWNER, score=_OWNERS_ANYONE)
+        assert outer.story_id is not None
+        before = await store.header(inner.story_id)
+        held_before = await store.header(outer.story_id)
+        assert before is not None
+        assert held_before is not None
+
+        await store.link(inner.story_id, [act("a2")], actor=_OWNER, score=_OWNERS_NARROW)
+
+        after = await store.header(inner.story_id)
+        held_after = await store.header(outer.story_id)
+        assert after is not None
+        assert held_after is not None
+        assert after.score == narrowed_to(before.score, privacy_of(_OWNERS_NARROW))
+        assert after.score != before.score
+        assert privacy_of(after.score) == privacy_of(before.score)
+        assert held_after.score == narrowed_to(held_before.score, privacy_of(after.score))
+        assert (after.home, held_after.home) == (before.home, held_before.home)
 
     @pytest.mark.parametrize(
         "operation", ["link", "unlink", "merge", "move", "split", "leave"], ids=str

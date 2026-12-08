@@ -60,6 +60,7 @@ from ai_assistant.core.types import (
     Viewers,
     ViewersKind,
     converted_score,
+    derived_home,
     derived_level,
     derived_reach,
     derived_say,
@@ -1300,16 +1301,16 @@ class PersonModelStoreContract:
             assert derived_say(written) == derived_say(suggested)
             assert derived_level(written) == derived_level(suggested)
 
-    async def test_the_owner_s_suggestion_accepted_as_no_one_s_comes_back_the_owner_s_alone(
+    async def test_the_owner_s_suggestion_accepted_as_no_one_s_comes_back_no_one_s_with_the_hub(
         self, store: PersonModelStore
     ) -> None:
-        """Ruling A1 and the coordinator's rulings on PR #4021, point 1: a suggestion the
-        owner alone speaks in, accepted with a score whose privacy is no one, narrows the
-        change and its part under the owner's one stamp, which §4:3 keeps among its viewers.
-        So their privacy and mark come back the owner alone, no hub's stamp added: ADR-0417
-        §9's list of built values that do not come back unchanged, "a person's reach of no
-        one (it comes back that person alone, §4:3 forcing the holder among the viewers)".
-        Their holders are the suggestion's, unchanged."""
+        """ADR-0390 §5:5 and the coordinator's P1 on PR #4021 (issuecomment-7500036163): a
+        suggestion the owner alone speaks in, accepted with a score whose privacy is no
+        one, narrows the change and its part exactly to the meet. The owner's stamp under
+        the owner keeps the owner among its viewers (§4:3), so one stamp of the hub is
+        added at the acceptance's privacy (``entity:hub`` added where named): their
+        privacy and mark come back no one, as the tree ``14a5cad43`` held them, and the
+        derived say, level and home are the suggestion's, unchanged."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=OWNERS_STAMPS
         )
@@ -1325,15 +1326,18 @@ class PersonModelStoreContract:
         (change,) = model.changes
         part = model.profile.part(ProfileField.ADDRESS)
         assert part is not None
-        owner_alone = Viewers.named((OWNER_PERSON_ID,))
+        hubs = Stamp(
+            speaker=HUB_ENTITY_ID, viewers=Viewers.named((HUB_ENTITY_ID,)), sureness=Sureness.NORMAL
+        )
         for written in (change.score, part.score):
-            assert privacy_of(written) == owner_alone
-            assert derived_reach(written) == PeopleSet.owner()
-            assert holders_of(written) == holders_of(OWNERS_STAMPS)
-            assert HUB_STAMP not in written.stamps
+            assert privacy_of(written) == Viewers.no_one()
+            assert derived_reach(written) == PeopleSet.no_one()
+            assert hubs in written.stamps
+            assert holders_of(written) == holders_of(OWNERS_STAMPS) | {HUB_ENTITY_ID}
             assert set(OWNERS_STAMPS.stamps) <= set(written.stamps)
             assert derived_say(written) == derived_say(OWNERS_STAMPS)
             assert derived_level(written) == derived_level(OWNERS_STAMPS)
+            assert derived_home(written) == derived_home(OWNERS_STAMPS)
 
     async def test_a_pin_an_acceptance_makes_takes_the_acceptance_s_score(
         self, store: PersonModelStore

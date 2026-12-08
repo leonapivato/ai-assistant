@@ -31,6 +31,7 @@ import structlog
 
 from ai_assistant.core.errors import ClaimStopped, PlanningError
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
@@ -106,6 +107,7 @@ from ai_assistant.core.types import (
     derived_reach,
     derived_say,
     holders_of,
+    narrowed_to_the_meet,
     privacy_of,
     rule_score,
     scores_together,
@@ -6215,15 +6217,13 @@ class PlanStoreContract:
             pytest.param(
                 _WRITABLE_SCORES["the-owners"],
                 _WRITABLE_SCORES["no-ones"],
-                # Ruling A1: the owner alone speaks in the spawn, so §4:3 keeps the owner
-                # among the narrowing stamp's viewers; the meet (no one) is not reached. The
-                # mark comes back the owner alone, no hub's stamp added: ADR-0417 §9's list
-                # of built values that do not come back unchanged, "a person's reach of no
-                # one (it comes back that person alone, §4:3 forcing the holder among the
-                # viewers)" (the coordinator's rulings on PR #4021, point 1).
-                Viewers.named((OWNER_PERSON_ID,)),
-                PeopleSet.owner(),
-                id="the-owners-replacing-no-ones",
+                # The coordinator's P1 on PR #4021 (issuecomment-7500036163): the owner alone
+                # speaks in the spawn, so §4:3 keeps the owner among the narrowing stamp's
+                # viewers, and the hub's stamp is added at no one's viewers (``entity:hub``):
+                # the meet, no one, is reached, as the tree ``14a5cad43`` held it.
+                Viewers.no_one(),
+                PeopleSet.no_one(),
+                id="the-owners-replacing-no-ones-with-the-hub",
             ),
             pytest.param(
                 _WRITABLE_SCORES["the-owners-for-anyone"],
@@ -6262,28 +6262,27 @@ class PlanStoreContract:
             ),
         ],
     )
-    async def test_a_replace_narrows_by_the_replaced_tasks_privacy_its_say_the_spawns(
+    async def test_a_replace_narrows_exactly_to_the_meet_its_say_the_spawns(
         self, store: PlanStore, spawn: Score, replaced: Score, privacy: Viewers, mark: PeopleSet
     ) -> None:
         """ADR-0393 §4:3, ADR-0417 §6's plans row: a replace takes the replaced task's places,
-        so its task's score is the spawn's narrowed to the replaced one's privacy under the
-        spawn's own speakers (ruling A1, :func:`~ai_assistant.core.types.narrowed_to`): every
-        stamp of the spawn kept and no speaker added, so its say and level stay the spawn's
-        alone (ADR-0395 §4:1); its privacy is the meet, the hub never added beside it, no
-        one and an entity alone included, save where the spawn's one speaker is a person
-        §4:3 keeps among the viewers; and its mark, derived from the score (§9:2), is the
-        meet of the two privacies, where the built one was the spawn's alone (the PR's
-        reading 44), save that same case: there the mark comes back the owner alone, as
-        ADR-0417 §9's list of built values that do not come back unchanged names it ("a
-        person's reach of no one (it comes back that person alone, §4:3 forcing the holder
-        among the viewers)"), with no hub's stamp added. Its holders are the spawn's,
-        unchanged."""
+        so its task's score is the spawn's narrowed exactly to the meet with the replaced
+        one's privacy (the coordinator's P1 on PR #4021, issuecomment-7500036163,
+        :func:`~ai_assistant.core.types.narrowed_to_the_meet`): every stamp of the spawn
+        kept and a stamp under each of its speakers, so its say and level stay the spawn's
+        alone (ADR-0395 §4:1); where the spawn's one speaker is a person §4:3 keeps among
+        that stamp's viewers, one stamp of the hub at the replaced task's privacy as well,
+        so the privacy is the meet in every case, no one and an entity alone included; and
+        its mark, derived from the score (§9:2), is the meet of the two privacies, where the
+        built one was the spawn's alone (the PR's reading 44). Its voices are the spawn's,
+        the hub aside."""
         await _written(store, "t-old", score=replaced)
 
         new = await _written(store, "t-new", replaces="t-old", score=spawn)
 
         assert set(spawn.stamps) <= set(new.score.stamps)
-        assert holders_of(new.score) == holders_of(spawn)
+        assert holders_of(new.score) - {HUB_ENTITY_ID} == holders_of(spawn) - {HUB_ENTITY_ID}
+        assert new.score == narrowed_to_the_meet(spawn, privacy_of(replaced))
         assert privacy_of(new.score) == privacy
         assert (new.say, new.level) == (derived_say(spawn), derived_level(spawn))
         assert new.mark == mark

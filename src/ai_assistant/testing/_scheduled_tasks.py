@@ -40,7 +40,7 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     UtcInstant,
     encodable_text,
-    narrowed_to,
+    narrowed_to_the_meet,
     people_set_may_be_written,
     privacy_of,
     stored_record_judged,
@@ -587,12 +587,13 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             setting_level=spawn.setting_level,
             setting_connection=spawn.setting_connection,
             # ADR-0393 §4:3, §4:5, ADR-0417 §6's plans row: a replace narrows to the
-            # replaced task's privacy, the hub's stamp adding no speaker, so the say and
-            # level stay the spawn's alone; the mark is derived from the score.
+            # replaced task's privacy exactly (`narrowed_to_the_meet`, the coordinator's P1
+            # on PR #4021), no voice added, so the say and level stay the spawn's alone;
+            # the mark is derived from the score.
             score=(
                 spawn.score
                 if replaced is None
-                else narrowed_to(spawn.score, privacy_of(replaced.score))
+                else narrowed_to_the_meet(spawn.score, privacy_of(replaced.score))
             ),
             when=when,
             places=spawn.places if replaced is None else replaced.places,

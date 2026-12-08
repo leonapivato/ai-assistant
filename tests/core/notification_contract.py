@@ -1080,7 +1080,9 @@ class NotificationStoreContract(ABC):
         self, factory: StoreFactory, policy: NotificationPolicy, handed: str
     ) -> None:
         """Ruling A8 (ADR-0433): the record dismissed is narrowed to the privacy of the score
-        handed, adding no speaker; a wider one and ``None`` leave it as it is."""
+        handed, adding no speaker. A wider one leaves its privacy as it was and still adds
+        the stamp under each speaker ADR-0433 §2:1 adds (the review's architecture 10 on
+        tree ``15fa636afaf0``); ``None`` leaves it as it is."""
         store = factory(now=MutableClock())
         held = await self._held_for_the_quiet_window(store, policy, OWNERS_SCORE)
         before = await store.get(held)
@@ -1096,6 +1098,11 @@ class NotificationStoreContract(ABC):
             assert written is not None
             assert record.score == narrowed_to(before.score, privacy_of(written))
             assert privacy_of(record.score) == Viewers.named((HUB_ENTITY_ID,))
+        elif handed == "wider":
+            assert written is not None
+            assert record.score == narrowed_to(before.score, privacy_of(written))
+            assert record.score != before.score
+            assert privacy_of(record.score) == privacy_of(before.score)
         else:
             assert record.score == before.score
         assert record.home == before.home

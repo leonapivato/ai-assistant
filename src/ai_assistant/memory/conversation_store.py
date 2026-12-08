@@ -97,8 +97,8 @@ standing or deleted (its marker's row keeps its score), is answered ``another_ho
 writes nothing. The replied message's home is the one its stored score derives, so a row
 whose score is missing or unreadable is another home than any a write carries, never
 read as the message's (§5:3). A message's home is not compared with its conversation's.
-A reply's score is its own taken together with the hub's stamp at the standing replied
-message's privacy (ADR-0390 §5:5, :func:`~ai_assistant.core.types.narrowed_to`).
+A reply's score is its own narrowed exactly to the meet with the standing replied
+message's privacy (ADR-0390 §5:5, :func:`~ai_assistant.core.types.narrowed_to_the_meet`).
 
 **A store bound to a sight** (ADR-0383 §7:1). :meth:`SqliteConversationStore.bound`
 returns this store over the same connection, bound to a sight; whether it withholds or
@@ -196,7 +196,7 @@ from ai_assistant.core.types import (
     derived_placement,
     describe_untrusted,
     home_may_be_written,
-    narrowed_to,
+    narrowed_to_the_meet,
     privacy_of,
     seen_by_score,
     stored_record_judged,
@@ -2706,8 +2706,10 @@ class SqliteConversationStore:
         ADR-0390 §5:5: a reply names the message it replies to, and the write that adds a
         name gives the naming record the meet of its privacy and the named one's: its own
         score narrowed to the replied message's privacy, a stamp under each speaker it
-        already holds (:func:`~ai_assistant.core.types.narrowed_to`), which adds no speaker
-        and leaves its derived home, say and level as they were (ADR-0417 §4:5). A deleted
+        already holds and the hub's where those alone would not reach the meet
+        (:func:`~ai_assistant.core.types.narrowed_to_the_meet`; the coordinator's P1 on
+        PR #4021, issuecomment-7500036163), which adds no voice and leaves its derived
+        home, say and level as they were (ADR-0417 §4:5). A deleted
         message is no longer held, so its marker bounds nothing; a message that replies to
         nothing carries the score it was handed.
 
@@ -2730,7 +2732,7 @@ class SqliteConversationStore:
         except ValueError as exc:
             msg = f"a stored message's score could not be decoded: {exc}"
             raise ConversationStoreError(msg) from exc
-        return narrowed_to(message.score, privacy_of(replied))
+        return narrowed_to_the_meet(message.score, privacy_of(replied))
 
     async def delete_message(self, conversation_id: str, position: int) -> bool:
         """Delete one message, leaving its marker, in one ``IMMEDIATE`` transaction.

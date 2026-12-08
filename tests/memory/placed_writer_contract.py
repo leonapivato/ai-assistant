@@ -105,6 +105,7 @@ from ai_assistant.core.types import (
     belief_summary,
     derived_level,
     episode_taken_with_its_parts,
+    holders_of,
     privacy_of,
     reach_score,
     said_score,
@@ -2049,13 +2050,16 @@ class PlacedWriterContract:
         assert privacy_of(after.score) == narrower
         assert (after.say, after.level) == (porto.say, porto.level)
 
-    async def test_a_restating_fold_of_the_owners_alone_keeps_the_owner_among_its_viewers(
+    async def test_a_restating_fold_of_the_owners_alone_takes_the_proposals_stamps_and_the_meet(
         self, make_placed_writer: PlacedWriterFactory
     ) -> None:
-        """Ruling A1, ADR-0417 §4:3: where the owner alone speaks in the memory, the
-        narrowing stamp names the owner, so a proposal no one may view narrows it to the
-        owner, not to no one: the meet a valid score of the owner's alone cannot hold, and
-        the reach §9's conversion gave the built fold of a reach of no one."""
+        """Ruling A4, ADR-0417 §4:5, and the coordinator's P1 on PR #4021
+        (issuecomment-7500036163): a fold takes the proposal's own score in whole, no stamp
+        rebuilt wider than it arrived, and narrows exactly to the meet. The narrowing stamp
+        under the owner names the owner (§4:3), so the hub's stamp is added at the
+        proposal's privacy: a proposal no one may view narrows the memory to no one, as the
+        built fold's meet gave it, and its say and level take the proposal's speakers at
+        their own surenesses, as every fold does."""
         store = await self._world("tom", "sam")
         await store.add(
             memory(
@@ -2083,8 +2087,11 @@ class PlacedWriterContract:
 
         after = (await _all(store))["m-porto"]
         assert privacy_of(no_ones) == Viewers.no_one()
-        assert privacy_of(after.score) == Viewers.named((OWNER_PERSON_ID,))
-        assert after.placement.reach == PeopleSet.owner()
+        assert set(no_ones.stamps) | {_OWNER_ANYONE, _HUB_ONLY} <= set(after.score.stamps)
+        assert holders_of(after.score) == {OWNER_PERSON_ID, UNKNOWN, HUB_ENTITY_ID}
+        assert privacy_of(after.score) == Viewers.no_one()
+        assert after.placement.reach == PeopleSet.no_one()
+        assert after.home == porto.home
 
     async def test_a_confirmed_supersede_on_a_stale_placement_writes_nothing(
         self, make_placed_writer: PlacedWriterFactory
