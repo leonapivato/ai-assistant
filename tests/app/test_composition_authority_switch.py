@@ -47,7 +47,6 @@ from ai_assistant.core.types import (
     ApprovalChoice,
     ApprovalPanelTapAnswer,
     ApprovalRequestState,
-    CheckedFor,
     ProposedCall,
     RequestingDevice,
     RoundResponse,
@@ -388,7 +387,7 @@ def _outcome(made: RoundAuthorization) -> Any:
 def _checks(made: RoundAuthorization) -> Any:
     """What the check made of each call and message of a round, as its record keeps it."""
     return [
-        _plain(repr(one.check))
+        _plain(repr(one.authority))
         for one in (
             *made.verdicts,
             *made.call_messages,
@@ -400,7 +399,8 @@ def _checks(made: RoundAuthorization) -> Any:
 def _without_checks(value: Any) -> Any:
     """``value`` with every call's ``check`` record left out, at any depth."""
     if isinstance(value, dict):
-        return {key: _without_checks(one) for key, one in value.items() if key != "check"}
+        dropped = {"check", "authority"}
+        return {key: _without_checks(one) for key, one in value.items() if key not in dropped}
     if isinstance(value, list):
         return [_without_checks(one) for one in value]
     return value
@@ -587,8 +587,10 @@ async def test_for_the_owner_in_their_own_chat_nothing_else_changes(
     episodes = len(decided.episodes) - (1 if tapped else 0)
     assert decided.episodes[:episodes] == counted.episodes[:episodes]
     for at in tapped:
-        assert counted.offered[at] == ["run_approved", "send_email", "send_text"]
-        assert set(counted.offered[at]) < set(decided.offered[at])
+        # The tap's work carries its tapper's authority in either mode from lane Q2c
+        # (ADR-0441 §8:1, ADR-0439 §10:2); on ``main`` counting offered it
+        # ``run_approved``, ``send_email`` and ``send_text`` alone.
+        assert counted.offered[at] == decided.offered[at]
         assert set(decided.offered[at]) - {"run_approved"} <= set(decided.offered[0])
     if tapped:
         # ADR-0402 §2:2, ADR-0439 §6:1: the tap's work has its tapper as its requester and
@@ -611,7 +613,9 @@ async def test_for_the_owner_in_their_own_chat_nothing_else_changes(
     for one in (*decided.checks, *counted.checks):
         assert one, "each round's calls and messages were checked"
     assert not any("OUTSIDE" in one for round_ in decided.checks for one in round_)
-    assert any("OUTSIDE" in one for round_ in counted.checks for one in round_)
+    # No text stays outside the check in either mode: the counting arm's exemption left
+    # with the check's swap (ADR-0441 §8:1); on ``main`` counting kept the reply outside.
+    assert not any("OUTSIDE" in one for round_ in counted.checks for one in round_)
     assert not [one for one in decided.logs if one["event"] in _STOPPED]
 
 
@@ -647,7 +651,7 @@ async def test_an_unidentified_senders_work_in_a_chat_set_to_anyone_keeps_the_ow
     strangers = [one for one in made if one.activation_id != first]
     assert strangers, "the stranger's work's rounds were authorized"
     checks = [
-        one.check
+        one.authority
         for round_ in strangers
         for one in (
             *round_.verdicts,
@@ -656,9 +660,11 @@ async def test_an_unidentified_senders_work_in_a_chat_set_to_anyone_keeps_the_ow
         )
     ]
     assert checks
+    # ADR-0418 §6:2: Unknown, its one requester, is a voice of every check; on ``main``
+    # the work was checked for anyone alone (ADR-0406 §4:1).
     for check in checks:
         assert check is not None
-        assert [one.checked_for for one in check.runs] == [CheckedFor.anyone()]
+        assert UNKNOWN in {one.speaker for one in check.voices}
     replies = [one for round_ in strangers for one in round_.call_messages]
     assert replies
     assert all(one.allowed for one in replies)
