@@ -1,6 +1,6 @@
 # 437. A narrowing write still takes in what its own rule gives
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: one ruling on ADR-0436 §2:3 for ADR-0417's format step (#4021), holding for exactly as
   long as ADR-0436 §2 holds. It states the ruling (§1); earlier decisions (§2); and whose each
