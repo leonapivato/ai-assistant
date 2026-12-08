@@ -215,6 +215,7 @@ from ai_assistant.core.types import (
     parties_are_persons_own,
     relay_mark_counts,
     score_of,
+    scores_together,
     statement_citations,
 )
 from ai_assistant.orchestration.activation_state import running_run_score
@@ -753,6 +754,9 @@ class PlanningStory:
         header_score: The score of the story's own record (ADR-0393 §4:1), which decides
             whether the matter is shown at all where the mode decides (ADR-0394 §2:3);
             ``None`` where it was not carried, decided as no one's.
+        story_score: The story's own record's score as the view read it, which a call's
+            entry keeps beside the story it showed (ADR-0417 §6:2, §4:14); ``None`` where
+            it was not carried, and then no entry can keep the story.
         standing_whole: Whether the phases' reads left nothing of the view out where the
             mode decides: ``standing`` built from every record it read, and every older
             note of the page read kept (ADR-0394 §2:3, §2:4).
@@ -779,6 +783,7 @@ class PlanningStory:
     standing_from: BuiltFrom | None = None
     header_score: PeopleSet | None = None
     standing_whole: bool = True
+    story_score: Score | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -823,6 +828,9 @@ class MatterShown:
         header_score: The score of the story's own record (ADR-0393 §4:1), which decides
             whether the matter is shown at all where the mode decides (ADR-0394 §2:4);
             ``None`` where it was not carried, decided as no one's.
+        story_score: The story's own record's score as the look-up read it, which a call's
+            entry keeps beside the story it showed (ADR-0417 §6:2, §4:14); ``None`` where
+            it was not carried, and then no entry can keep the story.
     """
 
     story_id: str
@@ -832,6 +840,7 @@ class MatterShown:
     withheld: bool = False
     summary_score: Recorded | None = None
     header_score: PeopleSet | None = None
+    story_score: Score | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1140,11 +1149,36 @@ def call_showed(  # noqa: PLR0913 — the outcome, the bound, and what it is rea
             kind=_SHOWN_KINDS[one.kind],
             id=one.id,
             summary_version=versions.get(one.id) if one.kind is LabelKind.STORY else None,
+            score=_shown_score(score),
         )
-        for one in _labelled(outcome, started, owner_records=owner_records)
+        for one, score in _labelled(outcome, started, owner_records=owner_records)
         if one.kind in _SHOWN_KINDS
     )
     return shown_within(parts, bound)
+
+
+def _shown_score(score: Score | None) -> Score:
+    """The score a shown record carries, which its rendering always gives (ADR-0417 §6:2).
+
+    Raises:
+        RuntimeError: If the rendering named a record without one: every place a result
+            names a memory, an episode or a story gives the score it was read at or the
+            score of what named it, so none is made up here.
+    """
+    if score is None:
+        msg = "a call's result named a record without the score it was read or named at"
+        raise RuntimeError(msg)
+    return score
+
+
+def _view_score(source: BuiltFrom) -> Score:
+    """The score of a view or a result code builds from records, as the cut reads it.
+
+    Its people, say and level (:func:`people_of`, :func:`said_of`) by ADR-0417 §9's
+    conversion, as a call's own result words are carried: what a record only named inside
+    it carries (the coordinator's ruling S2 of 2026-12-08 on PR #4021).
+    """
+    return _score_read(people_of(source), said_of(source))
 
 
 def _score_read(people: PeopleSet, said: Said) -> Score:
@@ -1231,11 +1265,15 @@ def _rendering(
 
 def _labelled(
     outcome: CallOutcome, started: Sequence[PlanningStory], *, owner_records: bool
-) -> tuple[PlanningLabel, ...]:
-    """Every thing the rendering of ``outcome``'s report names under a label, in order."""
+) -> tuple[tuple[PlanningLabel, Score | None], ...]:
+    """Every thing the rendering of ``outcome``'s report names under a label, in order.
+
+    Each with the score it was read at, or, only named, the score of what named it; or
+    ``None`` where its rendering gave none, as for a kind an entry does not keep.
+    """
     book = _LabelBook(())
     _rendering(outcome, book, started, owner_records=owner_records)
-    return tuple(book.minted)
+    return tuple((one, book.scores.get((one.kind, one.id))) for one in book.minted)
 
 
 def _summary_versions(
@@ -2113,9 +2151,26 @@ class _LabelBook:
             for kind in LabelKind
         }
         self.minted: list[PlanningLabel] = []
+        self.scores: dict[tuple[LabelKind, str], Score] = {}
+        self._read: set[tuple[LabelKind, str]] = set()
 
-    def label(self, kind: LabelKind, thing: str) -> str:
-        """The label ``thing`` holds, assigning the next one of its kind on first show."""
+    def label(
+        self,
+        kind: LabelKind,
+        thing: str,
+        *,
+        read: Score | None = None,
+        named: Score | None = None,
+    ) -> str:
+        """The label ``thing`` holds, assigning the next one of its kind on first show.
+
+        ``read`` is the score the record had where the rendering read it, and ``named``
+        the score of the view or result that named it without reading it, kept for what a
+        call's entry keeps beside the record (ADR-0417 §6:2, §4:14; the coordinator's
+        rulings of 2026-12-08 on PR #4021): a read wins over a naming, the first read is
+        kept, and a thing never read keeps every naming's score taken together.
+        """
+        self._scored((kind, thing), read=read, named=named)
         held = self._by_thing.get((kind, thing))
         if held is not None:
             return held
@@ -2127,6 +2182,18 @@ class _LabelBook:
         self._by_thing[(kind, thing)] = assigned.label
         self.minted.append(assigned)
         return assigned.label
+
+    def _scored(
+        self, key: tuple[LabelKind, str], *, read: Score | None, named: Score | None
+    ) -> None:
+        """Keep the score a thing was read at, or, never read, its namings' together."""
+        if read is not None:
+            if key not in self._read:
+                self._read.add(key)
+                self.scores[key] = read
+        elif named is not None and key not in self._read:
+            held = self.scores.get(key)
+            self.scores[key] = named if held is None else scores_together(held, named)
 
     def resolve(self, label: str) -> PlanningLabel | None:
         """What ``label`` names, or ``None`` where planning was never shown it."""
@@ -3921,7 +3988,9 @@ class _Request:
         if where is not None:
             attributes.append(("where", where))
         if item.episode_id is not None:
-            attributes.append(("episode", self._book.label(LabelKind.EPISODE, item.episode_id)))
+            # The episode it links to, only named: by the item's own score (§6:2).
+            label = self._book.label(LabelKind.EPISODE, item.episode_id, named=_item_score(item))
+            attributes.append(("episode", label))
         if item.task_id is not None:
             # ADR-0350 §9:2: the scheduled task it links to, beside its episode label.
             attributes.append(("task", self._book.label(LabelKind.SCHEDULED_TASK, item.task_id)))
@@ -4560,7 +4629,7 @@ class _Request:
             # ADR-0304 §4:2, kept by ADR-0394 §5: a summary that may not be shown is
             # withheld, and the view says so.
             one = replace(one, lines=(), outside=False, withheld=True)
-        label = self._book.label(LabelKind.STORY, one.story_id)
+        label = self._book.label(LabelKind.STORY, one.story_id, read=one.story_score)
         attributes = [
             ("label", label),
             ("last_tidied", "never" if one.tidied_at is None else self._at(one.tidied_at)),
@@ -4585,7 +4654,9 @@ class _Request:
         if one.standing is not None and self._hold(
             ("standing", one.story_id), BlockKind.STANDING, _built(one.standing_from)
         ):
-            lines.extend(self._standing(label, one.standing))
+            lines.extend(
+                self._standing(label, one.standing, named=_view_score(_built(one.standing_from)))
+            )
         self._seen(
             one.story_id,
             MatterSeen(
@@ -4683,7 +4754,9 @@ class _Request:
             )
         ):
             view = replace(view, lines=(), outside=False, withheld=True)
-        attributes = [("label", self._book.label(LabelKind.STORY, view.story_id))]
+        attributes = [
+            ("label", self._book.label(LabelKind.STORY, view.story_id, read=view.story_score))
+        ]
         if inherited:
             attributes.append(("inherited", "yes"))
         tags = [self._summary_tag(view.written, view.withheld, view.lines, view.outside)]
@@ -4717,13 +4790,18 @@ class _Request:
         )
         return _container("matter", attributes, tags)
 
-    def _standing(self, label: str, standing: StoryStanding) -> list[str]:
-        """Where a matter stands (ADR-0300 §8:1), each episode by its label, as lines."""
+    def _standing(self, label: str, standing: StoryStanding, *, named: Score) -> list[str]:
+        """Where a matter stands (ADR-0300 §8:1), each episode by its label, as lines.
+
+        Each story and episode it names is only named, so by ``named``, the score of the
+        standing it is built from (ADR-0417 §6:2; the coordinator's ruling S2).
+        """
         merged = standing.story.merged_into
         if merged is not None:
-            return [f"- {label} was merged into {self._book.label(LabelKind.STORY, merged)}."]
+            into = self._book.label(LabelKind.STORY, merged, named=named)
+            return [f"- {label} was merged into {into}."]
         done = [
-            f"{self._book.label(LabelKind.EPISODE, episode_address(effect.activation_id))} "
+            f"{self._standing_episode(effect.activation_id, named)} "
             f"({_EFFECT_TEXT[effect.state]}, {self._at(effect.at)})"
             for effect in standing.done
         ]
@@ -4734,7 +4812,7 @@ class _Request:
                 ("from", _SYSTEM),
                 (
                     "episode",
-                    self._book.label(LabelKind.EPISODE, episode_address(moment.activation_id)),
+                    self._standing_episode(moment.activation_id, named),
                 ),
                 ("at", self._at(moment.occurred_at)),
             ]
@@ -4755,10 +4833,14 @@ class _Request:
             members = "member" if related.member_count == 1 else "members"
             lines.append(
                 f"- {label} is {_RELATION_TEXT[related.relation]} "
-                f"{self._book.label(LabelKind.STORY, related.story_id)}, with "
+                f"{self._book.label(LabelKind.STORY, related.story_id, named=named)}, with "
                 f"{related.member_count} {members}."
             )
         return lines
+
+    def _standing_episode(self, activation_id: str, named: Score) -> str:
+        """An episode a standing names, by its label, only named (ruling S2)."""
+        return self._book.label(LabelKind.EPISODE, episode_address(activation_id), named=named)
 
     # --- an episode's short view (ADR-0356 §9) ---
 
@@ -4768,7 +4850,7 @@ class _Request:
         ``None`` where its block is kept back (ADR-0394 §2:3).
         """
         if record.id in self._rendered:
-            label = self._book.label(LabelKind.EPISODE, record.id)
+            label = self._book.label(LabelKind.EPISODE, record.id, read=record.score)
             return _tag("episode", [("label", label), *extra, ("shown", "above")], None)
         lines = self._episode(record, in_place=None, extra=extra)
         return "\n".join(lines) if lines else None
@@ -4787,7 +4869,7 @@ class _Request:
         if not self._hold(record.id, BlockKind.EPISODE, record):
             # ADR-0394 §2:3: an episode is one record with one score, kept or left out whole.
             return []
-        label = self._book.label(LabelKind.EPISODE, record.id)
+        label = self._book.label(LabelKind.EPISODE, record.id, read=record.score)
         self._rendered.add(record.id)
         projection = project_episode(
             record,
@@ -4826,7 +4908,12 @@ class _Request:
         was understood to mean, read as provisional, its notes, its evidence, what it did
         and how it stands.
         """
-        label = self._book.label(LabelKind.EPISODE, episode_address(one.activation_id))
+        # The activation, only named: by the view it is shown through (§6:2; ruling S2).
+        label = self._book.label(
+            LabelKind.EPISODE,
+            episode_address(one.activation_id),
+            named=_view_score(_built(one.built_from)),
+        )
         attributes = [("label", label)]
         if one.stopped is not None:
             attributes.append(("stopped_by_this_call", "yes" if one.stopped else "no"))
@@ -4888,7 +4975,7 @@ class _Request:
             tags.append(_tag("did", [("from", _SYSTEM)], _NOTHING_DONE))
         return tags
 
-    def _set_up(self, left: StillLive) -> object:
+    def _set_up(self, left: StillLive, *, named: Score | None = None) -> object:
         """What a stopped activation set up that is still live (ADR-0352 §3:1-§3:6).
 
         Each task as the Task Scheduler's calls show one, under its ``T`` label, and each
@@ -4901,7 +4988,7 @@ class _Request:
         if left.nothing:
             return _NOTHING_SET_UP
         shown: dict[str, object] = {
-            "scheduled": [self._task(one) for one in left.tasks] or _NONE_FOUND
+            "scheduled": [self._task(one, named=named) for one in left.tasks] or _NONE_FOUND
         }
         if left.more_tasks:
             shown["more_scheduled_not_shown"] = left.more_tasks
@@ -4911,7 +4998,7 @@ class _Request:
                 "status": _STARTING,
             }
             if isinstance(one, StartingEntry)
-            else self._running(one)
+            else self._running(one, named=named)
             for one in left.activations
         ] or _NONE_FOUND
         if left.more_activations:
@@ -4936,7 +5023,7 @@ class _Request:
         if not self._hold(record.id, BlockKind.MEMORY, record):
             return None
         who = self._naming.who
-        label = self._book.label(LabelKind.MEMORY, record.id)
+        label = self._book.label(LabelKind.MEMORY, record.id, read=record.score)
         self._memories.add(record.id)
         said = MemoryMark.ASSISTANT_STATEMENT in record.marks
         if said:
@@ -5820,8 +5907,12 @@ class _Request:
             return held
         return f"{place_description(place_channel(place))}, not among your connections"
 
-    def _task(self, entry: TaskEntry) -> dict[str, object]:
-        """A scheduled task, as the Task Scheduler's calls show it (ADR-0350 §4:6-§4:8)."""
+    def _task(self, entry: TaskEntry, *, named: Score | None = None) -> dict[str, object]:
+        """A scheduled task, as the Task Scheduler's calls show it (ADR-0350 §4:6-§4:8).
+
+        ``named`` is the score of the listing it is shown in, which its parent episode,
+        only named, carries (ADR-0417 §6:2; the coordinator's ruling S2).
+        """
         shown: dict[str, object] = {
             "label": self._book.label(LabelKind.SCHEDULED_TASK, entry.task_id),
             "state": entry.state,
@@ -5843,15 +5934,24 @@ class _Request:
         shown["set_by"] = entry.author
         shown["suggests"] = [self._place_named(one) for one in entry.places] or _NONE_FOUND
         shown["parent"] = {
-            "episode": self._book.label(LabelKind.EPISODE, f"activation:{entry.parent}"),
+            "episode": self._book.label(
+                LabelKind.EPISODE, f"activation:{entry.parent}", named=named
+            ),
             "is": entry.parent_text,
         }
         return shown
 
-    def _activation(self, entry: ActivationEntry) -> dict[str, object]:
-        """A running or ended activation, as the list pull shows it (ADR-0350 §4:6-§4:7)."""
+    def _activation(
+        self, entry: ActivationEntry, *, named: Score | None = None
+    ) -> dict[str, object]:
+        """A running or ended activation, as the list pull shows it (ADR-0350 §4:6-§4:7).
+
+        Its episode only named, by ``named``, the listing's score (ruling S2).
+        """
         shown: dict[str, object] = {
-            "episode": self._book.label(LabelKind.EPISODE, f"activation:{entry.activation_id}"),
+            "episode": self._book.label(
+                LabelKind.EPISODE, f"activation:{entry.activation_id}", named=named
+            ),
             "started": entry.started,
             "place": entry.place,
             "status": entry.status,
@@ -5887,16 +5987,21 @@ class _Request:
         """A connection a message went into, by its ``L`` label, or in words (ADR-0364 §8:4)."""
         return self._place_named(place)
 
-    def _running(self, entry: ActivationEntry) -> dict[str, object]:
-        """A running activation, as the list pull's running part shows it (ADR-0349 §6:2)."""
+    def _running(self, entry: ActivationEntry, *, named: Score | None = None) -> dict[str, object]:
+        """A running activation, as the list pull's running part shows it (ADR-0349 §6:2).
+
+        Its episode only named, by ``named``, the listing's score (ruling S2).
+        """
         return {
-            "episode": self._book.label(LabelKind.EPISODE, f"activation:{entry.activation_id}"),
+            "episode": self._book.label(
+                LabelKind.EPISODE, f"activation:{entry.activation_id}", named=named
+            ),
             "where": entry.place,
             "input": self._entry_words(entry),
             "has_acted": entry.acted,
         }
 
-    def _listing(self, listing: TaskListing) -> dict[str, object]:
+    def _listing(self, listing: TaskListing, *, named: Score | None = None) -> dict[str, object]:
         """What a call on the Task Scheduler came back with, labelled (ADR-0350 §4:6-§4:8).
 
         ADR-0364 §11:4: a spawn's is the task's ``T`` label and its read-back alone; a
@@ -5911,11 +6016,17 @@ class _Request:
                 spawned["read_back"] = listing.spawned.read_back
             shown["task"] = spawned
         if listing.cancelled is not None:
-            shown["task"] = self._task(listing.cancelled)
+            shown["task"] = self._task(listing.cancelled, named=named)
         if listing.listed:
-            shown["running"] = [self._running(one) for one in listing.running] or _NONE_FOUND
-            shown["scheduled"] = [self._task(one) for one in listing.scheduled] or _NONE_FOUND
-            shown["ended_lately"] = [self._activation(one) for one in listing.recent] or _NONE_FOUND
+            shown["running"] = [
+                self._running(one, named=named) for one in listing.running
+            ] or _NONE_FOUND
+            shown["scheduled"] = [
+                self._task(one, named=named) for one in listing.scheduled
+            ] or _NONE_FOUND
+            shown["ended_lately"] = [
+                self._activation(one, named=named) for one in listing.recent
+            ] or _NONE_FOUND
         return shown
 
     def _call(
@@ -5983,7 +6094,9 @@ class _Request:
         else:
             result["value"] = value
         if outcome.peer is not None and outcome.peer.set_up is not None:
-            result["set_up_still_live"] = self._set_up(outcome.peer.set_up)
+            result["set_up_still_live"] = self._set_up(
+                outcome.peer.set_up, named=_view_score(_built(outcome.tasks_from))
+            )
         return {"result": result}
 
     def _result_value(self, outcome: CallOutcome, name: str = "") -> object:
@@ -5998,7 +6111,10 @@ class _Request:
         looked: tuple[tuple[object, Callable[[Any], object]], ...] = (
             (outcome.story, lambda story: "\n".join(self._story(story)) or _NOTHING_SHOWN),
             (outcome.records, lambda _: self._searched(outcome)),
-            (outcome.tasks, self._listing),
+            (
+                outcome.tasks,
+                lambda tasks: self._listing(tasks, named=_view_score(_built(outcome.tasks_from))),
+            ),
             (outcome.peer, lambda peer: "\n".join(self._peer(peer))),
             (outcome.episodes, self._found_episodes),
             (outcome.history, self._older_history),
@@ -6145,7 +6261,7 @@ class _Request:
         ):
             # A summary kept back is withheld, as ADR-0304 §4:2 renders one.
             matter = replace(matter, first_line=None, outside=False, withheld=True)
-        label = self._book.label(LabelKind.STORY, matter.story_id)
+        label = self._book.label(LabelKind.STORY, matter.story_id, read=matter.story_score)
         if held and not again:
             return label
         self.summaries_shown.setdefault(
@@ -6267,7 +6383,14 @@ class _Request:
         is held now and says so (§10:6-§10:7). A part the record no longer keeps says
         so (§10:9).
         """
-        label = self._book.label(LabelKind.EPISODE, read.episode_id)
+        # The episode as read, its own score; one still running or no longer held was not
+        # read, and is named by the look-up's own answer, built from no record (ruling S2).
+        label = self._book.label(
+            LabelKind.EPISODE,
+            read.episode_id,
+            read=None if read.record is None else read.record.score,
+            named=_view_score(BuiltFrom()),
+        )
         shown: dict[str, object] = {"label": label}
         projection = read.projection
         if read.running:
@@ -6442,9 +6565,11 @@ class _Request:
                 if again_matter is not None:
                     shown.append(again_matter)
             elif record.id in read.episodes:
+                # Named in the full view of the episode read, so by that episode's score.
+                named = None if read.record is None else read.record.score
                 shown.append(
                     {
-                        "label": self._book.label(LabelKind.EPISODE, record.id),
+                        "label": self._book.label(LabelKind.EPISODE, record.id, named=named),
                         "shown": _AS_HELD_NOW,
                     }
                 )

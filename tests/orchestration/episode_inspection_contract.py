@@ -277,7 +277,12 @@ class EpisodeInspectionContract:
         showed = CallShowed(
             parts=(
                 ShownText(text="One record matches:", score=reach_score(None)),
-                ShownRecord(kind=ShownRecordKind.STORY, id="story-1", summary_version=2),
+                ShownRecord(
+                    kind=ShownRecordKind.STORY,
+                    id="story-1",
+                    summary_version=2,
+                    score=reach_score(None),
+                ),
             ),
             cut=True,
         )

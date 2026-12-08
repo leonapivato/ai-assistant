@@ -7836,9 +7836,16 @@ class MemoryStoreContract:
         showed = CallShowed(
             parts=(
                 ShownText(text="Two records match:", score=reach_score(None)),
-                ShownRecord(kind=ShownRecordKind.MEMORY, id=" fact "),
-                ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:earlier"),
-                ShownRecord(kind=ShownRecordKind.STORY, id="story-1", summary_version=4),
+                ShownRecord(kind=ShownRecordKind.MEMORY, id=" fact ", score=reach_score(None)),
+                ShownRecord(
+                    kind=ShownRecordKind.EPISODE, id="activation:earlier", score=reach_score(None)
+                ),
+                ShownRecord(
+                    kind=ShownRecordKind.STORY,
+                    id="story-1",
+                    summary_version=4,
+                    score=reach_score(None),
+                ),
             ),
             cut=True,
         )

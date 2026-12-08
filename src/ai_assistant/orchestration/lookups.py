@@ -898,11 +898,14 @@ class LookUps:
         except MemoryStoreError:
             _log.warning("look_up_not_done", stage="acting", reason="search_failed")
             return _not_done(ToolFailureKind.UNAVAILABLE, "memory could not be searched")
-        shown = [record.id for record in admitted if not record.rests_on_outside_content]
+        shown = [record for record in admitted if not record.rests_on_outside_content]
         outside = tuple(record.id for record in admitted if record.rests_on_outside_content)
         _log.info("look_up_searched", stage="acting", shown=len(shown), held=len(outside))
-        output: dict[str, FrozenJson] = {RECORDS_KEY: list(shown)}
-        return HeldByIds(output=output, outside=outside)
+        output: dict[str, FrozenJson] = {RECORDS_KEY: [record.id for record in shown]}
+        # ADR-0417 §6:2, §4:14: each record's score as this search read it, beside its id,
+        # which a call's entry keeps where no round fetches the record.
+        scores = tuple((record.id, record.score) for record in shown)
+        return HeldByIds(output=output, outside=outside, scores=scores)
 
     async def _banded(
         self, query: str, audience: TurnSupply, memory: Bound[MemoryStore]

@@ -603,6 +603,8 @@ async def _matter(
         # ADR-0394 §2:4: the story's own record's score, by which a work with no sender's
         # floor shows the matter at all.
         header_score=state.story.placement.reach,
+        # ADR-0417 §6:2: the story's own record's score as read here.
+        story_score=state.story.score,
     )
 
 

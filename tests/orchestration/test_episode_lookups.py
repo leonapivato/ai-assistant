@@ -55,6 +55,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     TranscriptPage,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply, UnboundedAudienceSupply
 from ai_assistant.orchestration.episode_lookups import EpisodeLookUpReads, OlderSource
@@ -442,9 +443,14 @@ async def test_the_full_view_reads_each_record_it_names_again_as_held_now() -> N
     )
     showed = CallShowed(
         parts=(
-            ShownRecord(kind=ShownRecordKind.MEMORY, id="said"),
-            ShownRecord(kind=ShownRecordKind.MEMORY, id="forgotten"),
-            ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist", summary_version=1),
+            ShownRecord(kind=ShownRecordKind.MEMORY, id="said", score=reach_score(None)),
+            ShownRecord(kind=ShownRecordKind.MEMORY, id="forgotten", score=reach_score(None)),
+            ShownRecord(
+                kind=ShownRecordKind.STORY,
+                id="story:dentist",
+                summary_version=1,
+                score=reach_score(None),
+            ),
         )
     )
     record = _with_entries(

@@ -298,6 +298,7 @@ from ai_assistant.core.types import (
     RecallOutcome,
     RecordedCall,
     RecordedDelivery,
+    Score,
     SendOutcome,
     ShownRecord,
     ShownRecordKind,
@@ -1962,6 +1963,8 @@ class StoryReads:
             standing_from=standing_from,
             header_score=state.story.placement.reach,
             standing_whole=not left_out,
+            # ADR-0417 §6:2: the story's own record's score as read here.
+            story_score=state.story.score,
         )
 
     @staticmethod
@@ -3557,9 +3560,11 @@ class PhaseWorking:
             and looked.records is None
             and outcome.kind is CallOutcomeKind.DONE
         ):
-            # No round followed to fetch them: the records it listed, by id (§11:2).
+            # No round followed to fetch them: the records it listed, by id (§11:2), each
+            # with its score as the search read it (ADR-0417 §6:2, §4:14).
+            scores = self._searched_scores(outcome.result_id)
             listed = tuple(
-                ShownRecord(kind=ShownRecordKind.MEMORY, id=one)
+                ShownRecord(kind=ShownRecordKind.MEMORY, id=one, score=_searched_score(scores, one))
                 for one in searched_ids(outcome.result)
             )
             return shown_within(listed, bound)
@@ -3571,6 +3576,22 @@ class PhaseWorking:
             started=started,
             capability=capability,
         )
+
+    def _searched_scores(self, result_id: str | None) -> dict[str, Score]:
+        """Each record's score as the done call minting ``result_id`` read it, by its id.
+
+        A read of the assistant's own records routed record by record carries them beside
+        what went to planning (``ActedCall.scores``), whether acting handed its round back
+        or only that call; none for any other result.
+        """
+        if result_id is None:
+            return {}
+        for held in self._rounds:
+            calls = (*(() if held.acted is None else held.acted.calls), *held.handed.values())
+            for one in calls:
+                if one.result_id == result_id:
+                    return dict(one.scores)
+        return {}
 
     def acted_rounds(self) -> tuple[ActedRound, ...]:
         """Every acting decision, in round order."""
@@ -3845,6 +3866,20 @@ def call_outcomes(  # noqa: PLR0913 — each decision a round holds, and what ac
             )
         )
     return tuple(outcomes)
+
+
+def _searched_score(scores: Mapping[str, Score], memory_id: str) -> Score:
+    """The score a memory search read ``memory_id`` at (ADR-0417 §6:2, §4:14).
+
+    Raises:
+        RuntimeError: If the search carried none for it: every record a search lists for
+            planning is listed with the score it was read at, so none is made up here.
+    """
+    score = scores.get(memory_id)
+    if score is None:
+        msg = "a memory search lists a record without the score it read it at"
+        raise RuntimeError(msg)
+    return score
 
 
 def _acted_kind(one: ActedCall) -> CallOutcomeKind:

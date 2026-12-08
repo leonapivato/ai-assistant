@@ -574,14 +574,16 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
 
 
-def test_an_episode_holds_the_score_of_each_text_a_recorded_call_showed() -> None:
-    """ADR-0417 §6:2 (the final round's architecture 2, its shown-text half): each text a
-    recorded call's result showed planning carries the score of what it was shown from,
-    the episode's parts take it in, and the write guard refuses an episode lacking it."""
+def test_an_episode_holds_the_score_of_each_text_and_record_a_recorded_call_showed() -> None:
+    """ADR-0417 §6:2 (the final round's architecture 2): each text a recorded call's
+    result showed planning carries the score of what it was shown from, and each record it
+    showed the score it was read at, the episode's parts take both in, and the write guard
+    refuses an episode lacking either."""
     message = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
     trigger = _owners_trigger(message, message.score)
     stranger = Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
     older = _owners_seen_with("older")
+    recorded = _owners_seen_with("memory")
     planned = PlanningRound(
         id="round-1",
         recorded_at=_AT,
@@ -598,24 +600,30 @@ def test_an_episode_holds_the_score_of_each_text_a_recorded_call_showed() -> Non
         showed=CallShowed(
             parts=(
                 ShownText(text="the page's words", score=stranger),
-                ShownRecord(kind=ShownRecordKind.MEMORY, id="m1"),
+                ShownRecord(kind=ShownRecordKind.MEMORY, id="m1", score=recorded),
                 ShownText(text="an older message", score=older),
             )
         ),
     )
     processing = _processing(trigger, rounds=(planned,), call_records=(entry,))
-    assert {stranger, older} <= set(episode_part_scores(processing))
+    assert {stranger, older, recorded} <= set(episode_part_scores(processing))
     without = with_hubs_stamp(message.score)
     assert not said_may_be_written(
         EpisodicMemory.model_validate(_scored_episode(without, processing))
     )
     held = episode_taken_with_its_parts(without, processing, at_none=False, **_EVERY_RUN)
-    assert {*stranger.stamps, *older.stamps} <= set(held.stamps)
+    assert {*stranger.stamps, *older.stamps, *recorded.stamps} <= set(held.stamps)
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
+    # Lacking the shown record's score alone, the guard still refuses it.
+    lacking = Score.of(*(one for one in held.stamps if one not in recorded.stamps))
+    assert not said_may_be_written(
+        EpisodicMemory.model_validate(_scored_episode(lacking, processing))
+    )
     # A write while the work stands at none takes them in with each person's stamp held
     # as Unknown at its viewers (ADR-0434 §3, ADR-0417 §2:3), as every other part.
     at_none = episode_taken_with_its_parts(without, processing, at_none=True, **_EVERY_RUN)
     assert Stamp(speaker=UNKNOWN, viewers=older.stamps[0].viewers) in at_none.stamps
+    assert Stamp(speaker=UNKNOWN, viewers=recorded.stamps[0].viewers) in at_none.stamps
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(at_none, processing)))
 
 

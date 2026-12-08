@@ -12,8 +12,9 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, Final
 
+import pytest
 from exchange_support import tag
 from test_planning import (
     _AT,
@@ -26,18 +27,20 @@ from test_planning import (
     _reported_after,
     _stage,
 )
-from test_planning_stories import _short, _story
+from test_planning_stories import STORY_SCORE, _short, _story
 
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
     HUB_STAMP,
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     UNKNOWN,
     CallShowed,
     EpisodeProcessingRecord,
     EpisodicMemory,
     LabelKind,
     MemorySource,
+    PeopleSet,
     PlanningLabel,
     ProposedCall,
     RecordedCall,
@@ -54,10 +57,13 @@ from ai_assistant.core.types import (
     StorySummary,
     StorySummaryLine,
     StorySummaryState,
+    Sureness,
     Viewers,
     converted_score,
     reach_score,
+    scores_together,
 )
+from ai_assistant.orchestration.cut import BuiltFrom
 from ai_assistant.orchestration.lookups import LOOK_UP_LABEL_ARGUMENTS, READ_STORY, SEARCH_EPISODES
 from ai_assistant.orchestration.planning import (
     NOTHING_NEW,
@@ -74,9 +80,14 @@ from ai_assistant.orchestration.planning import (
     call_showed,
     full_view_parts,
 )
+from ai_assistant.orchestration.said import NOTHING, Recorded, Said
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
 from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
+
+#: A result or view that records nothing it was built from, as the cut reads it: no
+#: one's, unread, by ADR-0417 §9's conversion (Unknown at no one).
+_NO_ONES: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.named(())))
 
 
 def _looked(name: str, **arguments: Any) -> tuple[Any, ProposedCall]:
@@ -127,8 +138,15 @@ async def test_a_found_episode_is_its_short_view_with_the_matters_it_belongs_to(
     """
     first = _episode("activation:one", outcome="Booked the dentist.")
     second = _episode("activation:two", outcome="Moved the dentist.")
-    trip = MatterShown(story_id="story:dentist", summary_version=2, first_line="The dentist.")
-    hidden = MatterShown(story_id="story:hidden", summary_version=1, withheld=True)
+    trip = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="The dentist.",
+        story_score=STORY_SCORE,
+    )
+    hidden = MatterShown(
+        story_id="story:hidden", summary_version=1, withheld=True, story_score=STORY_SCORE
+    )
     found = EpisodesFound(
         episodes=(
             EpisodeShown(record=first, matters=(trip, hidden)),
@@ -169,7 +187,11 @@ async def test_a_search_on_an_unbounded_pass_found_none() -> None:
 async def test_a_marked_summary_a_search_shows_is_outside_content_read() -> None:
     """§6:4, ADR-0303 §3:6: a marked summary shown marks the round's notes."""
     marked = MatterShown(
-        story_id="story:venue", summary_version=1, first_line="The venue wrote", outside=True
+        story_id="story:venue",
+        summary_version=1,
+        first_line="The venue wrote",
+        outside=True,
+        story_score=STORY_SCORE,
     )
     found = EpisodesFound(
         episodes=(EpisodeShown(record=_episode("activation:one"), matters=(marked,)),)
@@ -282,9 +304,9 @@ def _full_record() -> EpisodicMemory:
     )
     showed = CallShowed(
         parts=(
-            ShownRecord(kind=ShownRecordKind.MEMORY, id="said"),
-            ShownRecord(kind=ShownRecordKind.MEMORY, id="forgotten"),
-            ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:other"),
+            ShownRecord(kind=ShownRecordKind.MEMORY, id="said", score=OWNERS_STAMPS),
+            ShownRecord(kind=ShownRecordKind.MEMORY, id="forgotten", score=OWNERS_STAMPS),
+            ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:other", score=OWNERS_STAMPS),
         ),
         cut=True,
     )
@@ -298,7 +320,12 @@ def _full_record() -> EpisodicMemory:
             outcome=CallOutcomeKind.DONE,
             showed=CallShowed(
                 parts=(
-                    ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist", summary_version=1),
+                    ShownRecord(
+                        kind=ShownRecordKind.STORY,
+                        id="story:dentist",
+                        summary_version=1,
+                        score=OWNERS_STAMPS,
+                    ),
                 )
             ),
         ),
@@ -333,7 +360,10 @@ async def test_a_full_view_shows_its_parts_in_order_and_records_as_held_now() ->
         memories={"said": said},
         stories={
             "story:dentist": MatterShown(
-                story_id="story:dentist", summary_version=3, first_line="The dentist, now."
+                story_id="story:dentist",
+                summary_version=3,
+                first_line="The dentist, now.",
+                story_score=STORY_SCORE,
             )
         },
         episodes=frozenset({"activation:other"}),
@@ -425,7 +455,10 @@ def test_a_search_keeps_the_records_it_showed_by_id_and_nothing_of_the_digests()
 
     showed = call_showed(outcome, bound=100)
 
-    assert showed == CallShowed(parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said"),))
+    # ADR-0417 §6:2 (ruling S1): the record read, by its own score as read.
+    assert showed == CallShowed(
+        parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said", score=said.score),)
+    )
     assert "Dr Rao" not in showed.model_dump_json()
 
 
@@ -474,22 +507,37 @@ def test_a_story_read_keeps_the_story_by_the_summary_version_it_showed() -> None
     showed = call_showed(outcome, bound=1000)
 
     assert showed is not None
+    # Ruling S1: the story header's own score as its view read it.
     assert showed.parts[0] == ShownRecord(
-        kind=ShownRecordKind.STORY, id=view.story_id, summary_version=4
+        kind=ShownRecordKind.STORY, id=view.story_id, summary_version=4, score=STORY_SCORE
     )
 
 
 def test_a_search_of_episodes_keeps_each_episode_and_its_matters() -> None:
-    matter = MatterShown(story_id="story:dentist", summary_version=2, first_line="The dentist.")
+    matter = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="The dentist.",
+        story_score=STORY_SCORE,
+    )
     found = EpisodesFound(
         episodes=(EpisodeShown(record=_episode("activation:one"), matters=(matter,)),)
     )
     outcome = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", episodes=found)
+    (shown,) = found.episodes
 
+    # Ruling S1: the episode and the story header, each by its own score as read.
     assert call_showed(outcome, bound=1000) == CallShowed(
         parts=(
-            ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:one"),
-            ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist", summary_version=2),
+            ShownRecord(
+                kind=ShownRecordKind.EPISODE, id="activation:one", score=shown.record.score
+            ),
+            ShownRecord(
+                kind=ShownRecordKind.STORY,
+                id="story:dentist",
+                summary_version=2,
+                score=STORY_SCORE,
+            ),
         )
     )
 
@@ -520,10 +568,14 @@ def test_a_full_views_page_keeps_the_episode_and_each_record_shown_again() -> No
 
     showed = call_showed(outcome, bound=1000)
 
+    # Ruling S1: the episode read and the memory read again, each by its own score.
+    assert read.record is not None
     assert showed == CallShowed(
         parts=(
-            ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:full"),
-            ShownRecord(kind=ShownRecordKind.MEMORY, id="said"),
+            ShownRecord(
+                kind=ShownRecordKind.EPISODE, id="activation:full", score=read.record.score
+            ),
+            ShownRecord(kind=ShownRecordKind.MEMORY, id="said", score=said.score),
         )
     )
 
@@ -537,7 +589,12 @@ async def test_a_story_read_names_a_matter_an_episode_search_showed() -> None:
     Planning's check maps any S label it holds to the story's id, whichever result gave it.
     """
     _, search = _looked("search_episodes", query="dentist")
-    matter = MatterShown(story_id="story:dentist", summary_version=1, first_line="The dentist.")
+    matter = MatterShown(
+        story_id="story:dentist",
+        summary_version=1,
+        first_line="The dentist.",
+        story_score=STORY_SCORE,
+    )
     found = EpisodesFound(
         episodes=(EpisodeShown(record=_episode("activation:one"), matters=(matter,)),)
     )
@@ -589,7 +646,14 @@ async def test_an_older_item_of_a_relayed_input_is_withheld_and_kept_by_nothing(
     assert showed.parts == (
         # ADR-0417 §6:2, §4:14: an older message's words carry its score as read.
         ShownText(text='{"from": "assistant", "text": "noted"}', score=OWNERS_STAMPS),
-        ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:r"),
+        # Ruling S2: the episode both items link to is only named, so it carries the
+        # scores of the items that named it, taken together: the first's unread (it
+        # records none), the second's as read.
+        ShownRecord(
+            kind=ShownRecordKind.EPISODE,
+            id="activation:r",
+            score=scores_together(_NO_ONES, OWNERS_STAMPS),
+        ),
     )
 
 
@@ -620,7 +684,12 @@ async def test_a_withheld_relayed_item_keeps_its_episode_link() -> None:
 
 async def test_a_full_view_names_the_matters_its_episode_belongs_to() -> None:
     """§8:1: the episode look-up names the episode's matters, as a search does."""
-    matter = MatterShown(story_id="story:dentist", summary_version=2, first_line="The dentist.")
+    matter = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="The dentist.",
+        story_score=STORY_SCORE,
+    )
     read = _read(_full_record(), matters=(matter,))
     outcome = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", full=read)
 
@@ -631,7 +700,9 @@ async def test_a_full_view_names_the_matters_its_episode_belongs_to() -> None:
     showed = call_showed(outcome, bound=1000)
     assert showed is not None
     assert (
-        ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist", summary_version=2)
+        ShownRecord(
+            kind=ShownRecordKind.STORY, id="story:dentist", summary_version=2, score=STORY_SCORE
+        )
         in showed.parts
     )
 
@@ -656,8 +727,10 @@ def test_a_task_listing_keeps_its_activations_by_episode_and_none_of_their_words
 
     showed = call_showed(outcome, bound=1000)
 
+    # Ruling S2: only named, by the listing's score; a listing that carries no record of
+    # what it was built from is no one's, unread, as the cut reads it.
     assert showed == CallShowed(
-        parts=(ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:busy"),)
+        parts=(ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:busy", score=_NO_ONES),)
     )
 
 
@@ -705,11 +778,193 @@ def test_every_episode_a_stop_or_a_listing_labelled_is_kept() -> None:
     ):
         outcome = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", **value)
         showed = call_showed(outcome, bound=1000)
+        # Ruling S2: each only named, by the score of the view or listing naming it.
         assert showed == CallShowed(
-            parts=tuple(ShownRecord(kind=ShownRecordKind.EPISODE, id=one) for one in expected)
+            parts=tuple(
+                ShownRecord(kind=ShownRecordKind.EPISODE, id=one, score=_NO_ONES)
+                for one in expected
+            )
         )
         assert "Remind them" not in showed.model_dump_json()
         assert "private appointment" not in showed.model_dump_json()
+
+
+# --- ADR-0417 §6:2: a shown record's score (the coordinator's rulings S1, S2) -------------
+
+#: The owner's own words at normal, seen by the owner alone, as a reader recorded them.
+_OWNERS_ALONE: Final = Recorded(
+    people=PeopleSet.owner(), said=Said(say=OWNERS_SAY, level=Sureness.NORMAL)
+)
+
+#: :data:`_OWNERS_ALONE` by ADR-0417 §9's conversion: the owner at normal, the owner alone.
+_OWNERS_ALONE_SCORE: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID, viewers=Viewers.named((OWNER_PERSON_ID,)), sureness=Sureness.NORMAL
+    )
+)
+
+
+def _kept(showed: CallShowed | None) -> dict[str, Score]:
+    """Each record an entry keeps, by id, with its score."""
+    assert showed is not None
+    return {one.id: one.score for one in showed.parts if isinstance(one, ShownRecord)}
+
+
+def test_what_a_story_standing_names_carries_the_standings_score() -> None:
+    """Ruling S2: a standing's merged-into and related stories and its episodes are only
+    named, so each carries the score of the standing they are named in, as the cut reads
+    it (``standing_from``), while the story read keeps its own header's score (S1)."""
+    from ai_assistant.core.types import (  # noqa: PLC0415
+        StoryEffectState,
+        StoryHeader,
+        StoryRelated,
+        StoryRelation,
+        StoryStanding,
+        StoryStandingEffect,
+        StoryStandingEpisode,
+    )
+
+    header = StoryHeader(
+        story_id="story:trip",
+        created_at=_AT,
+        merged_into=None,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
+    )
+    standing = StoryStanding(
+        story=header,
+        done=(StoryStandingEffect(activation_id="booked", state=StoryEffectState.DONE, at=_AT),),
+        recent=(
+            StoryStandingEpisode(
+                activation_id="moment",
+                occurred_at=_AT,
+                meaning="went",
+                in_progress=False,
+                outside=False,
+            ),
+        ),
+        related=(
+            StoryRelated(relation=StoryRelation.PART_OF, story_id="story:year", member_count=2),
+        ),
+    )
+    built = BuiltFrom((_OWNERS_ALONE,))
+    view = _story(standing=standing, standing_from=built)
+    merged = _story(
+        standing=standing.model_copy(
+            update={"story": header.model_copy(update={"merged_into": "story:into"})}
+        ),
+        standing_from=built,
+    )
+
+    standing_kept = _kept(
+        call_showed(
+            CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", story=view), bound=1000
+        )
+    )
+    merged_kept = _kept(
+        call_showed(
+            CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", story=merged), bound=1000
+        )
+    )
+
+    assert standing_kept == {
+        "story:trip": STORY_SCORE,
+        "activation:booked": _OWNERS_ALONE_SCORE,
+        "activation:moment": _OWNERS_ALONE_SCORE,
+        "story:year": _OWNERS_ALONE_SCORE,
+    }
+    assert merged_kept == {"story:trip": STORY_SCORE, "story:into": _OWNERS_ALONE_SCORE}
+
+
+def test_a_peer_and_what_a_listing_names_carry_the_score_of_their_view() -> None:
+    """Ruling S2: a stopped work's episode is named by its view (``built_from``), and what
+    it set up still live by the listing it is shown in (``tasks_from``)."""
+    from ai_assistant.orchestration.planning import PeerShown  # noqa: PLC0415
+    from ai_assistant.orchestration.task_scheduler import (  # noqa: PLC0415
+        ActivationEntry,
+        StillLive,
+    )
+
+    child = ActivationEntry(
+        activation_id="child",
+        started="09:00",
+        place="the hub chat",
+        status="running",
+        input="their words",
+        outside=False,
+    )
+    stopped = PeerShown(
+        activation_id="parent",
+        stopped=True,
+        built_from=BuiltFrom((_OWNERS_ALONE,)),
+        set_up=StillLive(read=True, activations=(child,)),
+    )
+    outcome = CallOutcome(
+        "r",
+        "c1",
+        CallOutcomeKind.DONE,
+        result_id="x",
+        peer=stopped,
+        tasks_from=BuiltFrom((Recorded(people=PeopleSet.anyone(), said=NOTHING),)),
+    )
+
+    assert _kept(call_showed(outcome, bound=1000)) == {
+        "activation:parent": _OWNERS_ALONE_SCORE,
+        "activation:child": Score.of(HUB_STAMP),
+    }
+
+
+def test_a_full_view_names_what_it_did_not_read_by_what_named_it() -> None:
+    """Rulings S1 and S2: the episode read carries its own score; an episode its full view
+    names, still held, the score of that view, the episode read; and an episode still
+    running, which the look-up did not read, the look-up's own answer's, built from no
+    record: the hub's stamp at anyone."""
+    record = _full_record()
+    read = _read(record, episodes=frozenset({"activation:other"}))
+    running = EpisodeRead(episode_id="activation:busy", running=True)
+
+    full = _kept(
+        call_showed(
+            CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", full=read), bound=1000
+        )
+    )
+    busy = _kept(
+        call_showed(
+            CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", full=running), bound=1000
+        )
+    )
+
+    assert full == {"activation:full": record.score, "activation:other": record.score}
+    assert busy == {"activation:busy": Score.of(HUB_STAMP)}
+
+
+def test_a_record_read_and_named_in_one_result_keeps_the_score_it_was_read_at() -> None:
+    """Ruling S1 over S2: an episode a history item links to, and the history also shows,
+    carries its own score as read, not the item's."""
+    earlier = _episode("activation:earlier")
+    history = OlderHistory(
+        readable=True,
+        items=(
+            PlaceItem(
+                author=PlaceAuthor.ASSISTANT,
+                text="noted",
+                episode_id=earlier.id,
+                score=OWNERS_STAMPS,
+            ),
+        ),
+        episodes=(earlier,),
+    )
+    outcome = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", history=history)
+
+    assert _kept(call_showed(outcome, bound=1000)) == {earlier.id: earlier.score}
+
+
+def test_a_story_whose_view_carries_no_score_of_its_own_is_never_kept_unscored() -> None:
+    """ADR-0417 §6:2: no score is made up for a story shown whose own score was not read."""
+    view = _story(story_score=None)
+    outcome = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", story=view)
+
+    with pytest.raises(RuntimeError, match="without the score"):
+        call_showed(outcome, bound=1000)
 
 
 # --- the probe: what an entry keeps is what the rendering labels (diagnosis at R4) -----------
@@ -784,7 +1039,12 @@ def _probe_cases() -> list[tuple[str, dict[str, Any]]]:
         standing=standing,
     )
     said = _remembered("said", MemorySource.USER_ASSERTED, "dentist with Dr Rao")
-    matter = MatterShown(story_id="story:dentist", summary_version=2, first_line="The dentist.")
+    matter = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="The dentist.",
+        story_score=STORY_SCORE,
+    )
     return [
         ("read_story", {"story": view}),
         (
@@ -839,7 +1099,12 @@ def _probe_cases() -> list[tuple[str, dict[str, Any]]]:
                     stories={"story:dentist": matter},
                     episodes=frozenset({"activation:other"}),
                     matters=(
-                        MatterShown(story_id="story:in", summary_version=1, first_line="In."),
+                        MatterShown(
+                            story_id="story:in",
+                            summary_version=1,
+                            first_line="In.",
+                            story_score=STORY_SCORE,
+                        ),
                     ),
                 )
             },
@@ -888,9 +1153,21 @@ def test_a_story_read_keeps_each_story_by_the_version_its_view_showed() -> None:
 
 def test_a_story_shown_twice_keeps_the_version_it_was_first_shown_at() -> None:
     """§11:2: two episodes of one story, its summary rewritten between their reads."""
-    first = MatterShown(story_id="story:dentist", summary_version=1, first_line="Version one.")
-    later = MatterShown(story_id="story:dentist", summary_version=2, first_line="Version two.")
-    hidden = MatterShown(story_id="story:hidden", summary_version=4, withheld=True)
+    first = MatterShown(
+        story_id="story:dentist",
+        summary_version=1,
+        first_line="Version one.",
+        story_score=STORY_SCORE,
+    )
+    later = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="Version two.",
+        story_score=STORY_SCORE,
+    )
+    hidden = MatterShown(
+        story_id="story:hidden", summary_version=4, withheld=True, story_score=STORY_SCORE
+    )
     found = EpisodesFound(
         episodes=(
             EpisodeShown(record=_episode("activation:one"), matters=(first, hidden)),
@@ -913,18 +1190,26 @@ def test_a_story_shown_twice_keeps_the_version_it_was_first_shown_at() -> None:
 def test_a_matter_planning_held_a_label_for_keeps_no_summary_version() -> None:
     """§8:1, §11:2: a matter already labelled is shown by its label alone, so it showed
     no summary, though its summary moved on since it was labelled."""
-    matter = MatterShown(story_id="story:dentist", summary_version=2, first_line="Version two.")
+    matter = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="Version two.",
+        story_score=STORY_SCORE,
+    )
     found = EpisodesFound(
         episodes=(EpisodeShown(record=_episode("activation:one"), matters=(matter,)),)
     )
     outcome = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", episodes=found)
 
     showed = call_showed(outcome, bound=1000, labels=_held("story:dentist"))
+    (shown,) = found.episodes
 
     assert showed == CallShowed(
         parts=(
-            ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:one"),
-            ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist"),
+            ShownRecord(
+                kind=ShownRecordKind.EPISODE, id="activation:one", score=shown.record.score
+            ),
+            ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist", score=STORY_SCORE),
         )
     )
 
@@ -941,7 +1226,12 @@ def _held(*stories: str) -> ShowingLabels:
 def test_a_full_view_page_keeps_only_the_summaries_it_rendered() -> None:
     """§10:4, §11:2: a page heads with its matters, an already labelled one by its label
     alone, and a story only a later page shows again keeps no version on this page."""
-    now = MatterShown(story_id="story:dentist", summary_version=2, first_line="Version two.")
+    now = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="Version two.",
+        story_score=STORY_SCORE,
+    )
     read = _read(
         _full_record(),
         page_size=1,
@@ -970,8 +1260,18 @@ def _story_versions(showed: CallShowed | None) -> list[tuple[str, int | None]]:
 def test_results_rendered_in_turn_read_each_under_the_labels_before_it() -> None:
     """§11:2, §11:4: a second result naming a story the first showed shows it by its label
     alone, though the first's entry was cut before it kept that story."""
-    first = MatterShown(story_id="story:dentist", summary_version=1, first_line="Version one.")
-    later = MatterShown(story_id="story:dentist", summary_version=2, first_line="Version two.")
+    first = MatterShown(
+        story_id="story:dentist",
+        summary_version=1,
+        first_line="Version one.",
+        story_score=STORY_SCORE,
+    )
+    later = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="Version two.",
+        story_score=STORY_SCORE,
+    )
     labels = ShowingLabels()
     shown = [
         call_showed(
@@ -994,8 +1294,12 @@ def test_results_rendered_in_turn_read_each_under_the_labels_before_it() -> None
         CallShowed(cut=True),
         CallShowed(
             parts=(
-                ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:2"),
-                ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist"),
+                ShownRecord(
+                    kind=ShownRecordKind.EPISODE,
+                    id="activation:2",
+                    score=_episode("activation:2").score,
+                ),
+                ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist", score=STORY_SCORE),
             )
         ),
     ]
@@ -1036,7 +1340,12 @@ async def test_a_matter_a_search_showed_is_named_when_it_changes() -> None:
     Its summary is compared by the version the search showed; it showed no note, so the
     notes pending at the first read after it are its baseline, not news.
     """
-    matter = MatterShown(story_id="story:dentist", summary_version=2, first_line="The dentist.")
+    matter = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="The dentist.",
+        story_score=STORY_SCORE,
+    )
     found = EpisodesFound(
         episodes=(EpisodeShown(record=_episode("activation:one"), matters=(matter,)),)
     )

@@ -439,7 +439,7 @@ def test_the_full_view_projects_the_rerun_and_the_versions_it_replaced() -> None
     projection = project_episode(_reran(), excerpt_chars=50, owner_records=True, full_view=True)
     assert projection.rerun == ProjectedRecall(
         outcome=RecallOutcome.FOUND,
-        found=(ShownRecord(kind=ShownRecordKind.MEMORY, id="mem-rerun"),),
+        found=(ShownRecord(kind=ShownRecordKind.MEMORY, id="mem-rerun", score=OWNERS_STAMPS),),
     )
     assert [(one.version, one.replaced) for one in projection.understood] == [
         (1, True),
@@ -448,7 +448,7 @@ def test_the_full_view_projects_the_rerun_and_the_versions_it_replaced() -> None
     ]
     # The first pass's recall is kept as it was.
     assert [run.found for run in projection.recalled] == [
-        (ShownRecord(kind=ShownRecordKind.MEMORY, id="mem-first"),)
+        (ShownRecord(kind=ShownRecordKind.MEMORY, id="mem-first", score=OWNERS_STAMPS),)
     ]
 
 

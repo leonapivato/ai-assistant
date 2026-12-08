@@ -14,10 +14,13 @@ from test_planning import _AT, _episode, _inputs, _recorded_trigger, _sent, _sta
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     LabelKind,
     PlanningLabel,
     RecordHome,
     RoundResponse,
+    Score,
+    Stamp,
     StoryEffectState,
     StoryHeader,
     StoryNote,
@@ -28,6 +31,8 @@ from ai_assistant.core.types import (
     StoryStandingEffect,
     StoryStandingEpisode,
     StorySummaryLine,
+    Sureness,
+    Viewers,
     converted_score,
 )
 from ai_assistant.orchestration.planning import NOTE_REASONS, PlanningStories, PlanningStory
@@ -80,6 +85,16 @@ def _moment(activation_id: str, meaning: str, *, outside: bool = False) -> Story
     )
 
 
+#: A story's own record's score as the glue read it (ADR-0417 §6:2), told apart.
+STORY_SCORE: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, "entity:story")),
+        sureness=Sureness.NORMAL,
+    )
+)
+
+
 def _story(story_id: str = "story:trip", **fields: Any) -> PlanningStory:
     values: dict[str, Any] = {
         "story_id": story_id,
@@ -87,6 +102,8 @@ def _story(story_id: str = "story:trip", **fields: Any) -> PlanningStory:
         "changes": 0,
         "written": True,
         "lines": _lines("A camping trip to Riverside in mid-October."),
+        # ADR-0417 §6:2: the story's own record's score as the glue read it.
+        "story_score": STORY_SCORE,
     }
     values.update(fields)
     return PlanningStory(**values)
@@ -99,6 +116,7 @@ def _short(story_id: str, **fields: Any) -> ShortView:
         "notes": (),
         "episodes": (),
         "written": True,
+        "story_score": STORY_SCORE,
     }
     values.update(fields)
     return ShortView(**values)

@@ -4021,8 +4021,9 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     record, the score that record had when read, and one holding a text the activation
     saw, an input or a running work's, that text's; each round's and each digest's; each
     text a recorded call's result showed planning, the score of what it was shown from
-    (:class:`ShownText`); and each item's of every run of recall, the score its record had
-    when read (§4:14). An
+    (:class:`ShownText`), and each record it showed, the score that record had when read
+    or, only named, the score of what named it (:class:`ShownRecord`); and each item's of
+    every run of recall, the score its record had when read (§4:14). An
     episode's score holds every stamp of each (§4:13, :func:`holds_its_parts`). Read off
     the instances' stored fields, so a record built round validation is judged as held.
 
@@ -4053,9 +4054,7 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     held.extend(_stored(one, "score") for one in (*processing.rounds, *processing.digests))
     for entry in processing.call_records:
         if entry.showed is not None:
-            held.extend(
-                _stored(part, "score") for part in entry.showed.parts if isinstance(part, ShownText)
-            )
+            held.extend(_stored(part, "score") for part in entry.showed.parts)
     runs = (
         processing.recall,
         processing.recall_second_run,
@@ -8278,11 +8277,22 @@ class ShownRecord(BaseModel):
     is now held, so a memory forgotten since never comes back through an old result
     (§10:6). Also how the full view names what a recall run found (§10:3).
 
+    An element naming a stored record by its identifier, so it carries beside it the
+    score that record had when the activation read it, required, with no default
+    (ADR-0417 §6:2, §4:14), under the coordinator's rulings of 2026-12-08 on PR #4021: a
+    record the result read, its own score as read (a memory's, a story header's, an
+    episode's); a record the result only named, an identifier inside a view the
+    activation was shown and nothing more, the score of the view or result that named it,
+    no extra read made to fetch one; a memory search's record no round fetched, its score
+    as the search read it; a record a run of recall found, its recalled item's score.
+
     Attributes:
         kind: What it is.
         id: Its id exactly as its store holds it, never normalised.
         summary_version: For a story, the version of its summary the result showed, or
             ``None`` where it had none yet; ``None`` for every other kind.
+        score: The score the record had when the activation read it, or, for a record
+            only named, the score of the view or result that named it.
 
     Raises:
         ValueError: If a record other than a story carries a summary version.
@@ -8293,6 +8303,7 @@ class ShownRecord(BaseModel):
     kind: ShownRecordKind
     id: EncodableText
     summary_version: int | None = Field(default=None, strict=True, ge=1, lt=_SHOWN_VERSION_BOUND)
+    score: Score
 
     @model_validator(mode="after")
     def _a_version_only_on_a_story(self) -> Self:
