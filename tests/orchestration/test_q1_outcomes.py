@@ -1104,3 +1104,32 @@ def test_row_s2_a_join_keeps_each_inputs_take_in_bound() -> None:
     assert after.level is Sureness.WEAK
     assert _outcomes(taking) == _outcomes(started_weak)
     assert lowest_sureness(taking.joined[0].score, OWNER_PERSON_ID) is Sureness.NORMAL
+
+
+def test_row_s2_a_join_keeps_the_trigger_s_own_take_in_bound() -> None:
+    """ADR-0439 §3:1, §8:2: a work whose trigger arrived at normal and whose sender's link was
+    read at weak at take-in starts at weak; when it takes in a joined input of the same person
+    arriving and read at normal, it stays at weak, as before the join: the trigger's bound is
+    not lost by re-deriving the level from the inputs' scores. Nothing of it is stored."""
+    scored = (RecordedMessageScore(position=0, score=said_score(Say.owner(), Sureness.NORMAL)),)
+    weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
+    taking = _hub_chat(weak, message_scores=scored)
+    assert taking.work_facts is not None
+    assert taking.work_facts.level is Sureness.WEAK, "the premise"
+    before = _outcomes(taking)
+    message = RecordedInputMessage(
+        text="and the bins",
+        sent_at=AT,
+        position=3,
+        sender=OWNER_SENDER,
+        score=said_score(Say.owner(), Sureness.NORMAL),
+    )
+    joined = JoinedInput(joined_at=AT, channel=CHAT, messages=(message,), score=message.score)
+
+    taking.take_inputs((joined,), merged=(), reads={(CHAT, 3): OWNER_READ.link})
+
+    after = taking.work_facts
+    assert after is not None
+    assert after.level is Sureness.WEAK
+    assert _outcomes(taking) == before
+    assert lowest_sureness(taking.trigger.score, OWNER_PERSON_ID) is Sureness.NORMAL
