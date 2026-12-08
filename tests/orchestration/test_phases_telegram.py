@@ -221,7 +221,7 @@ async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level
     line.fake.hold(text(1, "What's on today?", message_id=40))
     settings = FakePlaceSettingsStore()
     if level == "anyone":
-        await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
+        await settings.set_starting_viewers(PLACE, converted_viewers(PeopleSet.anyone()))
     harness = _harness(line, place_settings=settings)
     await harness.engine.start()
 
@@ -260,7 +260,7 @@ async def test_the_lines_intake_keeps_every_starting_viewer_entities_and_groups_
     line.fake.hold(text(1, "What's on today?", message_id=40))
     settings = FakePlaceSettingsStore()
     viewers = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, COMMON_PROVIDERS_GROUP_ID))
-    await settings.set_start_level(PLACE, viewers)
+    await settings.set_starting_viewers(PLACE, viewers)
     identities = FakeIdentityStore(configured=[Account(kind="telegram", identifier=str(CHAT))])
     resolved = [OWNER_PERSON_ID, HUB_ENTITY_ID]
     if members:
@@ -301,7 +301,7 @@ async def test_an_intake_retried_after_its_marking_failed_keeps_the_label_first_
     async def failing_once(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
         if not failed:
             failed.append(True)
-            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
+            await settings.set_starting_viewers(PLACE, converted_viewers(PeopleSet.anyone()))
             msg = "the intake record failed, as the test arranged"
             raise TelegramIntakeRecordError(msg)
         return await taking(update_ids, activation_id=activation_id)
@@ -338,7 +338,7 @@ async def test_a_batch_under_two_starting_viewers_keeps_each_messages_own() -> N
     async def failing_once(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
         if not failed:
             failed.append(True)
-            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
+            await settings.set_starting_viewers(PLACE, converted_viewers(PeopleSet.anyone()))
             line.fake.hold(text(2, "And tomorrow?", message_id=41))
             msg = "the intake record failed, as the test arranged"
             raise TelegramIntakeRecordError(msg)
@@ -398,7 +398,7 @@ async def test_an_intake_retried_after_a_restart_keeps_the_label_first_fixed() -
     async def failing(update_ids: Sequence[int], *, activation_id: str) -> tuple[int, ...]:
         del update_ids, activation_id
         if not failed:
-            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
+            await settings.set_starting_viewers(PLACE, converted_viewers(PeopleSet.anyone()))
         failed.append(True)
         msg = "the intake record failed, as the test arranged"
         raise TelegramIntakeRecordError(msg)
@@ -442,7 +442,7 @@ async def test_an_input_whose_label_cannot_be_fixed_is_not_admitted_and_is_taken
     async def failing_once(update_ids: Sequence[int], viewers: Viewers) -> Any:
         if not faults:
             faults.append(True)
-            await settings.set_start_level(PLACE, converted_viewers(PeopleSet.anyone()))
+            await settings.set_starting_viewers(PLACE, converted_viewers(PeopleSet.anyone()))
             msg = "the intake record failed, as the test arranged"
             raise TelegramIntakeRecordError(msg)
         return await fixing(update_ids, viewers)

@@ -16,7 +16,7 @@ import contextlib
 import sqlite3
 import stat
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from place_settings_store_contract import (
@@ -100,7 +100,7 @@ async def test_the_file_is_owner_only(tmp_path: Path) -> None:
 
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        await store.set_start_level(CHAT, ANYONE)
+        await store.set_starting_viewers(CHAT, ANYONE)
     finally:
         store.close()
 
@@ -113,8 +113,8 @@ async def test_every_record_survives_a_reopen(tmp_path: Path) -> None:
     path = tmp_path / "place_settings.db"
     first = SqlitePlaceSettingsStore(path=path)
     try:
-        written = [await first.set_start_level(place, ANYONE) for place in EVERY_PLACE]
-        written[1] = await first.set_start_level(EVERY_PLACE[1], OWNER)
+        written = [await first.set_starting_viewers(place, ANYONE) for place in EVERY_PLACE]
+        written[1] = await first.set_starting_viewers(EVERY_PLACE[1], OWNER)
     finally:
         first.close()
 
@@ -126,8 +126,8 @@ async def test_the_viewers_are_held_as_their_kind_and_their_ids(tmp_path: Path) 
     path = tmp_path / "place_settings.db"
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        await store.set_start_level(CHAT, OWNER)
-        await store.set_start_level(LINE, ANYONE)
+        await store.set_starting_viewers(CHAT, OWNER)
+        await store.set_starting_viewers(LINE, ANYONE)
     finally:
         store.close()
 
@@ -142,8 +142,8 @@ async def test_two_handles_on_one_file_share_one_store(tmp_path: Path) -> None:
     one = SqlitePlaceSettingsStore(path=path)
     other = SqlitePlaceSettingsStore(path=path)
     try:
-        await one.set_start_level(MAIL, ANYONE)
-        again = await other.set_start_level(MAIL, OWNER)
+        await one.set_starting_viewers(MAIL, ANYONE)
+        again = await other.set_starting_viewers(MAIL, OWNER)
 
         assert await one.settings(MAIL) == again
         assert len(_rows(path)) == 1
@@ -214,7 +214,7 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
     with pytest.raises(PlaceSettingsStoreError):
         await store.settings(CHAT)
     with pytest.raises(PlaceSettingsStoreError):
-        await store.set_start_level(CHAT, ANYONE)
+        await store.set_starting_viewers(CHAT, ANYONE)
     with pytest.raises(PlaceSettingsStoreError):
         await store.export()
 
@@ -265,6 +265,70 @@ async def test_a_corrupt_row_is_the_seams_error(
         store.close()
 
 
+#: Audiences a row may not hold beside valid starting viewers (#4040): not viewers, another
+#: person (ADR-0417 §10:2), one outside the starting viewers (ADR-0414 §7:2), not text.
+_CORRUPT_AUDIENCES: Final = (
+    pytest.param("'not json'", id="json"),
+    pytest.param("""'{"kind":"named","names":["person:sam"]}'""", id="another-person"),
+    pytest.param(
+        """'{"kind":"named","names":["person:owner","person:sam"]}'""",
+        id="the-owner-beside-another",
+    ),
+    pytest.param("""'{"kind":"anyone","names":[]}'""", id="wider-than-the-starting-viewers"),
+    pytest.param("7", id="number"),
+)
+
+#: The valid starting viewers each corrupt audience is stored beside: the owner.
+_OWNERS_VIEWERS: Final = """'{"kind":"named","names":["person:owner"]}'"""
+
+
+@pytest.mark.parametrize("audience", _CORRUPT_AUDIENCES)
+async def test_a_row_with_a_corrupt_audience_is_the_seams_error_on_read(
+    tmp_path: Path, audience: str
+) -> None:
+    """#4040: an audience no record may hold is a fault, never exported or read."""
+    path = tmp_path / "place_settings.db"
+    SqlitePlaceSettingsStore(path=path).close()
+    row = f"VALUES ('{CHAT}', {_OWNERS_VIEWERS}, {audience})"
+    _sql(
+        path, f"INSERT INTO settings(place, starting_viewers, audience) {row}"
+    )  # fixed test literals
+
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
+            await store.export()
+        with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
+            await store.settings(CHAT)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("audience", _CORRUPT_AUDIENCES)
+async def test_a_write_over_a_row_with_a_corrupt_audience_changes_nothing(
+    tmp_path: Path, audience: str
+) -> None:
+    """#4040, ADR-0393 §3:5: neither write overwrites a row whose audience is corrupt."""
+    path = tmp_path / "place_settings.db"
+    SqlitePlaceSettingsStore(path=path).close()
+    row = f"VALUES ('{CHAT}', {_OWNERS_VIEWERS}, {audience})"
+    _sql(
+        path, f"INSERT INTO settings(place, starting_viewers, audience) {row}"
+    )  # fixed test literals
+    before = _rows(path)
+
+    store = SqlitePlaceSettingsStore(path=path)
+    try:
+        with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
+            await store.set_starting_viewers(CHAT, ANYONE)
+        with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
+            await store.set_audience(CHAT, OWNER, starting_viewers=OWNER)
+    finally:
+        store.close()
+
+    assert _rows(path) == before
+
+
 async def test_a_write_over_a_corrupt_row_is_the_seams_error_and_changes_nothing(
     tmp_path: Path,
 ) -> None:
@@ -277,7 +341,7 @@ async def test_a_write_over_a_corrupt_row_is_the_seams_error_and_changes_nothing
     store = SqlitePlaceSettingsStore(path=path)
     try:
         with pytest.raises(PlaceSettingsStoreError, match="corrupt"):
-            await store.set_start_level(CHAT, ANYONE)
+            await store.set_starting_viewers(CHAT, ANYONE)
     finally:
         store.close()
 
@@ -298,7 +362,7 @@ async def test_a_write_the_backend_fails_after_changing_a_row_is_rolled_back(
     path = tmp_path / "place_settings.db"
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        standing = await store.set_start_level(CHAT, OWNER)
+        standing = await store.set_starting_viewers(CHAT, OWNER)
         _sql(
             path,
             f"CREATE TRIGGER refuse AFTER {event} ON settings "
@@ -307,13 +371,13 @@ async def test_a_write_the_backend_fails_after_changing_a_row_is_rolled_back(
         before = _rows(path)
 
         with pytest.raises(PlaceSettingsStoreError, match="refused"):
-            await store.set_start_level(place, ANYONE)
+            await store.set_starting_viewers(place, ANYONE)
 
         assert _rows(path) == before
         assert await store.export() == (standing,)
 
         _sql(path, "DROP TRIGGER refuse")
-        written = await store.set_start_level(place, ANYONE)
+        written = await store.set_starting_viewers(place, ANYONE)
         assert await store.settings(place) == written
     finally:
         store.close()
@@ -325,7 +389,7 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
     entered = threading.Event()
     release = threading.Event()
     store = SqlitePlaceSettingsStore(path=tmp_path / "place_settings.db")
-    write = store._set_sync  # the worker under test is held mid-write
+    write = store._set_starting_sync  # the worker under test is held mid-write
     readings = iter([True, False])
 
     def slow_write(place: str, starting: Viewers) -> PlaceSettings:
@@ -334,12 +398,12 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
             release.wait(timeout=5)
         return write(place, starting)
 
-    monkeypatch.setattr(store, "_set_sync", slow_write)
+    monkeypatch.setattr(store, "_set_starting_sync", slow_write)
     try:
-        first = asyncio.create_task(store.set_start_level(CHAT, ANYONE))
+        first = asyncio.create_task(store.set_starting_viewers(CHAT, ANYONE))
         await asyncio.to_thread(entered.wait, 5)
         first.cancel()
-        second = asyncio.create_task(store.set_start_level(MAIL, OWNER))
+        second = asyncio.create_task(store.set_starting_viewers(MAIL, OWNER))
         await asyncio.sleep(0.05)
         assert not second.done()  # the lock is still held for the running worker
 
@@ -360,7 +424,7 @@ async def test_a_standing_audience_stands_and_bounds_every_later_write(tmp_path:
     path = tmp_path / "place_settings.db"
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        await store.set_start_level(CHAT, OWNER)
+        await store.set_starting_viewers(CHAT, OWNER)
     finally:
         store.close()
     with contextlib.closing(sqlite3.connect(path)) as conn:
@@ -371,9 +435,9 @@ async def test_a_standing_audience_stands_and_bounds_every_later_write(tmp_path:
 
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        widened = await store.set_start_level(CHAT, ANYONE)
+        widened = await store.set_starting_viewers(CHAT, ANYONE)
         with pytest.raises(ValueError, match="audience"):
-            await store.set_start_level(CHAT, Viewers.no_one())
+            await store.set_starting_viewers(CHAT, Viewers.no_one())
         held = await store.settings(CHAT)
     finally:
         store.close()

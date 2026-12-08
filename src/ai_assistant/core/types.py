@@ -4614,9 +4614,9 @@ class PlaceSettings(BaseModel):
 
     Keyed by its place string and holding values, no stamp (ADR-0417 §6's place settings
     row): its starting viewers, and its audience where one is set, inside them (ADR-0414
-    §7:1, §7:2). No lapse, which no build writes (§3:5). A place with no record has its
-    kind's audience as its start level (ADR-0372 §2:2); that reading is its reader's, not
-    this record's.
+    §7:1, §7:2). No lapse, which no build writes (§3:5). What a place with no record is
+    read at, its audience with its carrier and the common providers (ADR-0424 §3:1), is
+    its reader's, not this record's.
 
     For the length of the build (ADR-0417 §9:2) the built ``start_level`` is a read-only
     value derived from the starting viewers (:func:`derived_people`), never stored or
@@ -4626,7 +4626,8 @@ class PlaceSettings(BaseModel):
         place: The place, by its place string.
         starting_viewers: Its starting viewers.
         audience: Its audience, inside its starting viewers, or ``None`` where none is
-            set; no act of this build sets one (ADR-0417 §8:4).
+            set, the place then having its kind's declared audience (ADR-0420 §8:2); set
+            by ``set_place_audience`` (§8:1).
 
     Raises:
         ValueError: If the audience is not inside the starting viewers.
@@ -4651,49 +4652,115 @@ class PlaceSettings(BaseModel):
         return derived_people(self.starting_viewers)
 
 
-class PlaceView(BaseModel):
-    """One place as the owner's listing of places shows it (ADR-0393 §3:6).
+class PlaceCarrierKind(StrEnum):
+    """Who carries a place, as its listing names it (ADR-0420 §8:3). Closed."""
 
-    What ``AssistantEngine.places`` lists for each place and ``set_start_level`` answers
-    with: the place, what kind of place it is, its audience and its start level, and no
-    more. The audience is what its kind declares (§3:2), never stored; the start level is
-    its record's, or its audience where it has none (ADR-0372 §2:2).
+    HUB = "hub"
+    """The hub carries it itself, a hub chat conversation, the schedule and the approvals
+    among them: it has no carrier, whatever is linked (§8:3, ADR-0414 §6:5)."""
+    ENTITY = "entity"
+    """A service outside the hub carries it, and the identity store links an entity to
+    its connection: that entity is its carrier."""
+    UNIDENTIFIED = "unidentified"
+    """A service outside the hub carries it, and no entity is linked to its connection:
+    as a send's target it is unidentified (§8:3, §3:5)."""
+
+
+class PlaceCarrier(BaseModel):
+    """A place's carrier (ADR-0420 §8:3): the hub, an entity, or unidentified.
+
+    Attributes:
+        kind: Who carries the place.
+        entity: The carrier's entity identifier, where :attr:`kind` is
+            :attr:`PlaceCarrierKind.ENTITY`; ``None`` otherwise.
+
+    Raises:
+        ValueError: If an entity is named for any kind but ``entity``, none is named for
+            it, or the one named is not an entity's identifier.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: PlaceCarrierKind
+    entity: NonBlankEncodableText | None = None
+
+    @model_validator(mode="after")
+    def _entity_exactly_for_an_entity(self) -> Self:
+        if (self.entity is not None) is not (self.kind is PlaceCarrierKind.ENTITY):
+            msg = "a place's carrier names an entity exactly where an entity carries it"
+            raise ValueError(msg)
+        if self.entity is not None and identity_kind(self.entity) is not IdentityKind.ENTITY:
+            msg = "a place's carrier is an entity, never a person or a group (ADR-0420 §8:3)"
+            raise ValueError(msg)
+        return self
+
+    @classmethod
+    def hub(cls) -> PlaceCarrier:
+        """The hub carries the place: no carrier."""
+        return cls(kind=PlaceCarrierKind.HUB)
+
+    @classmethod
+    def unidentified(cls) -> PlaceCarrier:
+        """Carried from outside, with no entity linked to its connection."""
+        return cls(kind=PlaceCarrierKind.UNIDENTIFIED)
+
+    @classmethod
+    def of(cls, entity: str) -> PlaceCarrier:
+        """Carried by ``entity``."""
+        return cls(kind=PlaceCarrierKind.ENTITY, entity=entity)
+
+    @property
+    def named(self) -> tuple[str, ...]:
+        """The identifiers it adds to the place's audience: its entity, or none."""
+        return () if self.entity is None else (self.entity,)
+
+
+class PlaceView(BaseModel):
+    """One place as the owner's listing of places shows it (ADR-0420 §8:1 to §8:3).
+
+    What ``AssistantEngine.places`` lists for each place, and ``set_starting_viewers`` and
+    ``set_place_audience`` answer with: the place, what kind of place it is, its audience,
+    its carrier and its starting viewers, and no more. Its audience is its record's where
+    one is set, or what its kind declares (§8:2); its carrier is named apart from it
+    (§8:3); its starting viewers are as the hub reads them, its record's together with its
+    audience and its carrier (§8:11), or, with no record, its audience with its carrier and
+    the common providers (ADR-0424 §3:1), anyone where its audience is anyone (§3:4).
+    Groups are named, never resolved (§2:2).
 
     Attributes:
         place: The place, by its place string.
         kind: What kind of place it is, so a person can tell places apart: its channel
             type, such as ``conversation`` or ``telegram``, or ``account`` for an account.
-        audience: Who can perceive it, as its kind declares (§3:2).
-        start_level: Its start level (ADR-0372 §2).
+        audience: Who can perceive it, set or declared, its carrier aside.
+        carrier: Who carries it.
+        starting_viewers: Its starting viewers, as the hub reads them.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     place: PlaceString
     kind: NonBlankEncodableText
-    audience: PeopleSet
-    start_level: PeopleSet
+    audience: Viewers
+    carrier: PlaceCarrier
+    starting_viewers: Viewers
 
 
 _PLACE_STRING: Final = TypeAdapter[str](PlaceString)
 
 
-def start_level_arguments(place: object, viewers: object) -> tuple[str, Viewers]:
-    """``set_start_level``'s two arguments, checked before any I/O (ADR-0393 §3:6, §2:3).
+def place_viewers_arguments(place: object, viewers: object) -> tuple[str, Viewers]:
+    """A place command's two arguments, checked before any I/O (ADR-0420 §8:1).
 
-    The one check the engine, the canonical fake and the wire client each make, so all
-    three refuse the same values with ``ValueError`` and none is more permissive
-    (ADR-0085 §9). The place must be exactly a ``str`` that is a place string, held
-    verbatim. The value is the place's starting viewers (ADR-0417 §12): viewers a write
-    may store (:func:`stamp_may_be_stored`), judged by their stored fields, so a value
-    built round validation is refused, and, as the act stood before the format step,
-    anyone, the owner or no one: which acts set a place's starting viewers is the
-    privacy-in-use decision's (ADR-0417 §12's note), so this act takes no wider value
-    than it took. Whether the hub has the place, and whether the viewers are ones the
-    place may take, are the engine's.
+    ``set_starting_viewers``'s and ``set_place_audience``'s: the one check the engine, the
+    canonical fake and the wire client each make, so all three refuse the same values with
+    ``ValueError`` and none is more permissive (ADR-0085 §9). The place must be exactly a
+    ``str`` that is a place string, held verbatim. The viewers must be viewers a write may
+    store (:func:`stamp_may_be_stored`), judged by their stored fields, so a value built
+    round validation is refused: anyone, or the owner, entities and groups, and no other
+    person (ADR-0417 §10:2). Whether the hub has the place, and whether the viewers cover
+    or fall inside what they must, are the engine's.
 
     Args:
         place: The value the act was handed as its place.
-        viewers: The value it was handed as its starting viewers.
+        viewers: The value it was handed as its viewers.
 
     Returns:
         The place, unchanged, and the viewers, validated here.
@@ -4709,17 +4776,88 @@ def start_level_arguments(place: object, viewers: object) -> tuple[str, Viewers]
     except ValueError:  # pydantic's refusal is one
         msg = f"a place is <channel type>:<instance id>, got {describe_untrusted(place)}"
         raise ValueError(msg) from None
-    if (
-        not isinstance(viewers, Viewers)
-        or not stamp_may_be_stored(viewers)
-        or not set(viewers.names) <= {OWNER_PERSON_ID}
-    ):
+    if not isinstance(viewers, Viewers) or not stamp_may_be_stored(viewers):
         msg = (
-            "a place's starting viewers are anyone, the owner or no one "
-            f"(ADR-0393 §2:3), got {describe_untrusted(viewers)}"
+            "a place's viewers are anyone, or the owner, entities and groups "
+            f"(ADR-0417 §10:2), got {describe_untrusted(viewers)}"
         )
         raise ValueError(msg)
     return held, Viewers(kind=viewers.kind, names=viewers.names)
+
+
+def _identity_of_kind(value: object, kind: IdentityKind, *, name: str) -> str:
+    """``value`` where it is exactly a ``str`` naming an identity of ``kind``.
+
+    Raises:
+        ValueError: If it is not.
+    """
+    if type(value) is not str:
+        msg = f"{name} is an identifier, got {describe_untrusted(value)}"
+        raise ValueError(msg)
+    if identity_kind(value) is not kind:
+        msg = f"{name} names a {kind.value}'s identity, got {describe_untrusted(value)}"
+        raise ValueError(msg)
+    return value
+
+
+def provider_entity(entity_id: object) -> str:
+    """An entity a provider command may name: any entity's but the hub's (ADR-0420 §8:8).
+
+    The one check of ``link_entity``'s, ``mark_trusted``'s and ``withdraw_trust``'s entity
+    the engine, the canonical fake and the wire client each make (ADR-0085 §9), before any
+    I/O (§8:12).
+
+    The hub is no provider (ADR-0414 §6:5), every requester trusts it without a mark
+    (ADR-0417 §5:7), and it carries every place it carries without a link (§8:3).
+
+    Raises:
+        ValueError: If ``entity_id`` is not an entity's identifier, or is the hub's.
+    """
+    held = _identity_of_kind(entity_id, IdentityKind.ENTITY, name="entity_id")
+    if held == HUB_ENTITY_ID:
+        msg = "the hub's own entity is no provider (ADR-0414 §6:5)"
+        raise ValueError(msg)
+    return held
+
+
+def connection_spelling(connection: object) -> str:
+    """``connection`` where it is a connection as a thing record spells one (ADR-0381 §3:2).
+
+    ``link_entity``'s connection (ADR-0420 §8:8), checked alike by the engine, the
+    canonical fake and the wire client before any I/O (ADR-0085 §9).
+
+    Raises:
+        ValueError: If it is not.
+    """
+    if type(connection) is not str:
+        msg = f"a connection is spelled as a line spells one, got {describe_untrusted(connection)}"
+        raise ValueError(msg)
+    return ThingKey(kind=ThingKind.CONNECTION, identifier=connection).identifier
+
+
+def group_members(group_id: object, members: object) -> tuple[str, tuple[str, ...]]:
+    """``set_group_members``'s arguments: a group, and persons and entities (ADR-0420 §8:8).
+
+    Checked alike by the engine, the canonical fake and the wire client before any I/O
+    (ADR-0085 §9); each member once, in the order first named.
+
+    Raises:
+        ValueError: If ``group_id`` names no group, or a member is no person's or entity's.
+    """
+    group = _identity_of_kind(group_id, IdentityKind.GROUP, name="group_id")
+    if isinstance(members, str) or not isinstance(members, (tuple, list, frozenset, set)):
+        msg = f"members are identifiers, got {describe_untrusted(members)}"
+        raise ValueError(msg)
+    named: list[str] = []
+    for one in members:
+        if type(one) is not str or identity_kind(one) not in {
+            IdentityKind.PERSON,
+            IdentityKind.ENTITY,
+        }:
+            msg = f"a group's member is a person or an entity, got {describe_untrusted(one)}"
+            raise ValueError(msg)
+        named.append(one)
+    return group, tuple(dict.fromkeys(named))
 
 
 # --- the say, and the two forms that pass (ADR-0395 §2) --------------------------------

@@ -12,7 +12,7 @@ what it built.
 from __future__ import annotations
 
 import stat
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 
@@ -21,9 +21,13 @@ from ai_assistant.app.composition import PLACE_SETTINGS_FILENAME
 from ai_assistant.core.config import EmbedderKind, Settings
 from ai_assistant.core.types import (
     APPROVALS_CONNECTION,
+    COMMON_PROVIDERS_GROUP_ID,
+    OWNER_PERSON_ID,
     SCHEDULE_CONNECTION,
     PeopleSet,
+    PlaceCarrier,
     PlaceView,
+    Viewers,
     converted_viewers,
 )
 from ai_assistant.permissions import SqlitePlaceSettingsStore
@@ -32,6 +36,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 pytestmark = pytest.mark.anyio
+
+_OWNER: Final = Viewers.named((OWNER_PERSON_ID,))
+#: A place with no record: its audience with the common providers (ADR-0424 §3:1).
+_DEFAULT: Final = Viewers.named((OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID))
 
 
 async def test_the_store_is_opened_on_every_hub_owner_only_and_empty(tmp_path: Path) -> None:
@@ -55,14 +63,16 @@ async def test_the_store_is_opened_on_every_hub_owner_only_and_empty(tmp_path: P
         PlaceView(
             place=APPROVALS_CONNECTION,
             kind="approvals",
-            audience=PeopleSet.owner(),
-            start_level=PeopleSet.owner(),
+            audience=_OWNER,
+            carrier=PlaceCarrier.hub(),
+            starting_viewers=_DEFAULT,
         ),
         PlaceView(
             place=SCHEDULE_CONNECTION,
             kind="task_scheduler",
-            audience=PeopleSet.owner(),
-            start_level=PeopleSet.owner(),
+            audience=_OWNER,
+            carrier=PlaceCarrier.hub(),
+            starting_viewers=_DEFAULT,
         ),
     )
 
@@ -72,7 +82,7 @@ async def test_a_level_the_owner_sets_survives_a_restart(tmp_path: Path) -> None
     settings = Settings(embedder=EmbedderKind.HASHING)
     first = build_engine(settings, data_dir=tmp_path)
     try:
-        await first.set_start_level(
+        await first.set_starting_viewers(
             SCHEDULE_CONNECTION, viewers=converted_viewers(PeopleSet.anyone())
         )
     finally:
@@ -84,5 +94,5 @@ async def test_a_level_the_owner_sets_survives_a_restart(tmp_path: Path) -> None
     finally:
         await again.aclose()
 
-    assert listed[SCHEDULE_CONNECTION].start_level == PeopleSet.anyone()
-    assert listed[APPROVALS_CONNECTION].start_level == PeopleSet.owner()
+    assert listed[SCHEDULE_CONNECTION].starting_viewers == Viewers.anyone()
+    assert listed[APPROVALS_CONNECTION].starting_viewers == _DEFAULT

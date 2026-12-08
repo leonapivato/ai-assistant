@@ -292,7 +292,7 @@ def build(
 async def set_to_anyone(phased: Phased) -> str:
     """Start the owner's chat and set its start level to anyone (ADR-0393 §3:6)."""
     conversation = await phased.start_conversation()
-    await phased.engine.set_start_level(
+    await phased.engine.set_starting_viewers(
         f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
     )
     return conversation

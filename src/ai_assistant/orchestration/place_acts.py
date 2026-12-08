@@ -1,65 +1,88 @@
-"""The owner's two acts on a place: the listing and a start level (ADR-0393 §3:6, §3:7).
+"""The owner's acts on a place, a place's carrier and whose own a place is (ADR-0420 §8).
 
-``AssistantEngine.places`` and ``AssistantEngine.set_start_level``, answered here over the
-store of place settings (:class:`~ai_assistant.core.protocols.PlaceSettingsStore`), the
+``AssistantEngine.places``, ``set_starting_viewers`` and ``set_place_audience`` (§8:1),
+answered here over the store of place settings
+(:class:`~ai_assistant.core.protocols.PlaceSettingsStore`), the identity store, the
 conversations the hub holds and the connections it holds as it starts, so the engine and
-the canonical fake answer them alike. Neither decides any of it itself. The two calls are
-the owner's own acts (ADR-0385 §7): nothing here is offered to a work, and no tool sets a
-level (§3:7).
+the canonical fake answer them alike. Neither decides any of it itself. They are the
+owner's own acts (ADR-0385 §7): nothing here is offered to a work, and no tool sets a
+place's starting viewers or audience (§8:1).
 
-**A place's audience is what its kind declares** (§3:2, :func:`audience_of`), and nothing
-derives it: the kinds declared in code, the line, the schedule and the approvals, say it on
-their :class:`~ai_assistant.orchestration.channel_kinds.ChannelKind`, which this reads; the
-hub chat and every account, which no ``ChannelKind`` declares, are the owner's, as §3's
-table gives them; and a channel no kind declares, such as an informational event's, is
-anyone.
+**A place's audience** is its record's where one is set, and otherwise what its kind
+declares (§8:2, :func:`audience_of`): the kinds declared in code, the line, the schedule
+and the approvals, say it on their
+:class:`~ai_assistant.orchestration.channel_kinds.ChannelKind`, which this reads; the hub
+chat and every account, which no ``ChannelKind`` declares, are the owner's; and a channel
+no kind declares, such as an informational event's, is anyone. The check of a send reads
+the declared audience alone, as built, until the way out's lane (ADR-0420 §12:2).
 
-**A place's start level is its record's, or its audience where it has none** (ADR-0372
-§2:2). A record whose level does not take in the place's audience is read as the people of
-both (§2:2): no write of :func:`set_level`'s makes one, but the store accepts no one and
-any writable set, so this reads what it holds as the decision does rather than trusting it.
+**A place's carrier** (§8:3, :func:`carrier_of`): none for a place the hub carries itself,
+a hub chat conversation, the schedule and the approvals; for any other, the entity the
+identity store links to its connection's account (:func:`connection_account`), or
+unidentified where no entity is linked. An unidentified carrier names no one, so it adds
+no one to a place's starting viewers; as a send's target the place is unidentified (§3:5),
+which is the way out's to read.
 
-**Which places** (§3:6): each place the store holds a record of, each conversation the hub
-holds and each connection it holds as it starts that is a place (:func:`held_places`): the
-line's chat, the schedule, the approvals and each account connection. The system's own
-chat is one connection, never a place: its places are its conversations.
+**A place's starting viewers** (:func:`starting_viewers_of`): its record's together with
+its audience and its carrier (§8:11, ADR-0372 §2:2's second sentence), or, where it has no
+record, its audience with its carrier and ``group:common-providers``, a default chat
+(ADR-0424 §3:1, §3:2), save anyone where its audience is anyone (§3:4). Groups are named
+here, and resolved to their present members by the code that reads them
+(:func:`viewers_resolved`, §2:2): a stamp's viewers, the refusals of §8:4.
 
-**A message's audience label** (ADR-0393 §5:1, §5:2) is its place's start level when the
-hub first takes it in, read here once (:func:`start_level_now`), and an input no person sent
-records its place's start level when it arrived. A fault reading the store, or a store not
-wired, reads as the place having no record, its audience, which is the narrowest level a
-place can be set to (ADR-0372 §2:1): a label is never wider than the level could have been.
+**A message's label and stamp** (ADR-0393 §5:1, §5:2; ADR-0424 §6:1): a message's and a
+line update's stamps are fixed from the place's starting viewers as they stand when the
+hub first takes it in (:func:`starting_viewers_now`), every group resolved; an event's
+label is the start level they give (:func:`start_level_now`), the persons they name. A
+fault reading the store reads the place at its audience alone, the narrowest it can be.
 
-**A person's own place** (ADR-0411 §2:2, :func:`whose_own`) is one whose audience names
-that person alone and whose start level is that audience, read when a text into it is
-authorized; unlike a label, a fault reading the level reads the place as no person's own.
+**A person's own place** (ADR-0427 §3, :func:`whose_own`) is read from the record of the
+place's connection (ADR-0381 §3:3), never from its audience or its starting viewers: the
+person that record names, or no one where it names no one person; and a connection with
+no record, a record that cannot be read and a place that names no connection are told
+apart from both (:data:`HOLDER_UNREAD`), a text into such a chat that is no reply being a
+broken call (§3:4).
 
-**A place the hub has** is one of those last two: a conversation the store holds, seen
-through the store bound to the owner's sight, or a held connection. A place listed only
-because the store holds a record of it is not one, so its level cannot be set.
+**A place the hub has** is a conversation the store holds, seen through the store bound to
+the owner's sight, or a held connection that is a place. A place listed only because the
+store holds a record of it is not one, so nothing of it can be set.
 """
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import TYPE_CHECKING, Final
 
 import structlog
 from pydantic import TypeAdapter, ValidationError
 
 from ai_assistant.core.errors import (
+    ConfigurationError,
     IdentityStoreError,
     PlaceSettingsStoreError,
     StartLevelRefusedError,
+    ThingRecordStoreError,
 )
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
+    OWNER_PERSON_ID,
+    Account,
+    IdentityKind,
+    LinkAct,
+    LinkActHow,
     PeopleSet,
+    PlaceCarrier,
+    PlaceSettings,
     PlaceString,
     PlaceView,
+    ThingKey,
     ThingKind,
     Viewers,
     converted_viewers,
     derived_people,
     describe_untrusted,
+    identity_kind,
+    viewers_cover,
 )
 from ai_assistant.orchestration.approvals import APPROVALS_KIND
 from ai_assistant.orchestration.channel_kinds import (
@@ -69,32 +92,49 @@ from ai_assistant.orchestration.channel_kinds import (
     place_of,
 )
 from ai_assistant.orchestration.conversations import conversation_channel
+from ai_assistant.orchestration.permission_check import place_connection
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_KIND
 from ai_assistant.orchestration.telegram import TELEGRAM
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     from ai_assistant.core.protocols import (
         ConversationStore,
         IdentityStore,
         PlaceSettingsStore,
+        ThingRecordStore,
     )
-    from ai_assistant.core.types import ThingKey
+    from ai_assistant.core.types import LinkWrite
     from ai_assistant.orchestration.bound_stores import Bound
     from ai_assistant.orchestration.channel_kinds import ChannelKind
 
 __all__ = [
+    "CONNECTION_ACCOUNT_KIND",
+    "HOLDER_UNREAD",
+    "HolderUnread",
     "audience_of",
+    "carrier_of",
+    "connection_account",
     "conversation_places",
+    "create_entity",
+    "declared_audience",
+    "held_connections",
     "held_places",
     "kind_audience",
     "kind_of",
+    "link_entity",
     "listing",
-    "set_level",
+    "mark_trusted",
+    "set_audience",
+    "set_group",
+    "set_starting_viewers",
     "start_level_now",
+    "starting_viewers_now",
+    "starting_viewers_of",
     "viewers_resolved",
     "whose_own",
+    "withdraw_trust",
 ]
 
 _log = structlog.get_logger(__name__)
@@ -107,6 +147,36 @@ _DECLARED: Final[Mapping[str, ChannelKind]] = {
 #: The hub chat's channel type, which no ``ChannelKind`` declares and §3's table gives the
 #: owner as its audience.
 _HUB_CHAT: Final = "conversation"
+
+#: The kinds of place the hub carries itself (ADR-0420 §8:3): a hub chat conversation, the
+#: schedule and the approvals. Each has no carrier, whatever is linked to its connection.
+_CARRIED_BY_THE_HUB: Final = frozenset(
+    {_HUB_CHAT, TASK_SCHEDULER_KIND.channel_type, APPROVALS_KIND.channel_type}
+)
+
+#: The kind of the account a connection is linked by (ADR-0420 §8:8, §8:3, §3:3): one
+#: account per connection, its identifier the connection as ADR-0376 §2:4 spells one, so a
+#: connection has one name in thing records and in links, and is never a sender's account
+#: on a channel kind (the coordinator's reading of §8:8, ruling R3 on PR #4085). An account
+#: of this kind declares no most sureness (ADR-0366 §5:2), so a link of it reads at none
+#: and is lowered by nothing, as the code reads any such kind; what sureness such a link
+#: gives is #4086's.
+CONNECTION_ACCOUNT_KIND: Final = "connection"
+
+
+class HolderUnread(Enum):
+    """Whose own a place is could not be read (ADR-0427 §3:3, §3:4, §6:1).
+
+    Its connection has no record, its record cannot be read, no store of them is wired, or
+    the place names no connection: no person's own, and a text into it that is no reply a
+    broken call.
+    """
+
+    UNREAD = "unread"
+
+
+#: The one value of :class:`HolderUnread`.
+HOLDER_UNREAD: Final = HolderUnread.UNREAD
 
 #: What a place string's kind is parted from its name by.
 _SEPARATOR: Final = ":"
@@ -222,30 +292,194 @@ async def conversation_places(conversations: Bound[ConversationStore]) -> tuple[
     return tuple(dict.fromkeys(place_of(conversation_channel(one.id)) for one in every))
 
 
-def _people_of_both(first: PeopleSet, second: PeopleSet) -> PeopleSet:
-    """The people of both sets (ADR-0372 §2:2): anyone where either is, else each named."""
+def held_connections(held: Iterable[ThingKey]) -> frozenset[str]:
+    """The connections among the things the hub holds as it starts (ADR-0381 §2:1).
+
+    The system's own chat, the line's chat, the schedule, the approvals and each account
+    connection, each as ADR-0376 §2:4 spells it: what ``link_entity`` may tie to an entity
+    (ADR-0420 §8:8), and what the deploy links the providers' entities to (§14's step 5).
+
+    Args:
+        held: The things the hub holds, as their records are keyed.
+
+    Returns:
+        Their connections' spellings.
+    """
+    return frozenset(one.identifier for one in held if one.kind is ThingKind.CONNECTION)
+
+
+def connection_account(connection: str) -> Account:
+    """The account a connection is linked to its carrier or provider by (ADR-0420 §8:8).
+
+    ``Account(kind="connection", identifier=connection)``: one per connection, named as
+    a thing record names it, and never a sender's account on any channel kind. What
+    ``link_entity`` links and what a place's carrier is looked up by (§8:3), and what the
+    way out's provider look-up (§3:3) is to read.
+
+    Args:
+        connection: The connection, as ADR-0376 §2:4 spells one.
+
+    Returns:
+        Its account.
+    """
+    return Account(kind=CONNECTION_ACCOUNT_KIND, identifier=connection)
+
+
+def declared_audience(place: str) -> Viewers:
+    """The audience ``place``'s kind declares (ADR-0420 §8:2), as viewers.
+
+    :func:`audience_of`'s people set, converted: the owner, or anyone.
+
+    Args:
+        place: The place, by its place string.
+
+    Returns:
+        Its declared audience.
+    """
+    return converted_viewers(audience_of(place))
+
+
+async def carrier_of(identities: IdentityStore | None, place: str) -> PlaceCarrier:
+    """``place``'s carrier (ADR-0420 §8:3).
+
+    The hub, for a place the hub carries itself, whatever is linked; for any other, the
+    entity a standing link ties the account of the place's connection to
+    (:func:`connection_account`), or unidentified where none is, where the place names no
+    connection, where the link ties it to an identity that is no entity, or where no
+    identity store is wired.
+
+    Args:
+        identities: The identity store, or ``None`` where none is wired.
+        place: The place, by its place string.
+
+    Returns:
+        Its carrier.
+
+    Raises:
+        IdentityStoreError: If the identity store cannot be read.
+    """
+    if kind_of(place) in _CARRIED_BY_THE_HUB:
+        return PlaceCarrier.hub()
+    connection = place_connection(place)
+    if connection is None or identities is None:
+        return PlaceCarrier.unidentified()
+    link = await identities.find_link(connection_account(connection))
+    if link is None or identity_kind(link.person_id) is not IdentityKind.ENTITY:
+        return PlaceCarrier.unidentified()
+    return PlaceCarrier.of(link.person_id)
+
+
+def _viewers_of_both(first: Viewers, second: Viewers) -> Viewers:
+    """The viewers of both (ADR-0372 §2:2): anyone where either is, else each named."""
     if first.is_anyone or second.is_anyone:
-        return PeopleSet.anyone()
-    return PeopleSet.named(
-        people=(*first.people, *second.people), groups=(*first.groups, *second.groups)
+        return Viewers.anyone()
+    return Viewers.named((*first.names, *second.names))
+
+
+def _audience(place: str, settings: PlaceSettings | None) -> Viewers:
+    """``place``'s audience: its record's where one is set, else its kind's (§8:2)."""
+    if settings is not None and settings.audience is not None:
+        return settings.audience
+    return declared_audience(place)
+
+
+def _with_carrier(audience: Viewers, carrier: PlaceCarrier) -> Viewers:
+    """An audience with its carrier (§8:3): an unidentified carrier names no one."""
+    return _viewers_of_both(audience, Viewers.named(carrier.named))
+
+
+def starting_viewers_of(
+    place: str, settings: PlaceSettings | None, carrier: PlaceCarrier
+) -> Viewers:
+    """``place``'s starting viewers, as the hub reads them, groups named (ADR-0420 §8).
+
+    With a record, its starting viewers together with the place's audience and carrier,
+    which is how a record whose starting viewers leave either out is read (§8:11, ADR-0372
+    §2:2's second sentence). With none, its audience with its carrier and
+    ``group:common-providers`` (ADR-0424 §3:1), or anyone where its audience is anyone
+    (§3:4).
+
+    Args:
+        place: The place, by its place string.
+        settings: Its record, or ``None`` where it has none.
+        carrier: Its carrier.
+
+    Returns:
+        Its starting viewers.
+    """
+    audience = _with_carrier(_audience(place, settings), carrier)
+    if settings is not None:
+        return _viewers_of_both(settings.starting_viewers, audience)
+    if audience.is_anyone:
+        return audience
+    return Viewers.named((*audience.names, COMMON_PROVIDERS_GROUP_ID))
+
+
+def _view(place: str, settings: PlaceSettings | None, carrier: PlaceCarrier) -> PlaceView:
+    """One place as the listing shows it."""
+    return PlaceView(
+        place=place,
+        kind=kind_of(place),
+        audience=_audience(place, settings),
+        carrier=carrier,
+        starting_viewers=starting_viewers_of(place, settings, carrier),
     )
 
 
-def _view(place: str, level: PeopleSet | None) -> PlaceView:
-    """One place as the listing shows it, from its record's level or its having none."""
-    audience = audience_of(place)
-    start_level = audience if level is None else _people_of_both(audience, level)
-    return PlaceView(place=place, kind=kind_of(place), audience=audience, start_level=start_level)
+async def _settings_or_fault(
+    store: PlaceSettingsStore | None, place: str, *, stage: str
+) -> tuple[PlaceSettings | None, bool]:
+    """``place``'s record, and whether it was read; a fault or a refusal is logged."""
+    if store is None:
+        return None, True
+    try:
+        return await store.settings(place), True
+    except PlaceSettingsStoreError, ValueError:
+        _log.warning("start_level_unread", stage=stage, reason="store_failed")
+        return None, False
+
+
+async def starting_viewers_now(
+    store: PlaceSettingsStore | None, identities: IdentityStore | None, place: str
+) -> Viewers:
+    """``place``'s starting viewers as they stand now, groups named (ADR-0424 §6:1).
+
+    What a hub chat message's and a line update's stamps are fixed from when the hub first
+    takes each in (ADR-0393 §5:1, ADR-0417 §6), the fixing code naming each group's
+    members in its place (:func:`viewers_resolved`). As :func:`starting_viewers_of` reads
+    them; a store not wired reads as a place with no record. A fault reading the store, or
+    a place string it refuses, reads the place at its audience alone, and a fault reading
+    its carrier reads it as naming no one: each the narrowest the place can be, never
+    wider. Each fault is logged.
+
+    Args:
+        store: The store of place settings, or ``None`` where none is wired.
+        identities: The identity store, or ``None`` where none is wired.
+        place: The place, by its place string.
+
+    Returns:
+        Its starting viewers now.
+    """
+    settings, read = await _settings_or_fault(store, place, stage="intake")
+    if not read:
+        return declared_audience(place)
+    try:
+        carrier = await carrier_of(identities, place)
+    except IdentityStoreError:
+        _log.warning("carrier_unread", stage="intake", reason="store_failed")
+        carrier = PlaceCarrier.unidentified()
+    return starting_viewers_of(place, settings, carrier)
 
 
 async def start_level_now(store: PlaceSettingsStore | None, place: str) -> PeopleSet:
-    """``place``'s start level as it stands now: a message's label there (ADR-0393 §5:1).
+    """``place``'s start level as it stands now: an event's label (ADR-0393 §5:2).
 
-    Its record's, read as :func:`listing` reads it, or its audience where it has none
-    (ADR-0372 §2:2). Read once, when the hub first takes a message in, and recorded: every
-    later reader reads the recorded label, never this again (§5:1). A store not wired, a
-    place string the store refuses, or a fault reading it, reads as no record, so as its
-    audience, the narrowest a place's level can be (ADR-0372 §2:1); the fault is logged.
+    The persons its starting viewers name, as :func:`starting_viewers_now` reads them
+    (:func:`~ai_assistant.core.types.derived_people`): entities, a carrier among them, and
+    groups left out, so a place with no record reads at its audience's persons, as it did
+    before ADR-0424 §3:1 gave it the common providers. Read once, when the hub first takes
+    an input in, and recorded. A fault reading the store, or a place string the store
+    refuses, reads as its audience, the narrowest it can be; the fault is logged.
 
     Args:
         store: The store of place settings, or ``None`` where none is wired.
@@ -254,50 +488,10 @@ async def start_level_now(store: PlaceSettingsStore | None, place: str) -> Peopl
     Returns:
         Its start level now.
     """
-    if store is None:
+    settings, read = await _settings_or_fault(store, place, stage="intake")
+    if not read:
         return audience_of(place)
-    try:
-        settings = await store.settings(place)
-    except PlaceSettingsStoreError, ValueError:
-        _log.warning("start_level_unread", stage="intake", reason="store_failed")
-        return audience_of(place)
-    return _view(place, None if settings is None else settings.start_level).start_level
-
-
-def _viewers_of_both(first: Viewers, second: Viewers) -> Viewers:
-    """The viewers of both (ADR-0372 §2:2, as :func:`_people_of_both` reads a people set)."""
-    if first.is_anyone or second.is_anyone:
-        return Viewers.anyone()
-    return Viewers.named((*first.names, *second.names))
-
-
-async def starting_viewers_now(store: PlaceSettingsStore | None, place: str) -> Viewers:
-    """``place``'s starting viewers as they stand now: an update's (ADR-0417 §6).
-
-    :func:`start_level_now` in viewers, so nothing its record holds is lost on the way:
-    its record's starting viewers with its audience (ADR-0372 §2:2), or its audience where
-    it has none, entities and groups kept as the record holds them (ADR-0417 §6's
-    ``TelegramUpdateLabel`` row). A store not wired, a place string the store refuses, or a
-    fault reading it, reads as no record, so as its audience; the fault is logged.
-
-    Args:
-        store: The store of place settings, or ``None`` where none is wired.
-        place: The place, by its place string.
-
-    Returns:
-        Its starting viewers now.
-    """
-    audience = converted_viewers(audience_of(place))
-    if store is None:
-        return audience
-    try:
-        settings = await store.settings(place)
-    except PlaceSettingsStoreError, ValueError:
-        _log.warning("start_level_unread", stage="intake", reason="store_failed")
-        return audience
-    if settings is None:
-        return audience
-    return _viewers_of_both(audience, settings.starting_viewers)
+    return derived_people(starting_viewers_of(place, settings, PlaceCarrier.unidentified()))
 
 
 async def viewers_resolved(identities: IdentityStore | None, viewers: Viewers) -> Viewers:
@@ -335,57 +529,78 @@ async def viewers_resolved(identities: IdentityStore | None, viewers: Viewers) -
     return Viewers.named(dict.fromkeys(names))
 
 
-def _the_one_person(people: PeopleSet) -> str | None:
-    """The one person ``people`` names, where it names one and no other person and no group."""
-    if people.is_anyone or people.groups or len(people.people) != 1:
-        return None
-    return people.people[0]
+async def _resolved_strictly(identities: IdentityStore | None, viewers: Viewers) -> Viewers:
+    """``viewers`` with each group replaced by its present members, a fault raised (§2:2).
+
+    For the refusals of §8:4, which a narrower reading would let through: a group the store
+    holds none of gives no members, and a store not wired holds no group.
+
+    Raises:
+        IdentityStoreError: If the identity store cannot be read.
+    """
+    if viewers.is_anyone or not viewers.groups:
+        return viewers
+    names = [one for one in viewers.names if one not in viewers.groups]
+    for group_id in viewers.groups:
+        group = None if identities is None else await identities.group(group_id)
+        if group is not None:
+            names.extend(group.members)
+    return Viewers.named(dict.fromkeys(names))
 
 
-async def whose_own(store: PlaceSettingsStore | None, place: str) -> str | None:
-    """The person whose own place ``place`` is, or ``None`` where it is no person's own.
+async def _covers(identities: IdentityStore | None, outer: Viewers, inner: Viewers) -> bool:
+    """Whether ``outer`` covers ``inner`` once each group is resolved (§2:1, §2:2)."""
+    return viewers_cover(
+        await _resolved_strictly(identities, outer), await _resolved_strictly(identities, inner)
+    )
 
-    ADR-0411 §2:2: a place is a person's own where its audience (ADR-0393 §3:2,
-    :func:`audience_of`) names that person and no other person and no group, and its start
-    level (ADR-0372 §2:1) is that audience, not set wider. The start level is read as
-    :func:`start_level_now` reads it, now, save that a fault reading it, or a place string
-    the store refuses, reads the place as no person's own, failing closed where
-    :func:`start_level_now` reads the narrowest level; a hub with no store of place
-    settings holds every place at its audience (ADR-0372 §2:2). Nothing is read for a place
-    whose audience names no one person.
+
+async def whose_own(records: ThingRecordStore | None, place: str) -> str | HolderUnread | None:
+    """The person whose own place ``place`` is, no one, or :data:`HOLDER_UNREAD`.
+
+    ADR-0427 §3, §6:1: a place is a person's own because they hold it, read from the
+    record of its connection (``place_connection``, then
+    :meth:`~ai_assistant.core.protocols.ThingRecordStore.whose` under
+    ``ThingKind.CONNECTION``), never from its audience, its start level or its starting
+    viewers. Where that record names one person, that person; where it names no one
+    person, ``None``. Where the place names no connection, no store is wired, its
+    connection has no record, or the record cannot be read, :data:`HOLDER_UNREAD`, which
+    the sorting of a ``send_text`` call reads as §3:4 has it; a fault is logged. Read when
+    a text into the place is authorized.
 
     Args:
-        store: The store of place settings, or ``None`` where none is wired.
+        records: The store of thing records, or ``None`` where none is wired.
         place: The place, by its place string.
 
     Returns:
-        The person's id, or ``None``.
+        The person's id, ``None``, or :data:`HOLDER_UNREAD`.
     """
-    audience = audience_of(place)
-    person = _the_one_person(audience)
-    if person is None:
-        return None
-    if store is None:
-        return person
+    connection = place_connection(place)
+    if connection is None or records is None:
+        return HOLDER_UNREAD
     try:
-        settings = await store.settings(place)
-    except PlaceSettingsStoreError, ValueError:
-        _log.warning("start_level_unread", stage="authorizing", reason="store_failed")
-        return None
-    level = _view(place, None if settings is None else settings.start_level).start_level
-    return person if level == audience else None
+        record = await records.whose(ThingKey(kind=ThingKind.CONNECTION, identifier=connection))
+    except ThingRecordStoreError, ValueError:
+        _log.warning("holder_unread", stage="authorizing", reason="store_failed")
+        return HOLDER_UNREAD
+    if record is None:
+        return HOLDER_UNREAD
+    person = str(record.person)
+    return person if identity_kind(person) is IdentityKind.PERSON else None
 
 
 async def listing(
     store: PlaceSettingsStore,
+    identities: IdentityStore | None,
     *,
     held: Iterable[str],
     conversations: Bound[ConversationStore],
 ) -> tuple[PlaceView, ...]:
-    """Every place, each with its kind, its audience and its start level (§3:6).
+    """Every place, each with its kind, audience, carrier and starting viewers (§8).
 
     Args:
         store: The store of place settings.
+        identities: The identity store, or ``None`` where none is wired.
         held: The places among the connections the hub holds (:func:`held_places`).
         conversations: The conversation store, bound to the owner's sight.
 
@@ -396,10 +611,16 @@ async def listing(
     Raises:
         PlaceSettingsStoreError: If the store of place settings cannot be read.
         ConversationStoreError: If the conversation store cannot be read.
+        IdentityStoreError: If the identity store cannot be read for a carrier.
     """
-    recorded = {one.place: one.start_level for one in await store.export()}
+    recorded = {one.place: one for one in await store.export()}
     places = set(recorded) | set(held) | set(await conversation_places(conversations))
-    return tuple(_view(place, recorded.get(place)) for place in sorted(places))
+    return tuple(
+        [
+            _view(place, recorded.get(place), await carrier_of(identities, place))
+            for place in sorted(places)
+        ]
+    )
 
 
 async def _hub_has(
@@ -414,26 +635,49 @@ async def _hub_has(
     return await conversations.get(channel.instance_id) is not None
 
 
-async def set_level(
+async def _settable(
     store: PlaceSettingsStore,
+    identities: IdentityStore | None,
+    place: str,
+    *,
+    held: Iterable[str],
+    conversations: Bound[ConversationStore],
+) -> tuple[PlaceSettings | None, PlaceCarrier]:
+    """``place``'s record and carrier, where it is a place the hub has.
+
+    Raises:
+        StartLevelRefusedError: If ``place`` names no place the hub has.
+    """
+    if not await _hub_has(place, held=held, conversations=conversations):
+        msg = f"the assistant has no place {describe_untrusted(place)}"
+        raise StartLevelRefusedError(msg)
+    return await store.settings(place), await carrier_of(identities, place)
+
+
+async def set_starting_viewers(  # noqa: PLR0913 — the act's two arguments and what it reads
+    store: PlaceSettingsStore,
+    identities: IdentityStore | None,
     place: str,
     viewers: Viewers,
     *,
     held: Iterable[str],
     conversations: Bound[ConversationStore],
 ) -> PlaceView:
-    """Set ``place``'s start level to ``viewers``, and nothing else (§3:6).
+    """Set ``place``'s starting viewers to ``viewers``, and nothing else (ADR-0420 §8:1).
 
     ``place`` and ``viewers`` are already checked well-formed
-    (:func:`~ai_assistant.core.types.start_level_arguments`). The record stores them as
-    the place's starting viewers (ADR-0417 §6), and the level they give
-    (:func:`~ai_assistant.core.types.derived_people`, §9:2) is judged as before: the place's
-    own audience or anyone, or it is refused before anything is read (ADR-0372 §2:1);
-    the place is one the hub has, or it is refused having written nothing. The store's
-    one step then writes the record, changing no audience and writing no lapse (§3:5).
+    (:func:`~ai_assistant.core.types.place_viewers_arguments`). The place is one the hub
+    has, or it is refused having written nothing; the viewers cover its audience with its
+    carrier, each group resolved to its present members, or they are refused (§8:4, §2:2).
+    The store's one step then writes the record, changing no audience: where a set audience
+    falls inside the viewers only once a group is resolved, its own names are written beside
+    them, as §8:11 reads the two together. Where the store refuses the viewers as leaving the
+    standing audience outside them, a write between the read and the write having changed
+    it, the act is refused the same way.
 
     Args:
         store: The store of place settings.
+        identities: The identity store, or ``None`` where none is wired.
         place: The place, by its place string.
         viewers: Its new starting viewers.
         held: The places among the connections the hub holds (:func:`held_places`).
@@ -443,20 +687,198 @@ async def set_level(
         The place as now held.
 
     Raises:
-        StartLevelRefusedError: If ``viewers`` give neither the place's audience nor anyone,
-            or ``place`` names no place the hub has.
-        PlaceSettingsStoreError: If the store cannot be read or written.
+        StartLevelRefusedError: If ``viewers`` do not cover the place's audience with its
+            carrier, or ``place`` names no place the hub has.
+        PlaceSettingsStoreError: If the store of place settings cannot be read or written.
         ConversationStoreError: If the conversation store cannot be read.
+        IdentityStoreError: If the identity store cannot be read.
     """
-    audience = audience_of(place)
-    level = derived_people(viewers)
-    if not (level.is_anyone or level == audience):
+    settings, carrier = await _settable(
+        store, identities, place, held=held, conversations=conversations
+    )
+    audience = _with_carrier(_audience(place, settings), carrier)
+    if not await _covers(identities, viewers, audience):
         msg = (
-            f"the start level of {describe_untrusted(place)} can be only its own audience or anyone"
+            f"the starting viewers of {describe_untrusted(place)} must cover its audience "
+            "with its carrier (ADR-0420 §8:4)"
         )
         raise StartLevelRefusedError(msg)
-    if not await _hub_has(place, held=held, conversations=conversations):
-        msg = f"the assistant has no place {describe_untrusted(place)}"
+    # A set audience is kept inside the viewers by identifier as the record holds it
+    # (ADR-0414 §7:2): where the viewers cover it only once a group is resolved, the
+    # audience's own names are written beside them, which is how §8:11 reads the two.
+    standing = None if settings is None else settings.audience
+    stored = viewers if standing is None else _viewers_of_both(viewers, standing)
+    try:
+        written = await store.set_starting_viewers(place, stored)
+    except ValueError as exc:
+        msg = (
+            f"the starting viewers of {describe_untrusted(place)} must name its audience as "
+            "its record holds it (ADR-0414 §7:2)"
+        )
+        raise StartLevelRefusedError(msg) from exc
+    return _view(place, written, carrier)
+
+
+async def set_audience(  # noqa: PLR0913 — the act's two arguments and what it reads
+    store: PlaceSettingsStore,
+    identities: IdentityStore | None,
+    place: str,
+    audience: Viewers,
+    *,
+    held: Iterable[str],
+    conversations: Bound[ConversationStore],
+) -> PlaceView:
+    """Set ``place``'s audience to ``audience``, and nothing else (ADR-0420 §8:1).
+
+    ``place`` and ``audience`` are already checked well-formed. The place is one the hub
+    has, or it is refused having written nothing; the audience with the carrier falls
+    inside the place's starting viewers as they are read now, each group resolved to its
+    present members, or it is refused (§8:4, §2:2, ADR-0414 §7:2). The store's one step
+    then writes it; a place with no record gets one holding the starting viewers it was
+    read at with none (ADR-0424 §3:1), the audience's own names beside them, so nothing
+    else of it moves. Where the store refuses the audience as outside the starting viewers
+    its record holds by identifier, the act is refused the same way: with a record, its
+    starting viewers stand as they are, so an audience they cover only once a group is
+    resolved is refused until they name it.
+
+    Args:
+        store: The store of place settings.
+        identities: The identity store, or ``None`` where none is wired.
+        place: The place, by its place string.
+        audience: Its new audience.
+        held: The places among the connections the hub holds (:func:`held_places`).
+        conversations: The conversation store, bound to the owner's sight.
+
+    Returns:
+        The place as now held.
+
+    Raises:
+        StartLevelRefusedError: If the audience with the carrier falls outside the place's
+            starting viewers, or ``place`` names no place the hub has.
+        PlaceSettingsStoreError: If the store of place settings cannot be read or written.
+        ConversationStoreError: If the conversation store cannot be read.
+        IdentityStoreError: If the identity store cannot be read.
+    """
+    settings, carrier = await _settable(
+        store, identities, place, held=held, conversations=conversations
+    )
+    starting = starting_viewers_of(place, settings, carrier)
+    if not await _covers(identities, starting, _with_carrier(audience, carrier)):
+        msg = (
+            f"the audience of {describe_untrusted(place)}, with its carrier, must fall inside "
+            "its starting viewers (ADR-0420 §8:4)"
+        )
         raise StartLevelRefusedError(msg)
-    settings = await store.set_start_level(place, viewers)
-    return _view(place, settings.start_level)
+    try:
+        # A place with no record gets one holding the starting viewers it was read at,
+        # with the audience's own names beside them where they fall inside only once a
+        # group is resolved (ADR-0414 §7:2, §8:11): nothing else of it moves.
+        written = await store.set_audience(
+            place, audience, starting_viewers=_viewers_of_both(starting, audience)
+        )
+    except ValueError as exc:
+        msg = (
+            f"the audience of {describe_untrusted(place)} must fall inside the starting "
+            "viewers its record holds (ADR-0414 §7:2)"
+        )
+        raise StartLevelRefusedError(msg) from exc
+    return _view(place, written, carrier)
+
+
+# --- providers and trust marks (ADR-0420 §8:8, §8:12) -----------------------------------
+#
+# The owner's five commands on the identity store, each made with ``by`` the owner's
+# identity and answering the store's member of the same intent, so the engine and the
+# canonical fake answer them alike. Each argument is checked before the store is called.
+
+
+def _wired(identities: IdentityStore | None) -> IdentityStore:
+    """The identity store, or a wiring defect where none was handed in."""
+    if identities is None:
+        msg = "no identity store is wired"
+        raise ConfigurationError(msg)
+    return identities
+
+
+async def create_entity(identities: IdentityStore | None) -> LinkWrite:
+    """Mint an entity's identity, by the owner's command (§8:8).
+
+    Raises:
+        ConfigurationError: If no identity store is wired.
+        IdentityStoreError: If the identity store cannot be written.
+    """
+    return await _wired(identities).create_entity(by=OWNER_PERSON_ID)
+
+
+async def link_entity(
+    identities: IdentityStore | None,
+    entity_id: str,
+    connection: str,
+    *,
+    held: Collection[str],
+) -> LinkWrite:
+    """Tie the account of a connection the hub holds to an entity, by the owner's command.
+
+    §8:8: by :meth:`~ai_assistant.core.protocols.IdentityStore.link`, from an act of
+    ``LinkActHow.command`` made by the owner, which stands until a command ends it. The
+    arguments are already checked well-formed
+    (:func:`~ai_assistant.core.types.provider_entity`,
+    :func:`~ai_assistant.core.types.connection_spelling`). Checked against nothing of §8:4 (§8:11).
+
+    Args:
+        identities: The identity store, or ``None`` where none is wired.
+        entity_id: The entity.
+        connection: The connection, as ADR-0376 §2:4 spells one.
+        held: The connections the hub holds (:func:`held_connections`).
+
+    Returns:
+        What the store did.
+
+    Raises:
+        StartLevelRefusedError: If the hub holds no such connection; nothing is written.
+        ConfigurationError: If no identity store is wired.
+        IdentityStoreError: If the identity store cannot be read or written.
+    """
+    store = _wired(identities)
+    if connection not in held:
+        msg = f"the assistant holds no connection {describe_untrusted(connection)}"
+        raise StartLevelRefusedError(msg)
+    return await store.link(
+        entity_id,
+        connection_account(connection),
+        act=LinkAct(how=LinkActHow.COMMAND, by=OWNER_PERSON_ID),
+    )
+
+
+async def set_group(
+    identities: IdentityStore | None, group_id: str, members: tuple[str, ...]
+) -> LinkWrite:
+    """Set a group's members, by the owner's command (§8:8, §8:9).
+
+    Checked against nothing of §8:4 (§8:11).
+
+    Raises:
+        ConfigurationError: If no identity store is wired.
+        IdentityStoreError: If the identity store cannot be read or written.
+    """
+    return await _wired(identities).set_group_members(group_id, members, by=OWNER_PERSON_ID)
+
+
+async def mark_trusted(identities: IdentityStore | None, entity_id: str) -> LinkWrite:
+    """Record the owner's trust mark on an entity, by the owner's command (§8:12).
+
+    Raises:
+        ConfigurationError: If no identity store is wired.
+        IdentityStoreError: If the identity store cannot be read or written.
+    """
+    return await _wired(identities).mark_trusted(entity_id, by=OWNER_PERSON_ID)
+
+
+async def withdraw_trust(identities: IdentityStore | None, entity_id: str) -> LinkWrite:
+    """Withdraw the owner's trust mark on an entity, by the owner's command (§8:12).
+
+    Raises:
+        ConfigurationError: If no identity store is wired.
+        IdentityStoreError: If the identity store cannot be read or written.
+    """
+    return await _wired(identities).withdraw_trust(entity_id, by=OWNER_PERSON_ID)

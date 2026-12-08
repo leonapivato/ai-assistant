@@ -11620,6 +11620,140 @@ class AssistantEngine(Protocol):
         """
         ...
 
+    # --- providers and trust marks (ADR-0420 §8:8, §8:12) --------------------------
+    #
+    # Five members, each the owner's command, gated by the device's command role as the
+    # place members are (§8:8, §8:12; ADR-0376 §6:2, §6:5), and each recording the owner
+    # as its maker, its ``by`` the owner's identity, a person's identifier. Each answers
+    # the identity store's member of the same intent
+    # (:class:`~ai_assistant.core.types.LinkWrite`), its refusals among it. No tool,
+    # capability, plan step, work or model calls one. ADR-0422 replaces this gate and this
+    # maker in its own build (its §1:3); this surface is ADR-0420's as written.
+
+    async def create_entity(self) -> LinkWrite:
+        """Mint an entity's identity, by the owner's command (ADR-0420 §8:8).
+
+        Calls :meth:`IdentityStore.create_entity` with ``by`` the owner's identity, and
+        answers as it does: ``written`` with the new entity's identifier.
+
+        Returns:
+            What the store did.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            IdentityStoreError: If the identity store cannot be written.
+            ConfigurationError: If no identity store is wired.
+        """
+        ...
+
+    async def link_entity(self, entity_id: Identifier, connection: str) -> LinkWrite:
+        """Tie the account of a connection the hub holds to an entity (ADR-0420 §8:8).
+
+        The account of a connection is ``Account(kind="connection", identifier=<the
+        connection>)``, the connection spelled as ADR-0376 §2:4 spells one and as a thing
+        record names one: one account per connection, never a sender's on any channel
+        kind. It is linked by :meth:`IdentityStore.link` from an act of
+        ``LinkActHow.command`` made by the owner, which stands until a command ends it: no
+        following of the configuration and no device's admission ends it, and no command
+        of this build does. Checked against nothing of §8:4 (§8:11). A place the hub
+        carries itself has no carrier whatever is linked to its connection (§8:3).
+
+        Refused before the store is called, writing nothing: an identifier that is not an
+        entity's, or is the hub's, which is no provider (ADR-0414 §6:5), and a value that
+        is not a connection's spelling, each a ``ValueError``; and a connection the hub
+        does not hold as it starts (ADR-0381 §2:1: the system's own chat, the line's
+        chat, the schedule, the approvals and each account connection), a
+        :class:`~ai_assistant.core.errors.StartLevelRefusedError`. Otherwise it answers as
+        the store's member answers, its refusals ``unknown_record`` and
+        ``already_linked`` among them.
+
+        Args:
+            entity_id: The entity, by its identifier.
+            connection: The connection, as ADR-0376 §2:4 spells one: a place string, or
+                ``account:`` and its reference, or the system's own chat's spelling.
+
+        Returns:
+            What the store did.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``entity_id`` is not an entity's identifier or is the hub's, or
+                ``connection`` is not a connection's spelling, before any I/O.
+            StartLevelRefusedError: If the hub holds no such connection; nothing is
+                written.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        ...
+
+    async def set_group_members(self, group_id: Identifier, members: Sequence[str]) -> LinkWrite:
+        """Set a group's members, by the owner's command (ADR-0420 §8:8, §8:9).
+
+        Calls :meth:`IdentityStore.set_group_members` with ``by`` the owner's identity, and
+        answers as it does. Checked against nothing of §8:4: a place whose audience with
+        its carrier falls outside its starting viewers after it is read as the two
+        together (§8:11). The common providers' members are data the owner rules, changed
+        by this member alone (§8:9).
+
+        Args:
+            group_id: The group, by its identifier.
+            members: Its members from now on, persons and entities, by identifier.
+
+        Returns:
+            What the store did.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``group_id`` is not a group's identifier, or a member is not a
+                person's or an entity's, before any I/O.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        ...
+
+    async def mark_trusted(self, entity_id: Identifier) -> LinkWrite:
+        """Record the owner's trust mark on an entity, by the owner's command (§8:12).
+
+        Calls :meth:`IdentityStore.mark_trusted` with ``by`` the owner's identity, so the
+        mark is the owner's own (ADR-0417 §5:6), and answers as it does.
+
+        Args:
+            entity_id: The entity, by its identifier.
+
+        Returns:
+            What the store did.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``entity_id`` is not an entity's identifier or is the hub's,
+                which every requester trusts without a mark (ADR-0417 §5:7), before the
+                store is called.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        ...
+
+    async def withdraw_trust(self, entity_id: Identifier) -> LinkWrite:
+        """Withdraw the owner's trust mark on an entity, by the owner's command (§8:12).
+
+        Calls :meth:`IdentityStore.withdraw_trust` with ``by`` the owner's identity, and
+        answers as it does.
+
+        Args:
+            entity_id: The entity, by its identifier.
+
+        Returns:
+            What the store did.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``entity_id`` is not an entity's identifier or is the hub's,
+                before the store is called.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        ...
+
     # --- the owner's permission tables (ADR-0418 §9) -------------------------------
     #
     # Five members, in place of ADR-0376's four for lines (§9:1): one lists every held
@@ -13870,10 +14004,16 @@ class AssistantEngine(Protocol):
         """
         ...
 
-    # --- the owner's acts on a place (ADR-0393 §3:6, §3:7) -----------------
+    # --- the owner's acts on a place (ADR-0393 §3:6, §3:7; ADR-0420 §8) ------
+    #
+    # Three members: one lists every place, and two set a place's starting viewers and its
+    # audience (ADR-0420 §8:1). Each sits in the route table's command row, gated by the
+    # device's command role as ``set_start_level`` was (ADR-0376 §6:2, §6:5). No tool,
+    # capability, plan step, work or model calls one (§8:1). ADR-0422 replaces this gate in
+    # its own build (its §1:3); this surface is ADR-0420's as written.
 
     async def places(self) -> tuple[PlaceView, ...]:
-        """List every place, each with its kind, its audience and its start level (§3:6).
+        """List every place, each with its kind, audience, carrier and starting viewers.
 
         **An owner's act** (ADR-0393 §3:7, ADR-0385 §7): no tool, capability or plan step
         binds it, and in this milestone only the ``assistant`` command line calls it.
@@ -13888,13 +14028,17 @@ class AssistantEngine(Protocol):
         reference. The system's own chat is listed by its conversations, never as one
         place.
 
-        **A place's audience** is what its kind declares (§3:2): the hub chat's, the
-        line's, the schedule's, the approvals' and every account's is the owner; a
-        channel no kind declares, such as an informational event's, is anyone. Nothing
-        stored bears on it. **Its start level** is its record's where the store holds
-        one, and its audience where it holds none (ADR-0372 §2:2); a record whose level
-        does not take in the place's audience, which no write of this member's makes, is
-        read as the people of both (§2:2).
+        **A place's audience** is its record's where one is set, and otherwise what its
+        kind declares (ADR-0420 §8:2): the hub chat's, the line's, the schedule's, the
+        approvals' and every account's is the owner; a channel no kind declares, such as
+        an informational event's, is anyone. **Its carrier** (§8:3) is the hub for a
+        place the hub carries itself, a hub chat conversation, the schedule and the
+        approvals; for any other, the entity the identity store links to the account of
+        the place's connection, or unidentified where none is. **Its starting viewers**
+        are its record's with its audience and its carrier (§8:11), or, where it has no
+        record, its audience with its carrier and ``group:common-providers``, a default
+        chat (ADR-0424 §3:1), save anyone where its audience is anyone (§3:4). Groups are
+        named, not resolved (§2:2).
 
         **It reads and writes nothing else**: it writes no record, so listing a place
         gives it none.
@@ -13907,53 +14051,92 @@ class AssistantEngine(Protocol):
             PlaceSettingsStoreError: If the store of place settings cannot be read, or a
                 record it holds is corrupt.
             ConversationStoreError: If the conversation store cannot be read.
+            IdentityStoreError: If the identity store cannot be read for a carrier.
             ConfigurationError: If no store of place settings is wired.
             OversizedValueError: If the listing's encoding exceeds the contract limit
                 (ADR-0085 §8c).
         """
         ...
 
-    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
-        """Set the start level of the place ``place`` names, and nothing else (§3:6).
+    async def set_starting_viewers(self, place: str, *, viewers: Viewers) -> PlaceView:
+        """Set the starting viewers of the place ``place`` names, and nothing else.
 
-        Its value is the place's starting viewers (ADR-0417 §12), which the record stores
-        (§6); the start level it lists is the people set they give (§9:2).
+        ADR-0420 §8:1, in place of ``set_start_level``. **An owner's act**, as
+        :meth:`places` is: no tool sets a place's starting viewers.
 
-        **An owner's act** (§3:7, ADR-0385 §7), as :meth:`places` is: no tool a work is
-        offered sets a level.
+        **Which viewers**: any a write may store, anyone, or the owner, entities and
+        groups (ADR-0417 §10:2), so long as they cover the place's audience with its
+        carrier, each group resolved to its present members first (§8:4, §2:2). Viewers
+        naming ``group:common-providers`` make the place a default chat (§8:6); viewers
+        leaving it out, a sensitive chat (ADR-0424 §3:3). Any place the hub has may be
+        set: a conversation it holds, seen by the owner's sight, or a connection it holds
+        as it starts that is a place, the line's chat, the schedule, the approvals and
+        each account connection among them (§8:10); a place :meth:`places` lists only
+        because the store holds a record of it, a conversation since deleted among them,
+        is not.
 
-        **Exactly two levels** for a place: its own audience, as its kind declares it
-        (§3:2), or anyone. Any other is refused, having written nothing: one that does
-        not take in the place's audience (ADR-0372 §2:1), "no one" among them, and one
-        wider than the audience but not anyone, which in this milestone names a person no
-        write may carry (§2:3). So is a place string that names no place the hub has: a
-        place the hub has is a conversation it holds, seen by the owner's sight, or a
-        connection it holds as it starts, so a place :meth:`places` lists only because
-        the store holds a record of it, a conversation since deleted among them, is not.
-
-        **It sets the level and nothing else**: it changes no audience, writes no lapse
-        (§3:5), and writes the place's record of the store of place settings where it has
-        none, replacing its level where it has one. Setting a level a place already has
-        writes the same record again. Setting its own audience after anyone returns it to
-        its audience.
+        **It sets the starting viewers and nothing else**: it changes no audience, writes
+        no lapse (ADR-0393 §3:5), and writes the place's record of the store of place
+        settings where it has none, replacing its starting viewers where it has one.
 
         Args:
             place: The place, by its place string, matched exactly.
-            viewers: The starting viewers: the place's own audience, or anyone, as viewers
-                (:func:`~ai_assistant.core.types.start_level_arguments`).
+            viewers: Its starting viewers
+                (:func:`~ai_assistant.core.types.place_viewers_arguments`). No default.
 
         Returns:
             The place as now held, as :meth:`places` lists it.
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If ``place`` is not a place string, or ``viewers`` are not anyone,
-                the owner or no one (ADR-0393 §2:3), before any I/O.
-            StartLevelRefusedError: If ``viewers`` are neither the place's audience nor
-                anyone, or ``place`` names no place the hub has; nothing is written.
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not viewers
+                a write may store (ADR-0417 §10:2), before any I/O.
+            StartLevelRefusedError: If ``viewers`` do not cover the place's audience with
+                its carrier, or ``place`` names no place the hub has; nothing is written.
             PlaceSettingsStoreError: If the store of place settings cannot be read or
                 written; the place's settings are then as they stood (§3:5).
             ConversationStoreError: If the conversation store cannot be read.
+            IdentityStoreError: If the identity store cannot be read.
+            ConfigurationError: If no store of place settings is wired.
+            OversizedValueError: If the arguments exceed the contract limit.
+        """
+        ...
+
+    async def set_place_audience(self, place: str, *, audience: Viewers) -> PlaceView:
+        """Set the audience of the place ``place`` names, and nothing else (ADR-0420 §8:1).
+
+        **An owner's act**, as :meth:`places` is: no tool sets a place's audience.
+
+        **Which audience**: viewers a write may store (ADR-0417 §10:2) that, with the
+        place's carrier, its starting viewers as :meth:`places` reads them cover, each
+        group resolved to its present members first (§8:4, §2:2, ADR-0414 §7:2). Any place
+        the hub has may be set, as :meth:`set_starting_viewers` says.
+
+        **It sets the audience and nothing else**: where the place has a record, its
+        starting viewers stand; where it has none, the record written holds the starting
+        viewers it was read at with no record (ADR-0424 §3:1), so nothing else of it moves.
+        The check of a send reads the audience its kind declares until the way out's
+        lane, PO, reads the set one (ADR-0420 §12:2).
+
+        Args:
+            place: The place, by its place string, matched exactly.
+            audience: Its audience
+                (:func:`~ai_assistant.core.types.place_viewers_arguments`). No default.
+
+        Returns:
+            The place as now held, as :meth:`places` lists it.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``place`` is not a place string, or ``audience`` is not viewers
+                a write may store, before any I/O.
+            StartLevelRefusedError: If the audience with the carrier falls outside the
+                place's starting viewers, or ``place`` names no place the hub has; nothing
+                is written.
+            PlaceSettingsStoreError: If the store of place settings cannot be read or
+                written; the place's settings are then as they stood (§3:5).
+            ConversationStoreError: If the conversation store cannot be read.
+            IdentityStoreError: If the identity store cannot be read.
             ConfigurationError: If no store of place settings is wired.
             OversizedValueError: If the arguments exceed the contract limit.
         """
@@ -16912,28 +17095,31 @@ class PlaceSettingsStore(Protocol):
     """Each place's settings, one record per place, keyed by its place string (ADR-0393 §3:1).
 
     **What it holds**: at most one record per place, a
-    :class:`~ai_assistant.core.types.PlaceSettings`, holding the place's start level alone
-    (ADR-0372 §2). It records; it does not decide. Nothing here holds or derives a place's
-    audience, which is what its kind declares (§3:2), writes a lapse (§3:5), says which
-    places the hub has, or judges whether a level takes in the place's audience: those
-    are its readers' and its writer's, the engine's ``set_start_level`` among them (§3:6).
+    :class:`~ai_assistant.core.types.PlaceSettings`, holding the place's starting viewers
+    and, where one is set, its audience inside them (ADR-0417 §6, ADR-0414 §7:2). It
+    records; it does not decide. Nothing here derives a place's declared audience (§3:2),
+    its carrier (ADR-0420 §8:3) or its starting viewers where it has no record (ADR-0424
+    §3:1), writes a lapse (§3:5), says which places the hub has, or judges whether viewers
+    cover a place's audience with its carrier once groups are resolved (ADR-0420 §8:4):
+    those are its readers' and its writers', the engine's ``set_starting_viewers`` and
+    ``set_place_audience`` among them (ADR-0420 §8:1). Its one rule of its own is the
+    record's: an audience is inside the starting viewers, by identifier.
 
     **A place with no record has none here** (§3:2): :meth:`settings` answers ``None`` for
-    it, never a record holding the place's audience in its place, which the reader reads
-    as its start level (ADR-0372 §2:2). A stored row that is not a place's settings is a
-    store fault, raised rather than skipped.
+    it, never a record holding what its reader reads it at. A stored row that is not a
+    place's settings is a store fault, raised rather than skipped.
 
-    **Only anyone, the owner and no one are written in this milestone** (§2:3): a level
-    naming a group, or any person but the owner, is refused as a malformed argument,
-    through :func:`~ai_assistant.core.types.people_set_may_be_written`, before anything is
-    read; so is a place string that is not one.
+    **Only viewers a write may store are written** (ADR-0417 §10:1, §10:2): viewers naming
+    a person other than the owner are refused as a malformed argument, through
+    :func:`~ai_assistant.core.types.stamp_may_be_stored`, before anything is read; so is a
+    place string that is not one.
 
-    **A write sets the level and nothing else**, in one atomic step, observing and writing
-    against every other member, across processes as well as coroutines: it writes the
-    place's record where it has none and replaces its level where it has one. **No fault
-    changes a place's settings** (§3:5): a write that fails leaves the record as it stood.
-    Nothing here removes a record. **Every read returns a detached snapshot**: the
-    exchanged types are frozen pydantic models.
+    **Each write is one atomic step**, observing and writing against every other member,
+    across processes as well as coroutines: it writes the place's record where it has none
+    and replaces the one value it sets where it has one. **No fault changes a place's
+    settings** (§3:5): a write that fails leaves the record as it stood. Nothing here
+    removes a record. **Every read returns a detached snapshot**: the exchanged types are
+    frozen pydantic models.
 
     Every member raises :class:`~ai_assistant.core.errors.PlaceSettingsStoreError` for a
     store fault. A malformed argument is a ``ValueError``, raised before anything is read;
@@ -16942,9 +17128,11 @@ class PlaceSettingsStore(Protocol):
     module's cancellation clause (ADR-0060). Every argument is immutable, so input
     observation (ADR-0065) asks nothing further of it.
 
-    **A BREAKING contract change under golden rule 5**, named by ADR-0393 §11, landing with
-    its conformance suite, its canonical fake in :mod:`ai_assistant.testing` and its store
-    (``CONTRIBUTING.md`` → "Adding a Protocol", ADR-0137 §2).
+    **A BREAKING contract change under golden rule 5**, named by ADR-0393 §11 and changed
+    by ADR-0420 §15 (``set_starting_viewers`` replacing ``set_starting_viewers``, and
+    ``set_audience`` added), landing with its conformance suite, its canonical fake in
+    :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` → "Adding a Protocol",
+    ADR-0137 §2).
     """
 
     async def settings(self, place: str) -> PlaceSettings | None:
@@ -16979,13 +17167,13 @@ class PlaceSettingsStore(Protocol):
         """
         ...
 
-    async def set_start_level(self, place: str, viewers: Viewers) -> PlaceSettings:
+    async def set_starting_viewers(self, place: str, viewers: Viewers) -> PlaceSettings:
         """Set the starting viewers of the place ``place`` names, and nothing else.
 
-        ADR-0393 §3:1, §3:6, with ADR-0417 §6's starting viewers in place of the start
-        level. A place's audience, where its record holds one, stands as it was; viewers
-        that would leave it outside them are refused (ADR-0414 §7:2). Where the place has
-        no record, the one written sets no audience (ADR-0417 §8:4).
+        ADR-0420 §8:1, in place of ``set_starting_viewers``. A place's audience, where its
+        record holds one, stands as it was; viewers that would leave it outside them, by
+        identifier, are refused (ADR-0414 §7:2). Where the place has no record, the one
+        written sets no audience.
 
         Args:
             place: The place, by its place string.
@@ -16998,7 +17186,38 @@ class PlaceSettingsStore(Protocol):
         Raises:
             ValueError: If ``place`` is not a place string, or ``viewers`` are not
                 viewers a write may store, or would leave the standing audience outside
-                them.
+                them; nothing is written.
+            PlaceSettingsStoreError: If the store cannot be read or written, or the
+                record that stands is corrupt; the place's settings are then as they
+                stood (§3:5).
+        """
+        ...
+
+    async def set_audience(
+        self, place: str, audience: Viewers, *, starting_viewers: Viewers
+    ) -> PlaceSettings:
+        """Set the audience of the place ``place`` names, and nothing else (ADR-0420 §8:1).
+
+        Where the place has a record, its starting viewers stand as they were and
+        ``starting_viewers`` is not read. Where it has none, the record written holds
+        ``starting_viewers``, the starting viewers its reader reads the place at with no
+        record (ADR-0424 §3:1), so that setting an audience changes nothing else of it. An
+        audience outside the starting viewers the record then holds, by identifier, is
+        refused (ADR-0414 §7:2).
+
+        Args:
+            place: The place, by its place string.
+            audience: Its audience, viewers a write may store.
+            starting_viewers: The starting viewers a record written for a place with none
+                holds, viewers a write may store.
+
+        Returns:
+            The place's settings as now held.
+
+        Raises:
+            ValueError: If ``place`` is not a place string, either viewers are not viewers
+                a write may store, or the audience would fall outside the starting
+                viewers; nothing is written.
             PlaceSettingsStoreError: If the store cannot be read or written, or the
                 record that stands is corrupt; the place's settings are then as they
                 stood (§3:5).

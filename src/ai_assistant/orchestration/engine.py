@@ -178,10 +178,12 @@ from ai_assistant.core.types import (
     check_chat_position,
     check_story_page,
     checked_chat_devices,
+    connection_spelling,
     converted_score,
     describe_untrusted,
     episode_summary,
     episode_view,
+    group_members,
     home_score,
     lowering_level,
     message_said,
@@ -189,15 +191,15 @@ from ai_assistant.core.types import (
     owners_act_may_name,
     part_episode,
     person_model_lists,
+    place_viewers_arguments,
     profile_field,
     profile_value,
+    provider_entity,
     rule_score,
     said_score,
     said_taken_together,
-    score_of,
     score_taken_in,
     secret_value,
-    start_level_arguments,
     story_members,
     story_move_members,
     story_note_ids,
@@ -450,6 +452,7 @@ if TYPE_CHECKING:
         InputSender,
         KindTable,
         LinkedAccount,
+        LinkWrite,
         LowerLinkResult,
         MessageReceipt,
         NonBlankEncodableText,
@@ -2124,7 +2127,7 @@ class Engine:
                 has its record written naming the owner before the event is admitted
                 (§4:2). The engine reads no record (§6:4). ``None`` writes none.
             place_settings: The store of place settings (ADR-0393 §3:1), which the
-                owner's two acts on a place, :meth:`places` and :meth:`set_start_level`,
+                owner's two acts on a place, :meth:`places` and :meth:`set_starting_viewers`,
                 read and write (§3:6). Nothing else here reads it. ``None`` is a façade
                 built with none, whose two acts raise ``ConfigurationError``.
             stores: The holder that binds stores for a pass (ADR-0383 §9:1), over the
@@ -2419,6 +2422,8 @@ class Engine:
         # the hub holds as it starts, which the owner's two acts on a place read.
         self._place_settings = place_settings
         self._held_places = place_acts.held_places(held_things)
+        # ADR-0420 §8:8: the connections the hub holds, which ``link_entity`` may name.
+        self._held_connections = place_acts.held_connections(held_things)
         # ADR-0393 §5:1: each line update's label is fixed at the line's first intake of it
         # and kept beside its intake, so an intake retried after its marking failed, a
         # restart between them included, reads it.
@@ -2433,12 +2438,12 @@ class Engine:
             # ADR-0364 §3: every work's connections, read at every round.
             self._phases.attach_connections(self._shown_connections)
             # ADR-0396 §3: each send's audience, its place's as its kind declares it, and
-            # the line's chat's, which a card is posted into. ADR-0411 §2:2: whose own
-            # place each is, its start level read now from the store of place settings.
+            # the line's chat's, which a card is posted into. ADR-0427 §3:2, §6:1: whose
+            # own place each is, read now from the record of its connection.
             self._phases.attach_audiences(
                 place_acts.audience_of,
                 card_line=place_acts.kind_audience(TELEGRAM.channel_type),
-                whose_own=functools.partial(place_acts.whose_own, place_settings),
+                whose_own=functools.partial(place_acts.whose_own, things),
             )
         # ADR-0323 §2:2: the Telegram line's spoke in the hub, its reader and its writer,
         # wired only beside the phases, which plan every activation it starts.
@@ -5099,12 +5104,18 @@ class Engine:
         input (§7:9).
         """
         await self._device_checks.writing_message(device, conversation_id, message)
-        # ADR-0393 §5:1: the message's audience label, fixed once here, at the hub chat's
-        # transcript write, as its place's start level now, and stored as the message's
-        # score (§4:2); every later reader reads the stored score, never the level as it
-        # stands then. A repeat records nothing, so the label its first write fixed stands.
-        label = await place_acts.start_level_now(
-            self._place_settings, place_of(conversation_channel(conversation_id))
+        # ADR-0393 §5:1, ADR-0424 §6:1: the message's stamps' viewers, fixed once here, at
+        # the hub chat's transcript write, as its place's starting viewers now, each group
+        # they name replaced by its present members (ADR-0417 §3:7), and stored in the
+        # message's score; every later reader reads the stored score, never the place as
+        # it stands then. A repeat records nothing, so what its first write fixed stands.
+        viewers = await place_acts.viewers_resolved(
+            self._identities,
+            await place_acts.starting_viewers_now(
+                self._place_settings,
+                self._identities,
+                place_of(conversation_channel(conversation_id)),
+            ),
         )
         # ADR-0395 §3:1: the message's say and level, set from its sender as it arrives,
         # here at the transcript write, by the one rule an input records a message's by
@@ -5120,7 +5131,7 @@ class Engine:
         receipt = await self._conversations.write(
             conversation_id,
             message,
-            placement=score_of(label, at=self._now()),
+            viewers=viewers,
             say=say,
             level=level,
             came_through=device.connecting_device_id,
@@ -5170,7 +5181,7 @@ class Engine:
         # The place's starting viewers themselves, entities and groups kept (ADR-0417 §6's
         # row), never the people set derived from them, which leaves both out.
         viewers = await place_acts.starting_viewers_now(
-            self._place_settings, place_of(taken.channel)
+            self._place_settings, self._identities, place_of(taken.channel)
         )
         held = await intake.fix_labels(taken.update_ids, viewers)
         # The record holds viewers (ADR-0417 §6), which each update's message takes as its
@@ -6531,17 +6542,18 @@ class Engine:
     # --- the owner's acts on a place (ADR-0393 §3:6, §3:7) ----------------
 
     async def places(self) -> tuple[PlaceView, ...]:
-        """List every place, with its kind, its audience and its start level (§3:6).
+        """List every place, with its kind, audience, carrier and starting viewers (§8).
 
-        The owner's own act (§3:7): the store of place settings is read as a store with
-        no home is (ADR-0385 §3:2), and the conversations through the conversation store
-        bound to the owner's sight from no domain (§3:1). What is listed and how each
+        The owner's own act (ADR-0393 §3:7): the store of place settings is read as a store
+        with no home is (ADR-0385 §3:2), and the conversations through the conversation
+        store bound to the owner's sight from no domain (§3:1). What is listed and how each
         reads is :func:`~ai_assistant.orchestration.place_acts.listing`'s.
 
         Raises:
             RuntimeError: If the engine is shutting down.
             PlaceSettingsStoreError: If the store of place settings cannot be read.
             ConversationStoreError: If the conversation store cannot be read.
+            IdentityStoreError: If the identity store cannot be read for a carrier.
             ConfigurationError: If no store of place settings is wired.
             OversizedValueError: If the listing exceeds the contract limit.
         """
@@ -6551,46 +6563,87 @@ class Engine:
     async def _places(self) -> tuple[PlaceView, ...]:
         return await place_acts.listing(
             self._place_settings_store(),
+            self._identities,
             held=self._held_places,
             conversations=self._stores.conversations(self._owners_sight(None)),
         )
 
-    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
-        """Set a place's start level to its own audience or anyone, and nothing else.
+    async def set_starting_viewers(self, place: str, *, viewers: Viewers) -> PlaceView:
+        """Set a place's starting viewers, and nothing else (ADR-0420 §8:1).
 
-        ADR-0393 §3:6. The arguments are checked well-formed before anything else, and
-        measured; what is refused and what is written is
-        :func:`~ai_assistant.orchestration.place_acts.set_level`'s.
+        The arguments are checked well-formed before anything else, and measured; what is
+        refused and what is written is
+        :func:`~ai_assistant.orchestration.place_acts.set_starting_viewers`'s.
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If ``place`` is not a place string, or ``viewers`` are not anyone,
-                the owner or no one (§2:3).
-            StartLevelRefusedError: If the viewers give neither the place's audience nor
-                anyone, or the hub has no such place.
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not viewers
+                a write may store (ADR-0417 §10:2).
+            StartLevelRefusedError: If the viewers do not cover the place's audience with
+                its carrier, or the hub has no such place.
             PlaceSettingsStoreError: If the store of place settings cannot be read or
                 written.
             ConversationStoreError: If the conversation store cannot be read.
+            IdentityStoreError: If the identity store cannot be read.
             ConfigurationError: If no store of place settings is wired.
             OversizedValueError: If the arguments or the result exceed the contract
                 limit.
         """
         self._reject_if_closing()
-        named, checked = start_level_arguments(place, viewers)
+        named, checked = place_viewers_arguments(place, viewers)
         check_arguments(
-            "set_start_level", max_bytes=self._max_payload_bytes, place=named, viewers=checked
+            "set_starting_viewers", max_bytes=self._max_payload_bytes, place=named, viewers=checked
         )
         return await self._tracked(
-            self._set_start_level(named, checked), "set_start_level", checked=True
+            place_acts.set_starting_viewers(
+                self._place_settings_store(),
+                self._identities,
+                named,
+                checked,
+                held=self._held_places,
+                conversations=self._stores.conversations(self._owners_sight(None)),
+            ),
+            "set_starting_viewers",
+            checked=True,
         )
 
-    async def _set_start_level(self, place: str, viewers: Viewers) -> PlaceView:
-        return await place_acts.set_level(
-            self._place_settings_store(),
-            place,
-            viewers,
-            held=self._held_places,
-            conversations=self._stores.conversations(self._owners_sight(None)),
+    async def set_place_audience(self, place: str, *, audience: Viewers) -> PlaceView:
+        """Set a place's audience, and nothing else (ADR-0420 §8:1).
+
+        The arguments are checked well-formed before anything else, and measured; what is
+        refused and what is written is
+        :func:`~ai_assistant.orchestration.place_acts.set_audience`'s.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``place`` is not a place string, or ``audience`` is not viewers
+                a write may store (ADR-0417 §10:2).
+            StartLevelRefusedError: If the audience with the carrier falls outside the
+                place's starting viewers, or the hub has no such place.
+            PlaceSettingsStoreError: If the store of place settings cannot be read or
+                written.
+            ConversationStoreError: If the conversation store cannot be read.
+            IdentityStoreError: If the identity store cannot be read.
+            ConfigurationError: If no store of place settings is wired.
+            OversizedValueError: If the arguments or the result exceed the contract
+                limit.
+        """
+        self._reject_if_closing()
+        named, checked = place_viewers_arguments(place, audience)
+        check_arguments(
+            "set_place_audience", max_bytes=self._max_payload_bytes, place=named, audience=checked
+        )
+        return await self._tracked(
+            place_acts.set_audience(
+                self._place_settings_store(),
+                self._identities,
+                named,
+                checked,
+                held=self._held_places,
+                conversations=self._stores.conversations(self._owners_sight(None)),
+            ),
+            "set_place_audience",
+            checked=True,
         )
 
     def _place_settings_store(self) -> PlaceSettingsStore:
@@ -7584,6 +7637,101 @@ class Engine:
             owners_links.withdraw_lowering(self._identities, named),
             "withdraw_lowering",
             checked=True,
+        )
+
+    # --- providers and trust marks (ADR-0420 §8:8, §8:12) ------------------
+    #
+    # The owner's five commands on the identity store, answered by
+    # :mod:`~ai_assistant.orchestration.place_acts` as the canonical fake answers them, each
+    # reached only through the command row and each made with ``by`` the owner's identity.
+
+    async def create_entity(self) -> LinkWrite:
+        """Mint an entity's identity, by the owner's command (ADR-0420 §8:8).
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            IdentityStoreError: If the identity store cannot be written.
+            ConfigurationError: If no identity store is wired.
+        """
+        self._reject_if_closing()
+        return await self._tracked(
+            place_acts.create_entity(self._identities), "create_entity", checked=True
+        )
+
+    async def link_entity(self, entity_id: Identifier, connection: str) -> LinkWrite:
+        """Tie the account of a connection the hub holds to an entity (ADR-0420 §8:8).
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``entity_id`` is not an entity's or is the hub's, or
+                ``connection`` is not a connection's spelling.
+            StartLevelRefusedError: If the hub holds no such connection.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        self._reject_if_closing()
+        entity = provider_entity(entity_id)
+        named = connection_spelling(connection)
+        check_arguments(
+            "link_entity", max_bytes=self._max_payload_bytes, entity_id=entity, connection=named
+        )
+        return await self._tracked(
+            place_acts.link_entity(self._identities, entity, named, held=self._held_connections),
+            "link_entity",
+            checked=True,
+        )
+
+    async def set_group_members(self, group_id: Identifier, members: Sequence[str]) -> LinkWrite:
+        """Set a group's members, by the owner's command (ADR-0420 §8:8, §8:9).
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``group_id`` names no group, or a member is no person's or
+                entity's.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        self._reject_if_closing()
+        group, named = group_members(group_id, members)
+        check_arguments(
+            "set_group_members", max_bytes=self._max_payload_bytes, group_id=group, members=named
+        )
+        return await self._tracked(
+            place_acts.set_group(self._identities, group, named),
+            "set_group_members",
+            checked=True,
+        )
+
+    async def mark_trusted(self, entity_id: Identifier) -> LinkWrite:
+        """Record the owner's trust mark on an entity, by the owner's command (§8:12).
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``entity_id`` is not an entity's, or is the hub's.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        self._reject_if_closing()
+        entity = provider_entity(entity_id)
+        check_arguments("mark_trusted", max_bytes=self._max_payload_bytes, entity_id=entity)
+        return await self._tracked(
+            place_acts.mark_trusted(self._identities, entity), "mark_trusted", checked=True
+        )
+
+    async def withdraw_trust(self, entity_id: Identifier) -> LinkWrite:
+        """Withdraw the owner's trust mark on an entity, by the owner's command (§8:12).
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``entity_id`` is not an entity's, or is the hub's.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+        """
+        self._reject_if_closing()
+        entity = provider_entity(entity_id)
+        check_arguments("withdraw_trust", max_bytes=self._max_payload_bytes, entity_id=entity)
+        return await self._tracked(
+            place_acts.withdraw_trust(self._identities, entity), "withdraw_trust", checked=True
         )
 
     # --- the owner's permission tables (ADR-0418 §9) -------------------------

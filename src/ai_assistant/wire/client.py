@@ -79,15 +79,18 @@ from ai_assistant.core.types import (
     check_chat_position,
     check_story_page,
     checked_chat_devices,
+    connection_spelling,
     describe_untrusted,
+    group_members,
     identity_kind,
     lowering_level,
     named_domain,
     person_model_lists,
+    place_viewers_arguments,
     profile_field,
     profile_value,
+    provider_entity,
     secret_value,
-    start_level_arguments,
     story_members,
     story_move_members,
     story_note_ids,
@@ -149,6 +152,7 @@ if TYPE_CHECKING:
         Identifier,
         KindTable,
         LinkedAccount,
+        LinkWrite,
         LowerLinkResult,
         MemoryKind,
         MessageReceipt,
@@ -788,6 +792,89 @@ class HubClient:
         return await self._call(  # type: ignore[no-any-return]
             "withdraw_lowering", lowering_id=named
         )
+
+    # --- providers and trust marks (ADR-0420 §8:8, §8:12) --------------------------
+    #
+    # The client relays and decides nothing but each argument's form, refused here before
+    # the socket is opened as the engine refuses it (ADR-0085 §9); every outcome and
+    # refusal is the hub's. Each sits in the route table's command row.
+
+    async def create_entity(self) -> LinkWrite:
+        """Relay the owner's minting of an entity (ADR-0420 §8:8).
+
+        Returns:
+            What the hub did.
+        """
+        return await self._call("create_entity")  # type: ignore[no-any-return]
+
+    async def link_entity(self, entity_id: Identifier, connection: str) -> LinkWrite:
+        """Relay the owner's tying a held connection's account to an entity (§8:8).
+
+        Args:
+            entity_id: The entity, by its identifier.
+            connection: The connection, as ADR-0376 §2:4 spells one.
+
+        Returns:
+            What the hub did.
+
+        Raises:
+            ValueError: If ``entity_id`` is not an entity's or is the hub's, or
+                ``connection`` is not a connection's spelling, refused here.
+        """
+        entity = provider_entity(entity_id)
+        named = connection_spelling(connection)
+        return await self._call(  # type: ignore[no-any-return]
+            "link_entity", entity_id=entity, connection=named
+        )
+
+    async def set_group_members(self, group_id: Identifier, members: Sequence[str]) -> LinkWrite:
+        """Relay the owner's setting of a group's members (ADR-0420 §8:8, §8:9).
+
+        Args:
+            group_id: The group, by its identifier.
+            members: Its members from now on, persons and entities.
+
+        Returns:
+            What the hub did.
+
+        Raises:
+            ValueError: If ``group_id`` names no group, or a member is no person's or
+                entity's, refused here.
+        """
+        group, named = group_members(group_id, members)
+        return await self._call(  # type: ignore[no-any-return]
+            "set_group_members", group_id=group, members=named
+        )
+
+    async def mark_trusted(self, entity_id: Identifier) -> LinkWrite:
+        """Relay the owner's trust mark on an entity (ADR-0420 §8:12).
+
+        Args:
+            entity_id: The entity, by its identifier.
+
+        Returns:
+            What the hub did.
+
+        Raises:
+            ValueError: If ``entity_id`` is not an entity's or is the hub's, refused here.
+        """
+        entity = provider_entity(entity_id)
+        return await self._call("mark_trusted", entity_id=entity)  # type: ignore[no-any-return]
+
+    async def withdraw_trust(self, entity_id: Identifier) -> LinkWrite:
+        """Relay the owner's withdrawal of a trust mark on an entity (ADR-0420 §8:12).
+
+        Args:
+            entity_id: The entity, by its identifier.
+
+        Returns:
+            What the hub did.
+
+        Raises:
+            ValueError: If ``entity_id`` is not an entity's or is the hub's, refused here.
+        """
+        entity = provider_entity(entity_id)
+        return await self._call("withdraw_trust", entity_id=entity)  # type: ignore[no-any-return]
 
     # --- the owner's permission tables (ADR-0418 §9) -----------------------------
     #
@@ -2099,38 +2186,60 @@ class HubClient:
         return await self._call("export_domain", domain=named)  # type: ignore[no-any-return]
 
     async def places(self) -> tuple[PlaceView, ...]:
-        """Relay the owner's listing of places (ADR-0393 §3:6).
+        """Relay the owner's listing of places (ADR-0420 §8).
 
-        **The client relays and decides nothing**: which places there are, each one's
-        audience and its start level are the hub's.
+        **The client relays and decides nothing**: which places there are, and each one's
+        audience, carrier and starting viewers, are the hub's.
 
         Returns:
             Each place, once, ordered by its place string.
         """
         return await self._call("places")  # type: ignore[no-any-return]
 
-    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
-        """Relay the owner's setting of one place's start level (ADR-0393 §3:6).
+    async def set_starting_viewers(self, place: str, *, viewers: Viewers) -> PlaceView:
+        """Relay the owner's setting of one place's starting viewers (ADR-0420 §8:1).
 
         **The client decides nothing** but the arguments' form: whether the hub has the
-        place, and whether the level is one it may take, are the hub's, which refuses
-        with ``StartLevelRefusedError``.
+        place, and whether the viewers cover its audience with its carrier, are the hub's,
+        which refuses with ``StartLevelRefusedError``.
 
         Args:
             place: The place, by its place string.
-            viewers: Its starting viewers: its own audience, or anyone (ADR-0417 §12).
+            viewers: Its starting viewers.
 
         Returns:
             The place as now held.
 
         Raises:
-            ValueError: If ``place`` is not a place string, or ``viewers`` are not
-                anyone, the owner or no one, refused here before anything is sent, as
-                the engine refuses them (ADR-0085 §9).
+            ValueError: If ``place`` is not a place string, or ``viewers`` are not viewers
+                a write may store, refused here before anything is sent, as the engine
+                refuses them (ADR-0085 §9).
         """
-        named, checked = start_level_arguments(place, viewers)
+        named, checked = place_viewers_arguments(place, viewers)
         return await self._call(  # type: ignore[no-any-return]
-            "set_start_level", place=named, viewers=checked
+            "set_starting_viewers", place=named, viewers=checked
+        )
+
+    async def set_place_audience(self, place: str, *, audience: Viewers) -> PlaceView:
+        """Relay the owner's setting of one place's audience (ADR-0420 §8:1).
+
+        **The client decides nothing** but the arguments' form, as
+        :meth:`set_starting_viewers` says.
+
+        Args:
+            place: The place, by its place string.
+            audience: Its audience.
+
+        Returns:
+            The place as now held.
+
+        Raises:
+            ValueError: If ``place`` is not a place string, or ``audience`` is not viewers
+                a write may store, refused here before anything is sent.
+        """
+        named, checked = place_viewers_arguments(place, audience)
+        return await self._call(  # type: ignore[no-any-return]
+            "set_place_audience", place=named, audience=checked
         )
 
     async def spend_totals(self) -> tuple[SpendTotal, ...]:

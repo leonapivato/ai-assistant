@@ -2051,15 +2051,19 @@ class PlaceSettingsStoreError(AssistantError):
 
 
 class StartLevelRefusedError(AssistantError):
-    """The owner's act setting a place's start level was refused (ADR-0393 §3:6).
+    """The owner's act on a place or a connection was refused (ADR-0420 §8:1, §8:8).
 
-    ``set_start_level`` sets a place's start level to its own audience or to anyone, and
-    nothing else. It raises this, having written nothing, where the place string names
-    no place the hub has, or where the level is neither of those two, as a level that
-    does not take in the place's audience (ADR-0372 §2:1). Both need what the hub knows,
-    the places it has and each kind's declared audience, so neither is a malformed
-    argument: a place string that is not one, or a people set no write may carry
-    (ADR-0393 §2:3), is a ``ValueError`` before anything is read.
+    ADR-0420 §8:1, §8:4, in place of ADR-0393 §3:6's start level. ``set_starting_viewers``
+    and ``set_place_audience`` raise this, having written nothing, where the place string
+    names no place the hub has, where the starting viewers would not cover the place's
+    audience with its carrier, or where the audience with the carrier would fall outside
+    the place's starting viewers (ADR-0414 §7:2), each read with every group resolved to
+    its members (ADR-0420 §2:2). Each needs what the hub knows, the places it has, each
+    kind's declared audience, the carrier linked to a place's connection and a group's
+    members, so none is a malformed argument: a place string that is not one, or viewers
+    no write may store (ADR-0417 §10:2), is a ``ValueError`` before anything is read.
+    ``link_entity`` raises it too, having written nothing, where the connection it names
+    is not one the hub holds (§8:8).
 
     Its own class because a refused act is none of the things the existing errors name,
     and a caller can tell it from a fault of the store of place settings

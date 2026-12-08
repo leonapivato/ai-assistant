@@ -494,9 +494,14 @@ PROMOTED: Final[frozenset[str]] = frozenset(
         # ADR-0417 §5:5: ``lower_link`` lowers a link to weak or to Unknown, and a
         # standing lowering and a listed link's level may be Unknown, said by its one value.
         "Unknown",
-        # ADR-0417 §12: ``set_start_level`` takes a place's starting viewers.
+        # ADR-0417 §12: ``set_starting_viewers`` takes a place's starting viewers.
         "Viewers",
         "ViewersKind",
+        # ADR-0420 §8:8, §8:12: the five provider and trust-mark commands answer the
+        # identity store's write, with its closed kind and refusal.
+        "LinkWrite",
+        "LinkWriteKind",
+        "LinkRefusal",
         # ADR-0417 §6, ADR-0419 §2: the person model's records carry a score, and a
         # profile its parts, on every ``person_model`` answer and its export.
         "ProfilePart",
@@ -990,8 +995,14 @@ def test_the_surface_carries_the_methods_the_adrs_fixed() -> None:
     ``permission_tables``, ``add_row``, ``set_row_threshold``, ``remove_row`` and
     ``set_default_rows`` — so the count rises to eighty-one. ADR-0177 §1:1's enumeration
     gains none of them (§9:4).
+
+    **ADR-0420 §15 renames one and adds six**: ``set_start_level`` becomes
+    ``set_starting_viewers`` (§8:1), and ``set_place_audience``, ``create_entity``,
+    ``link_entity``, ``set_group_members``, ``mark_trusted`` and ``withdraw_trust`` join
+    (§8:1, §8:8, §8:12) — so the count rises to eighty-seven. ADR-0177 §1:1's enumeration
+    gains none of them: only the command line calls them.
     """
-    assert len(_method_names()) == 81
+    assert len(_method_names()) == 87
     assert "converse_spoken" not in _method_names()
     for retired in (
         "converse",
@@ -2193,6 +2204,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     refuses as an unknown argument; every record type the step moves rides on it.
     **The method set's size does not move and stays at 81.**
 
+    **161 is ADR-0420's lane PA, on both limbs** (ADR-0420 §12:5): the method set
+    renames ``set_start_level`` to ``set_starting_viewers`` and gains six members, and
+    ``PlaceView`` and ``LinkAct`` change on the wire. **The method set grows to 87.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2201,7 +2216,7 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (81, 160), (
+    assert (len(_method_names()), PROTOCOL_VERSION) == (87, 161), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

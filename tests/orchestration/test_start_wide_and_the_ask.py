@@ -414,7 +414,7 @@ async def test_a_tasks_occurrence_starts_at_its_tasks_mark(
     """§7:2: the occurrence arrives with its task's privacy, the mark it records, not the
     schedule's start level, so its work's floor is the task's mark."""
     settings = FakePlaceSettingsStore()
-    await settings.set_start_level(place_of(SCHEDULE), converted_viewers(schedule))
+    await settings.set_starting_viewers(place_of(SCHEDULE), converted_viewers(schedule))
     harness = phases_harness(
         _responder(_silent, _silent), task_scheduler=seams(), place_settings=settings
     )
@@ -451,7 +451,7 @@ async def test_an_approvals_outcome_starts_at_its_requests_mark() -> None:
         return RoundResponse()
 
     settings = FakePlaceSettingsStore()
-    await settings.set_start_level(place_of(THE_APPROVALS), converted_viewers(ANYONE))
+    await settings.set_starting_viewers(place_of(THE_APPROVALS), converted_viewers(ANYONE))
     harness = _approvals_harness(_Planner(person, approval), place_settings=settings)
     await harness.engine.start()
     try:

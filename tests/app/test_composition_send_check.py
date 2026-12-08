@@ -74,7 +74,7 @@ async def test_a_reply_into_the_owners_chat_set_to_anyone_writes_no_count(
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(
+        await built.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(PeopleSet.anyone())
         )
         with capture_logs() as logs:

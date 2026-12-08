@@ -3102,7 +3102,21 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     recorded call's ``CallShowed`` holds carries a ``score``, the score of what the text
 #:     was shown from and the score the record had when read or of what named it
 #:     (ADR-0417 §6:2), refused alike.
-PROTOCOL_VERSION: Final[int] = 160
+#: 161: ADR-0124 §9:2 advances the version, as ADR-0420 §12:5 has each lane of its build
+#:     do, once, in lane PA's change, on two limbs. The method-set limb: ``AssistantEngine``
+#:     loses ``set_start_level`` and gains ``set_starting_viewers``, which takes the same
+#:     ``place`` and ``viewers`` but admits entities and groups among them, and
+#:     ``set_place_audience``, ``create_entity``, ``link_entity``, ``set_group_members``,
+#:     ``mark_trusted`` and ``withdraw_trust`` (§8:1, §8:8, §8:12), carrying ``LinkWrite``
+#:     with its closed ``LinkWriteKind`` and ``LinkRefusal``, which no frame carried
+#:     before; a peer at 160 may send a ``set_start_level`` a hub at 161 no longer serves.
+#:     And the type limb: a ``PlaceView``, on every ``places`` answer and every answer of
+#:     the two place members, carries ``audience`` and ``starting_viewers`` as ``Viewers``
+#:     and a ``carrier``, a ``PlaceCarrier`` with its closed ``PlaceCarrierKind``, and no
+#:     ``start_level``, which a peer at 160 refuses as missing its fields and extra, and a
+#:     ``LinkAct`` may carry ``how`` ``command`` (§8:8), which a peer at 160 refuses as no
+#:     such member. So a frame carrying either is invalid for the older peer.
+PROTOCOL_VERSION: Final[int] = 161
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

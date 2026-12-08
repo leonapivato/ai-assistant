@@ -102,7 +102,7 @@ async def test_a_turn_in_a_chat_set_to_anyone_counts_the_owner_s_records_below_i
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(
+        await built.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(PeopleSet.anyone())
         )
         await built.say("Is the camping trip still on?", conversation)

@@ -102,7 +102,7 @@ class _Chat:
         if self.secret:
             await self.store.add(memory("m-secret", OWNERS_WORDS, placement=OWNERS_SCORE))
         self.conversation = await open_conversation(self.harness)
-        await self.settings.set_start_level(
+        await self.settings.set_starting_viewers(
             f"conversation:{self.conversation}", converted_viewers(self.level)
         )
         return self

@@ -22,11 +22,15 @@ from test_engine import RETENTION, TRACE_RETENTION, _connection_operations, _gra
 
 from ai_assistant.core.errors import ConfigurationError, StartLevelRefusedError
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
     OWN_CHAT_CONNECTION,
+    OWNER_PERSON_ID,
     PeopleSet,
+    PlaceCarrier,
     PlaceView,
     ThingKey,
     ThingKind,
+    Viewers,
     converted_viewers,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
@@ -154,7 +158,7 @@ async def test_an_engine_with_no_store_of_place_settings_refuses_both_acts(
     with pytest.raises(ConfigurationError):
         await engine.places()
     with pytest.raises(ConfigurationError):
-        await engine.set_start_level(_LINE, viewers=converted_viewers(_ANYONE))
+        await engine.set_starting_viewers(_LINE, viewers=converted_viewers(_ANYONE))
 
 
 async def test_the_engine_sets_and_lists_over_the_sqlite_stores(
@@ -173,29 +177,42 @@ async def test_the_engine_sets_and_lists_over_the_sqlite_stores(
         conversation = await sqlite_chat.start(score=OWNERS_STAMPS)
         place = f"conversation:{conversation.id}"
 
-        answered = await engine.set_start_level(place, viewers=converted_viewers(_ANYONE))
+        answered = await engine.set_starting_viewers(place, viewers=converted_viewers(_ANYONE))
         with pytest.raises(StartLevelRefusedError):
-            await engine.set_start_level("conversation:never", viewers=converted_viewers(_ANYONE))
+            await engine.set_starting_viewers(
+                "conversation:never", viewers=converted_viewers(_ANYONE)
+            )
         listed = await engine.places()
     finally:
         settings.close()
 
+    owner = Viewers.named((OWNER_PERSON_ID,))
     assert answered == PlaceView(
-        place=place, kind="conversation", audience=_OWNER, start_level=_ANYONE
+        place=place,
+        kind="conversation",
+        audience=owner,
+        carrier=PlaceCarrier.hub(),
+        starting_viewers=Viewers.anyone(),
     )
     assert listed == tuple(
         sorted(
             (
                 answered,
-                PlaceView(place=_LINE, kind="telegram", audience=_OWNER, start_level=_OWNER),
+                PlaceView(
+                    place=_LINE,
+                    kind="telegram",
+                    audience=owner,
+                    carrier=PlaceCarrier.unidentified(),
+                    starting_viewers=Viewers.named((OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID)),
+                ),
             ),
             key=lambda one: one.place,
         )
     )
     reopened = SqlitePlaceSettingsStore(path=path)
     try:
-        assert [(one.place, one.start_level) for one in await reopened.export()] == [
-            (place, _ANYONE)
+        assert [(one.place, one.starting_viewers) for one in await reopened.export()] == [
+            (place, Viewers.anyone())
         ]
     finally:
         reopened.close()

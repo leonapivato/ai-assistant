@@ -249,6 +249,7 @@ from ai_assistant.core.logging import configure_logging
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
     CHAT_DEVICES_MAX,
+    COMMON_PROVIDERS_GROUP_ID,
     DEFAULT_NOTIFICATION_REACH,
     DEFAULT_PAGE_SIZE,
     OWNER_PERSON_ID,
@@ -277,6 +278,9 @@ from ai_assistant.core.types import (
     EgressBinding,
     GrantScope,
     HolderKind,
+    LinkRefusal,
+    LinkWrite,
+    LinkWriteKind,
     MemoryKind,
     MemoryMark,
     MemoryStanding,
@@ -292,6 +296,9 @@ from ai_assistant.core.types import (
     PeopleSet,
     PermissionDecision,
     PermissionOutcome,
+    PlaceCarrier,
+    PlaceCarrierKind,
+    PlaceView,
     ProcessingStatus,
     ProfileField,
     ProvisioningState,
@@ -319,11 +326,10 @@ from ai_assistant.core.types import (
     UserMessage,
     Viewers,
     check_story_page,
-    converted_viewers,
     encodable_text,
     identity_kind,
+    place_viewers_arguments,
     secret_value,
-    start_level_arguments,
     story_move_members,
     story_note_ids,
     story_note_text,
@@ -3427,30 +3433,36 @@ def links_withdraw(
     raise typer.Exit(asyncio.run(_links(write)))
 
 
-# --- your places (ADR-0393 §3:6, §3:7) --------------------------------------------
+# --- your places (ADR-0420 §8:1 to §8:6) ------------------------------------------
 #
-# The owner's listing of places and the setting of one place's start level: in this
-# milestone the command line is the only caller of the two members. Each call is the
-# owner's own act, sent with what the owner typed and nothing else, and the hub decides
-# which places there are, each one's audience, and whether a level is taken.
+# The owner's listing of places, and the setting of one place's starting viewers or its
+# audience: in this build the command line is the only caller of the three members. Each
+# call is the owner's own act, sent with what the owner typed and nothing else, and the hub
+# decides which places there are, each one's carrier, and whether viewers are taken.
 
 place_app = typer.Typer(
     name="place",
     help=(
-        "Your places: each conversation and connection I have, who can see it, and its "
-        "start level, which says who may see what is said there."
+        "Your places: each chat, the schedule, the approvals and each account, with who "
+        "can perceive it, who carries it, and who may see what is said there."
     ),
     no_args_is_help=True,
 )
 app.add_typer(place_app, name="place")
 
-#: How the place listing and a set name a people set: you, anyone, no one, or the ids.
 _YOU: Final = "only you"
 _ANYONE: Final = "anyone"
 _NO_ONE: Final = "no one"
+_PLACE_HINT: Final = (
+    "Set who may see what is said in a place with "
+    "'assistant place set <place> --viewers me,providers'."
+)
 
-#: What ``place list`` says after the listing, once: how to act on it.
-_PLACE_HINT: Final = "Set a start level with 'assistant place set <place> --level own|anyone'."
+#: The words ``--viewers`` takes beside identifiers (the lane's own names, flagged on
+#: PR #4085): ``me`` for you, ``providers`` for the common providers, and ``anyone``.
+_VIEWER_ME: Final = "me"
+_VIEWER_PROVIDERS: Final = "providers"
+_VIEWER_ANYONE: Final = "anyone"
 
 
 def _people_words(people: PeopleSet) -> str:
@@ -3465,6 +3477,62 @@ def _people_words(people: PeopleSet) -> str:
     return _safe(", ".join(named))
 
 
+def _viewers_words(viewers: Viewers) -> str:
+    """Viewers as the place commands say them, each group by its name (ADR-0420 §2:2)."""
+    if viewers.is_anyone:
+        return _ANYONE
+    if not viewers.names:
+        return _NO_ONE
+    spoken = {OWNER_PERSON_ID: "you", COMMON_PROVIDERS_GROUP_ID: "the common providers"}
+    first = [spoken[one] for one in spoken if one in viewers.names]
+    rest = [one for one in viewers.names if one not in spoken]
+    return _safe(", ".join((*first, *rest)))
+
+
+def _carrier_words(carrier: PlaceCarrier) -> str:
+    """A place's carrier as the place commands say it (ADR-0420 §8:3)."""
+    if carrier.kind is PlaceCarrierKind.HUB:
+        return "the assistant itself"
+    if carrier.entity is not None:
+        return _safe(carrier.entity)
+    return "a service no entity is linked to yet"
+
+
+def _viewers_typed(typed: str) -> Viewers:
+    """The viewers ``--viewers`` names: ``me``, ``providers``, ``anyone`` or identifiers.
+
+    Raises:
+        typer.BadParameter: If it names nothing, or ``anyone`` beside anything else.
+    """
+    names = [one.strip() for one in typed.split(",") if one.strip()]
+    if not names:
+        msg = "name at least one viewer: me, providers, anyone, or an identifier"
+        raise typer.BadParameter(msg)
+    if _VIEWER_ANYONE in names:
+        if len(names) != 1:
+            msg = "'anyone' already takes in everyone; name it alone"
+            raise typer.BadParameter(msg)
+        return Viewers.anyone()
+    spelled = {_VIEWER_ME: OWNER_PERSON_ID, _VIEWER_PROVIDERS: COMMON_PROVIDERS_GROUP_ID}
+    try:
+        return Viewers.named(spelled.get(one, one) for one in names)
+    except ValueError as exc:
+        msg = f"not a viewer: {exc}"
+        raise typer.BadParameter(msg) from exc
+
+
+#: ``--viewers``, required with no default: hoisted to module scope for the reason the
+#: ``beliefs`` enum options are (ruff's B008).
+_PLACE_VIEWERS_OPTION = typer.Option(
+    ...,
+    "--viewers",
+    help=(
+        "Comma-separated: 'me', 'providers' for the common providers, an entity's or a "
+        "group's identifier, or 'anyone' alone."
+    ),
+)
+
+
 async def _places(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
     """Open the engine and run one act on a place, inside one error boundary."""
     try:
@@ -3475,11 +3543,19 @@ async def _places(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
         return _EXIT_ERROR
 
 
+def _print_place(view: PlaceView) -> None:
+    _print(f"{_safe(view.place)} ({_safe(view.kind)})")
+    _print(f"  Audience: {_viewers_words(view.audience)}")
+    _print(f"  Carried by: {_carrier_words(view.carrier)}")
+    _print(f"  Starting viewers: {_viewers_words(view.starting_viewers)}")
+
+
 @place_app.command("list")
 def place_list() -> None:
-    """List every place, with who can see it and its start level.
+    """List every place, with its audience, its carrier and its starting viewers.
 
-    The places shown are the ones 'assistant place set' takes.
+    The places shown are the ones 'assistant place set' and 'assistant place audience'
+    take.
     """
 
     async def read(engine: AssistantEngine) -> int:
@@ -3488,78 +3564,217 @@ def place_list() -> None:
             _print("You have no places.")
             return _EXIT_OK
         for one in listed:
-            _print(f"{_safe(one.place)} ({_safe(one.kind)})")
-            _print(f"  Audience: {_people_words(one.audience)}")
-            _print(f"  Start level: {_people_words(one.start_level)}")
+            _print_place(one)
         _print_hint(_PLACE_HINT)
         return _EXIT_OK
 
     raise typer.Exit(asyncio.run(_places(read)))
 
 
-class _PlaceLevel(Enum):
-    """The two start levels ``place set`` takes (ADR-0393 §3:7)."""
-
-    OWN = "own"
-    ANYONE = "anyone"
-
-
-#: ``assistant place set``'s level, required with no default: hoisted to module scope for
-#: the reason the ``beliefs`` enum options are (ruff's B008).
-_PLACE_LEVEL_OPTION = typer.Option(
-    ...,
-    "--level",
-    help="own for the place's own audience, or anyone to let anyone see what is said there.",
-)
+def _not_a_place(place: str) -> str | None:
+    """Why ``place`` is not a place string, or ``None`` where it is one."""
+    try:
+        place_viewers_arguments(place, Viewers.anyone())
+    except ValueError:
+        return (
+            f"Refused: {_safe(place)} is not a place. A place is written as "
+            "<kind>:<name>, as 'assistant place list' shows it. Nothing was changed."
+        )
+    return None
 
 
 @place_app.command("set")
 def place_set(
     place: str = typer.Argument(..., help="The place, as 'assistant place list' shows it."),
-    level: _PlaceLevel = _PLACE_LEVEL_OPTION,
+    viewers: str = _PLACE_VIEWERS_OPTION,
 ) -> None:
-    """Set one place's start level: who may see what is said there.
+    """Set one place's starting viewers: who may see what is said there from now on.
 
-    'own' keeps it to the place's own audience, and 'anyone' lets anyone see it. It
-    changes nothing else, and bears on what is said there from now on.
+    They must take in the place's audience and its carrier. Naming 'providers' makes it a
+    default chat; leaving them out makes it a sensitive one. It changes nothing else.
     """
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
-        try:
-            start_level_arguments(place, Viewers.anyone())
-        except ValueError:
-            _print(
-                f"Refused: {_safe(place)} is not a place. A place is written as "
-                "<kind>:<name>, as 'assistant place list' shows it. Nothing was changed."
-            )
+        refused = _not_a_place(place)
+        if refused is not None:
+            _print(refused)
             return _EXIT_ERROR
-        chosen = PeopleSet.anyone()
-        if level is _PlaceLevel.OWN:
-            found = next((one for one in await engine.places() if one.place == place), None)
-            if found is None:
-                _print(_no_such_place(place))
-                return _EXIT_ERROR
-            chosen = found.audience
         try:
-            view = await engine.set_start_level(place, viewers=converted_viewers(chosen))
+            view = await engine.set_starting_viewers(place, viewers=chosen)
         except StartLevelRefusedError as exc:
             _print(f"Refused: {_safe(str(exc))}. Nothing was changed.")
             return _EXIT_ERROR
         _print(
-            f"Done. The start level of {_safe(view.place)} is now "
-            f"{_people_words(view.start_level)}."
+            f"Done. What is said in {_safe(view.place)} may now be seen by "
+            f"{_viewers_words(view.starting_viewers)}."
         )
         return _EXIT_OK
 
     raise typer.Exit(asyncio.run(_places(write)))
 
 
-def _no_such_place(place: str) -> str:
-    """What ``place set`` says of a place the listing does not show."""
-    return (
-        f"Refused: there is no place {_safe(place)}. 'assistant place list' shows the "
-        "places. Nothing was changed."
-    )
+@place_app.command("audience")
+def place_audience(
+    place: str = typer.Argument(..., help="The place, as 'assistant place list' shows it."),
+    viewers: str = _PLACE_VIEWERS_OPTION,
+) -> None:
+    """Set one place's audience: who can perceive it, besides its carrier.
+
+    It must fall inside the place's starting viewers. It changes nothing else.
+    """
+    chosen = _viewers_typed(viewers)
+
+    async def write(engine: AssistantEngine) -> int:
+        refused = _not_a_place(place)
+        if refused is not None:
+            _print(refused)
+            return _EXIT_ERROR
+        try:
+            view = await engine.set_place_audience(place, audience=chosen)
+        except StartLevelRefusedError as exc:
+            _print(f"Refused: {_safe(str(exc))}. Nothing was changed.")
+            return _EXIT_ERROR
+        _print(f"Done. The audience of {_safe(view.place)} is now {_viewers_words(view.audience)}.")
+        return _EXIT_OK
+
+    raise typer.Exit(asyncio.run(_places(write)))
+
+
+# --- providers and trust marks (ADR-0420 §8:8, §8:12) -----------------------------
+#
+# The owner's five commands on the identity store, sent with what the owner typed and
+# nothing else; every outcome and refusal is the hub's.
+
+provider_app = typer.Typer(
+    name="provider",
+    help=(
+        "Services outside the assistant: an entity for each, the connection it carries, "
+        "the common providers, and the ones you trust."
+    ),
+    no_args_is_help=True,
+)
+app.add_typer(provider_app, name="provider")
+
+#: What each refusal of the identity store's says (ADR-0417 §5).
+_LINK_REFUSALS: Final[dict[LinkRefusal, str]] = {
+    LinkRefusal.UNKNOWN_PERSON: "the assistant holds no such person or entity",
+    LinkRefusal.UNKNOWN_RECORD: "the assistant holds no such entity or group",
+    LinkRefusal.ALREADY_LINKED: "that connection is already linked to another entity",
+    LinkRefusal.NOT_ALLOWED: "that is not yours to change",
+    LinkRefusal.NOT_A_LOWERING: "that changes nothing",
+}
+
+
+def _render_link_write(write: LinkWrite, done: str) -> int:
+    """Say what the identity store did, and answer the exit code."""
+    if write.kind is LinkWriteKind.REFUSED:
+        why = "it was refused" if write.refusal is None else _LINK_REFUSALS[write.refusal]
+        _print(f"Refused: {why}. Nothing was changed.")
+        return _EXIT_ERROR
+    if write.kind is LinkWriteKind.UNCHANGED:
+        _print("Nothing to change: it already stands.")
+        return _EXIT_OK
+    _print(done)
+    return _EXIT_OK
+
+
+async def _providers(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
+    """Open the engine and run one provider act, inside one error boundary."""
+    try:
+        engine = await _open_engine()
+        return await act(engine)
+    except (AssistantError, TransportError) as exc:
+        _render_error(exc)
+        return _EXIT_ERROR
+
+
+@provider_app.command("create")
+def provider_create() -> None:
+    """Make a new entity, for one service outside the assistant."""
+
+    async def write(engine: AssistantEngine) -> int:
+        made = await engine.create_entity()
+        return _render_link_write(made, f"Done. The new entity is {_safe(made.record_id or '')}.")
+
+    raise typer.Exit(asyncio.run(_providers(write)))
+
+
+@provider_app.command("link")
+def provider_link(
+    entity: str = typer.Argument(..., help="The entity, as 'assistant provider create' named it."),
+    connection: str = typer.Argument(
+        ..., help="The connection it carries: a place, or account:<reference>."
+    ),
+) -> None:
+    """Link a connection the assistant holds to the entity that carries it.
+
+    It stands until a command ends it, whatever the configuration or a device says later.
+    """
+
+    async def write(engine: AssistantEngine) -> int:
+        try:
+            linked = await engine.link_entity(entity, connection)
+        except StartLevelRefusedError as exc:
+            _print(f"Refused: {_safe(str(exc))}. Nothing was changed.")
+            return _EXIT_ERROR
+        return _render_link_write(
+            linked, f"Done. {_safe(connection)} is now carried by {_safe(entity)}."
+        )
+
+    raise typer.Exit(asyncio.run(_providers(write)))
+
+
+#: ``provider members``'s group, the common providers unless another is named.
+_PROVIDER_GROUP_OPTION = typer.Option(
+    COMMON_PROVIDERS_GROUP_ID, "--group", help="The group, by its identifier."
+)
+
+
+@provider_app.command("members")
+def provider_members(
+    members: list[str] = typer.Argument(  # noqa: B008 — typer's own idiom for a list argument
+        None, help="Every member from now on, persons and entities, by identifier."
+    ),
+    group: str = _PROVIDER_GROUP_OPTION,
+) -> None:
+    """Set a group's members, the common providers unless --group names another.
+
+    Name every member it is to have; naming none empties it.
+    """
+
+    async def write(engine: AssistantEngine) -> int:
+        named = list(members or ())
+        changed = await engine.set_group_members(group, named)
+        return _render_link_write(changed, f"Done. {_safe(group)}'s members are set.")
+
+    raise typer.Exit(asyncio.run(_providers(write)))
+
+
+@provider_app.command("trust")
+def provider_trust(
+    entity: str = typer.Argument(..., help="The entity, by its identifier."),
+) -> None:
+    """Mark an entity as one you trust."""
+
+    async def write(engine: AssistantEngine) -> int:
+        marked = await engine.mark_trusted(entity)
+        return _render_link_write(marked, f"Done. You trust {_safe(entity)}.")
+
+    raise typer.Exit(asyncio.run(_providers(write)))
+
+
+@provider_app.command("untrust")
+def provider_untrust(
+    entity: str = typer.Argument(..., help="The entity, by its identifier."),
+) -> None:
+    """Withdraw your trust mark on an entity."""
+
+    async def write(engine: AssistantEngine) -> int:
+        withdrawn = await engine.withdraw_trust(entity)
+        return _render_link_write(withdrawn, f"Done. You no longer mark {_safe(entity)} trusted.")
+
+    raise typer.Exit(asyncio.run(_providers(write)))
 
 
 # --- your permission tables (ADR-0418 §9) -----------------------------------------

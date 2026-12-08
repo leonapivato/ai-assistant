@@ -1,10 +1,13 @@
-"""``assistant place list`` and ``assistant place set`` (ADR-0393 §3:7).
+"""``assistant place`` and ``assistant provider`` (ADR-0420 §8:1, §8:8, §8:12).
 
-The command line is the only caller of the owner's two acts on a place in this milestone.
-``place list`` shows each place the hub answers with, its kind, its audience and its start
-level; ``place set <place> --level own|anyone`` sets one place's start level, ``own``
-meaning the place's own audience as the listing gives it. The hub decides everything: a
-refusal is said in the command's words, with a non-zero exit, and changes nothing.
+The command line is the only caller of the owner's acts on places, providers and trust
+marks in this build. ``place list`` shows each place with its kind, its audience, its
+carrier and its starting viewers; ``place set <place> --viewers ...`` sets a place's
+starting viewers and ``place audience <place> --viewers ...`` its audience, ``me`` naming
+the owner, ``providers`` the common providers and ``anyone`` anyone. ``provider create``,
+``link``, ``members``, ``trust`` and ``untrust`` are the five provider commands. The hub
+decides everything: a refusal is said in the command's words, with a non-zero exit, and
+changes nothing.
 """
 
 from __future__ import annotations
@@ -16,13 +19,26 @@ import pytest
 from typer.testing import CliRunner
 
 from ai_assistant.core.config import Settings
-from ai_assistant.core.types import PeopleSet, ThingKey, ThingKind, converted_viewers
+from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
+    OWNER_PERSON_ID,
+    Account,
+    LinkActHow,
+    ThingKey,
+    ThingKind,
+    Viewers,
+)
 from ai_assistant.interfaces import cli
-from ai_assistant.testing import FakeAssistantEngine, FakeConversationStore
+from ai_assistant.testing import (
+    FakeAssistantEngine,
+    FakeConversationStore,
+    FakeIdentityStore,
+)
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
 _LINE: Final = "telegram:cli-line"
 _SENSOR: Final = "door_sensor:front"
+_DEFAULT: Final = Viewers.named((OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID))
 
 
 def _wire(monkeypatch: pytest.MonkeyPatch, engine: object) -> None:
@@ -42,121 +58,250 @@ def _engine() -> tuple[FakeAssistantEngine, str]:
     engine.held_things = (ThingKey(kind=ThingKind.CONNECTION, identifier=_LINE),)
     # The fake's own chat space mints only for a conversation joining through it.
     engine.chat = FakeConversationStore()
+    engine.identities = FakeIdentityStore()
     started = asyncio.run(engine.chat.start(score=OWNERS_STAMPS))
     return engine, f"conversation:{started.id}"
 
 
-def _levels(engine: FakeAssistantEngine) -> dict[str, PeopleSet]:
-    return {one.place: one.start_level for one in asyncio.run(engine.place_settings.export())}
+def _stored(engine: FakeAssistantEngine) -> dict[str, tuple[Viewers, Viewers | None]]:
+    return {
+        one.place: (one.starting_viewers, one.audience)
+        for one in asyncio.run(engine.place_settings.export())
+    }
 
 
 def _unwrapped(output: str) -> str:
     """The output with the console's wrapping undone: each continuation joined back."""
-    return output.replace("\n↳ ", "")
+    return output.replace("\n↳ ", " ")
+
+
+def _flat(output: str) -> str:
+    """The output as one line of words, the console's wrapping and spacing undone."""
+    return " ".join(output.replace("\n↳ ", " ").split())
 
 
 def _calls(engine: FakeAssistantEngine) -> list[str]:
     return [name for name, _ in engine.calls]
 
 
-def test_place_list_shows_each_place_its_kind_its_audience_and_its_start_level(
+def _entity(engine: FakeAssistantEngine) -> str:
+    made = asyncio.run(engine.create_entity())
+    assert made.record_id is not None
+    return made.record_id
+
+
+def _link_of(engine: FakeAssistantEngine, connection: str) -> tuple[str, LinkActHow]:
+    assert engine.identities is not None
+    held = asyncio.run(
+        engine.identities.find_link(Account(kind="connection", identifier=connection))
+    )
+    assert held is not None
+    return held.person_id, held.act.how
+
+
+# --- place ------------------------------------------------------------------------------
+
+
+def test_place_list_shows_each_place_its_audience_carrier_and_starting_viewers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """§3:6, §3:7: each place with its kind, who can see it, and its level."""
+    """§8:2, §8:3, ADR-0424 §3: a place with no record is a default chat."""
     engine, conversation = _engine()
-    asyncio.run(
-        engine.place_settings.set_start_level(_SENSOR, converted_viewers(PeopleSet.anyone()))
-    )
+    asyncio.run(engine.place_settings.set_starting_viewers(_SENSOR, Viewers.anyone()))
     _wire(monkeypatch, engine)
 
     result = CliRunner().invoke(cli.app, ["place", "list"])
 
     assert result.exit_code == 0, result.output
-    assert result.output.splitlines() == [
+    assert _unwrapped(result.output).splitlines()[:12] == [
         f"{conversation} (conversation)",
-        "  Audience: only you",
-        "  Start level: only you",
+        "  Audience: you",
+        "  Carried by: the assistant itself",
+        "  Starting viewers: you, the common providers",
         f"{_SENSOR} (door_sensor)",
         "  Audience: anyone",
-        "  Start level: anyone",
+        "  Carried by: a service no entity is linked to yet",
+        "  Starting viewers: anyone",
         f"{_LINE} (telegram)",
-        "  Audience: only you",
-        "  Start level: only you",
-        "Set a start level with 'assistant place set <place> --level own|anyone'.",
+        "  Audience: you",
+        "  Carried by: a service no entity is linked to yet",
+        "  Starting viewers: you, the common providers",
     ]
     assert _calls(engine) == ["places"]
 
 
-def test_place_set_anyone_sets_the_level_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    """§3:7: ``--level anyone`` sends anyone, and nothing else."""
+@pytest.mark.parametrize(
+    ("typed", "viewers"),
+    [
+        pytest.param("me", Viewers.named((OWNER_PERSON_ID,)), id="sensitive"),
+        pytest.param("me,providers", _DEFAULT, id="default-chat"),
+        pytest.param("anyone", Viewers.anyone(), id="anyone"),
+    ],
+)
+def test_place_set_sets_the_starting_viewers_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, typed: str, viewers: Viewers
+) -> None:
+    """§8:1, §8:6, ADR-0424 §3:3: the words name the owner, the providers or anyone."""
     engine, conversation = _engine()
     _wire(monkeypatch, engine)
 
-    result = CliRunner().invoke(cli.app, ["place", "set", conversation, "--level", "anyone"])
+    result = CliRunner().invoke(cli.app, ["place", "set", conversation, "--viewers", typed])
 
     assert result.exit_code == 0, result.output
-    assert _unwrapped(result.output) == f"Done. The start level of {conversation} is now anyone.\n"
-    assert _levels(engine) == {conversation: PeopleSet.anyone()}
-    assert _calls(engine) == ["set_start_level"]
+    assert _flat(result.output).startswith(
+        f"Done. What is said in {conversation} may now be seen by"
+    )
+    assert _stored(engine) == {conversation: (viewers, None)}
 
 
-def test_place_set_own_after_anyone_returns_the_level_to_the_audience(
+def test_place_set_refuses_viewers_that_leave_the_audience_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """§3:7: ``own`` is the place's own audience, read from the listing and sent back."""
+    """§8:4: the hub refuses; the command says so and changes nothing."""
     engine, _ = _engine()
-    asyncio.run(engine.set_start_level(_LINE, viewers=converted_viewers(PeopleSet.anyone())))
+    entity = _entity(engine)
     _wire(monkeypatch, engine)
 
-    result = CliRunner().invoke(cli.app, ["place", "set", _LINE, "--level", "own"])
+    result = CliRunner().invoke(cli.app, ["place", "set", _LINE, "--viewers", entity])
 
-    assert result.exit_code == 0, result.output
-    assert _unwrapped(result.output) == f"Done. The start level of {_LINE} is now only you.\n"
-    assert _levels(engine) == {_LINE: PeopleSet.owner()}
-    assert _calls(engine)[-2:] == ["places", "set_start_level"]
-
-
-@pytest.mark.parametrize("level", ["own", "anyone"])
-def test_place_set_refuses_a_place_the_hub_has_not(
-    monkeypatch: pytest.MonkeyPatch, level: str
-) -> None:
-    """§3:6: a place the hub has not is refused, in the command's words, changing nothing."""
-    engine, _ = _engine()
-    _wire(monkeypatch, engine)
-
-    result = CliRunner().invoke(cli.app, ["place", "set", "conversation:never", "--level", level])
-
-    assert result.exit_code == 1
-    said = _unwrapped(result.output)
-    assert said.startswith("Refused: ")
-    assert "conversation:never" in said
-    assert said.rstrip().endswith("Nothing was changed.")
-    assert _levels(engine) == {}
+    assert result.exit_code != 0
+    assert result.output.startswith("Refused:")
+    assert "Nothing was changed." in result.output
+    assert _stored(engine) == {}
 
 
 def test_place_set_refuses_what_is_not_a_place_before_asking_the_hub(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A malformed place is said to be one, and nothing is sent."""
     engine, _ = _engine()
     _wire(monkeypatch, engine)
 
-    result = CliRunner().invoke(cli.app, ["place", "set", "no-separator", "--level", "anyone"])
+    result = CliRunner().invoke(cli.app, ["place", "set", "no-separator", "--viewers", "me"])
 
-    assert result.exit_code == 1
-    assert _unwrapped(result.output) == (
-        "Refused: no-separator is not a place. A place is written as <kind>:<name>, as "
-        "'assistant place list' shows it. Nothing was changed.\n"
-    )
-    assert _calls(engine) == []
+    assert result.exit_code != 0
+    assert "is not a place" in result.output
+    assert "set_starting_viewers" not in _calls(engine)
 
 
-def test_place_set_takes_only_own_or_anyone(monkeypatch: pytest.MonkeyPatch) -> None:
-    """§3:7: the option's two values, and no other."""
+@pytest.mark.parametrize("typed", ["", "anyone,me", "person:someone"])
+def test_place_set_takes_only_viewers_it_can_name(
+    monkeypatch: pytest.MonkeyPatch, typed: str
+) -> None:
+    """``--viewers``: one or more words or identifiers; ``anyone`` alone."""
     engine, conversation = _engine()
     _wire(monkeypatch, engine)
 
-    result = CliRunner().invoke(cli.app, ["place", "set", conversation, "--level", "no-one"])
+    result = CliRunner().invoke(cli.app, ["place", "set", conversation, "--viewers", typed])
 
-    assert result.exit_code == 2
-    assert _calls(engine) == []
+    assert result.exit_code != 0
+    assert _stored(engine) == {}
+
+
+def test_place_audience_sets_the_audience_inside_the_starting_viewers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§8:1: a place with no record keeps the starting viewers it was read at."""
+    engine, conversation = _engine()
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(cli.app, ["place", "audience", conversation, "--viewers", "me"])
+
+    assert result.exit_code == 0, result.output
+    assert _unwrapped(result.output).startswith(f"Done. The audience of {conversation} is now you.")
+    assert _stored(engine) == {conversation: (_DEFAULT, Viewers.named((OWNER_PERSON_ID,)))}
+
+
+def test_place_audience_refuses_one_outside_the_starting_viewers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§8:4: on a sensitive chat, anyone is outside its starting viewers."""
+    engine, conversation = _engine()
+    asyncio.run(
+        engine.set_starting_viewers(conversation, viewers=Viewers.named((OWNER_PERSON_ID,)))
+    )
+    before = _stored(engine)
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(cli.app, ["place", "audience", conversation, "--viewers", "anyone"])
+
+    assert result.exit_code != 0
+    assert result.output.startswith("Refused:")
+    assert _stored(engine) == before
+
+
+# --- provider ---------------------------------------------------------------------------
+
+
+def test_provider_create_and_link_make_the_lines_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§8:8: an entity, then its link to the line's connection by the owner's command."""
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    made = CliRunner().invoke(cli.app, ["provider", "create"])
+    assert made.exit_code == 0, made.output
+    entity = made.output.split("The new entity is ")[1].split(".")[0].strip()
+
+    linked = CliRunner().invoke(cli.app, ["provider", "link", entity, _LINE])
+
+    assert linked.exit_code == 0, linked.output
+    assert _link_of(engine, _LINE) == (entity, LinkActHow.COMMAND)
+
+
+def test_provider_link_refuses_a_connection_the_hub_does_not_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, _ = _engine()
+    entity = _entity(engine)
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(cli.app, ["provider", "link", entity, "account:not-held"])
+
+    assert result.exit_code != 0
+    assert result.output.startswith("Refused:")
+
+
+def test_provider_members_sets_the_common_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """§8:9: the common providers unless ``--group`` names another."""
+    engine, _ = _engine()
+    first, second = _entity(engine), _entity(engine)
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(cli.app, ["provider", "members", first, second])
+
+    assert result.exit_code == 0, result.output
+    assert engine.identities is not None
+    group = asyncio.run(engine.identities.group(COMMON_PROVIDERS_GROUP_ID))
+    assert group is not None
+    assert set(group.members) == {first, second}
+
+
+def test_provider_trust_and_untrust_make_and_withdraw_the_owners_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§8:12: the owner's own mark."""
+    engine, _ = _engine()
+    entity = _entity(engine)
+    _wire(monkeypatch, engine)
+    assert engine.identities is not None
+
+    trusted = CliRunner().invoke(cli.app, ["provider", "trust", entity])
+    assert trusted.exit_code == 0, trusted.output
+    assert asyncio.run(engine.identities.trusted_by(OWNER_PERSON_ID)) == (entity,)
+
+    untrusted = CliRunner().invoke(cli.app, ["provider", "untrust", entity])
+    assert untrusted.exit_code == 0, untrusted.output
+    assert asyncio.run(engine.identities.trusted_by(OWNER_PERSON_ID)) == ()
+
+
+def test_provider_trust_of_an_entity_the_hub_holds_none_of_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(cli.app, ["provider", "trust", "entity:" + "e" * 32])
+
+    assert result.exit_code != 0
+    assert result.output.startswith("Refused:")

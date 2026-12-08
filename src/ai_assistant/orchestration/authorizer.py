@@ -959,6 +959,11 @@ class RoundToAuthorize:
             none (§2:3). A place missing from it is no person's own, a place whose start
             level could not be read among them. It admits no place: ``places`` and the
             message place check still decide where a message may go (§2:5).
+        unread_holders: Each place a message of the round goes into whose holder could not
+            be read, read with ``own_places`` (ADR-0427 §3:3, §3:4): its connection has no
+            record, the record cannot be read, no store is wired, or it names no
+            connection. A text into one that is no reply is a broken call; empty by
+            default, so a round handed none sorts every text as built.
 
     Raises:
         ValueError: If two calls or message calls share a call id, a message call names
@@ -994,6 +999,7 @@ class RoundToAuthorize:
     card_places: frozenset[str] = frozenset()
     task_places: tuple[str, ...] = ()
     own_places: Mapping[str, str] = field(default_factory=dict)
+    unread_holders: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         """Each call is one the round proposed, once; only a ``text`` call runs a ticket."""
@@ -1502,6 +1508,7 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         card_places=frozenset(str(one) for one in given.card_places),
         task_places=tuple(str(one) for one in given.task_places),
         own_places={str(place): str(person) for place, person in given.own_places.items()},
+        unread_holders=frozenset(str(one) for one in given.unread_holders),
     )
 
 
@@ -1572,6 +1579,7 @@ def _text_kind(snapshot: RoundToAuthorize, message: RoundMessage) -> CallKind | 
         replies=_replies_deciding(snapshot),
         own=snapshot.own_places,
         requesters=_requesters(snapshot),
+        unread=snapshot.unread_holders,
     )
 
 
@@ -1581,10 +1589,18 @@ def _sorted_text(
     replies: frozenset[str],
     own: Mapping[str, str],
     requesters: frozenset[str],
+    unread: frozenset[str] = frozenset(),
 ) -> CallKind | Broken | None:
-    """:func:`_text_kind`, from the facts the round holds, read by the count too."""
+    """:func:`_text_kind`, from the facts the round holds, read by the count too.
+
+    A text that is no reply into a place whose holder could not be read is a broken call
+    (ADR-0427 §3:4, ADR-0423 §3:2), never sorted by the place's audience; a reply into it
+    sorts ``reply`` as before.
+    """
     place = message.place
     if place is None:
+        return BROKEN
+    if place in unread and place not in replies:
         return BROKEN
     whose = own.get(place)
     target = TextTarget(

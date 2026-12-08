@@ -72,7 +72,7 @@ async def test_a_block_below_the_cut_on_one_limb_alone_is_shown_and_makes_no_re_
         cut_mode=mode,
     )
     conversation = await open_conversation(harness)
-    await settings.set_start_level(f"conversation:{conversation}", converted_viewers(OWNER))
+    await settings.set_starting_viewers(f"conversation:{conversation}", converted_viewers(OWNER))
 
     with capture_logs() as logs:
         _, episode = await chat_turn(harness, ASKED, conversation=conversation, message_id="m-1")

@@ -1,7 +1,8 @@
 """A canonical :class:`~ai_assistant.core.protocols.PlaceSettingsStore` fake (ADR-0393 §3:1).
 
 The shared test double for each place's settings, so the lanes that read and set a place's
-start level (ADR-0393 §3:6: the engine's ``places`` and ``set_start_level``) can exercise
+starting viewers and audience (ADR-0420 §8:1: the engine's ``places``,
+``set_starting_viewers`` and ``set_place_audience``) can exercise
 a place with a record, one with none and a store that fails, without a file. It keeps
 everything in memory and follows the contract's every rule, so a consumer's test sees
 what the store would do.
@@ -101,7 +102,7 @@ class FakePlaceSettingsStore:
         self._fault()
         return tuple(self._settings[place] for place in sorted(self._settings))
 
-    async def set_start_level(self, place: str, viewers: Viewers) -> PlaceSettings:
+    async def set_starting_viewers(self, place: str, viewers: Viewers) -> PlaceSettings:
         """Set the starting viewers of ``place``, and nothing else.
 
         Raises:
@@ -114,10 +115,34 @@ class FakePlaceSettingsStore:
         starting = _viewers(viewers)
         self._fault()
         standing = self._settings.get(held)
-        settings = PlaceSettings(
-            place=held,
-            starting_viewers=starting,
-            audience=None if standing is None else standing.audience,
-        )
-        self._settings[held] = settings
+        return self._write(held, starting, None if standing is None else standing.audience)
+
+    async def set_audience(
+        self, place: str, audience: Viewers, *, starting_viewers: Viewers
+    ) -> PlaceSettings:
+        """Set the audience of ``place``, and nothing else (ADR-0420 §8:1).
+
+        Where the place has no record, the one written holds ``starting_viewers``.
+
+        Raises:
+            ValueError: If ``place`` is not a place string, either viewers are not ones a
+                write may store (ADR-0417 §10:1), or the audience would fall outside the
+                starting viewers the record holds (ADR-0414 §7:2).
+            PlaceSettingsStoreError: If told to fail; nothing is changed.
+        """
+        held = _place(place)
+        set_to = _viewers(audience)
+        unset_starting = _viewers(starting_viewers)
+        self._fault()
+        standing = self._settings.get(held)
+        starting = unset_starting if standing is None else standing.starting_viewers
+        return self._write(held, starting, set_to)
+
+    def _write(self, place: str, starting: Viewers, audience: Viewers | None) -> PlaceSettings:
+        try:
+            settings = PlaceSettings(place=place, starting_viewers=starting, audience=audience)
+        except ValidationError as exc:
+            msg = "a place's audience is inside its starting viewers (ADR-0414 §7:2)"
+            raise ValueError(msg) from exc
+        self._settings[place] = settings
         return settings
