@@ -387,14 +387,15 @@ lists the change; such rows are listed so they are seen, not ruled here.
 | A task whose requesters are Unknown | Checked for no one: refused | Unknown's voice against Unknown's row | A call can now run; test-only | ADR-0418 §6:2 | Yes: ADR-0418 §10's note. This decision found no production writer of such a task |
 | A requester of whom the score holds no stamp | The person at none, against Unknown's row (ADR-0440 §3:2) | Refused as an argument: not done | Only lowers; test-only | §5 | No |
 | An informational event's work whose activation's score holds a person's stamp below a row that person has | Run for anyone alone (ADR-0406 §4:1) | That person's voice short; no addressee: refused | Only lowers | ADR-0418 §6:2, §6:7 | No; the starting tables hold no such row, only a row made by command can (ADR-0439 §3's note) |
+| A work whose sender's link was lowered to Unknown between its message's arrival and its take-in | Its requester Unknown, checked as anyone alone | The arrival's stamp of the person, kept in the activation's score, beside Unknown's live stamp, each against its row; where the person falls short, no person requester to ask: refused | Only lowers | §4:1, §4:2; ADR-0418 §6:2, §6:7 | No; it reaches only a kind where that person holds a row stricter than their arrival stamp meets, which only a row made by command can be |
 | A work a raised link leaves standing at none (ADR-0439 §3:2) | The person at none and an unidentified sender, against Unknown's row | The person at its take-in sureness and Unknown, each against its row; where short, not done (§6:2) | Only lowers | §4:2, §6:2 | No |
 
 **Changes that move no call's outcome:**
 
 - A work whose requesters hold a person beside Unknown, a call short: not done with no one asked,
   as on `main`; its record says the check asked (§6).
-- A relayed input, and a link lowered between arrival and take-in: checked with Unknown's voice and
-  at the take-in sureness, as on `main` (§4).
+- A relayed input, and a link lowered between arrival and take-in to a sureness above Unknown:
+  checked with Unknown's voice and at the take-in sureness, as on `main` (§4).
 - A forward, a tap's outcome, and whom a person's work asks: as ADR-0439 §4 and §6:1 and the
   build give them, the person requesters with a row being the one person.
 - A `request_approval` on a passing call, and the send's yes beyond its mark: raised to the same
@@ -502,7 +503,7 @@ records of §13.
   readings of ADR-0439 and ADR-0440 end with the last of them.
 - **No call's outcome moves against `main` save §12's rows**: three let a call run that `main`
   refused, each ADR-0418's own (an entity requester, a trusted entity's voice skipped, a task whose
-  requesters are Unknown), and three only lower. None turns a refusal into an ask.
+  requesters are Unknown), and four only lower. None turns a refusal into an ask.
 - The check keeps the relay mark's voice and the take-in bound without the activation's score
   changing, so ADR-0438's writes are untouched.
 - A work that is no person's still asks no one; its record now says when the check would have
