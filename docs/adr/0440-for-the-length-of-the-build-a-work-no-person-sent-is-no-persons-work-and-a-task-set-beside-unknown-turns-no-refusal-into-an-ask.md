@@ -1,6 +1,6 @@
 # 440. For the length of the build, a work no person sent is no person's work, and a task set beside Unknown turns no refusal into an ask
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: two corrections to ADR-0439 that building lane Q1 (#4092) found, holding for the length
   of the build alone, each ending where it says. It states its status and scope (§1); a work no
