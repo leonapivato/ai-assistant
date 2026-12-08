@@ -57,7 +57,7 @@ corrected in place (ADR-0070 §1), so this decision records them.
   Manager refuses its spawn before anything is written (`TaskManager.spawn`, `_NotOffered` in
   `orchestration/task_manager.py`). Both are `main`'s too. The Task Manager is the one production
   writer of a task (`write_scheduled_task`'s callers under `src/`), so a task with such requesters
-  is written straight to the plan store by tests alone. Its setting work stands at none, so the
+  starts only from a test's write straight to the plan store. Its setting work stands at none, so the
   write holds the owner's stamps as Unknown's (`ActivationState.carried_score`), and the task is set
   at none: its work runs the owner at none, which reads Unknown's row
   (`tests/orchestration/test_q1_outcomes.py::test_row_5_the_task_manager_refuses_a_mixed_works_spawn`,
@@ -70,9 +70,9 @@ is a person's takes. A bare section reference, such as §2:1, is to this decisio
 ## Decision
 
 We will record that a work no person sent is no person's work, which only lowers it, until the
-lane that decides what a work is shown and offered by its requesters and its score; that no work
-sets a task beside Unknown through the Task Manager, and that a task so written by another path
-asks nothing; and ADR-0439's account as the tree has it.
+lane that decides what a work is shown and offered by its requesters and its score; that no work a
+sender starts sets a task beside Unknown through the Task Manager, and that such a task, which only
+a test's write starts, is set at none and asks nothing; and ADR-0439's account as the tree has it.
 
 ### 1. Status and scope
 
@@ -146,31 +146,37 @@ by stamps and requesters, and ADR-0414 §14's note reads ADR-0368 §9:5 by a wor
 
 ### 3. A task set beside Unknown
 
-> **Normative.** Through the Task Manager no work whose requesters hold a person beside Unknown
-> sets a task: such a work is no person's, so it is offered no spawn (ADR-0350 §3:4, ADR-0368
-> §9:5), and its spawn is refused before anything is written, since its sight does not see the
-> person's home (ADR-0388 §6:2).
+> **Normative.** Through the Task Manager no work a sender's input starts whose requesters hold a
+> person beside Unknown sets a task: it has an unidentified sender, so it is no person's work and
+> is offered no spawn (ADR-0350 §3:4, ADR-0368 §9:5), and its spawn is refused before anything is
+> written, since its sight does not see the person's home (ADR-0388 §6:2).
 
-> **Normative.** A task with such requesters written to the plan store by any other path is set at
-> none, its setting work's write holding the person's stamps as Unknown's (ADR-0438 §3:3, ADR-0439
-> §7:1), so its work reads Unknown's row alone (ADR-0418 §10:2): a call Unknown's row allows runs,
-> and a call only the person's row allows stays not done and is asked of no one.
+> **Normative.** A task whose requesters hold a person beside Unknown, written with the score its
+> setting work's write gives, is set at none: that work stands at none (ADR-0439 §3:1, §7:1), so
+> its write holds the person's stamps as Unknown's (ADR-0438 §3:3). The task's work runs in advance
+> for the person at none and reads Unknown's row alone (ADR-0418 §10:2): a call Unknown's row
+> allows runs, and a call only the person's row allows stays not done and is asked of no one.
 
 > **Normative.** Q1 holds §3:1 and §3:2 by tests, and §3:2's reading against Unknown's row ends
 > when Q2 merges (ADR-0439 §11:1).
 
 §7:3 itself stands: a task so set has that person as its author. What changes is §12's account of
-it. Of its two marks, "a call Unknown's row allows can now run" holds only for a task written
-straight to the store, which only tests write, and "a refusal becomes an ask" does not occur.
-§3:1 is the build's reading, which Q1 leaves as it found it: the work was no person's, and its sight
-did not see the person's home, on `main` too.
+it. No production path writes such a task. A work of §3:1 cannot set one through the Task Manager,
+which is the one production writer of a task, and the only other work with such requesters is the
+work of a task that already has them: in advance for the person, so the person's work, whose sight
+sees the person's home, and which can set another such task only where Unknown's row allows the
+spawn, at none again (§3:2). So the chain starts only from a task written straight to the plan
+store, which only tests do. Of §12's two marks, "a call Unknown's row allows can now run" holds only
+in such a task's work, and "a refusal becomes an ask" does not occur. §3:1 is the build's reading,
+which Q1 leaves as it found it: the work was no person's, and its sight did not see the person's
+home, on `main` too.
 
 ### 4. ADR-0439's account, as corrected
 
 | Case | As built | By ADR-0439, as corrected | Mark | Rests on |
 | --- | --- | --- | --- | --- |
 | A work no person sent | Checked for no one: refused; the owner's work | Checked against Unknown's row; no person's work | A call Unknown's row allows can now run; whose work it is only lowers | ADR-0439 §5:1; §2 |
-| A task set by a work whose requesters hold a person beside Unknown | Its author the assistant: its work refused every call | None through the Task Manager; written straight to the store, the person its author, set at none, its work reading Unknown's row | Cannot occur through the Task Manager; a call Unknown's row allows can now run for a task written straight to the store, which only tests write | ADR-0439 §7:3; §3 |
+| A task set by a work whose requesters hold a person beside Unknown | Its author the assistant: its work refused every call | None set in production; one written straight to the store, as only tests do, or set by such a task's work: the person its author, set at none, its work reading Unknown's row | Cannot occur in production; a call Unknown's row allows can now run in the work of such a task, which only a test's write starts | ADR-0439 §7:3; §3 |
 | The same, ADR-0439's second row ("A call only the person's row allows becomes a card") | — | A call only the person's row allows stays not done | No row: no refusal becomes an ask | §3:2 |
 
 The sentences of ADR-0439 this corrects:
@@ -178,12 +184,12 @@ The sentences of ADR-0439 this corrects:
 - **§12's opening sentence**, "Every other value Q1 derives is the build's", reads: every other
   value Q1 derives is the build's, save whose work a work no person sent is (§2).
 - **§7's note on §7:3**, "A call Unknown's row allows can now run, and a refusal becomes a card for
-  what the person's row allows", reads: no such task is set through the Task Manager; for one
-  written straight to the store a call Unknown's row allows can now run, and no refusal becomes a
-  card.
+  what the person's row allows", reads: no production path sets such a task; in the work of one a
+  test writes straight to the store, a call Unknown's row allows can now run, and no refusal
+  becomes a card.
 - **The Consequences' bullets.** Of the three changes that let a call Unknown's row allows run
-  where the build refused it, the task set beside Unknown does so only for a task written straight
-  to the store, which only tests write. One change, not two, turns a refusal into a card: a
+  where the build refused it, the task set beside Unknown does so only in the work of a task a
+  test writes straight to the store. One change, not two, turns a refusal into a card: a
   forward-only work (ADR-0439 §4). A work no person sent is also no person's work, which only
   lowers it.
 
@@ -238,18 +244,20 @@ too.
 **This decision's own, not a ruling:** every wording; the survey of what such a work loses and of
 what does not change for it, including that the Task Scheduler's calls and the count as running
 work were already withheld from an event's work on `main`; that an informational event is the one
-production case; where §2:1 ends (§2:4); the sentences of ADR-0439 §4 corrects; and the record and
-its form (§5).
+production case; that a task's work holding a person beside Unknown is the person's work and can
+set another such task, at none (§3's note); where §2:1 ends (§2:4); the sentences of ADR-0439 §4
+corrects; and the record and its form (§5).
 
 ## Consequences
 
 - Lane Q1's reviewers read merged text that matches the tree on both points.
-- A work no person sent is shown and offered less and asks no one; it is still for the owner, and
-  sees and writes where the build has it. No call runs that ADR-0439 §12 does not list.
+- A work no person sent is shown less, and the person model's calls it is still offered come back
+  refused as not here; it asks no one, is still for the owner, and sees and writes where the build
+  has it. No call runs that ADR-0439 §12 does not list.
 - ADR-0439's count, corrected: one ruling lets a call run above Unknown's row (§7:4); two let a
   call Unknown's row allows run where the build refused it in production, a work no person sent
-  and a work an entity sent, and a third only for a task written straight to the store; one turns
-  a refusal into a card, a forward-only work.
+  and a work an entity sent, and a third only in the work of a task a test writes straight to the
+  store; one turns a refusal into a card, a forward-only work.
 - **Revisit** if a production path comes to write a task whose requesters hold a person beside
   Unknown, or if a reader of whose work a work is comes to read the trigger's kind.
 
