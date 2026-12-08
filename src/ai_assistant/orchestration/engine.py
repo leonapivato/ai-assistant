@@ -244,7 +244,9 @@ from ai_assistant.orchestration.candidates import held_candidates
 from ai_assistant.orchestration.change_stream import Activity, ChangeStream
 from ai_assistant.orchestration.channel_kinds import (
     CONNECTION_KINDS,
+    NO_READS,
     AccountConnection,
+    SenderReads,
     account_kind,
     place_of,
 )
@@ -7222,6 +7224,11 @@ class Engine:
             # and a forward's party is its original sender, claimed (ADR-0351 §4:2,
             # §2:7), so its work carries no authority (ADR-0368 §3:2).
             state.input_messages = taken.recorded
+            # ADR-0439 §5:4: each sender as the line's reader read its link, which the
+            # sender line names, live and never stored.
+            state.sender_reads = SenderReads(
+                trigger={position: read.link for position, read in taken.senders.items()}
+            )
             state.standing = input_standing(
                 parties=trigger.parties, senders=trigger.senders, facts=state.work_facts
             )
@@ -7307,6 +7314,11 @@ class Engine:
             state.input_messages = tuple(
                 _chat_recorded(one, _sender_of(taken.senders.get(one.position)))
                 for one in taken.messages
+            )
+            # ADR-0439 §5:4: each sender as the engine read the device's link, which the
+            # sender line names, live and never stored.
+            state.sender_reads = SenderReads(
+                trigger={position: read.link for position, read in taken.senders.items()}
             )
             users = all(one.author is MessageAuthor.USER for one in taken.messages)
             state.standing = input_standing(
@@ -9599,6 +9611,8 @@ class Engine:
                     # ADR-0375 §4:1, §4:2: each message the pass took in, by its own party
                     # and sender, where the trigger records none, as the hub chat's.
                     input_messages=() if state is None else state.input_messages,
+                    # ADR-0439 §5:4: its senders as read, which the sender line names.
+                    sender_reads=NO_READS if state is None else state.sender_reads,
                     # ADR-0353 §8:2: where the cut kept back what a section would show,
                     # and what recall's own keeping held back before the run was handed it.
                     kept_from=shown.kept_from

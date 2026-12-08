@@ -164,6 +164,8 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import running_run_score
 from ai_assistant.orchestration.bound_stores import Bound
 from ai_assistant.orchestration.channel_kinds import (
+    NO_READS,
+    SenderReads,
     SentInput,
     account_of,
     arrival,
@@ -1121,6 +1123,7 @@ class UnderstandingStage:
         input_messages: Sequence[RecordedInputMessage] = (),
         kept_from: frozenset[KeptFrom] = frozenset(),
         asked: Callable[[bool], None] | None = None,
+        sender_reads: SenderReads = NO_READS,
     ) -> ActivationUnderstanding:
         """Read one input against its context, and record what it was understood to mean.
 
@@ -1178,6 +1181,9 @@ class UnderstandingStage:
                 its own party and sender, where the trigger records none, as the hub
                 chat's does not: each of its messages is attributed by its own record
                 (ADR-0375 §4:1, §4:2).
+            sender_reads: Its inputs' senders as their readers read the links, which the
+                sender line names (ADR-0439 §5:4); none held, the line reads what is
+                stored.
             kept_from: Where the mode decides, each part of the rendering a record the
                 cut kept back would have shown or rested on, as
                 :attr:`Shown.kept_from` records it: there, a note says only that nothing
@@ -1217,6 +1223,7 @@ class UnderstandingStage:
             relayed=relayed,
             input_messages=input_messages,
             kept_from=kept_from,
+            sender_reads=sender_reads,
         ).brief(
             self._prompt,
             text,
@@ -1414,8 +1421,11 @@ class _Renderer:
         relayed: bool = False,
         input_messages: Sequence[RecordedInputMessage] = (),
         kept_from: frozenset[KeptFrom] = frozenset(),
+        sender_reads: SenderReads = NO_READS,
     ) -> None:
         self._profiled = profiled
+        # ADR-0439 §5:4: the senders as read, which the sender line names.
+        self._sender_reads = sender_reads
         # ADR-0353 §8:2: each part a record the cut kept back would have shown or rested
         # on, where a note says only what stays true.
         self._kept_from = kept_from
@@ -1671,6 +1681,7 @@ class _Renderer:
                 parties=parties,
                 count=count,
                 score=None if trigger is None else trigger.score,
+                reads=self._sender_reads.trigger,
             ),
             *(
                 SentInput(
@@ -1679,6 +1690,7 @@ class _Renderer:
                     messages=one.messages,
                     parties=_known_parties(one.messages),
                     score=one.score,
+                    reads=self._sender_reads.of_joined(one),
                 )
                 for one in joined
             ),

@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
+import pytest
 from exchange_support import section, tags
 from household_harness import Household, Work
 from understanding_support import Rendered
@@ -24,6 +25,8 @@ from understanding_support import Rendered
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
+    InputSender,
     PersonActHow,
     PersonModelAct,
     ProfileField,
@@ -65,6 +68,11 @@ _MACHINE: Final = (
     "- The sender: the system could not read its record of linked accounts when the message "
     "arrived. The message was written on the system's own machine, which the system counts "
     "as Maren's."
+)
+_LOWERED_TO_NONE: Final = (
+    "- The sender: the message came by {noun} linked to Maren that is marked as not to be "
+    "relied on, so who or what sent it is unknown. The system counts it as an unknown "
+    "sender's, whatever its text says."
 )
 _LINE: Final = (
     "- The sender: the message came by the Telegram account linked to Maren, which is a "
@@ -307,4 +315,68 @@ async def test_one_persons_messages_by_two_accounts_keep_each_ones_evidence() ->
     assert [(one.name, one.get("from")) for one in told] == [
         ("said", "the system's own machine"),
         ("said", "a device linked to P1"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("platform", "noun"), [("device", "a device"), ("line", "the Telegram account")]
+)
+async def test_a_link_lowered_to_unknown_is_stored_as_unknown_and_named_in_the_line(
+    platform: str, noun: str
+) -> None:
+    """ADR-0439 §5:2, §5:4, ADR-0375 §5:4: a link lowered to Unknown stores its sender as
+    Unknown, and both models are still told the account is linked to the owner and marked
+    as not to be relied on, as before: the line is built from the link as read, live, and
+    from no stored field."""
+    async with Household(people=await _people()) as home:
+        account = (
+            await home.device(home.owner, "phone")
+            if platform == "device"
+            else await home.telegram(home.owner)
+        )
+        await home.lower(account, UNKNOWN)
+        work = await home.say(account, "Is the lake warm?")
+
+    stored = InputSender(speaker=UNKNOWN)
+    assert work.senders == (stored,)
+    if platform == "line":
+        assert work.message_senders == (stored,)
+    line = _LOWERED_TO_NONE.format(noun=noun)
+    assert _heard(work).section("The situation").split("\n")[3] == line
+    assert line in section(work.briefing, "## The situation").split("\n")
+    for text in (work.understood[0], work.briefing):
+        assert "cannot tie to anyone" not in text
+    _no_hub(work.understood[0], work.briefing)
+
+
+async def test_a_lowered_link_beside_an_unlinked_device_is_told_apart_from_it() -> None:
+    """ADR-0439 §5:4, ADR-0375 §2:1, §5:2: two messages in one input, by a device whose
+    link is lowered to Unknown and by one no link ties, are both stored as Unknown, and
+    are still two senders to both models, each told by the link it came by, as before."""
+    async with Household(people=await _people()) as home:
+        phone = await home.device(home.owner, "phone")
+        stranger = await home.device(None, "tablet")
+        await home.lower(phone, UNKNOWN)
+        work = await home.say_together((phone, "Is the lake warm?"), (stranger, "And the canoe?"))
+
+    assert work.senders == (InputSender(speaker=UNKNOWN),)
+    expected = (
+        "- The senders: some of the messages came by a device linked to Maren that is marked "
+        "as not to be relied on, so who or what sent them is unknown. The system counts them "
+        "as an unknown sender's, whatever their text says. Some of the messages came by a "
+        "device the system cannot tie to anyone, so who or what sent them is unknown. The "
+        "system counts them as an unknown sender's, whatever their text says."
+    )
+    heard = _heard(work)
+    assert heard.section("The situation").split("\n")[3] == expected
+    briefing = work.briefing
+    assert expected in section(briefing, "## The situation").split("\n")
+    told = tags(section(briefing, "# The stimulus"))
+    assert [(one.name, one.get("from")) for one in told] == [
+        ("received", "an unknown sender"),
+        ("received", "an unknown sender"),
+    ]
+    assert [(one.name, one.get("from")) for one in heard.tags("The stimulus")] == [
+        ("received", "an unknown sender"),
+        ("received", "an unknown sender"),
     ]

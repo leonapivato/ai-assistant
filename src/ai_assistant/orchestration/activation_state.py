@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 from uuid import UUID
@@ -68,7 +68,11 @@ from ai_assistant.core.types import (
     sender_said,
     speakers_under,
 )
-from ai_assistant.orchestration.channel_kinds import places_inputs_came_from
+from ai_assistant.orchestration.channel_kinds import (
+    NO_READS,
+    SenderReads,
+    places_inputs_came_from,
+)
 from ai_assistant.orchestration.controller import (
     DEFAULT_STAGE_RECORD_LIMIT,
     StageRecord,
@@ -94,7 +98,7 @@ from ai_assistant.orchestration.work_facts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from datetime import datetime
 
     from ai_assistant.core.clock import Clock
@@ -124,6 +128,7 @@ if TYPE_CHECKING:
         StageEntry,
         ToolCall,
     )
+    from ai_assistant.orchestration.channel_kinds import LinkRead
     from ai_assistant.orchestration.cut import Block, ChosenBy, RerunGround, RunBlocks, TakenCut
     from ai_assistant.orchestration.matters import InputStanding, Named, Offer
     from ai_assistant.orchestration.person_block import PersonBlock
@@ -447,6 +452,10 @@ class ActivationState:
     #: on its trigger (ADR-0323 §5:4); the hub chat's trigger records none, so its
     #: messages are held here.
     input_messages: tuple[RecordedInputMessage, ...] = ()
+    #: Its inputs' senders as their readers read the links, its trigger's and each joined
+    #: input's: what the sender line names, live and never stored (ADR-0439 §5:4, §5:5),
+    #: carried into a work that absorbs or takes its inputs (:meth:`held_reads`).
+    sender_reads: SenderReads = field(default=NO_READS, repr=False, compare=False)
     #: The clock it was admitted by, the engine's: what a take of an offer reads when
     #: it was taken, which each input it appends records as when it joined (ADR-0332
     #: §3, ADR-0349 §7:21), as the absorption step's own instant stamps an absorption's.
@@ -771,12 +780,24 @@ class ActivationState:
         """How many inputs it holds: its trigger's, and each a merge brought (ADR-0349 §9:2)."""
         return 1 + len(self.joined)
 
+    def held_reads(self) -> Mapping[tuple[ChannelIdentity, int], LinkRead]:
+        """Every sender read it holds, as a work taking its inputs in holds them.
+
+        Its trigger's messages', under its place, as :func:`~ai_assistant.orchestration.
+        matters.held_inputs` names its trigger's input, then each joined input's: the
+        reads the sender line is built from (ADR-0439 §5:4), live and never stored.
+        """
+        if self.place is None:
+            return dict(self.sender_reads.joined)
+        return self.sender_reads.held(self.place, self.input_messages)
+
     def take_inputs(
         self,
         inputs: Sequence[JoinedInput],
         *,
         merged: Sequence[str],
         tapped: Sureness | None = None,
+        reads: Mapping[tuple[ChannelIdentity, int], LinkRead] | None = None,
     ) -> None:
         """Take in what a merge brings, in the step that stops the other (§7:7, §7:21).
 
@@ -793,8 +814,14 @@ class ActivationState:
 
         ``tapped`` is kept for its callers and read by nothing: a tap's outcome's input
         holds its tapper's stamp at the level the tap came by, which lowers this work's.
+        ``reads`` are the inputs' senders as their readers read the links, which the
+        sender line names (ADR-0439 §5:4): kept beside its own, never stored.
         """
         self.joined = (*self.joined, *inputs)
+        if reads:
+            self.sender_reads = replace(
+                self.sender_reads, joined={**self.sender_reads.joined, **reads}
+            )
         # ADR-0395 §5:1: each joins the fold where it came, after every run kept by now.
         self._arrivals = (*self._arrivals, *((len(self.run_blocks), one) for one in inputs))
         self.merge_covered += len(inputs)

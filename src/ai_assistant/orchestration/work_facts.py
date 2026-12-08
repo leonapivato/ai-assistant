@@ -160,7 +160,7 @@ from ai_assistant.core.types import (
     requesters_of,
     sender_said,
 )
-from ai_assistant.orchestration.channel_kinds import place_of
+from ai_assistant.orchestration.channel_kinds import LinkRead, place_of
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable, Mapping, Sequence
@@ -235,13 +235,21 @@ class ReadSender:
     score alone. A person at none, or a link lowered to Unknown, is Unknown (ADR-0417 §2:3,
     §5:5), which holds no sureness.
 
+    **What the sender line names** (ADR-0439 §5:4): the link as read, live. A link standing
+    at none or lowered to Unknown stores its sender as Unknown (§5:2), and the line still
+    names the person it links to: ``lowered`` holds that person beside the sender for the
+    running work alone (:attr:`link`), and is never stored, sent or decided on (§5:5).
+
     Attributes:
         sender: Who sent it.
         sureness: How sure the hub is of them; ``None`` for Unknown.
+        lowered: The person a link standing at none or lowered to Unknown names, for the
+            sender line alone; ``None`` otherwise.
     """
 
     sender: InputSender
     sureness: Sureness | None = None
+    lowered: str | None = None
 
     @classmethod
     def of(
@@ -249,8 +257,17 @@ class ReadSender:
     ) -> ReadSender:
         """``person`` at ``level``, Unknown where there is none or it stands at none."""
         if person is None or isinstance(level, Unknown) or level is Sureness.NONE:
-            return cls(InputSender(speaker=UNKNOWN, links_unread=links_unread))
+            return cls(InputSender(speaker=UNKNOWN, links_unread=links_unread), lowered=person)
         return cls(InputSender(speaker=person, links_unread=links_unread), level)
+
+    @property
+    def link(self) -> LinkRead:
+        """The link as its reader read it, which the sender line names (ADR-0439 §5:4)."""
+        speaker = self.sender.speaker
+        if isinstance(speaker, Unknown):
+            return LinkRead(self.sender, self.lowered, Sureness.NONE)
+        level = Sureness.NONE if self.sureness is None else self.sureness
+        return LinkRead(self.sender, speaker, level)
 
     @property
     def identified(self) -> bool:
