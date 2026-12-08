@@ -1,0 +1,781 @@
+{
+ "export": [
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
+   "id": "activation:chat-owner-checked",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T16:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "chat-owner-checked",
+    "call_records": [
+     {
+      "call_id": "c-allowed-on-a-row",
+      "capability": "search_web",
+      "check": {
+       "kind": "checked",
+       "runs": [
+        {
+         "checked_for": {
+          "kind": "person",
+          "level": "normal",
+          "person": "person:owner"
+         },
+         "outcome": {
+          "bar": null,
+          "kind": "allowed_on_made_grant",
+          "line": "row-7"
+         }
+        }
+       ]
+      },
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "done",
+      "reason": null,
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": {
+       "cut": false,
+       "parts": [
+        {
+         "score": {
+          "stamps": [
+           {
+            "speaker": "person:owner",
+            "sureness": "normal",
+            "viewers": {
+             "kind": "anyone",
+             "names": []
+            }
+           }
+          ]
+         },
+         "shown": "text",
+         "text": "found two tables"
+        }
+       ]
+      }
+     },
+     {
+      "call_id": "c-allowed-on-no-row",
+      "capability": "remember_fact",
+      "check": {
+       "kind": "checked",
+       "runs": [
+        {
+         "checked_for": {
+          "kind": "person",
+          "level": "normal",
+          "person": "person:owner"
+         },
+         "outcome": {
+          "bar": null,
+          "kind": "allowed_on_no_line",
+          "line": null
+         }
+        },
+        {
+         "checked_for": {
+          "kind": "anyone",
+          "level": "none",
+          "person": null
+         },
+         "outcome": {
+          "bar": null,
+          "kind": "allowed_on_no_line",
+          "line": null
+         }
+        }
+       ]
+      },
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "done",
+      "reason": null,
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     },
+     {
+      "call_id": "c-short",
+      "capability": "send_email",
+      "check": {
+       "kind": "checked",
+       "runs": [
+        {
+         "checked_for": {
+          "kind": "person",
+          "level": "normal",
+          "person": "person:owner"
+         },
+         "outcome": {
+          "bar": "confirmed",
+          "kind": "needs_yes_shortfall",
+          "line": null
+         }
+        }
+       ]
+      },
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "needs_you",
+      "reason": "needs your yes",
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     },
+     {
+      "call_id": "c-no-row",
+      "capability": "book_table",
+      "check": {
+       "kind": "checked",
+       "runs": [
+        {
+         "checked_for": {
+          "kind": "anyone",
+          "level": "none",
+          "person": null
+         },
+         "outcome": {
+          "bar": null,
+          "kind": "not_done_no_grant",
+          "line": null
+         }
+        }
+       ]
+      },
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "not_done",
+      "reason": "no row covers it",
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     },
+     {
+      "call_id": "c-outside",
+      "capability": "send_text",
+      "check": {
+       "kind": "outside",
+       "runs": []
+      },
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "done",
+      "reason": null,
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     },
+     {
+      "call_id": "c-unread",
+      "capability": "search_web",
+      "check": {
+       "kind": "lines_unread",
+       "runs": []
+      },
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "not_done",
+      "reason": "the tables could not be read",
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     },
+     {
+      "call_id": "c-failed",
+      "capability": "search_web",
+      "check": {
+       "kind": "failed",
+       "runs": []
+      },
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "not_done",
+      "reason": "the check failed",
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     },
+     {
+      "call_id": "c-refused-before-the-check",
+      "capability": "search_web",
+      "check": null,
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "refused",
+      "reason": "planning refused it",
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     }
+    ],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "person:owner"
+    ],
+    "rerun": null,
+    "rounds": [
+     {
+      "asked": [],
+      "calls": [
+       {
+        "arguments": {},
+        "call_id": "c-allowed-on-a-row",
+        "name": "search_web"
+       },
+       {
+        "arguments": {},
+        "call_id": "c-allowed-on-no-row",
+        "name": "remember_fact"
+       },
+       {
+        "arguments": {},
+        "call_id": "c-short",
+        "name": "send_email"
+       },
+       {
+        "arguments": {},
+        "call_id": "c-no-row",
+        "name": "book_table"
+       },
+       {
+        "arguments": {},
+        "call_id": "c-outside",
+        "name": "send_text"
+       },
+       {
+        "arguments": {},
+        "call_id": "c-unread",
+        "name": "search_web"
+       },
+       {
+        "arguments": {},
+        "call_id": "c-failed",
+        "name": "search_web"
+       },
+       {
+        "arguments": {},
+        "call_id": "c-refused-before-the-check",
+        "name": "search_web"
+       }
+      ],
+      "follows": null,
+      "id": "r1",
+      "notes": null,
+      "notes_marked": false,
+      "place": null,
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "score": {
+       "stamps": [
+        {
+         "speaker": "entity:hub",
+         "sureness": "normal",
+         "viewers": {
+          "kind": "anyone",
+          "names": []
+         }
+        }
+       ]
+      },
+      "text": ""
+     }
+    ],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T16:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [
+      {
+       "claimed": null,
+       "identifier": "person:owner",
+       "kind": "person",
+       "made": null
+      }
+     ],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [
+      {
+       "links_unread": false,
+       "speaker": "person:owner"
+      }
+     ],
+     "target": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     }
+    },
+    "understanding": [],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T16:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 1,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "entity:hub",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
+   "id": "activation:event-unchecked",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T16:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "event-unchecked",
+    "call_records": [
+     {
+      "call_id": "c-never-checked",
+      "capability": "search_web",
+      "check": null,
+      "delivered": null,
+      "effect": true,
+      "marked": false,
+      "outcome": "unknown",
+      "reason": null,
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "round": "r1",
+      "showed": null
+     }
+    ],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "unknown"
+    ],
+    "rerun": null,
+    "rounds": [
+     {
+      "asked": [],
+      "calls": [
+       {
+        "arguments": {},
+        "call_id": "c-never-checked",
+        "name": "search_web"
+       }
+      ],
+      "follows": null,
+      "id": "r1",
+      "notes": null,
+      "notes_marked": false,
+      "place": null,
+      "recorded_at": "2026-12-08T16:00:00Z",
+      "score": {
+       "stamps": [
+        {
+         "speaker": "entity:hub",
+         "sureness": "normal",
+         "viewers": {
+          "kind": "anyone",
+          "names": []
+         }
+        }
+       ]
+      },
+      "text": ""
+     }
+    ],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T16:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "informational_event",
+      "instance_id": "calendar",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "unknown",
+        "sureness": null,
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [],
+     "target": {
+      "channel_type": "informational_event",
+      "instance_id": "calendar",
+      "kind": "channel"
+     }
+    },
+    "understanding": [],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T16:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 2,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "unknown",
+      "sureness": null,
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "entity:hub",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
+   "id": "activation:chat-no-calls",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T16:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "chat-no-calls",
+    "call_records": [],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "person:owner"
+    ],
+    "rerun": null,
+    "rounds": [],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T16:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [
+      {
+       "claimed": null,
+       "identifier": null,
+       "kind": "assistant_statement",
+       "made": "scheduled_instruction"
+      }
+     ],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [],
+     "target": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     }
+    },
+    "understanding": [],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T16:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 3,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "content": "The bins go out on Tuesday.",
+   "expires_at": null,
+   "id": "mem-kept",
+   "involved": null,
+   "kind": "memory",
+   "labels": [],
+   "marks": [],
+   "open_questions": [],
+   "operations": [
+    {
+     "at": "2026-01-01T12:00:00Z",
+     "by": "remember",
+     "cites": {
+      "episode": "activation:held",
+      "message": null,
+      "part": "input"
+     },
+     "kind": "create",
+     "note": "",
+     "question": null,
+     "replaces": [],
+     "stops": null,
+     "successor": null
+    }
+   ],
+   "relevance": null,
+   "revision": 4,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "status": "current",
+   "subjects": null,
+   "supports": [
+    {
+     "about_when": null,
+     "added_at": "2026-01-01T12:00:00Z",
+     "added_by": "remember",
+     "backs_as_worded": true,
+     "carries": null,
+     "direction": "for",
+     "holder": null,
+     "how_sure": null,
+     "note": "",
+     "origin": "user_message",
+     "points_at": {
+      "episode": "activation:held",
+      "message": null,
+      "part": "input"
+     },
+     "source_details": null,
+     "when": "2026-01-01T12:00:00Z"
+    }
+   ],
+   "track_record": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  }
+ ],
+ "written_by": "8e7a26f6c"
+}

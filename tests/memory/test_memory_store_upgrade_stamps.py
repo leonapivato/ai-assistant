@@ -9,8 +9,8 @@ as well (ADR-0428 §4:2), ``memory-before-adr-0418.db`` among them: the tree
 keeps no file at 34, the rows lane's label, whose step left with the older steps (ADR-0431
 §5:1, §5:2).
 
-The head opens a copy of each and steps it to its new label, 36 (the format step's 35, then
-ADR-0418 §5's requesters step), with no earlier step run:
+The head opens a copy of each and steps it to its new label, 37 (the format step's 35, then
+ADR-0418 §5's requesters step and §6:16's step), with no earlier step run:
 the older steps left the tree (ADR-0428 §2:3, §3). Under the owner's ruling recorded on
 issue #3998 (ADR-0417 §8:6), every record is dropped and the store left as its code first
 creates it (§8:3, ADR-0428 §4:1): no record, no situation label, no vector, and no other
@@ -76,7 +76,9 @@ _EARLIER: Final = {
 
 #: The label this build writes, restated rather than imported: a step taken without this
 #: test noticing is the drift worth failing on.
-_LABEL: Final = 36  # Q1 (ADR-0418 §5): the requesters step takes the format step's 35 to 36
+# Q1 (ADR-0418 §5): the requesters step took the format step's 35 to 36; Q2a (ADR-0418
+# §6:16): the call's authority takes it on to 37.
+_LABEL: Final = 37
 
 _NOW: Final = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 

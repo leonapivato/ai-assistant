@@ -3135,7 +3135,18 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``Account`` of the kind ``email``, a ``LinkWrite`` naming a person and viewers
 #:     naming a person other than the owner are each a value a peer at 162 reads, its
 #:     place commands refusing such viewers as a hub at 162 always has.
-PROTOCOL_VERSION: Final[int] = 163
+#: 164: ADR-0124 §9:2 advances the version, as ADR-0418 §10:7 has each lane of its build do,
+#:     once, in lane Q2a's change (ADR-0418 §6:16, as ADR-0441 §2:2 cuts it), on the type
+#:     limb alone; no member changes its signature. Wherever a frame carries an
+#:     ``EpisodicMemory``'s processing record, on every episode answer and
+#:     ``DomainExport``'s episodes, a ``RecordedCall`` carries ``authority``, optional, an
+#:     ``AuthorityCheck`` with its ``VoiceCheck``s and the closed ``CheckVerdict``,
+#:     ``VoiceOutcome``, ``FixedGround`` and ``RefusalGround``. Nothing writes it yet, but
+#:     the codec sends the field unset too, which a peer at 163 refuses as extra, so a
+#:     frame carrying any call's entry is invalid for the older peer; an entry recorded
+#:     before it decodes unchanged as one carrying no such record. No export label moves:
+#:     the memory store's records are exported with none.
+PROTOCOL_VERSION: Final[int] = 164
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client
