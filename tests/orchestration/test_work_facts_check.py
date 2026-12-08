@@ -271,7 +271,7 @@ def test_a_tasks_work_records_its_authors_authority_in_advance(
     bare = started(_OCCURRENCE, found_requesters(_OCCURRENCE))
 
     assert facts == WorkFacts(for_whom=_OWNER, authority=authority, level=level)
-    # Q1 outcome 1: a work no person sent has Unknown as its requester, unidentified.
+    # ADR-0439 §5:1: a work no person sent has Unknown as its requester, unidentified.
     assert bare.authority == WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True)
 
 

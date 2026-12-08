@@ -137,7 +137,7 @@ def _facts(record: EpisodicMemory) -> list[str]:
 def test_the_three_facts_and_the_sender_are_shown() -> None:
     record = _record(senders=(_OWNER_NORMAL,), requesters=_STARTED)
 
-    # Q1 outcome "Shown, not decided": the record's requesters are shown.
+    # ADR-0439 §8:3 (shown, not decided): the record's requesters are shown.
     assert _requesters(record) == ['Requesters: "person:owner"']
     assert _facts(record) == [
         'Facts when it started: for person "person:owner"; authority: its senders\' '
@@ -178,7 +178,7 @@ def test_an_unidentified_sender_and_a_link_lowered_to_none_are_said_so() -> None
         'Facts when it started: for person "person:owner"; authority: its senders\' '
         "(an unidentified sender); level: none"
     )
-    # Q1 outcome C(1): a link lowered to none is Unknown, shown as an unidentified sender.
+    # ADR-0439 §5:2, §5:4: a link lowered to none is Unknown, shown as an unidentified sender.
     assert lines[-1] == "  The one it started from: from an unidentified sender, at none"
 
 
@@ -192,7 +192,7 @@ def test_a_work_for_no_one_carrying_no_authority() -> None:
 def test_a_work_with_none_recorded_says_so_plainly() -> None:
     """A work recorded with no sender: its requesters and the facts derived from them."""
     record = _record()
-    # Q1 outcome "Shown, not decided": a Requesters line, and facts derived as DECIDE
+    # ADR-0439 §8:3 (shown, not decided): a Requesters line, and facts derived as DECIDE
     # gives them, never "none recorded".
     assert _requesters(record) == ["Requesters: Unknown"]
     assert _facts(record) == [

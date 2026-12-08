@@ -309,7 +309,7 @@ def _relayed() -> ActivationState:
 
 # Q1: no case of a work's sureness below its messages' stamps, "weak by no stamp": a
 # sureness no stamp holds cannot be built from a score (§5:6); the take-in read lowers the
-# live work alone (Q1 S2).
+# live work alone (ADR-0439 §8).
 
 
 _DIGESTS_READ: Final = Recorded(people=OWNER, said=UNRULED)
@@ -360,7 +360,7 @@ def _converted_blocks() -> ActivationState:
     return state
 
 
-# Q1 S4: no case of a join leaving the work at none: an input whose sender is unidentified
+# ADR-0439 §9:2: no case of a join leaving the work at none: an input whose sender is unidentified
 # cannot join the owner's work, ``matters.InputStanding.meets`` refusing it (ADR-0349 §7:5).
 
 
@@ -471,7 +471,7 @@ async def test_row_1_a_ticketed_write_whose_tap_stood_above_none_takes_the_works
     assert set(state.activation_score.stamps) <= set(written.stamps)
 
 
-# Q1 S4: §8's second row, a ticketed write in a work a join left at none, is not built: an
+# ADR-0439 §9:2: §8's second row, a ticketed write in a work a join left at none, is not built: an
 # input whose sender is unidentified cannot join the owner's work,
 # ``matters.InputStanding.meets`` refusing it (ADR-0349 §7:5).
 

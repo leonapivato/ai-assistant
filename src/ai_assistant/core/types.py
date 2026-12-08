@@ -5491,8 +5491,8 @@ def requester_sureness(speaker: Speaker, scores: Iterable[Score]) -> Sureness | 
     The derivations after ADR-0418 §5:9 read a person requester's level as "the lowest
     sureness of that person's stamps" in the record's score; for a work, whose processing
     record holds no score of its own, that is its inputs' scores taken together, the
-    trigger's and each joined input's, never the activation's (the coordinator's reading
-    of "the record's score" on lane Q1); for a task, its instruction's. ``None`` where none
+    trigger's and each joined input's, never the activation's (ADR-0439 §3:1); for a task,
+    its instruction's. ``None`` where none
     of them holds a stamp of ``speaker``, and for :data:`UNKNOWN`, which holds no sureness.
 
     Args:
@@ -5549,7 +5549,7 @@ def derived_work_facts(
     - **A task's work** (``in_advance``): in advance with the person where a person is
       among its requesters, at the lowest sureness of that person's stamps in its
       instruction's score, which its trigger takes whole, or none where there is no such
-      stamp (the coordinator's ruling 3 on lane Q1); none at none otherwise, as
+      stamp (ADR-0439 §7:1); none at none otherwise, as
       ``_in_advance`` reads a task with no author.
     - **Every other work**: of its senders, its persons the persons among its requesters
       and unidentified where Unknown or an entity other than the hub is among them; none
@@ -5589,8 +5589,9 @@ def derived_work_facts(
     )
     levels = [requester_sureness(one, held) for one in persons]
     # A person requester its inputs hold no stamp of is no one the work is sure of: read
-    # as unidentified, at none. No input arriving since lane Q1 is so, a forward's score
-    # holding its sender's stamp (ADR-0417 §6's row); a record stored before may be.
+    # as unidentified, at none (ADR-0439 §3:2). No input arriving from Q1 on is so, a
+    # forward's score holding its sender's stamp (ADR-0417 §6's row); a record stored
+    # before may be.
     unidentified = unidentified or any(one is None for one in levels)
     if unidentified or not persons:
         level = Sureness.NONE
@@ -15651,7 +15652,7 @@ class _DerivesSetter(ScoredRecord):
     is among its requesters (§5:8), the assistant otherwise; its ``author_person`` that
     person; its ``setting_level`` the lowest sureness of that person's stamps in the
     instruction's score, and none where the score holds none of them or no person
-    requests (the coordinator's ruling 3 on lane Q1); and its ``person``, whom it is for,
+    requests (ADR-0439 §7:1); and its ``person``, whom it is for,
     that person, else the owner, every task being the owner's while one person is admitted.
     """
 

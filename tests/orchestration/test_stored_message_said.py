@@ -158,12 +158,12 @@ async def test_the_decision_is_made_once_as_the_message_arrives() -> None:
     processing = episode.processing_record
     assert processing is not None
     (sender,) = processing.trigger.senders
-    # Q1 S2 (restated): the trigger's score is the message's as it arrived, nothing added;
+    # ADR-0439 §8: the trigger's score is the message's as it arrived, nothing added;
     # the input records what the transcript holds, the owner at normal.
     assert processing.trigger.score.model_dump_json() == waiting.score.model_dump_json()
     assert lowest_sureness(processing.trigger.score, sender.speaker) is Sureness.NORMAL
     assert (processing.trigger.say, processing.trigger.level) == (waiting.say, waiting.level)
-    # Q1 S2 (restated): the stored record's derived facts read its scores alone, so they
+    # ADR-0439 §8: the stored record's derived facts read its scores alone, so they
     # show the arrival's level; the take-in level, weak, is the live work's, unstored, and
     # reaches the episode only through what the work wrote at it.
     assert processing.facts.level is Sureness.NORMAL
