@@ -4017,7 +4017,8 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     """The score of each part of an episode's processing record (ADR-0417 §6:2, §6's rows).
 
     Its trigger's and each joined input's, each beside its messages'; each understanding
-    version's, beside each of its referents that carries a score: one naming a stored
+    version's, beside each of its referents that carries a score or whose kind requires
+    one, as stored (so one copied round its validator gives ``None``): one naming a stored
     record, the score that record had when read, and one holding a text the activation
     saw, an input or a running work's, that text's; each round's and each digest's; each
     text a recorded call's result showed planning, the score of what it was shown from
@@ -4046,10 +4047,14 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
         held.extend(_stored(m, "score") for m in getattr(one, "message_scores", ()))
     for version in processing.understanding:
         held.append(_stored(version, "score"))
+        # A referent whose kind requires a score gives what it stores, ``None`` included,
+        # so one copied round its validator to none is no score and its write is refused
+        # (§6:2); only an optional one storing none gives nothing.
         held.extend(
             score
             for referent in version.meaning_referents
             if (score := _stored(referent, "score")) is not None
+            or _stored(referent, "kind") in _REFERENTS_SCORED
         )
     held.extend(_stored(one, "score") for one in (*processing.rounds, *processing.digests))
     for entry in processing.call_records:
@@ -7283,6 +7288,10 @@ class UnderstandingReferent(BaseModel):
 
 #: The referents naming a record a store holds, each carrying its score (ADR-0417 §6:2).
 _REFERENTS_OF_RECORDS: Final = frozenset({"episode", "memory", "story"})
+
+#: Every referent whose validator requires a score: those naming a stored record, and a
+#: running work's (ADR-0417 §6:2), as :func:`episode_part_scores` reads them.
+_REFERENTS_SCORED: Final = _REFERENTS_OF_RECORDS | {"running"}
 
 
 class ActivationUnderstanding(DerivesShown):

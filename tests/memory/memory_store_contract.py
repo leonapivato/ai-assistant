@@ -22,7 +22,7 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 import pytest
 import structlog
@@ -5312,6 +5312,67 @@ class MemoryStoreContract:
                 await store.write_atomic([MemoryWrite(record=refused)])
 
         assert await store.export() == []
+
+    async def _refused_and_honest_written(
+        self, store: MemoryStore, refused: EpisodicMemory, honest: EpisodicMemory
+    ) -> None:
+        """``refused`` is refused by ``add`` and by a batch with nothing written, and
+        ``honest``, the record it was copied from, is written and read back whole."""
+        with pytest.raises(MemoryStoreError):
+            await store.add(refused)
+        with pytest.raises(MemoryStoreError):
+            await store.write_atomic([MemoryWrite(record=refused)])
+        assert await store.export() == []
+
+        await store.add(honest)
+        held = await store.get(honest.id)
+        assert isinstance(held, EpisodicMemory)
+        assert held.processing_record == honest.processing_record
+
+    @pytest.mark.parametrize("kind", ["episode", "memory", "story", "running"])
+    async def test_a_referent_copied_round_its_required_score_is_refused(
+        self, store: MemoryStore, kind: Literal["episode", "memory", "story", "running"]
+    ) -> None:
+        """ADR-0417 §6:2 (the last round's adversarial 2 on tree ``44ed76ddc7f4``): an
+        episode holding a referent whose kind requires a score, copied to none round its
+        validator, is refused at the store's boundary, by ``add`` and by a batch, and
+        nothing is written; one its decoder could not read back."""
+        understood = _activation_episode_alone(
+            "e",
+            ChannelIdentity(channel_type="informational_event", instance_id="source"),
+            completed=True,
+        )
+        assert understood.processing_record is not None
+        held = UnderstandingReferent(
+            kind=kind, id="m1", source="event", excerpt="", score=OWNERS_STAMPS
+        )
+        version = ActivationUnderstanding(
+            version=1,
+            recorded_at=_OCCURRED,
+            producer=UnderstandingProducer.INTERPRETATION,
+            meaning="the user asked for the exact input again",
+            meaning_referents=(held,),
+            score=reach_score(None),
+        )
+        record = understood.processing_record.model_copy(
+            update={"understanding": (version,), "understanding_omitted": None}
+        )
+        honest = _with_its_parts(understood.model_copy(update={"processing_record": record}))
+        assert honest.processing_record is not None
+        copied = version.model_copy(
+            update={"meaning_referents": (held.model_copy(update={"score": None}),)}
+        )
+        refused = honest.model_copy(
+            update={
+                "processing_record": honest.processing_record.model_copy(
+                    update={"understanding": (copied,)}
+                )
+            }
+        )
+        with pytest.raises(ValidationError):
+            EpisodicMemory.model_validate_json(refused.model_dump_json())
+
+        await self._refused_and_honest_written(store, refused, honest)
 
     @pytest.mark.parametrize(
         ("held", "written"),
