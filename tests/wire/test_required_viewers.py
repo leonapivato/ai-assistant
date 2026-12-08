@@ -4,8 +4,14 @@ ADR-0420 §9:2 and ADR-0443 §2:2: thirteen ``AssistantEngine`` members take ``v
 keyword-only and required, with no default, and the wire carries them from the person.
 The surface's mapping is read off the Protocol (``wire/surface.py``), so the requirement is
 too: a request that leaves out an argument its method declares no default for is a frame
-the hub cannot call the engine with, refused as one it cannot decode, before the engine is
-reached (ADR-0084 §3), and nothing is written.
+the hub cannot call the engine with, refused as one it cannot decode, once the device is
+admitted and before the engine is reached (ADR-0084 §3), and nothing is written.
+
+**It moves no other method's outcome.** Before the check, such a request reached the
+engine's call, which Python refused as it bound the arguments, a ``TypeError`` before any
+of the method's code ran: the hub logged an undeclared fault and hung up, and the caller
+saw the hub hang up. It still hangs up at the same point, after admission, and the caller
+sees the same; only the hub's log names it a closed connection rather than a failure.
 """
 
 from __future__ import annotations
@@ -14,13 +20,14 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 from person_model_contract import PERSON_BUDGET, PERSON_LIMIT, fact, person_model_stores
+from structlog.testing import capture_logs
 from test_client_contract import serving
 
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import FakeAssistantEngine
 from ai_assistant.wire import ENVELOPE_RESERVE_BYTES
 from ai_assistant.wire.errors import HubUnavailableError, UndecodableFrameError
-from ai_assistant.wire.server import _decode_arguments
+from ai_assistant.wire.server import _require_every_argument
 from ai_assistant.wire.surface import required
 
 if TYPE_CHECKING:
@@ -58,8 +65,31 @@ def test_an_argument_with_a_default_stays_one_a_request_may_leave_out() -> None:
 
 def test_a_request_without_its_viewers_is_one_the_hub_cannot_decode() -> None:
     """§6:3: refused before the engine is called, naming what it left out."""
-    with pytest.raises(UndecodableFrameError, match="leaves out arguments it requires"):
-        _decode_arguments("pin_memory", {"person_id": "person:owner", "memory_id": "m:diet"})
+    with pytest.raises(
+        UndecodableFrameError, match=r"leaves out arguments it requires: \['viewers'\]"
+    ):
+        _require_every_argument("pin_memory", {"person_id": "person:owner", "memory_id": "m:diet"})
+    _require_every_argument(
+        "pin_memory", {"person_id": "person:owner", "memory_id": "m:diet", "viewers": None}
+    )
+
+
+async def test_another_method_left_without_an_argument_is_answered_as_before(
+    tmp_path: Path,
+) -> None:
+    """The check is every method's: the caller still sees the hub hang up, and the engine
+    is never called, as a ``TypeError`` binding the call left it before."""
+    backing = FakeAssistantEngine()
+
+    async with serving(backing, tmp_path / "hub.sock") as client:
+        with capture_logs() as logs, pytest.raises(HubUnavailableError):
+            await client._call("forget")
+        assert await client.forget("record:1") is False
+
+    assert [name for name, _ in backing.calls] == ["forget"]
+    events = [one["event"] for one in logs]
+    assert "hub_connection_closed" in events
+    assert "hub_connection_failed" not in events
 
 
 async def test_a_hub_sent_a_save_without_its_viewers_writes_nothing(tmp_path: Path) -> None:

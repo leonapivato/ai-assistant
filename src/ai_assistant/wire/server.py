@@ -1179,9 +1179,10 @@ async def _dispatch(
         The result or error frame to write back.
 
     Raises:
-        UndecodableFrameError: If the request names no known method or carries
-            arguments the surface does not declare. **Closing rather than replying
-            is deliberate**: ADR-0085 §10a fixes the wire's error vocabulary as
+        UndecodableFrameError: If the request names no known method, carries
+            arguments the surface does not declare, or leaves out one it requires.
+            **Closing rather than replying is deliberate**: ADR-0085 §10a fixes the
+            wire's error vocabulary as
             "exactly the ``AssistantError`` subtree", so there is no ratified code
             for "no such method", and inventing one would be this lane authoring
             contract surface it may not author. The two halves ship together
@@ -1196,6 +1197,7 @@ async def _dispatch(
     positional, keyword = call_shape(method, arguments)
     try:
         device = _admitted(session, method, frame, arguments)
+        _require_every_argument(method, arguments)
         with serving_device(device):
             result = await getattr(engine, method)(*positional, **keyword)
     except AssistantError as exc:
@@ -1205,6 +1207,28 @@ async def _dispatch(
             payload=error_payload(exc, max_bytes=limit),
         )
     return env.Envelope(kind=env.FrameKind.RESULT, id=frame.id, payload=result)
+
+
+def _require_every_argument(method: str, arguments: dict[str, Any]) -> None:
+    """Close on a request that leaves out an argument its method declares no default for.
+
+    ADR-0443 §6:3 and ADR-0420 §9:2: the viewers a person's command names are required,
+    and the hub fills none in, so a request without them is refused as bad input. Where
+    the Protocol declares no default there is nothing to fill: the call could only fail
+    as Python binds it, a ``TypeError`` that closed the connection as an undeclared fault
+    (``hub_connection_failed``) before anything was read or written. This closes it as the
+    undecodable frame it is, at the same point, **after** the device is admitted, so a
+    device refused a method is refused as it always was, and before the engine is called,
+    so nothing is written. Only an ordinary dispatch checks it: a streamed one keeps the
+    path it had.
+
+    Raises:
+        UndecodableFrameError: If an argument with no default is absent.
+    """
+    missing = sorted(required(method) - set(arguments))
+    if missing:
+        msg = f"a request to {method}() leaves out arguments it requires: {missing}"
+        raise UndecodableFrameError(msg)
 
 
 async def _dispatch_stream(  # noqa: PLR0913 — the engine, the request, the write half, the overlap watcher, and one keyword per policy the connection carries
@@ -1563,8 +1587,8 @@ def _decode_arguments(method: str, payload: object) -> dict[str, Any]:
 
     Raises:
         UndecodableFrameError: If the payload is not an object, names an argument
-            the method does not declare, leaves out one it declares no default for,
-            or carries a value its declared type refuses. The last of those is a
+            the method does not declare, or carries a value its declared type
+            refuses. The last of those is a
             client that failed to refuse locally what ADR-0085 §9 obliges it to
             refuse locally, which is a bug on that side rather than a request to
             answer.
@@ -1576,10 +1600,6 @@ def _decode_arguments(method: str, payload: object) -> dict[str, Any]:
     unknown = sorted(set(payload) - declared)
     if unknown:
         msg = f"a request to {method}() names arguments it does not declare: {unknown}"
-        raise UndecodableFrameError(msg)
-    missing = sorted(required(method) - set(payload))
-    if missing:
-        msg = f"a request to {method}() leaves out arguments it requires: {missing}"
         raise UndecodableFrameError(msg)
     arguments = {name: _decoded_argument(method, name, value) for name, value in payload.items()}
     if method == "receive":

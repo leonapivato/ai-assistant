@@ -251,8 +251,27 @@ def _page_note(console: Console, shown: int, total: int, offset: int) -> None:
         _print(console, f"  (showing {first}-{offset + shown} of {total})")
 
 
+#: What a suggested command says in place of the viewers it names (ADR-0443 §6:4): each
+#: of these writes takes ``--viewers`` with no default, and a suggested command fills in
+#: none, so the person puts theirs in its place (:data:`VIEWERS_WORDS` says how).
+VIEWERS_PLACEHOLDER: Final = "VIEWERS"
+
+#: The one line ``assistant about show`` says what :data:`VIEWERS_PLACEHOLDER` takes, in
+#: the form the place commands read ``--viewers`` (ADR-0443 §6:2, §6:4).
+VIEWERS_WORDS: Final = (
+    f"In a command below, put in place of {VIEWERS_PLACEHOLDER} who can see what it saves: "
+    "me, providers for you and the common providers, anyone, or identifiers, "
+    "comma-separated."
+)
+
+
 def pasteable(command: str, value: str) -> str:
     """A command a person can paste to act on ``value``, or why it cannot be shown.
+
+    **It names the viewers by a placeholder** (ADR-0443 §6:4): the command takes
+    ``--viewers`` with no default, and a command offered here ready-filled would be a
+    default by suggestion, so :data:`VIEWERS_PLACEHOLDER` stands where the person puts
+    theirs, before ``--``, where an option is still read as one.
 
     **The shell's quoting and the terminal's escaping are two questions.** The id is
     quoted by :func:`shlex.quote`, so a ``$``, a backtick, a quote or a space in it
@@ -271,7 +290,10 @@ def pasteable(command: str, value: str) -> str:
     """
     if value.isprintable():
         # `--` ends the options, so an id that begins with a hyphen is an id.
-        return f"{command} with: assistant about {command} -- {shlex.quote(value)}"
+        return (
+            f"{command} with: assistant about {command} --viewers {VIEWERS_PLACEHOLDER} "
+            f"-- {shlex.quote(value)}"
+        )
     return f"{quoted(value)} cannot be pasted as a command here"
 
 
@@ -343,6 +365,9 @@ def render_model(console: Console, view: PersonModelView, *, offset: int) -> Non
         held = view.profile.value(field)
         said = UNSET_WORDS[field] if held is None else _value(held)
         _print(console, f"  {FIELD_WORDS[field]}: {said}")
+    # The suggestions' heading names the placeholder whatever is listed, so the line that
+    # says what it takes is said on every page (ADR-0443 §6:4).
+    _print(console, VIEWERS_WORDS)
     listed = [
         _Listed(
             f"What I keep in mind (using {view.kept_chars} of the {view.budget_chars} "
@@ -368,7 +393,8 @@ def render_model(console: Console, view: PersonModelView, *, offset: int) -> Non
             "Nothing yet.",
         ),
         _Listed(
-            "My suggestions (accept or dismiss with: assistant about accept|dismiss <suggestion>)",
+            "My suggestions (accept or dismiss with: assistant about accept|dismiss "
+            f"--viewers {VIEWERS_PLACEHOLDER} <suggestion>)",
             [_suggestion_line(one) for one in view.suggestions],
             view.suggestions_total,
             "None.",
@@ -426,6 +452,8 @@ __all__ = [
     "PIN_CONFIRMS",
     "REFUSAL_WORDS",
     "UNSET_WORDS",
+    "VIEWERS_PLACEHOLDER",
+    "VIEWERS_WORDS",
     "edit_text",
     "how_words",
     "pasteable",

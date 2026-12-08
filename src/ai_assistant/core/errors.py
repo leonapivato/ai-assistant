@@ -2063,7 +2063,10 @@ class StartLevelRefusedError(AssistantError):
     members, so none is a malformed argument: a place string that is not one, or viewers
     no write may store (ADR-0417 §10:2), is a ``ValueError`` before anything is read.
     ``link_entity`` raises it too, having written nothing, where the connection it names
-    is not one the hub holds (§8:8).
+    is not one the hub holds (§8:8). So do the thirteen commands of ADR-0443 §2, each
+    having written nothing, where the viewers it names cannot stand under §5: they name a
+    person the identity store holds no identity for, or, named, leave the command's maker
+    out once each group is resolved to its present members.
 
     Its own class because a refused act is none of the things the existing errors name,
     and a caller can tell it from a fault of the store of place settings
