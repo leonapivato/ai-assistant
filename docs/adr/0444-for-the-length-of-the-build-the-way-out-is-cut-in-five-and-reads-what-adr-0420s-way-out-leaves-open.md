@@ -444,8 +444,9 @@ window from PI-c (ADR-0442's row C1).
 > kind, and ADR-0326 §4:2's test, though the deploy is onto a fresh data directory (ADR-0428 §5:2,
 > ADR-0417 §8:9).
 
-> **Normative.** PO-c's memory store schema change takes the label after lane M's, and the two
-> never merge side by side.
+> **Normative.** PO-c's memory store schema change takes the step after the one `main` holds when
+> PO-c merges, and PO-c never merges side by side with another change that moves that store's
+> label.
 
 > **Normative.** PO reads which entity a link names and no link's level, and leaves
 > [#4086](https://github.com/leonapivato/ai-assistant/issues/4086) open for the first lane that
@@ -456,8 +457,9 @@ window from PI-c (ADR-0442's row C1).
 > mode decides (§13).
 
 §12:1 to §12:3 restate what ADR-0420 §3:2, §12:3 and §15 and ADR-0428 §5:2 give, for the cut:
-no kind on `main` lacks a value, and lane M's step has merged at the memory store's label 38, so
-PO-c's is the one after it. §12:4: `carrier_of` reads `link.person_id` alone, and ADR-0420
+no kind on `main` lacks a value; lane M's step had merged at the memory store's label 38 when
+this decision read `main` at `91f25957d`, and another lane's step may come before PO-c's, so §12:3
+names no number. §12:4: `carrier_of` reads `link.person_id` alone, and ADR-0420
 §3:3's provider look-up is the same `find_link` of `connection_account`; #4086 names "the way
 out, where a provider is looked up" as a lane that would read a link's level, and PO reads none.
 §12:5 is ADR-0442 §12's row on `mark_recorded` ("PO removes its `send_check` argument"): the cut's
@@ -516,7 +518,7 @@ ADR-0420 §8:3 and §8:10, with no record (§17).
 | §10 | The last lane |
 | §11 | At the latest the last lane |
 | §12:1, §12:2 | When PO-a merges |
-| §12:3 | When the later of M and PO-c merges |
+| §12:3 | When PO-c merges |
 | §12:4 | When PO-e merges; #4086 stays open |
 | §12:5 | The last lane |
 | §13 | Does not end: what it records is removed and not rebuilt |
