@@ -172,7 +172,7 @@ def test_a_label_that_does_not_convert_refuses_the_file_untouched(legacy: Path) 
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
         conn.execute(
             "INSERT INTO labels(update_id, label) VALUES "
-            '(105, \'{"kind":"named","people":["person:other"],"groups":[]}\')'
+            '(105, \'{"kind":"named","people":[],"groups":["group:household"]}\')'
         )
         conn.commit()
     before = (_schema(legacy), _rows(legacy, "labels"))

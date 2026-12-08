@@ -400,11 +400,14 @@ async def test_a_start_and_a_group_mint_their_story_in_the_home_whom_the_work_is
 async def test_a_start_in_a_work_whose_home_no_write_may_carry_starts_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ADR-0383 §2:3, §4:1, ADR-0386 §6:2: the store refuses it, and nothing is written."""
+    """ADR-0383 §2:3, §4:1, ADR-0386 §6:2: the store refuses it, and nothing is written.
+
+    A group's domain: another person's is one whose people a stamp's viewers may name from
+    ADR-0429's lane PN (§5:1), so the store no longer refuses a start in it."""
     stories, memory = await _stores()
     calls = _calls(stories=stories, memory=memory)
     monkeypatch.setattr(
-        ActivationState, "home", property(lambda _: RecordHome.person("person:sam"))
+        ActivationState, "home", property(lambda _: RecordHome.group("group:household"))
     )
 
     result = await calls.run(_call(START_STORY, {NOTES_ARGUMENT: ["A camping trip."]}))

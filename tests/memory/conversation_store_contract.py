@@ -112,21 +112,14 @@ _OWNERS_PLACED = derived_placement(OWNERS_STAMPS)
 #: An entity other than the hub, as the one viewer a message may have (ADR-0417 §3:1).
 _ENTITY_VIEWER: Final = "entity:" + "e" * 32
 
-#: Scores holding a stamp no write may store (ADR-0417 §10:1): another person speaking,
-#: and the owner speaking with another person among the viewers.
-_UNSTORABLE_IDS: Final = ("another-person-speaks", "another-person-sees")
+#: Scores holding a stamp no write may store (ADR-0417 §10:1): another person speaking.
+#: Another person among the viewers is admitted from ADR-0429's lane PN (its §5:1).
+_UNSTORABLE_IDS: Final = ("another-person-speaks",)
 _UNSTORABLE: Final = (
     Score.of(
         Stamp(
             speaker="person:other",
             viewers=Viewers.named(("person:other",)),
-            sureness=Sureness.NORMAL,
-        )
-    ),
-    Score.of(
-        Stamp(
-            speaker=OWNER_PERSON_ID,
-            viewers=Viewers.named((OWNER_PERSON_ID, "person:other")),
             sureness=Sureness.NORMAL,
         )
     ),

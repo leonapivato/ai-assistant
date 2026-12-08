@@ -1286,6 +1286,17 @@ def test_a_stamp_or_viewers_naming_no_person_but_the_owner_may_be_stored(
     [
         _POOL[9],
         _stamp(OTHER, Viewers.anyone(), Sureness.NORMAL),
+    ],
+    ids=repr,
+)
+def test_a_stamp_another_person_speaks_is_refused(value: Stamp | Viewers) -> None:
+    """ADR-0429 §5:1: a speaker other than the owner, until a later decision gives a voice."""
+    assert not stamp_may_be_stored(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
         _unknown(_named(OTHER)),
         _stamp(SEARCH, _named(SEARCH, OTHER), Sureness.NORMAL),
         _named(OTHER),
@@ -1293,9 +1304,9 @@ def test_a_stamp_or_viewers_naming_no_person_but_the_owner_may_be_stored(
     ],
     ids=repr,
 )
-def test_a_stamp_or_viewers_naming_another_person_is_refused(value: Stamp | Viewers) -> None:
-    """§10:2: until a later act or build gives a person other than the owner an identity."""
-    assert not stamp_may_be_stored(value)
+def test_viewers_naming_another_person_may_be_stored(value: Stamp | Viewers) -> None:
+    """ADR-0429 §5:1: from PN, viewers name any person, a stamp's among them."""
+    assert stamp_may_be_stored(value)
 
 
 @pytest.mark.parametrize(

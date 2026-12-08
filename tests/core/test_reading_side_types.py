@@ -421,7 +421,8 @@ def test_every_runs_shown_is_read_for_a_writer() -> None:
         _OWNER,
         _SAM,
     )
-    assert not all(people_set_may_be_written(one) for one in record_people_sets(episode))
+    # ADR-0429 §5:2: from PN a set naming another person is one a write may carry.
+    assert all(people_set_may_be_written(one) for one in record_people_sets(episode))
 
 
 # --- ADR-0358 §10:3: the full view ----------------------------------------------------

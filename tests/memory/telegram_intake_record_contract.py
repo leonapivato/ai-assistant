@@ -435,16 +435,14 @@ class TelegramIntakeRecordContract:
     @pytest.mark.parametrize(
         "label",
         [
-            Viewers.named(("person:other",)),
-            Viewers.named((OWNER_PERSON_ID, "person:other")),
+            Viewers.model_construct(kind=ViewersKind.NAMED, names=("person:sam", OWNER_PERSON_ID)),
             Viewers.model_construct(kind=ViewersKind.NAMED, names=[OWNER_PERSON_ID]),
             PeopleSet.owner(),
             "anyone",
             None,
         ],
         ids=[
-            "another-person",
-            "owner-and-another",
+            "out-of-order",
             "round-validation",
             "a-people-set",
             "str",
@@ -459,6 +457,14 @@ class TelegramIntakeRecordContract:
 
         assert (await record.export()).labels == ()
         assert await record.fix_labels([10], ANYONE) == {10: ANYONE}
+
+    async def test_viewers_naming_another_person_are_held(
+        self, record: TelegramIntakeRecord
+    ) -> None:
+        """ADR-0429 §5:1: from PN, viewers may name a person other than the owner."""
+        named = Viewers.named((OWNER_PERSON_ID, "person:other"))
+
+        assert await record.fix_labels([10], named) == {10: named}
 
     async def test_viewers_naming_an_entity_or_a_group_are_held(
         self, record: TelegramIntakeRecord

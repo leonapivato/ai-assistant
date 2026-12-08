@@ -1,11 +1,12 @@
-"""``assistant place`` and ``assistant provider`` (ADR-0420 §8:1, §8:8, §8:12).
+"""``assistant place``, ``provider`` and ``person`` (ADR-0420 §8:1, §8:8, §8:12; ADR-0429 §3:4).
 
 The command line is the only caller of the owner's acts on places, providers and trust
 marks in this build. ``place list`` shows each place with its kind, its audience, its
 carrier and its starting viewers; ``place set <place> --viewers ...`` sets a place's
 starting viewers and ``place audience <place> --viewers ...`` its audience, ``me`` naming
 the owner, ``providers`` the common providers and ``anyone`` anyone. ``provider create``,
-``link``, ``members``, ``trust`` and ``untrust`` are the five provider commands. The hub
+``link``, ``members``, ``trust`` and ``untrust`` are the five provider commands, and
+``person create --email ... --telegram ...`` makes a person with no access. The hub
 decides everything: a refusal is said in the command's words, with a non-zero exit, and
 changes nothing.
 """
@@ -342,3 +343,95 @@ def test_an_argument_the_hub_refuses_before_any_read_is_said_as_a_refusal(
     assert "Nothing was changed." in _flat(result.output)
     assert asyncio.run(engine.identities.export()) == before
     assert _stored(engine) == {}
+
+
+# --- person (ADR-0429 §3:4) -------------------------------------------------------------
+
+
+def test_person_create_makes_a_person_with_each_address_linked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§3:1, §3:4: by the owner's command, each address linked and lowered to Unknown."""
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(
+        cli.app,
+        ["person", "create", "--email", "robin@example.invalid", "--telegram", "777001"],
+    )
+
+    assert result.exit_code == 0, result.output
+    person = _flat(result.output).split("The new person is ")[1].split(" ")[0].rstrip(".")
+    assert engine.identities is not None
+    held = asyncio.run(engine.identities.identity(person))
+    assert held is not None
+    assert held.created_by == OWNER_PERSON_ID
+    assert [(one.account, one.act.how) for one in held.links] == [
+        (Account(kind="email", identifier="robin@example.invalid"), LinkActHow.COMMAND),
+        (Account(kind="telegram", identifier="777001"), LinkActHow.COMMAND),
+    ]
+    assert all(one.standing_lowerings for one in held.links)
+
+
+def test_person_create_refuses_an_address_already_linked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§3:3: ``already_linked``, said in the command's words, nothing changed."""
+    engine, _ = _engine()
+    asyncio.run(engine.create_person([Account(kind="email", identifier="robin@example.invalid")]))
+    assert engine.identities is not None
+    before = asyncio.run(engine.identities.export())
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(
+        cli.app, ["person", "create", "--email", "robin@example.invalid", "--telegram", "7"]
+    )
+
+    assert result.exit_code != 0
+    assert _flat(result.output) == (
+        "Refused: an address you named is already linked. Nothing was changed."
+    )
+    assert asyncio.run(engine.identities.export()) == before
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["person", "create"], id="no-address"),
+        pytest.param(["person", "create", "--email", " "], id="a-blank-address"),
+    ],
+)
+def test_person_create_refuses_what_names_no_address(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    """§3:2: one address at least, none blank; a refusal, no traceback, no change."""
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+    assert engine.identities is not None
+    before = asyncio.run(engine.identities.export())
+
+    result = CliRunner().invoke(cli.app, argv)
+
+    assert result.exit_code != 0
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert _flat(result.output).startswith("Refused:")
+    assert "Nothing was changed." in _flat(result.output)
+    assert asyncio.run(engine.identities.export()) == before
+
+
+def test_place_set_names_a_person_with_no_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-0429 §5:1, §5:3: a person the hub holds may be named among the viewers."""
+    engine, conversation = _engine()
+    made = asyncio.run(
+        engine.create_person([Account(kind="email", identifier="robin@example.invalid")])
+    )
+    assert made.record_id is not None
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(
+        cli.app, ["place", "set", conversation, "--viewers", f"me,providers,{made.record_id}"]
+    )
+
+    assert result.exit_code == 0, result.output
+    named = Viewers.named((OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID, made.record_id))
+    assert _stored(engine) == {conversation: (named, None)}

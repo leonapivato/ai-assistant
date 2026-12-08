@@ -64,11 +64,24 @@ def test_a_place_takes_any_viewers_a_write_may_store(viewers: Viewers) -> None:
 
 @pytest.mark.parametrize(
     "viewers",
-    [Viewers.named(("person:" + "b" * 32,)), PeopleSet.owner(), "anyone"],
+    [
+        PeopleSet.owner(),
+        "anyone",
+        Viewers.named((OWNER_PERSON_ID,)).model_copy(
+            update={"names": (OWNER_PERSON_ID, "person:" + "b" * 32)}
+        ),
+    ],
 )
-def test_a_place_refuses_viewers_naming_another_person_or_not_viewers(viewers: object) -> None:
+def test_a_place_refuses_what_is_not_viewers_a_write_may_store(viewers: object) -> None:
     with pytest.raises(ValueError, match="viewers"):
         place_viewers_arguments("telegram:line", viewers)
+
+
+def test_a_place_takes_viewers_naming_another_person() -> None:
+    """ADR-0429 §5:1: well formed; whether the person is held is the engine's (§5:3)."""
+    viewers = Viewers.named(("person:" + "b" * 32, OWNER_PERSON_ID))
+
+    assert place_viewers_arguments("telegram:line", viewers) == ("telegram:line", viewers)
 
 
 @pytest.mark.parametrize("place", ["no-separator", " telegram:line", 7])

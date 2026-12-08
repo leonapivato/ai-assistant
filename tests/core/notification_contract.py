@@ -202,13 +202,6 @@ REFUSED_SCORES: Final[dict[str, Score]] = {
     "another-person-speaks": Score.of(
         Stamp(speaker=_SAM, viewers=Viewers.named((_SAM,)), sureness=Sureness.NORMAL)
     ),
-    "another-person-views": Score.of(
-        Stamp(
-            speaker=OWNER_PERSON_ID,
-            viewers=Viewers.named((OWNER_PERSON_ID, _SAM)),
-            sureness=Sureness.NORMAL,
-        )
-    ),
     "a-stamp-twice": Score.model_construct(stamps=(HUB_STAMP, HUB_STAMP)),
     "not-a-score": cast("Score", OWNERS_SCORE),
 }

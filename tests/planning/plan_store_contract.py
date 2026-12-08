@@ -1599,20 +1599,13 @@ _UNWRITABLE: Final = (
 
 _SAM: Final = "person:sam"
 
-#: Scores no write may carry (ADR-0417 §10:2): another person speaking, and another
-#: person among the viewers.
+#: Scores no write may carry (ADR-0417 §10:2): another person speaking. Another person
+#: among the viewers is admitted from ADR-0429's lane PN (its §5:1).
 _REFUSED_SCORES: Final = (
     Score.of(Stamp(speaker=_SAM, viewers=Viewers.named((_SAM,)), sureness=Sureness.NORMAL)),
-    Score.of(
-        Stamp(
-            speaker=OWNER_PERSON_ID,
-            viewers=Viewers.named((OWNER_PERSON_ID, _SAM)),
-            sureness=Sureness.NORMAL,
-        )
-    ),
     Score.model_construct(stamps=(OWNERS_STAMPS.stamps[0], OWNERS_STAMPS.stamps[0])),
 )
-_REFUSED_IDS: Final = ["another-person-speaks", "another-person-views", "a-stamp-twice"]
+_REFUSED_IDS: Final = ["another-person-speaks", "a-stamp-twice"]
 
 #: Scores a write may carry, each a case below writes and reads back (ADR-0417 §6).
 _WRITABLE_SCORES: Final[dict[str, Score]] = {
@@ -4453,12 +4446,6 @@ class PlanStoreContract:
                     update={"score": _REFUSED_SCORES[0]}
                 ),
                 id="another-person-speaks",
-            ),
-            pytest.param(
-                lambda: _ticket_message("m1", "q1").model_copy(
-                    update={"score": _REFUSED_SCORES[1]}
-                ),
-                id="another-person-views",
             ),
             pytest.param(lambda: _ticket_message("m1", "q-stay"), id="a-ticket-holding-no-text"),
             pytest.param(
