@@ -76,8 +76,8 @@ re-read at `e37cfc6ce`:
   (`ApprovalCalls._writing`, ADR-0388 §6:2). A work whose requesters hold a person beside Unknown
   is such a work (ADR-0440 §3:1).
 - **The offer.** `could_use`'s weighing reads `check_call`, `checked` and `tap_runs_for`
-  (`orchestration/could_use.py`), and the deciding offer's subject is `PhasePath._ceiling`'s
-  `ceiling_subject` over `would_carry` (`orchestration/say_check.py`).
+  (`orchestration/could_use.py`), and the deciding offer's subject is the module function `_ceiling`'s in
+  `orchestration/phase_path.py`, `ceiling_subject` over `would_carry` (`orchestration/say_check.py`).
 - **People.** The hub admits one person, the owner (`_ADMITTED` in `orchestration/work_facts.py`).
   The one `IdentityStore` member that adds a person, `create_person`, makes a person with no
   access to the hub, whose link stands lowered to Unknown from its making (ADR-0429 §4:1).
@@ -303,14 +303,14 @@ Each reader on `main`, by which side of §8:1's line it falls:
 | `AuthorizingStage.__init__`'s `say_check`, `_authorized`'s branch, and every count the branch reaches (`_say_counted`, `stand_in_count.py`, `_message_checked`'s exemption) | Which arm decides | Feeds the check: removed |
 | `ActivationState.worked_out_facts` | The facts the count reads | Feeds the check: collapses |
 | `start` in `orchestration/activation_state.py` (`record_started(decides=)`, `tapped_facts`), `ActivationState.tap_lowers`, `ActivationState._kept_join_facts`; `started`, `_carries_its_authors` in `orchestration/work_facts.py` | A tap's outcome's facts and a forward's authority (ADR-0439 §10:2) | Facts it read: collapse |
-| `PhasePath._decides` (`check_subject`), `PhasePath._input_carries` (`authority`, `persons_authority(decides=)`) | Whom the count runs for, and a forward's authority (ADR-0439 §10:2) | Facts it read: collapse (FLAG below) |
+| `PhaseWorking._decides` (`PhaseWorking.check_subject`), `PhaseWorking._input_carries` (`PhaseWorking.authority`, `persons_authority(decides=)`) | Whom the count runs for, and a forward's authority (ADR-0439 §10:2) | Facts it read: collapse (FLAG below) |
 | `has_a_sender`, `keeping`, `ask_answers`, the understanding cut's `grounds_decide` and `ChosenBy.decides` in `orchestration/cut.py`; `people_keeps`, `attach_cut_mode` in `orchestration/phase_path.py` | The cut's keeping and what a work is shown (ADR-0398 §5:1, §6:1) | The cut's: keep |
 | `ActivationState.call_said` | What a call under a ticket writes | Others' (a write): keep |
-| The deciding offer's ceiling in `PhasePath` (`decides`, `_ceiling`) | What a work is offered | Others' (§9): keep |
+| The deciding offer's ceiling, which `PhasePath` reads with `decides` and fixes by the module function `_ceiling` | What a work is offered | Others' (§9): keep |
 | `ActivationState.check_decides`, the engine's `_say_check` and `_check_decides`, `PhasePath.say_check_mode`, `AuthorizingStage.say_check`, `SAY_CHECK_MODE`, the enum itself | The one reading every work takes, and where it comes from | Others': keep (FLAG below) |
 
 Two readers do not place cleanly, and Q2c takes either reading, each the same in production:
-`PhasePath.authority` is read by the check's subject and also by the stop call and a set task's
+`PhaseWorking.authority` is read by the check's subject and also by the stop call and a set task's
 author, so its mode reading is a fact the check read and also another's; collapsing it gives every
 reader the deciding limb production already reads. And the mode's source is the authorizer's
 `say_check` today: once the counting arm goes, Q2c may keep the stage carrying the one value for
