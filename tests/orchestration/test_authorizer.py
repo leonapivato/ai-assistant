@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from remember_support import RememberRunner
-from sight_support import SIGHT, holder
+from sight_support import SIGHT, a_works_scoring, holder
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.errors import AuditError, MemoryStoreError
@@ -1040,11 +1040,19 @@ async def test_a_candidate_is_recorded_once_through_actings_own_records_seam() -
 
     first = await hub.authorize(_round(_call("c1", "remember_fact", **_fact("likes tea"))))
     acted = await stage.act(
-        _for_acting(first), home=RecordHome.owners(), sight=SIGHT, held=HeldResults()
+        _for_acting(first),
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        scores=a_works_scoring,
     )
     again = await hub.authorize(_round(_call("c1", "remember_fact", **_fact("likes tea"))))
     repeated = await stage.act(
-        _for_acting(again), home=RecordHome.owners(), sight=SIGHT, held=HeldResults()
+        _for_acting(again),
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     assert acted.calls[0].outcome is ActedOutcome.DONE

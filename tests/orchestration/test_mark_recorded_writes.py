@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 from sight_support import SIGHT, holder, in_a_work
 from task_support import AT, activation, spawn_effect
-from test_acting import _authorized, _round, _stage
+from test_acting import _authorized, _Invoker, _round, _stage
 from test_approval_calls import _DAY, _asker, _call, _effect, _nothing
 from test_task_manager import _call as _task_call
 from test_task_manager import _spawner, _World
@@ -30,7 +30,6 @@ from ai_assistant.core.types import (
     ToolResult,
     converted_score,
     home_people,
-    home_say,
     home_score,
     said_score,
     with_hubs_stamp,
@@ -122,20 +121,33 @@ def _claimed(people: PeopleSet, at: object) -> Placement:
     return Placement(reach=people, set_by=PlacementSetter.DERIVED, set_at=at)  # type: ignore[arg-type]  # the claim's own instant
 
 
-async def test_an_effect_record_acting_is_handed_no_scoring_for_is_today_s() -> None:
+async def test_an_effect_record_in_a_round_handed_no_scoring_is_refused_before_its_claim() -> None:
+    """ADR-0417 §6's plans row, ADR-0431 §2:2 (the coordinator's ruling on the final round's
+    architecture 5, tree ``d8db10566bc8``): an effect record is claimed only under the
+    scoring its round was handed, never one made from its home. A call that gets a record,
+    in a round handed none, is refused before it is claimed or run, as a round with no
+    work running is; a call that gets none still runs."""
     plans = FakePlanStore(now=lambda: AT)
-    home = RecordHome.owners()
-    await _stage(plans).act(
-        home=home,
+    invoker = _Invoker()
+    stage = _stage(plans, invoker)
+    with pytest.raises(RuntimeError, match="no scoring"):
+        await stage.act(
+            home=RecordHome.owners(),
+            sight=SIGHT,
+            held=HeldResults(),
+            authorized=_round(_authorized("book", effect="e1")),
+        )
+
+    assert (await plans.export()).activation_effects == ()
+    assert invoker.calls == []
+    looked = await stage.act(
+        home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
-        authorized=_round(_authorized("book", effect="e1")),
+        authorized=_round(_authorized("lookup")),
     )
-
-    (record,) = (await plans.export()).activation_effects
-    assert record.score == with_hubs_stamp(
-        converted_score(home_say(home), LOWERS_NOTHING, home_score(home, at=record.claimed_at))
-    )
+    assert [str(one.call.call.request.tool.capability) for one in looked.calls] == ["lookup"]
+    assert len(invoker.calls) == 1
 
 
 # --- a task a work sets (ADR-0394 §3:5) ---------------------------------------------------

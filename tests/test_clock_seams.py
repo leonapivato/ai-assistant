@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 import structlog.testing
+from sight_support import a_works_scoring
 from structured_support import structured
 
 import ai_assistant
@@ -393,6 +394,7 @@ async def _acting_stage(now: Clock) -> None:
         timeout=timedelta(seconds=5),
         now=now,
     ).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=_SIGHT,
         held=HeldResults(),

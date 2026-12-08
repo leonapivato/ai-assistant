@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 import pytest
-from sight_support import SIGHT
+from sight_support import SIGHT, a_works_scoring
 from test_acting import _AT, _Invoker, _round, _stage
 
 from ai_assistant.core.types import (
@@ -68,16 +68,22 @@ async def test_an_accidental_repeat_is_refused_and_a_deliberate_one_runs() -> No
     invoker = _Invoker()
     earlier = AuthorizedRound(activation_id="act-0", round_id="r0", calls=(_email("d0", "e0"),))
     await _stage(plans, invoker).act(
-        home=RecordHome.owners(), sight=SIGHT, held=HeldResults(), authorized=earlier
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        authorized=earlier,
     )
 
     refused = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
         authorized=_round(_email("d1", "e1"), stories=("act-0",)),
     )
     repeated = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),

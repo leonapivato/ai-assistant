@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Final, Self, cast
 
 import pytest
 from exchange_support import reported
-from sight_support import SIGHT, holder
+from sight_support import SIGHT, a_works_scoring, holder
 from story_support import episode as story_episode
 from story_support import memory_of as story_memory_of
 from structured_support import structured
@@ -491,6 +491,7 @@ async def test_a_start_repeated_identically_is_refused_as_already_done() -> None
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
     second = await acting.act(
         AuthorizedRound(
@@ -499,6 +500,7 @@ async def test_a_start_repeated_identically_is_refused_as_already_done() -> None
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     assert [one.outcome for one in first.calls] == [ActedOutcome.DONE]
@@ -521,6 +523,7 @@ async def test_a_start_repeated_identically_is_refused_as_already_done() -> None
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
     assert [one.outcome for one in third.calls] == [ActedOutcome.DONE]
     assert len(await stories.stories_of(own)) == 2
@@ -591,6 +594,7 @@ async def test_a_start_that_made_its_story_is_never_reported_not_done() -> None:
             home=RecordHome.owners(),
             sight=SIGHT,
             held=HeldResults(),
+            scores=a_works_scoring,
         )
     (claimed,) = await plans.activation_effects([_ACTIVATION])
     assert claimed.outcome is None
@@ -601,6 +605,7 @@ async def test_a_start_that_made_its_story_is_never_reported_not_done() -> None:
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     assert [one.outcome for one in repeated.calls] == [ActedOutcome.NOT_DONE]
@@ -633,6 +638,7 @@ async def test_a_note_is_planning_s_written_during_this_activation_and_marked_by
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     assert [one.outcome for one in acted.calls] == [ActedOutcome.DONE]
@@ -1110,6 +1116,7 @@ async def test_each_reorganising_call_runs_through_the_own_records_seam(
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     assert [one.outcome for one in acted.calls] == [ActedOutcome.DONE]
@@ -1391,6 +1398,7 @@ async def test_a_group_repeated_identically_is_refused_as_already_done() -> None
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
     second = await acting.act(
         AuthorizedRound(
@@ -1399,6 +1407,7 @@ async def test_a_group_repeated_identically_is_refused_as_already_done() -> None
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     assert [one.outcome for one in first.calls] == [ActedOutcome.DONE]

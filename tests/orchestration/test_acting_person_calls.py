@@ -9,7 +9,7 @@ every other call still reaches the seam the stage was built with.
 from __future__ import annotations
 
 import pytest
-from sight_support import SIGHT
+from sight_support import SIGHT, a_works_scoring
 from test_acting import _approved, _Approving, _authorized, _now, _over, _round
 
 from ai_assistant.core.types import (
@@ -34,6 +34,7 @@ async def test_a_call_its_runner_refuses_is_not_done_with_the_runners_reason() -
     plans = FakePlanStore(now=_now)
 
     acted = await _over(plans, _Approving(NotDone(reason=_REASON))).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -73,6 +74,7 @@ async def test_runners_added_beside_the_seam_reach_their_capabilities_alone() ->
     remember = _approved("remember", decision="d2", effect="e2", part=2)
 
     acted = await stage.act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
