@@ -33,7 +33,7 @@ from test_engine_rerun_grounds_decide import (
 )
 from understanding_support import STATED_PROPOSAL
 
-from ai_assistant.core.types import Say, Sureness
+from ai_assistant.core.types import RecordHome, Say, Sureness
 from ai_assistant.orchestration.cut import GROUNDS_RERAN, CutMode
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.scores import rescored
@@ -53,7 +53,16 @@ async def _after_a_search(*, continuing: bool) -> _Chat:
     reply = CONTINUES_THE_SEARCH if continuing else STATED_PROPOSAL
     chat = _Chat(CutMode.DECIDE, decides=True, reply=reply)
     held = episode(SEARCHED, text="camping trip at Riverside", placement=OWNER_ONLY)
-    await chat.store.add(rescored(held, say=Say.a_stranger(), level=Sureness.NONE))
+    # The search's episode is anyone's voice alone, at none, so of the shared things: the
+    # owner's home would add the owner's stamp to it (issue #4067; the final round's
+    # adversarial 8 on tree ``d8db10566bc8``).
+    search = rescored(held, home=RecordHome.shared(), say=Say.a_stranger(), level=Sureness.NONE)
+    assert (search.say, search.level, search.home) == (
+        Say.a_stranger(),
+        Sureness.NONE,
+        RecordHome.shared(),
+    )
+    await chat.store.add(search)
     return await chat.holding("m-weak", "camping trip: bring the blue tent", **WEAK)
 
 

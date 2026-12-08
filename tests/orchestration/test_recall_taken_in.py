@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 from test_activation_writer import _ADDRESS, _AT, _UUID, Wiring, _drain, _entry
-from test_cut import _version
-from test_mark_recorded_episode import _first_pass, _frozen
+from test_cut import _stories, _version
+from test_mark_recorded_episode import _frozen
 
 from ai_assistant.core.errors import UnderstandingError
 from ai_assistant.core.types import (
@@ -53,9 +53,10 @@ from ai_assistant.core.types import (
     episode_taken_parts,
 )
 from ai_assistant.orchestration.activation_state import CaptureFacts, admit_channel
-from ai_assistant.orchestration.cut import Block, BlockKind, handed_round
+from ai_assistant.orchestration.cut import Block, BlockKind, counted_run, handed_round
 from ai_assistant.orchestration.cut import handed_understanding as handed
 from ai_assistant.orchestration.said import Said
+from ai_assistant.testing import FakeMemoryStore
 from ai_assistant.testing.parties import OWNER_SENDER
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
@@ -279,19 +280,52 @@ async def test_a_second_run_no_round_was_handed_is_never_taken_in() -> None:
     assert frozen.processing_record.recall_second_run == state.recall_second_run
 
 
+async def _first_pass_cut(wiring: Wiring, state: ActivationState, *blocks: Block) -> None:
+    """Its first pass's version recorded, then the cut, then the stage's end appended.
+
+    Production's order (``_recorded_and_cut`` in ``orchestration/engine.py``): the cut is
+    taken on the recorded version and a re-run it finds owed is kept
+    (:meth:`~ai_assistant.orchestration.activation_state.ActivationState.rerun_found`)
+    before the stage's end is appended, so no write is made between the recall's handing
+    and the cut (ADR-0435 §2's note), and the append it would have made is withheld
+    (ADR-0404 §2:3).
+    """
+    handed(state, 1, blocks)
+    state.understood(_version(1), limit=8)
+    sight = state.sight
+    assert sight is not None
+    await counted_run(
+        state,
+        _version(1),
+        blocks,
+        counting=False,
+        stories=_stories().bound(sight),
+        memory=FakeMemoryStore(now=lambda: _AT).bound(sight),
+    )
+    if state.rerun_owed:
+        state.rerun_found()
+    await wiring.append(state)
+
+
 async def test_a_re_run_s_recall_is_taken_in_from_its_second_pass_s_handing_alone() -> None:
     """The re-run's run of recall (ADR-0394 §4:6) is taken in from the second pass's run
-    that is handed it; and the re-run episode's writes take its first pass's recall in at
-    none (ADR-0404 §2:1), though its say took it in at version 1's handing."""
+    that is handed it; and no write of the re-run episode takes its first pass's recall in
+    (ADR-0435 §2:1, ADR-0404 §2:1), though its say took it in at version 1's handing. In
+    production's order (the final round's architecture 7 and adversarial 7 on tree
+    ``d8db10566bc8``): the cut, then the re-run kept, then the write, so the frozen
+    episode's score leaves the first pass's recall and its weak level out, and the
+    processing record keeps that recall with its score."""
     wiring = Wiring()
     state = await _state(wiring)
     await wiring.admit(state)
     await _recalled(wiring, state)
     state.asked_narrower()  # ADR-0412 §4:3: the re-run owed on understanding's ask
-    await _first_pass(wiring, state, ANYONES_INPUT, LOWERING_BLOCK)
+    await _first_pass_cut(wiring, state, ANYONES_INPUT, LOWERING_BLOCK)
     assert _handed(state) == (True, False, False)
     assert state.rerun_owed
-    state.rerun_found()
+    assert state.episode_withheld
+    withheld = await _stored(wiring)
+    assert not set(LOWERING.stamps) & set(withheld.score.stamps), "no write in the window"
     state.rerun_begins()
     state.rerun_recalled(_found("m-second", SECOND))
     assert _handed(state) == (True, False, False)
@@ -305,9 +339,11 @@ async def test_a_re_run_s_recall_is_taken_in_from_its_second_pass_s_handing_alon
     record = frozen.processing_record
     assert record is not None
     assert record.recall == state.recall
+    assert record.recall is not None
+    assert [item.score for item in record.recall.items] == [LOWERING]
     assert set(SECOND.stamps) <= set(frozen.score.stamps)
-    # What the freeze takes in leaves the first pass's run out; the stamps the write of
-    # version 1 stored before the re-run was found stay, as no write drops a stored stamp.
+    assert not set(LOWERING.stamps) & set(frozen.score.stamps)
+    assert (frozen.say, frozen.level) == (Say.owner(), Sureness.NORMAL)
     taken = episode_taken_parts(
         record,
         at_none=False,
