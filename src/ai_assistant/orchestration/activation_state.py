@@ -1142,20 +1142,31 @@ class ActivationState:
         if base is None:
             return (None,) * len(self.joined)
         scores = [self.trigger.score]
+        reads = list(self.sender_reads.trigger.values())
         kept: list[WorkFacts | None] = []
         for one in self.joined:
             scores.append(one.score)
-            kept.append(self._standing(base, scores))
+            reads.extend(self.sender_reads.of_joined(one).values())
+            kept.append(self._standing(base, scores, reads))
         return tuple(kept)
 
-    def _standing(self, base: WorkFacts, scores: Sequence[Score]) -> WorkFacts:
-        """``base`` as it stands over its inputs' ``scores`` (:func:`facts_now`)."""
-        return facts_now(
+    def _standing(
+        self, base: WorkFacts, scores: Sequence[Score], reads: Sequence[LinkRead]
+    ) -> WorkFacts:
+        """``base`` as it stands over its inputs' ``scores`` (:func:`facts_now`).
+
+        Its level is also no higher than any of its requesters' links as their readers read
+        them when each input was taken in (``reads``, live and unstored): ADR-0439 §8:2's
+        bound holds through every join, as the built facts read each joined input's senders
+        at the level they were taken in at (ADR-0368 §4:1).
+        """
+        facts = facts_now(
             base,
             self.requesters or (UNKNOWN,),
             scores,
             in_advance=base.authority.kind is AuthorityKind.IN_ADVANCE,
         )
+        return _read_no_higher(facts, reads)
 
     def said_steps(self) -> Iterator[SaidStep]:
         """Every step of the work's say and level, in the order each came (ADR-0395 §5:1).
@@ -1839,7 +1850,15 @@ class ActivationState:
         started = self.started_facts
         if started is None or not self.joined:
             return started
-        return self._standing(started, (self.trigger.score, *(one.score for one in self.joined)))
+        reads = self.sender_reads
+        return self._standing(
+            started,
+            (self.trigger.score, *(one.score for one in self.joined)),
+            (
+                *reads.trigger.values(),
+                *(read for one in self.joined for read in reads.of_joined(one).values()),
+            ),
+        )
 
     @property
     def sight(self) -> Sight | None:
@@ -2314,6 +2333,17 @@ def _as_taken_in(facts: WorkFacts | None, senders: Sequence[ReadSender]) -> Work
         for one in senders
         if one.sureness is not None and one.sender.speaker in persons
     ]
+    if not read or min(read) >= facts.level:
+        return facts
+    return WorkFacts(for_whom=facts.for_whom, authority=facts.authority, level=min(read))
+
+
+def _read_no_higher(facts: WorkFacts, reads: Sequence[LinkRead]) -> WorkFacts:
+    """``facts`` at the lowest level its persons' links were read at, where lower (§8:2)."""
+    if facts.authority.kind is not AuthorityKind.SENDERS:
+        return facts
+    persons = set(facts.authority.persons)
+    read = [one.level for one in reads if one.sender.speaker in persons]
     if not read or min(read) >= facts.level:
         return facts
     return WorkFacts(for_whom=facts.for_whom, authority=facts.authority, level=min(read))

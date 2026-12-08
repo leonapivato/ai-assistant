@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     DueAt,
     DueNow,
     InputSender,
+    JoinedInput,
     KindTable,
     NewConversation,
     OccurrenceState,
@@ -1073,3 +1074,33 @@ def test_ruling_14_the_work_reads_unknowns_row_alone_for_the_person_at_none() ->
         assert table is not None
         outcome = worked_out(table, facts=facts, person=OWNER_PERSON_ID).outcome
         assert outcome is _ALLOWED, table
+
+
+def test_row_s2_a_join_keeps_each_inputs_take_in_bound() -> None:
+    """ADR-0439 §3:1, §8:2, ADR-0368 §4:1: an input whose message arrived at normal and whose
+    link was read at weak when it was taken in keeps that bound when another work takes it
+    in: the owner's work at normal falls to weak at the join, and the check reads it as
+    the weak work it joined from does, as the built facts read each joined input's senders
+    at their take-in level. Nothing of the bound is stored: the joined input's score is the
+    message's as it arrived."""
+    weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
+    message = RecordedInputMessage(
+        text="and the bins",
+        sent_at=AT,
+        position=3,
+        sender=OWNER_SENDER,
+        score=said_score(Say.owner(), Sureness.NORMAL),
+    )
+    joined = JoinedInput(joined_at=AT, channel=CHAT, messages=(message,), score=message.score)
+    started_weak = _hub_chat(weak)
+    taking = _hub_chat(OWNER_READ)
+    assert taking.work_facts is not None
+    assert taking.work_facts.level is Sureness.NORMAL, "the premise"
+
+    taking.take_inputs((joined,), merged=(), reads={(CHAT, 3): weak.link})
+
+    after = taking.work_facts
+    assert after is not None
+    assert after.level is Sureness.WEAK
+    assert _outcomes(taking) == _outcomes(started_weak)
+    assert lowest_sureness(taking.joined[0].score, OWNER_PERSON_ID) is Sureness.NORMAL
