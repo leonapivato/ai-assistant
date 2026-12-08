@@ -249,12 +249,12 @@ async def test_a_forward_is_its_forwarders_work_only_where_the_forwarder_is_iden
     assert work.message_senders == (home.owner.at(level),)
     assert work.facts is not None
     if level is Sureness.NONE:
-        # ADR-0439 §5:2, §5:3/C(1): forwarded by a link lowered to none, its sender is Unknown.
+        # Q1 outcome S1/C(1): forwarded by a link lowered to none, its sender is Unknown.
         assert work.facts == _unidentified(home.owner)
         assert work.reads == (None, None)
         assert _NO_PERSONS in work.briefing
     else:
-        # ADR-0439 §4: a forward's arrival score holds its sender's stamp, so the owner's
+        # Q1 outcome A: a forward's arrival score holds its sender's stamp, so the owner's
         # forward carries their authority, at their link's level.
         assert work.facts == _theirs(home.owner, Sureness.NORMAL)
         assert work.reads == (home.owner.id, home.owner.id)
@@ -334,7 +334,7 @@ async def test_a_second_person_writing_from_their_linked_device_fails_safe() -> 
     assert work.episode.home == RecordHome.shared()
     assert {(one["stage"], one["reason"]) for one in work.losses} >= {("episode", "failed")}
     assert work.senders == (sam.at(Sureness.NORMAL),)
-    # ADR-0439 §5:2, §5:3: a person the hub does not admit is read as unidentified, at none, and
+    # Q1 outcome S1: a person the hub does not admit is read as unidentified, at none, and
     # the check runs for anyone (Unknown's row), nothing of Sam's own.
     assert work.facts == WorkFacts(
         for_whom=WorkFor.for_person(sam.id),
@@ -358,20 +358,25 @@ async def test_a_second_person_writing_from_their_linked_device_fails_safe() -> 
     assert "carries the user's authority" in str(stop)
 
 
-async def test_a_report_no_person_sent_is_the_owners_work_carrying_none_as_before() -> None:
-    """ADR-0368 §3:5, §9:5: an event a connected source pushes is for whoever the
-    connection belongs to, the owner, at none: the owner's work, as before, with nothing it
-    says authorizing anything. ADR-0439 §5:1: its requester is Unknown, so its facts are an
-    unidentified sender's, naming no one, and the built check reads Unknown's row alone;
-    whose work it is stays as built (§12)."""
+async def test_a_report_no_person_sent_is_for_the_owner_and_no_persons_work() -> None:
+    """ADR-0368 §3:5, §9:5, ADR-0418 §5:1: an event a connected source pushes is for
+    whoever the connection belongs to, the owner, at none, with Unknown as its requester:
+    an unidentified sender's, so no person's work, shown no person's profile or memory,
+    with nothing it says authorizing anything."""
     async with Household() as home:
         work = await home.report("The thermostat entered eco mode at 18:00.")
 
     assert work.senders == ()
-    assert work.record.requesters == (UNKNOWN,)
+    # Q1 outcome 1: a work no person sent has Unknown as its requester: of its senders,
+    # unidentified, at none, still for the owner, and read as no person's.
     assert work.facts == _unidentified(home.owner)
-    assert work.reads == (home.owner.id, None)
-    assert _A_PERSONS in work.briefing
+    assert work.reads == (None, None)
+    # Q1 row 1: no person's work is shown no person's profile or memory: it is shown less.
+    assert (
+        "the system does not count this stimulus as one person's, so nothing kept in mind "
+        "about a person is read for this stimulus" in work.briefing
+    )
+    assert _A_PERSONS not in work.briefing
 
 
 @pytest.mark.parametrize("linked", [False, True], ids=["a stranger", "sam, linked"])

@@ -307,9 +307,20 @@ def _relayed() -> ActivationState:
     return state
 
 
-# Q1: no case of a work's sureness below its messages' stamps, "weak by no stamp": a
-# sureness no stamp holds cannot be built from a score (§5:6); the take-in read lowers the
-# live work alone (ADR-0439 §8).
+def _sureness_below_its_messages() -> ActivationState:
+    """The owner's message stamped at normal as it arrived, the link read at weak when it
+    was taken in: the live work starts at weak, a level no stamp holds (ADR-0439 §8:2)."""
+    message = Score.of(
+        Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER_ALONE, sureness=Sureness.NORMAL)
+    )
+    state = _work(
+        ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK),
+        message_scores=(RecordedMessageScore(position=0, score=message),),
+    )
+    _handed(state, "understanding", "1", _shown_message())
+    assert state.said_now() == (OWNERS_SAY, Sureness.WEAK), "the premise: weak, by no stamp"
+    assert derived_level(state.activation_score) is Sureness.NORMAL
+    return state
 
 
 _DIGESTS_READ: Final = Recorded(people=OWNER, said=UNRULED)
@@ -369,6 +380,7 @@ _CASES: Final[dict[str, Callable[[], ActivationState]]] = {
     "a-work-at-none": _at_none,
     "a-tap-at-none": _tap_at_none,
     "a-relay-mark": _relayed,
+    "a-sureness-below-its-messages": _sureness_below_its_messages,
     "a-digests-run-before-its-findings": _digest_before_its_findings,
     "a-digests-run-after-its-findings": _digest_after_its_findings,
     "a-re-run": _re_run,
