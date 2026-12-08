@@ -411,6 +411,42 @@
         <p class="hint" id="about-state" aria-live="polite"></p>
         <p class="hint" id="about-outcome" aria-live="polite"></p>
         <div id="about-body" hidden>
+          <!--
+          ADR-0443 §6:1, the owner's ruling: one choice for every save this section
+          makes, of three, nothing preselected, the save controls disabled until one is
+          picked. The pick is this device's own (`app.js`, `viewersPick`) and is sent
+          with each command; the hub stores none and fills none in (§6:3).
+        -->
+        <div class="viewers-pick" id="about-viewers">
+          <h4 id="about-viewers-label">Who can see what I save here</h4>
+          <p class="choice" role="radiogroup" aria-labelledby="about-viewers-label">
+            <label class="check" for="about-viewers-me">
+              <input type="radio" id="about-viewers-me" name="about-viewers" value="me" />
+              Only me
+            </label>
+            <label class="check" for="about-viewers-providers">
+              <input
+                type="radio"
+                id="about-viewers-providers"
+                name="about-viewers"
+                value="providers"
+              />
+              Me and the common providers
+            </label>
+            <label class="check" for="about-viewers-anyone">
+              <input
+                type="radio"
+                id="about-viewers-anyone"
+                name="about-viewers"
+                value="anyone"
+              />
+              Anyone
+            </label>
+          </p>
+          <p class="hint" id="about-viewers-unpicked">
+            Pick one first: nothing here is saved until you do.
+          </p>
+        </div>
           <h4>Your profile</h4>
           <p class="hint">
             What you set here is your current choice, and it outweighs anything I
@@ -463,6 +499,42 @@
           wording shown (§4:3), and the pin control says so on every row.
         -->
         <p class="hint" id="belief-pin-state"></p>
+        <!--
+          ADR-0443 §6:1, the owner's ruling: one choice for every save this section
+          makes, of three, nothing preselected, the save controls disabled until one is
+          picked. The pick is this device's own (`app.js`, `viewersPick`) and is sent
+          with each command; the hub stores none and fills none in (§6:3).
+        -->
+        <div class="viewers-pick" id="beliefs-viewers" hidden>
+          <h4 id="beliefs-viewers-label">Who can see what I save here</h4>
+          <p class="choice" role="radiogroup" aria-labelledby="beliefs-viewers-label">
+            <label class="check" for="beliefs-viewers-me">
+              <input type="radio" id="beliefs-viewers-me" name="beliefs-viewers" value="me" />
+              Only me
+            </label>
+            <label class="check" for="beliefs-viewers-providers">
+              <input
+                type="radio"
+                id="beliefs-viewers-providers"
+                name="beliefs-viewers"
+                value="providers"
+              />
+              Me and the common providers
+            </label>
+            <label class="check" for="beliefs-viewers-anyone">
+              <input
+                type="radio"
+                id="beliefs-viewers-anyone"
+                name="beliefs-viewers"
+                value="anyone"
+              />
+              Anyone
+            </label>
+          </p>
+          <p class="hint" id="beliefs-viewers-unpicked">
+            Pick one first: nothing here is saved until you do.
+          </p>
+        </div>
         <p class="hint" id="belief-outcome" aria-live="polite"></p>
         <!--
           ADR-0329 §18:1: what I have noted to remember and not yet kept, each by its fact
