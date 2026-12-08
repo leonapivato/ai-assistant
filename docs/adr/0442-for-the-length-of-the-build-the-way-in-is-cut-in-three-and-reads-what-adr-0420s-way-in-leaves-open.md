@@ -1,6 +1,6 @@
 # 442. For the length of the build, the way in is cut in three and reads what ADR-0420's way in leaves open
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: the readings lane PI, ADR-0420's way in (ADR-0420 §6, §7, §9:4 to §9:6 and §4:12), is
   built on, holding for the length of the build alone, each ending where §13 says. It states its
