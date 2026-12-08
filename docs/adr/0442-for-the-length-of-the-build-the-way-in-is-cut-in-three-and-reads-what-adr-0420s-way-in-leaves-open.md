@@ -343,11 +343,12 @@ from PI", for that one reader; §15 records both.
 
 > **Normative.** A record with no stamp is tested against the sight's bounds by requester and by
 > sender alone, and never against the `covers` bound, which has no privacy of it to read; covering
-> applies, from PI-b, to each stamped record held within it. For a sight that is no work's, its
-> bounds by requester and by sender are read as its `person` bounds, an owner's act's (ADR-0420
-> §6:9) and a run's (§8:3); and `export_domain`'s one-domain bound (§8:4) holds such a record by the
-> home `main` holds it by, a `Conversation` by its stored home (ADR-0417 §9:7) and a `Person` by its
-> person's domain.
+> applies, from PI-b, to each stamped record held within it. A producer's sight is read by its own
+> bounds by requester and by sender (§8:2), its `anyone` and `entity` bounds among them; an owner's
+> act's sight (ADR-0420 §6:9) and a run's (§8:3), which hold no bound by requester or by sender, are
+> read by their one `person` bound; and `export_domain`'s one-domain bound (§8:4) holds such a
+> record by the home `main` holds it by, a `Conversation` by its stored home (ADR-0417 §9:7) and a
+> `Person` by its person's domain.
 
 > **Normative.** A `Conversation` is held where the sight holds a message of it, by its messages'
 > stamps, or where every bound by requester and by sender is a `person` bound for the owner.
@@ -666,7 +667,7 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**, giv
 **This decision's own:** every wording; the sorting of the rulings into clauses; the "As built"
 account; §3:6's reading of "after PI" and "from PI"; §5:2's least frequency for making the bound;
 §8:2's `covers` bound for a producer's sight taken by a live work (its note); §9:1's reading of a
-sight that is no work's and of `export_domain`'s one-domain bound for a record with no stamp, which
+producer's, an owner's act's and a run's sight and of `export_domain`'s one-domain bound for a record with no stamp, which
 follows §8:4; §9:5's conversation deletion, which follows §9:2, and the check of each of §9:5's
 placements against §9:1;
 §12's table and its two flagged readers; the privacy ground's note; §13's endings; §14's rows; and
