@@ -4307,12 +4307,25 @@ def _trigger_holds_its_message_scores(trigger: RecordedChannelTrigger) -> bool:
 
     The write's reading of ``RecordedChannelTrigger``'s own validator (ADR-0417 §6's row,
     §6:2): a hub chat input's score is its messages' as read taken together, so it holds
-    every stamp of each (:func:`holds_its_parts`). Judged on the stored fields, so a
+    every stamp of each (:func:`holds_its_parts`), one per message in strictly ascending
+    position and none where the trigger records messages, as its decoder holds them
+    (``_the_scores_are_one_per_message``). Judged on the stored fields, so a
     trigger copied round its validators is refused before it is written, as its decoder
     would refuse it after.
     """
     held = _stored(trigger, "message_scores")
     if not isinstance(held, tuple):
+        return False
+    # ``_the_scores_are_one_per_message``'s rule, read off the stored fields: positions
+    # strictly ascending, so none twice, and none at all beside recorded messages.
+    stored = [_stored(one, "position") for one in held]
+    positions = [one for one in stored if isinstance(one, int) and not isinstance(one, bool)]
+    if len(positions) != len(stored):
+        return False
+    if any(later <= earlier for earlier, later in pairwise(positions)):
+        return False
+    messages = _stored(trigger, "messages")
+    if held and (not isinstance(messages, tuple) or messages):
         return False
     return holds_its_parts(_stored(trigger, "score"), (_stored(one, "score") for one in held))
 

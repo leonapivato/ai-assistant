@@ -530,6 +530,50 @@ def _with_processing(episode: EpisodicMemory, **update: object) -> EpisodicMemor
     return episode.model_copy(update={"processing_record": record})
 
 
+#: Each way a trigger's messages' scores can be copied round
+#: ``_the_scores_are_one_per_message``, as the update the copy makes.
+_SCORES_COPIED: Final[dict[str, dict[str, object]]] = {
+    "a-position-twice": {
+        "message_scores": (
+            RecordedMessageScore(position=1, score=_owners_own(_OWNER_ALONE)),
+            RecordedMessageScore(position=1, score=_owners_own(_OWNER_ALONE)),
+        )
+    },
+    "positions-out-of-order": {
+        "message_scores": (
+            RecordedMessageScore(position=3, score=_owners_own(_OWNER_ALONE)),
+            RecordedMessageScore(position=1, score=_owners_own(_OWNER_ALONE)),
+        )
+    },
+    "beside-recorded-messages": {
+        "messages": (RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE)),)
+    },
+}
+
+
+@pytest.mark.parametrize("copied", list(_SCORES_COPIED))
+def test_a_trigger_copied_round_its_message_scores_order_is_refused(copied: str) -> None:
+    """ADR-0417 §6's row, §6:2 (the last round's adversarial 4 on tree ``44ed76ddc7f4``):
+    a hub chat trigger copied round ``_the_scores_are_one_per_message`` (a position twice,
+    positions out of order, or its scores beside messages it records), its score holding
+    every stamp of them, is refused by the write guard as its decoder refuses it."""
+    private = _owners_own(_OWNER_ALONE)
+    honest = _hub_chat_trigger(
+        (
+            RecordedMessageScore(position=1, score=private),
+            RecordedMessageScore(position=3, score=private),
+        ),
+        private,
+    )
+    episode = _episode_holding(_processing(honest))
+    assert said_may_be_written(episode)
+    lying = honest.model_copy(update=_SCORES_COPIED[copied])
+
+    assert not said_may_be_written(_with_processing(episode, trigger=lying))
+    with pytest.raises(ValidationError):
+        RecordedChannelTrigger.model_validate_json(lying.model_dump_json())
+
+
 @pytest.mark.parametrize("kind", ["episode", "memory", "story", "running"])
 def test_a_referent_copied_round_its_required_score_is_refused(
     kind: Literal["episode", "memory", "story", "running"],
