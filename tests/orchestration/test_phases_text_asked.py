@@ -21,7 +21,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from exchange_support import section, tags
-from phases_support import phases_harness, until
+from phases_support import owners_things, phases_harness, until
 from tables_support import BOOK_STARTS, started_tables
 from test_engine import AT
 from test_phases_approvals import (
@@ -154,6 +154,7 @@ def _hub(line: _Line, person: _Texting, approval: _Approval) -> Harness:
         plans=plans,
         telegram=line.seams,
         identities=_linked(),
+        things=owners_things(_LINE),
         phases={
             "policy": _Policy(),
             "round_limit": 8,

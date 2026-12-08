@@ -25,6 +25,7 @@ from test_engine_phases import _BOOK, _phases
 from understanding_support import understanding_stage
 
 from ai_assistant.core.types import (
+    OWN_CHAT_CONNECTION,
     ActivationEnding,
     ChatDevice,
     ControllerRule,
@@ -37,11 +38,14 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedTextInput,
     RoundResponse,
+    ThingKey,
+    ThingKind,
     TranscriptMessage,
     UserMessage,
 )
 from ai_assistant.orchestration.conversations import activation_ending
-from ai_assistant.testing import FakeToolCallingCompleter
+from ai_assistant.orchestration.permission_check import place_connection
+from ai_assistant.testing import FakeThingRecordStore, FakeToolCallingCompleter
 from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
@@ -452,3 +456,20 @@ async def event(
     assert isinstance(episode, EpisodicMemory)
     assert not processing(episode).is_open
     return result, phased(episode)
+
+
+def owners_things(*places: str) -> FakeThingRecordStore:
+    """The records the hub writes as the owner's at every start (ADR-0381 §4:1).
+
+    The system's own chat's one connection and each of ``places``' connections, as
+    ``held_things`` has the composition root record them, so whose own each chat is reads
+    from its record (ADR-0427 §3:2) as on a hub, never as a holder it cannot read.
+    """
+    connections = [OWN_CHAT_CONNECTION]
+    for place in places:
+        connection = place_connection(place)
+        assert connection is not None, place
+        connections.append(connection)
+    return FakeThingRecordStore(
+        held=tuple(ThingKey(kind=ThingKind.CONNECTION, identifier=one) for one in connections)
+    )
