@@ -508,6 +508,15 @@ PROMOTED: Final[frozenset[str]] = frozenset(
         # profile its parts, on every ``person_model`` answer and its export.
         "ProfilePart",
         "Score",
+        # ADR-0418 §6:16, §12 (lane Q2a, ADR-0441 §2:2): a recorded call's ``authority``,
+        # on every episode answer's processing record, carries the check's outcome with
+        # its voices and its closed verdict, voice outcome, fixed ground and refusal.
+        "AuthorityCheck",
+        "CheckVerdict",
+        "FixedGround",
+        "RefusalGround",
+        "VoiceCheck",
+        "VoiceOutcome",
     }
 )
 
