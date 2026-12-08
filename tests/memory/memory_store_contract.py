@@ -113,6 +113,7 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedDelivery,
     RecordedInputMessage,
+    RecordedMessageScore,
     RecordedTextInput,
     RecordHome,
     RecordHomeKind,
@@ -5367,6 +5368,48 @@ class MemoryStoreContract:
                 "processing_record": honest.processing_record.model_copy(
                     update={"understanding": (copied,)}
                 )
+            }
+        )
+        with pytest.raises(ValidationError):
+            EpisodicMemory.model_validate_json(refused.model_dump_json())
+
+        await self._refused_and_honest_written(store, refused, honest)
+
+    @pytest.mark.parametrize(
+        "copied", ["a-position-twice", "positions-out-of-order", "beside-recorded-messages"]
+    )
+    async def test_a_trigger_copied_round_its_message_scores_order_is_refused(
+        self, store: MemoryStore, copied: str
+    ) -> None:
+        """ADR-0417 §6's row, §6:2 (the last round's adversarial 4 on tree
+        ``44ed76ddc7f4``): an episode whose trigger's messages' scores are copied round
+        ``_the_scores_are_one_per_message`` (a position twice, positions out of order,
+        or scores beside messages it records), its score holding every stamp of them, is
+        refused at the store's boundary, by ``add`` and by a batch, and nothing is
+        written; one its decoder could not read back."""
+        base = _activation_episode("e")
+        assert base.processing_record is not None
+        trigger = base.processing_record.trigger
+        first = RecordedMessageScore(position=1, score=trigger.score)
+        second = RecordedMessageScore(position=2, score=trigger.score)
+        scored = RecordedChannelTrigger.model_validate(
+            dict(trigger) | {"message_scores": (first, second)}
+        )
+        honest = base.model_copy(
+            update={
+                "processing_record": base.processing_record.model_copy(update={"trigger": scored})
+            }
+        )
+        message = RecordedInputMessage(text="exact input", sent_at=_OCCURRED, score=trigger.score)
+        update: dict[str, dict[str, object]] = {
+            "a-position-twice": {"message_scores": (first, first)},
+            "positions-out-of-order": {"message_scores": (second, first)},
+            "beside-recorded-messages": {"messages": (message,)},
+        }
+        lying = scored.model_copy(update=update[copied])
+        refused = honest.model_copy(
+            update={
+                "processing_record": base.processing_record.model_copy(update={"trigger": lying})
             }
         )
         with pytest.raises(ValidationError):
