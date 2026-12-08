@@ -12,8 +12,9 @@
   is (§17).
 - Authorization: the coordinator's rulings of 2026-12-08 on gaps a survey of `main` at
   `a0a2bf6da` found in ADR-0420 §6 and around it, given to the lane that wrote this decision,
-  which the coordinator assigned 0442; two of them (the cut, §3, and a `Person`, §9:2) given anew
-  after that lane stopped on them. The work is owner-directed and under no milestone (the owner,
+  which the coordinator assigned 0442; the cut (§3), a `Person` (§9:3) and a
+  record with no stamp and a `Conversation` (§9:1, §9:2) given anew after that lane stopped on
+  them. The work is owner-directed and under no milestone (the owner,
   2026-12-06: "do the one build, no milestone needed"). No owner sentence decides any ruling here:
   **every rule is the coordinator's ruling and every wording this decision's own** (§17), for the
   coordinator to ratify or turn back.
@@ -340,36 +341,77 @@ from PI", for that one reader; §15 records both.
 
 ### 9. A record with no stamp
 
+> **Normative.** A record with no stamp is tested against the sight's bounds by requester and by
+> sender alone, and never against the `covers` bound, which has no privacy of it to read; covering
+> applies, from PI-b, to each stamped record held within it. For a sight that is no work's, its
+> bounds by requester and by sender are read as its `person` bounds, an owner's act's (ADR-0420
+> §6:9) and a run's (§8:3); and `export_domain`'s one-domain bound (§8:4) holds such a record by the
+> home `main` holds it by, a `Conversation` by its stored home (ADR-0417 §9:7) and a `Person` by its
+> person's domain.
+
 > **Normative.** A `Conversation` is held where the sight holds a message of it, by its messages'
-> stamps, as the build holds it by their scores (`Sight.sees_by_its_score`).
+> stamps, or where every bound by requester and by sender is a `person` bound for the owner.
 
-> **Normative.** A `Person` is held only where every bound of the sight is a `person` bound for that
-> person, and, for `export_domain`'s sight (§8:4), where its one-domain bound is that person's
-> domain.
+> **Normative.** A `Person` is held where every bound by requester and by sender is a `person` bound
+> for that person.
 
-> **Normative.** From PI-a until PI-b a `Profile` is held with its `Person`, as `main` holds it with
-> its person's domain; from PI-b each of its parts is read on its own score (ADR-0420 §9:4). A
-> `ProfileChange`, `Pin`, `StyleMark` and `PersonSuggestion` is held where its `Person` is held and
-> the sight sees it by its own stamps.
+> **Normative.** A `Profile`, and each `ProfileChange`, `Pin`, `StyleMark` and `PersonSuggestion`,
+> is held with its `Person` and also by its own stamps: from PI-a until PI-b a `Profile` as `main`
+> holds it, with its person's domain, and from PI-b each of its parts on its own score (ADR-0420
+> §9:4).
 
 > **Normative.** A story's log lines and member entries are held with their story; a stop record is
-> held by no sight; a conversation's device rows by the owner's sight alone; a notification's
-> standing preferences are a setting, answered alike bound or not; and a Telegram update's label, a
-> place's settings and the identity store's records are in no bound store and read by no sight.
+> held by no sight; a conversation's device rows by the owner's sight alone, and a conversation's
+> deletion in the change stream where that sight holds its conversation; a notification's standing
+> preferences are a setting, answered alike bound or not; and a Telegram update's label, a place's
+> settings and the identity store's records are in no bound store and read by no sight.
 
 ADR-0417 §6's table gives no stamp to `Conversation`, `StoryLogLine` ("read with the record it
 logs"), `TelegramUpdateLabel`, `PlaceSettings` and the identity store's records, and names no
 `Person`, the person model's key record (`types.py`: an id, a role and an instant), nor a story's
-member entries, a stop record, a conversation's device rows or the notification store's
-preferences. §9:1 is the build's reading carried to stamps. §9:2 is the home rule of `main`: a
-person is held where the sight sees that person's domain, which a `person` bound for them sees and
-an `anyone` or `entity` bound does not. Reading a `Person` by its model's records instead would
-hand every sight the owner's `Person` through an empty profile, which carries the hub's stamp alone
-(ADR-0417 §6's `Profile` row) and so is anyone's. §9:2's second limb keeps `export_domain`'s export
-of a person's model as built (§8:4). §9:4's placements are the stores' own as built: a stop record
-"carries no home and is held by no sight" (`PlanStore.bound`), device rows are held "for any sight
-but the owner's" by none (`ConversationStore.bound`), and preferences are "a setting and no record
-of any domain" (`NotificationStore.bound`).
+member entries, a stop record, a conversation's device rows or deletions, or the notification
+store's preferences.
+
+**Why §9:1 leaves the `covers` bound out.** From PI-b every work's sight carries a `covers` bound
+(ADR-0420 §6:8), and a record with no stamp holds no privacy for it to see by: tested against it, no
+`Person` and no empty `Conversation` would be held by any work, and a bound store answers a record it
+does not hold as one never written (ADR-0383 §8:2). `PersonModelStore.read` then gives `None` for
+the owner, and its `PersonModel` cannot be returned without its `Person`, so no profile part, pin,
+mark or suggestion would reach ADR-0420 §9:4 or §7:2's block. The bounds by requester and by sender
+keep what they keep on `main`, a work with an unidentified sender holding no person and no empty
+conversation, and covering still bounds every stamped record inside.
+
+**§9:2.** A conversation is a place, not a CUB (ADR-0417 §6's row), and ADR-0425 §2:2 says whose it
+is: "Each conversation place and each Telegram place the hub holds is the owner's." So the owner's
+sight and the owner's works hold every conversation, an empty one among them, as `main` holds it by
+its home, and `Engine.start_conversation`'s empty conversation takes its first write through the
+owner's sight (ADR-0293 §2:1; `ConversationStore.bound` refuses a write to a conversation it does
+not hold). The rule reads no stored home, so ADR-0420 §6:10 is untouched. A work whose bounds are not
+all the owner's holds a conversation only through a message it sees, as the build holds one by score
+(`Sight.sees_by_its_score`). What a conversation not the owner's is, is left to the decision that
+admits a second person (§16), as ADR-0441 §3 leaves a request's. Whether a conversation's own fields
+are private content is left open and shown as built (§16): on `main` a `Conversation` holds an id,
+its instants, its home and its placement, and no title or other text, and a `ConversationSummary`
+shows an id and instants, so nothing a model or a person is shown moves.
+
+**§9:3.** It is the home rule of `main`: a person is held where the sight sees that person's
+domain, which a `person` bound for them sees and an `anyone` or `entity` bound does not. Reading a
+`Person` by its model's records instead would hand every sight the owner's `Person` through an empty
+profile, which carries the hub's stamp alone (ADR-0417 §6's `Profile` row) and so is anyone's.
+§9:1's last limb keeps `export_domain`'s export of a person's model and of the owner's
+conversations as built (§8:4).
+
+**Each placement of §9:5 against §9:1.** A story's log lines and member entries are no container:
+each is held with the stamped story it belongs to, whose own test, the `covers` bound among it,
+governs, as ADR-0417 §6's row reads a log line "with the record it logs". A stop record "carries no
+home and is held by no sight" (`PlanStore.bound`): §9:1 says what a sight may hold and widens no
+store's holding to a sight it holds nothing for, so the narrower built rule governs. Device rows are
+held "for any sight but the owner's" by none (`ConversationStore.bound`), and ADR-0389 §2:1 gives
+them to "a conversation store bound to a sight `Sight.of_owners_act` made" for each conversation it
+holds: they are the owner's own act's settings, not content a work reads, so that rule governs and
+§9:1 does not extend them to the owner's works; a deletion, whose home ADR-0414 retired (ADR-0389
+§3:1, §3:3), is held with its conversation by §9:2. The preferences are "a setting and no record of
+any domain" (`NotificationStore.bound`), held or withheld by no sight, so §9:1 does not reach them.
 
 ### 10. The bound stores' documented meaning
 
@@ -408,7 +450,8 @@ merged decision without a contract decision per store.
 
 > **Normative.** ADR-0420 §19's sixth question stays open, and nothing here answers it.
 
-ADR-0420 reads ADR-0410 §2 through as standing (its §16), and §9:5 applies §10:4's test to a part.
+ADR-0420 reads ADR-0410 §2 through as standing (its §16), and its §9:5 applies §10:4's test to a
+part.
 The two read alike for a part holding Unknown: `ChosenBy.puts_in_front` leaves out an item whose say
 holds a stranger the work's own inputs do not. Taking both is the simpler reading of two clauses
 that each stand. As context only, and not an owner ruling on this point: asked on 2026-12-07
@@ -504,13 +547,18 @@ lists the change; such rows are listed so they are seen, not ruled here.
 | An episode look-up (`EpisodeLookUpReads`) | The sight by home, and the keeping as a fetch reads it (`people_keeps`) | The sight by stamps, the same keeping | The sight, the `covers` bound included |
 | A story's view (`StoryReads`) | The sight by home, and the keeping | The sight by stamps, and the keeping | The sight, the `covers` bound included |
 | The place's window (`TelegramReader._window`, the conversation store) | The sight, the hub's lines found through episodes | The sight by stamps | The sight; the hub's lines from their records from PI-c |
-| What is shown without asking (the person block) | The sight, and ADR-0410 §2:2's choice | The sight by stamps (§9:2, §9:3), and the choice | Each part by §6:3 and §9:5, beside the choice (§11) |
+| What is shown without asking (the person block) | The sight, and ADR-0410 §2:2's choice | The sight by stamps (§9:3, §9:4), and the choice | Each part by ADR-0420 §6:3 and §9:5, beside the choice (§11) |
 
 **Changes that move nothing shown:**
 
 - An owner's work or act, its requesters and senders the owner, save row A4: every other stored
   privacy is anyone or names the owner, which a `person` bound for the owner sees as its home did.
-- A `Person`, and a `Profile` with it until PI-b (§9:2, §9:3): held where `main` holds them.
+- A `Person`, and a `Profile` with it until PI-b (§9:3, §9:4): held where `main` holds them; from
+  PI-b too, since the `covers` bound is not read for a `Person` (§9:1).
+- A `Conversation` (§9:2): the owner's sight and the owner's works hold every one, an empty one
+  among them, as `main` holds it by its home; any other work holds one where it holds a message of
+  it, as `main` holds it by score. A conversation holds no title or other text, so nothing shown
+  moves.
 - Tasks and approval requests, seen by their stamps in place of the domain of their person: for an
   owner's work, every one as before; for the works of rows A1 to A3, as those rows read.
 - Understanding's ask (ADR-0420 §6:5): with one person admitted it answers where the built
@@ -553,6 +601,8 @@ lists the change; such rows are listed so they are seen, not ruled here.
 | ADR-0417 §6's table, §6:3, §9:7 | Applied: each unstamped record placed | §9 |
 | ADR-0383 §7:1, §7:3; golden rule 5; ADR-0015 §5 | Applied: seven members' documented meaning | §10 |
 | ADR-0410 §2:2; ADR-0420 §9:5, §19; ADR-0424's note on §19 | Stand side by side; the sixth question stays open | §11 |
+| ADR-0425 §2:2; ADR-0293 §2:1 | Applied: every conversation the hub holds is the owner's, an empty one held by the owner's sight | §9:2 |
+| ADR-0417 §9:7; ADR-0389 §2:1, §2:2 as ADR-0414 left them | Applied: a conversation's stored home read by `export_domain`'s sight alone; device rows and deletions by the owner's sight | §9:1, §9:5 |
 | ADR-0420 §6:12 | Applied: the cards as built | §12:1 |
 | ADR-0420 §7 and its note | Applied: what the ground can still reach | §12's note |
 
@@ -577,6 +627,11 @@ true (§7). No other sentence becomes false (ADR-0082 §1).
   (§12:2); the `domain` kind and the pieces ADR-0420 §6:10 names.
 - **PO**: whether the way out's present privacy, as §4:1 has it, is enough (ADR-0420 §4:11); the
   mark's readers it removes (§4's note).
+- **A conversation's own fields**: whether they are private content is left open and shown as
+  built; on `main` a `Conversation` holds an id, its instants, its home and its placement and no
+  text (§9:2's note).
+- **The decision that admits a second person**: what a conversation not the owner's is (§9:2), as
+  ADR-0441 §3 leaves a request's.
 - **PI's changes**: every name, module and test, how often the `covers` bound is made (§5:2's note),
   and the two flagged readers of §12's table.
 
@@ -589,7 +644,7 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**, giv
 
 - In the lane's brief: the command viewers' lane (§2); present privacy (§4:1); the `covers` bound
   outside the meet (§5:1); a look-up (§6); whose block (§7); the tidy-up, the producer's and the
-  run's sights and `export_domain` (§8); a `Conversation` (§9:1); the bound stores' meaning (§10);
+  run's sights and `export_domain` (§8); the bound stores' meaning (§10);
   the profile's two filters (§11); and the three small cases (§12).
 - Withdrawn and given anew after the lane stopped on them: the brief had the `covers` bound and §5
   in PI-a, and said that after PI-a alone the sight's `covers` bound and the floor keeping "can only
@@ -597,17 +652,23 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**, giv
   §4 and §6 into PI-a, and that an `anyone` bound by stamps sees records it did not by home. The
   coordinator moved the bound and §5 to PI-b and withdrew the sentence (§3). The brief asked for
   every unstamped type to be placed; the lane found no merged text placing a `Person`, and the
-  coordinator ruled §9:2 and §9:3's `Profile`.
+  coordinator ruled that a `Person` is held only where every bound is a `person` bound for that
+  person, and a `Profile` with it as on `main` until PI-b. Both review lenses of round 1 then found
+  that test failing once PI-b adds the `covers` bound, and the adversarial lens that the brief's
+  `Conversation`, held through its messages alone, left an empty conversation held by no sight; the
+  coordinator ruled §9:1 to §9:4 as written, on the lane's proposal.
 - Accepted from the lane's report on the same stop: that the mark bounds no read on `main` and who
   reads it after PI-b (§4:2 and its note); that only the narrowing limb of §5 needs ADR-0383's record
   (§5's note); the run's sight, the producer's, and ADR-0420 §6:9 recorded beside §6:10 (§8); the
   seven members' wording quoted (§10); P1 as a reading of "PA" with no record on §12:2 (§2's note);
-  and the other unstamped types as placed (§9:4).
+  and the other unstamped types as placed (§9:5).
 
 **This decision's own:** every wording; the sorting of the rulings into clauses; the "As built"
 account; §3:6's reading of "after PI" and "from PI"; §5:2's least frequency for making the bound;
-§8:2's `covers` bound for a producer's sight taken by a live work (its note); §9:2's second limb and
-§9:3's holding of a change, pin, mark and suggestion with its `Person`, which follow §8:4 and §9:2;
+§8:2's `covers` bound for a producer's sight taken by a live work (its note); §9:1's reading of a
+sight that is no work's and of `export_domain`'s one-domain bound for a record with no stamp, which
+follows §8:4; §9:5's conversation deletion, which follows §9:2, and the check of each of §9:5's
+placements against §9:1;
 §12's table and its two flagged readers; the privacy ground's note; §13's endings; §14's rows; and
 the records of §15.
 
@@ -628,7 +689,7 @@ the records of §15.
   writes is scored no narrower for a fetch (§6).
 - `export_domain` keeps exporting a domain until the last lane, which builds export by holder.
 - Seven Protocol members' documented meaning changes with no signature changing.
-- **Revisit** if a second person is admitted (§9:2, §14's rows read with one person), if the owner
+- **Revisit** if a second person is admitted (§9:2, §9:3, §14's rows read with one person), if the owner
   answers ADR-0420 §19's sixth question (§11), or if the build is deployed before the last lane.
 
 ## Alternatives considered
