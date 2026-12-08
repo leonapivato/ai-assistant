@@ -1,6 +1,6 @@
 # 438. For the length of the build a work's writes carry the activation's score beside the one the build gives them, a confirmed call's among them
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: the decision the build's writes lane (ADR-0417 §14's fourth item, "what an activation
   writes") is built from, holding for the length of the build alone. It states its status and
