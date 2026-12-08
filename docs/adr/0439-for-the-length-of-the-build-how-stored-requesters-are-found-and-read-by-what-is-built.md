@@ -170,18 +170,33 @@ sees what it writes, do not change. Its writes carry the sender's voice beside t
 > as its requester (ADR-0418 §5:1, ADR-0413 §6:17) and is checked by the built check against
 > Unknown's row alone.
 
-> **Normative.** A sender whose link stands at none, or stands lowered to Unknown, is Unknown
-> (ADR-0417 §2:3, §5:5): it is stored as Unknown, read as unidentified, and given to a model as
-> the existing line for a sender the system cannot tie to anyone, with no new wording.
+> **Normative.** A sender whose link stands at none, or stands lowered to Unknown, has Unknown as
+> its stored speaker (ADR-0417 §2:3, §5:5; ADR-0418 §5:6; ADR-0429 §4:1), and the built check
+> reads it as unidentified.
 
 > **Normative.** An entity linked to an account is stored as the sender and requester its link
 > names (ADR-0418 §5:2), and the built check reads it as unidentified, against Unknown's row
 > alone.
 
+> **Normative.** What a model is given about a sender §5:2 names is unchanged: the sender line
+> names the link and says it is marked as not to be relied on (ADR-0375 §5:4), built from the
+> link as its reader reads it when the message arrives, a live value, and from no stored field.
+
+> **Normative.** A lane that finds the sender line for such a sender can be built only from a
+> stored record, a later reading of a stored input or a re-run among them, stops and reports.
+
 §5:1 is the change ADR-0418 §10's note foresees: "A built work that carries no authority is checked
 for no one and is refused as built until Q gives it Unknown as its requester". §5:3 is the
 derivation's "unidentified where Unknown or an entity other than the hub is among them", and
 §5:2 is ADR-0429 §4:1 and §9:3's reading of a person whose link `create_person` made.
+
+§5:2 and §5:4 tell two things apart. What is stored names Unknown, since a link at none or lowered
+to Unknown establishes no speaker and `InputSender` stores the speaker alone (ADR-0418 §5:6). What
+a model is told stays as ADR-0375 §5:4 has it and ADR-0429's note keeps it: "the sender line names
+the link, where for no link it says no one can be tied". Storing the speaker alone does not reach
+the line, which is built from the link as read when the message arrives. §5:5 is there because
+keeping the line and keeping ADR-0418 §5:6 would meet if the line could only be built from a
+stored record.
 
 **What they change.** Under §5:1 and §5:3 a call that Unknown's row allows can now run where the
 build refused it: the build checked a work no person sent for no one, and read an entity as a
@@ -189,9 +204,8 @@ person the hub does not admit, which is no one (`_admitted`). On `main` Unknown'
 kinds the Context names. **For a person whose link stands lowered to Unknown nothing changes in the
 check.** The build already held that sender at none, unidentified, and checked it as anyone. What
 changes is the stored sender, which names Unknown where it named the person. "Refused outright"
-is true of an entity alone. Under §5:2, a work whose sender's link stands at none is shown the line
-for a sender the system cannot tie to anyone, where it was shown the line for an account linked to
-that person, "marked as not to be relied on" where its link was lowered (`_part` in
+is true of an entity alone. What a model is given about such a sender does not change (§5:4):
+the line still names the link, marked as not to be relied on where it was lowered (`_part` in
 `orchestration/channel_kinds.py`).
 
 ### 6. A tap's outcome
@@ -206,7 +220,10 @@ that person, "marked as not to be relied on" where its link was lowered (`_part`
 The trigger's score is the tapper's voice at the tap's level taken together with the request's
 (ADR-0402 §2:3), so §6:1 can only lower the level, never raise it above the tap's. The tap's shape
 is ADR-0418 §7's and Q2's, so the confirmer is read from the tap as built. §13 records what §6:1
-replaces in ADR-0402 §2:2.
+replaces in ADR-0402 §2:2. It only lowers a tap's outcome's work, and it is the reading the
+check's swap arrives at in any case, where every voice of the score is read and "a confirmation
+... clears no voice and removes no stamp" (ADR-0414 §5:2). As the built check reads it, §6:1 ends
+with Q2.
 
 ### 7. A task
 
@@ -325,7 +342,8 @@ arm.
 | §4:1 | — | — | The forward's stored score (ADR-0417 §6) |
 | §4:2 | All | — | — |
 | §5:1, §5:3 | The reading against Unknown's row | — | The stored requester |
-| §5:2 | — | — | All (ADR-0417 §2:3, §5:5) |
+| §5:2 | The reading as unidentified | — | The stored speaker (ADR-0417 §2:3, §5:5) |
+| §5:4, §5:5 | — | Until a lane moves the sender line, at the latest the last lane | — |
 | §6:1 | As the built check reads it | As the fold reads it | The stored requester |
 | §6:2 | All | — | — |
 | §7:1 | As the built check reads it | The derived setting level | — |
@@ -358,8 +376,8 @@ becomes an ask*; *cannot occur*; *test-only*.
 | A task's author while the mode counts | Its setting work's facts as the mode reads them | Its stored requesters | Test-only | §10 |
 
 **Changes that move no check's outcome:** a sender whose link stands lowered to Unknown is stored as
-Unknown where the person was stored (§5:2); a work whose sender's link stands at none is given the
-line for a sender the system cannot tie to anyone (§5:2); and a stored record's derived level can
+Unknown where the person was stored, while what a model is given about that sender is unchanged
+(§5:2, §5:4); and a stored record's derived level can
 show the arrival's level where its live work stood lower after a link was lowered (§8).
 
 ### 13. Relationship to earlier decisions
@@ -381,6 +399,7 @@ show the arrival's level where its live work stood lower after a link was lowere
 | ADR-0368 §6:1 | Untouched: it names the work that sets a task, which a command is not | §7:4 |
 | ADR-0420 §9:1; ADR-0422's partial supersession of it | Applied, until a build of ADR-0422 | §7:4 |
 | ADR-0429 §4:1, §9:3 | Applied | §5:2 |
+| ADR-0375 §5:4; ADR-0429's note on the sender line | Stand: what a model is given about a sender at none is unchanged | §5:4 |
 | ADR-0438 §2:5, §3:1, §4:1 | Applied: the fold's starting sureness, and what a write carries | §4, §7, §8:2 |
 | ADR-0349 §7:5 | Applied | §9:2 |
 | ADR-0397 §7:6 | Read: the count mode is the check before its switch | §10 |
@@ -388,7 +407,8 @@ show the arrival's level where its live work stood lower after a link was lowere
 
 ADR-0402 takes a record because a reader holding §2:2 alone would give a tap's outcome's work the
 tap's level as its sureness, where §6:1 gives the lowest of its confirmer's stamps in its trigger's
-score, lower where the request's level was. Its other clauses stay true: the work carries its
+score, lower where the request's level was. It only lowers, and Q2's check, which reads every
+voice of the score (ADR-0414 §5:2), arrives at the same reading. Its other clauses stay true: the work carries its
 tapper's authority, now, as its stored requester. ADR-0418's derivations are unmarked prose, read
 and not changed. ADR-0418 §10's note foresees §5:1. ADR-0368 §3:5's authority of none, for an input
 no person sent, already gave way to ADR-0413's Unknown. No other sentence becomes false (ADR-0082
@@ -424,11 +444,13 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**, giv
   call can run that the build held back" to the one above Unknown, with §12's marks and the
   Consequences' bound; §8 restated, the take-in sureness kept unstored on the live work rather
   than added to the trigger's score; §3:2, ruled from a reading lane Q1 had built; §5's account of
-  a person lowered to Unknown; and §7:4's end with a build of ADR-0422.
+  a person lowered to Unknown; §7:4's end with a build of ADR-0422; the sender line restated after
+  this decision's first review (§5:4, §5:5), what is stored told apart from what a model is given so
+  that ADR-0375 §5:4 stands; and the record on ADR-0402 §2:2, accepted as this decision scoped it.
 
 **This decision's own:** every wording; the sorting of the rulings into clauses; the "As built"
 account and the starting rows named from `main`; §11's table; §12's rows; and the record on
-ADR-0402 §2:2 (§13), which recording §6:1 requires.
+ADR-0402 §2:2 (§13), which recording §6:1 requires and the coordinator accepted.
 
 ## Consequences
 
