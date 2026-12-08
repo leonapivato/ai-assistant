@@ -435,16 +435,22 @@ async def test_a_deliberate_repeat_rests_on_no_row() -> None:
 # --- outcomes the coordinator ruled kept as on ``main`` (no §12 row) ------------------------
 
 
-async def test_unmoved_a_work_whose_facts_were_not_decided_sends_its_reply_alone() -> None:
-    """A work whose facts could not be decided (``record_started``), the coordinator's
-    ruling R2: no §12 row, so ``main``'s outcome. ``main``: its deciding check read the
-    work as carrying no one's authority, a reply run for a member of anyone at none and
-    every other call for no one: the reply sent where Unknown's row on ``reply`` stands,
-    every other call and message not done, whatever their tables let anyone do. Q2c: the
-    round is handed no requesters and no score; a reply is checked for Unknown alone, and
-    every other call and message is not done, the check not run."""
+#: ``send_text``'s ``reply`` kind (ADR-0418 §4:8).
+_REPLY_KIND: Final = CallKind(capability="send_text", name="reply")
+
+
+async def test_a_work_whose_facts_were_not_decided_checks_its_reply_on_its_own_voices() -> None:
+    """A work whose facts could not be decided (``record_started``), the coordinator's ruling
+    on round 2's architecture finding. ``main``: its deciding check read the work as
+    carrying no one's authority, a reply run for a member of anyone at none and every other
+    call for no one: the reply sent where Unknown's row on ``reply`` stands, every other
+    call and message not done, whatever their tables let anyone do. Q2c: the round is
+    handed the work's own requesters and score (ADR-0441 §4:1, which has no exception); its
+    reply is checked on them as any call is (ADR-0418 §6:2), and every other call and
+    message is not done before the check, its facts unread, as on ``main``. A round handed
+    no voices refuses everything, its reply included."""
     hub = await _hub(("default", Sureness.WEAK), (UNKNOWN, None))
-    undecided: dict[str, Any] = {**NO_VOICES, "undecided": True, "person": None}
+    undecided: dict[str, Any] = {**owners(Sureness.NORMAL), "undecided": True, "person": None}
     decided = await hub.authorize(_calls("book", "lookup", **undecided))
     assert [(one.verdict, one.reason) for one in decided.verdicts] == [
         (Verdict.NOT_DONE, authorizer._CHECK_FAILED),
@@ -457,16 +463,45 @@ async def test_unmoved_a_work_whose_facts_were_not_decided_sends_its_reply_alone
     assert replied.message.allowed
     (text,) = replied.call_messages
     assert text.allowed
-    assert heard(text.authority) == [(UNKNOWN, None, VoiceOutcome.ALLOWED_ON_NO_ROW, None)]
+    assert heard(text.authority) == [
+        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW, None)
+    ]
     elsewhere = await hub.authorize(_messages(place=_LINE, input_place=_CHAT, **undecided))
     assert elsewhere.message is not None
     assert not elsewhere.message.allowed
     assert [one.allowed for one in elsewhere.call_messages] == [False]
-    # Where its facts were decided, the same round handed no voices is a defect: even the
-    # reply is not done, failing closed (ADR-0441 §4:1).
-    defect = await hub.authorize(_messages(place=_CHAT, **NO_VOICES, person=None))
-    assert defect.message is not None
-    assert (defect.message.allowed, defect.message.reason) == (False, authorizer._CHECK_FAILED)
+    for voices in ({**NO_VOICES, "undecided": True}, NO_VOICES):
+        defect = await hub.authorize(_messages(place=_CHAT, **voices, person=None))
+        assert defect.message is not None
+        assert (defect.message.allowed, defect.message.reason) == (
+            False,
+            authorizer._CHECK_FAILED,
+        )
+
+
+async def test_a_work_whose_facts_were_not_decided_sends_no_reply_its_own_row_bars() -> None:
+    """The one outcome the ruling moves against ``main``, *only lowers*, reached only by a
+    row made by command (ADR-0441 §4:1, ADR-0418 §6:2). ``main``: the reply run for anyone
+    at none against Unknown's row, which stands: sent. Q2c: the owner's voice at normal
+    short of their own row on ``reply`` at ``confirmed``; the check asks the owner, but the
+    work is no person's, so no request is raised and the reply is not done, no one asked
+    (ADR-0441 §6:2); the round's own message, never asked about, is not sent."""
+    hub = await _hub(("default", Sureness.WEAK), (UNKNOWN, None))
+    await hub.tables.add_row(_REPLY_KIND, OWNER_PERSON_ID, by=OWNER_PERSON_ID)
+    await hub.tables.set_threshold(
+        _REPLY_KIND, OWNER_PERSON_ID, Sureness.CONFIRMED, by=OWNER_PERSON_ID
+    )
+    undecided: dict[str, Any] = {**owners(Sureness.NORMAL), "undecided": True, "person": None}
+    replied = await hub.authorize(_messages(place=_CHAT, **undecided))
+    (text,) = replied.call_messages
+    assert (text.allowed, text.needs_you) == (False, False)
+    assert text.reason == authorizer._NO_ONE_ASKED
+    assert text.authority is not None
+    assert text.authority.verdict is CheckVerdict.ASKS
+    assert text.authority.addressees == (OWNER_PERSON_ID,)
+    assert replied.message is not None
+    assert not replied.message.allowed
+    assert replied.allowed == ()
 
 
 async def test_unmoved_a_call_whose_declaration_names_no_kind_is_not_done() -> None:
