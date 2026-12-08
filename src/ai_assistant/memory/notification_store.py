@@ -557,9 +557,7 @@ def _notification_from(row: Sequence[object]) -> HeldNotification:
     try:
         return HeldNotification(
             id=_text_from(row[0], what="notification id"),
-            candidate=NotificationCandidate.model_validate_json(
-                _text_from(row[1], what="stored candidate")
-            ),
+            candidate=_candidate_from(row[1]),
             kind=_kind_from(row[2]),
             reason=_condition_from(row[3]),
             failed=_failed_from(row[4]),
@@ -574,6 +572,32 @@ def _notification_from(row: Sequence[object]) -> HeldNotification:
     except ValidationError as exc:
         msg = f"a stored notification is corrupt: {exc}"
         raise NotificationStoreError(msg) from exc
+
+
+def _candidate_from(value: object) -> NotificationCandidate:
+    """A stored candidate, its score's stamps judged as a write's are (ADR-0417 §10:1, §10:2).
+
+    The candidate's score is checked by :func:`checked_stamps`, as the record's own is
+    (:func:`_score_from`), so a row whose candidate names a speaker no write may store is
+    read as corrupt before any ruling weighs it or any write stores it again.
+
+    Raises:
+        NotificationStoreError: If the candidate's score holds a stamp
+            :func:`checked_stamps` refuses.
+        ValidationError: If the column holds no candidate, which the caller reports as a
+            corrupt row.
+    """
+    candidate = NotificationCandidate.model_validate_json(
+        _text_from(value, what="stored candidate")
+    )
+    try:
+        checked_stamps(candidate.score)
+    except (TypeError, ValueError) as exc:
+        msg = (
+            "a stored notification is corrupt: its candidate's score holds a stamp no write stores"
+        )
+        raise NotificationStoreError(msg) from exc
+    return candidate
 
 
 def _score_from(value: object) -> Score:
