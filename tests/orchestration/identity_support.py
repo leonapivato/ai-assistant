@@ -24,7 +24,11 @@ from typing import TYPE_CHECKING, Final
 
 from telegram_support import CHAT
 
-from ai_assistant.core.channel_validation import declared_input, sent_by_a_person
+from ai_assistant.core.channel_validation import (
+    arrived_message_score,
+    declared_input,
+    sent_by_a_person,
+)
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
     OWNER_PERSON_ID,
@@ -35,6 +39,7 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedTextInput,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     canonical_senders,
     said_score,
@@ -157,7 +162,8 @@ def owners_trigger(
     messages each sent by the owner, and its senders theirs; on a kind no person sends
     on, the kind's own parties and no sender. Its score is its messages' taken together,
     each stamp intact, so messages of one speaker at different surenesses are each held
-    (ADR-0417 §4:13); with no messages, no person's, as built.
+    (ADR-0417 §4:13); with no messages, the owner's stamp where the owner sent it, at
+    normal, and no person's otherwise.
     """
     channel = target if isinstance(target, ChannelIdentity) else None
     kind = "conversation" if channel is None else channel.channel_type
@@ -182,10 +188,15 @@ def owners_trigger(
             (*senders, *(one.sender for one in recorded if one.sender is not None))
         ),
         # ADR-0417 §6's row, §4:13: an input recording its messages holds their scores
-        # taken together, each stamp intact; one recording none, no person's, as built.
+        # taken together, each stamp intact; one recording none but sent by the owner, the
+        # owner's stamp as the transcript gives a message of theirs (lane Q1's setup
+        # correction: a sender's level is read from the score, ADR-0418 §5:6); one no
+        # person sent, no person's, as built.
         score=(
             reduce(scores_together, (one.score for one in recorded))
             if recorded
+            else arrived_message_score(OWNER_SENDER, OWNER_READ.sureness, None, Viewers.anyone())
+            if senders
             else said_score(messages_say(recorded), messages_level(recorded))
         ),
     )

@@ -53,7 +53,6 @@ from ai_assistant.core.types import (
     CallOutcomeKind,
     CheckedFor,
     EpisodicMemory,
-    PeopleSet,
     ProposedCall,
     RecordHome,
     RoundResponse,
@@ -63,7 +62,6 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     holders_of,
-    lowest_sureness,
 )
 from ai_assistant.orchestration.say_check import SayCheckMode
 
@@ -76,9 +74,6 @@ State = ApprovalRequestState
 _OWNER: Final = Say.owner()
 _BOTH: Final = Say.owner_with_a_stranger()
 _FOR_THE_OWNER: Final = WorkFor.for_person(OWNER_PERSON_ID)
-_BUILT: Final = WorkFacts(
-    for_whom=_FOR_THE_OWNER, authority=WorkAuthority.none(), level=Sureness.NONE
-)
 
 #: Each mode a build runs the check in: counting, as this build's, and deciding, as the
 #: switch's (ADR-0397 §7:6).
@@ -133,8 +128,9 @@ async def test_a_taps_work_keeps_its_say_and_level_and_decides_only_from_the_swi
     state: State, level: Sureness, *, decides: bool
 ) -> None:
     """§2:1 to §2:3, §1:2: its episode stores the owner's say at the tap's level, never none
-    as before (#3869); while the check counts its rounds are checked for no one and its
-    episode records the built facts; once it decides, for its tapper at the tap's level."""
+    as before (#3869); while the check counts its rounds are checked for no one; once it
+    decides, for its tapper at the tap's level. Its episode's facts are its tapper's in
+    both, derived knowing no mode (Q1 "Shown, not decided")."""
     rounds = _Rounds()
     harness = _checked_harness(_Planner(_asks, _Telling()), rounds)
     _deciding(harness, decides=decides)
@@ -155,7 +151,8 @@ async def test_a_taps_work_keeps_its_say_and_level_and_decides_only_from_the_swi
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
         level=level,
     )
-    assert processing.facts == (tapped if decides else _BUILT)
+    # Q1 "Shown, not decided": a stored record's derived facts do not know the mode.
+    assert processing.facts == tapped
     runs = _approvals_rounds(rounds)
     assert runs, "the approval's work's rounds"
     expected = CheckedFor.for_person(OWNER_PERSON_ID, level) if decides else CheckedFor.no_one()
@@ -245,8 +242,8 @@ async def test_an_expiry_starts_no_work_in_either_mode(*, decides: bool) -> None
 @_MODES
 async def test_a_weak_tap_taken_over_lowers_the_asking_work(*, decides: bool) -> None:
     """§3:1: the asking work, at normal, takes a tap at weak over: its say and level, and
-    its episode's, take the outcome in, in either mode; its sureness falls to weak only once
-    the check decides; whose authority it carries never moves."""
+    its episode's, take the outcome in, in either mode; its sureness falls to weak in either
+    mode too (Q1 row 2); whose authority it carries never moves."""
     taking = _TakesItOver()
     planner = _Planner(taking)
     harness = _checked_harness(planner, _Rounds())
@@ -279,7 +276,8 @@ async def test_a_weak_tap_taken_over_lowers_the_asking_work(*, decides: bool) ->
     assert taken.senders == ()
     # ADR-0418 §5:7: a joined input records no facts; the work's as they stand are derived.
     assert processing.facts_now.authority == processing.facts.authority
-    assert processing.facts_now.level is (Sureness.WEAK if decides else Sureness.NORMAL)
+    # Q1 row 2: the tap's outcome taken in lowers the level, in count mode too.
+    assert processing.facts_now.level is Sureness.WEAK
     assert (episode.say, episode.level) == (_OWNER, Sureness.WEAK)
 
 
@@ -314,7 +312,7 @@ class _AsksAgainAndTakesItOver:
 async def test_a_taps_work_taking_another_taps_outcome_keeps_its_level() -> None:
     """§2:2, §3:1, ADR-0395 §5:1, while the check counts: a tap's work at normal asks again
     and takes the second tap's outcome over; its episode stays at normal, never at the
-    built facts' none, and the facts it records stay as built."""
+    built facts' none, and its facts are its tapper's (Q1 "Shown, not decided")."""
     taking = _AsksAgainAndTakesItOver()
     # No line store wired, so the check lets the first tap's work ask again.
     harness = _harness(_Planner(_asks, taking), identities=_linked())
@@ -343,7 +341,13 @@ async def test_a_taps_work_taking_another_taps_outcome_keeps_its_level() -> None
     assert taking.took
     processing = episode.processing_record
     assert processing is not None
-    assert processing.facts == _BUILT
+    # Q1 "Shown, not decided": a stored record's derived facts do not know the mode, so the
+    # first tap's work reads its tapper's facts, the owner at normal.
+    assert processing.facts == WorkFacts(
+        for_whom=_FOR_THE_OWNER,
+        authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
+        level=Sureness.NORMAL,
+    )
     (taken,) = processing.joined
     assert (taken.say, taken.level) == (_OWNER, Sureness.NORMAL)
     assert (episode.say, episode.level) == (_OWNER, Sureness.NORMAL)
@@ -400,82 +404,8 @@ async def test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none(
     assert OWNER_PERSON_ID not in holders_of(episode.score)
 
 
-class _TakesItOverAndEnds:
-    """The owner's work: it asks, waits, takes the outcome over and ends, telling nothing."""
-
-    def __init__(self) -> None:
-        self.gate = asyncio.Event()
-        self.waited = False
-        self.took = False
-
-    async def __call__(self, exchange: PlanningExchange) -> RoundResponse:
-        if not exchange.steps:
-            return RoundResponse(calls=(_ask(),))
-        if not self.waited:
-            self.waited = True
-            await self.gate.wait()
-            return RoundResponse(calls=(text_call("I asked for your yes.", call_id="m-2"),))
-        offer = _offer(exchange)
-        if offer is not None and not self.took:
-            self.took = True
-            take = ProposedCall(
-                call_id="take-1", name="answer_offer", arguments={"offer": offer, "take": True}
-            )
-            return RoundResponse(calls=(take,))
-        return RoundResponse()
-
-
-async def test_a_work_falling_to_none_after_its_episode_stored_the_owner_keeps_the_owner() -> None:
-    """ADR-0402 §3:1, once the check decides: the owner's work at normal asks, and its
-    episode is written with the owner's stamp; it then takes a tap at none over, which
-    lowers its sureness to none, so it stands at none (its state's level, ADR-0395 §5:1).
-    ADR-0435 §3: each write
-    from then is built whole, as every write is, and holds besides, for each person the
-    stored episode's score holds, one stamp of that person at their lowest sureness in it
-    with the write's own privacy as viewers. So no write takes the owner out or moves the
-    home toward the shared things (ADR-0431 §2:4): where the build held none, the episode
-    derives the owner with a stranger at the owner's stored lowest sureness, in the owner's
-    home, at the privacy the build gives that write (ADR-0434 §4's one case that comes back
-    changed). The tree before the format step refused each write from the fall ("a write
-    never takes anyone out of a record's say"), ended capture and deleted the episode; its
-    last stored write is ``earlier``'s. Its other half, a work at none before any write
-    stored a person's stamp, is
-    :func:`test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none`."""
-    taking = _TakesItOverAndEnds()
-    harness = _checked_harness(_Planner(taking), _Rounds())
-    _deciding(harness, decides=True)
-    await harness.engine.start()
-    try:
-        conversation = await open_conversation(harness)
-        await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
-        (request,) = await _until_requests(harness, 1)
-        asking = str(request.activation_id)
-        earlier = await harness.memory.get(f"activation:{asking}")
-        await _tapped(harness, request, State.APPROVED, None)
-
-        async def offered() -> bool:
-            state = harness.engine._running_state(asking)
-            return state is not None and bool(state.offers)
-
-        await until(offered, what="the approval's input to be offered to the asking work")
-        taking.gate.set()
-        episode = await _frozen(harness, asking)
-    finally:
-        await harness.engine.aclose()
-
-    assert taking.took
-    assert isinstance(earlier, EpisodicMemory)
-    assert earlier.processing_record is not None
-    assert earlier.processing_record.is_open
-    assert OWNER_PERSON_ID in holders_of(earlier.score)
-    assert (earlier.home, earlier.placement.reach) == (RecordHome.owners(), PeopleSet.owner())
-    processing = episode.processing_record
-    assert processing is not None
-    # ADR-0418 §5:7: a joined input records no facts; the work's as they stand are derived.
-    assert processing.facts_now.level is Sureness.NONE, "the work falls to none"
-    assert OWNER_PERSON_ID in holders_of(episode.score), "no person is taken out"
-    assert episode.home == earlier.home == RecordHome.owners()
-    assert episode.say == _BOTH
-    stored = lowest_sureness(earlier.score, OWNER_PERSON_ID)
-    assert stored is Sureness.NORMAL
-    assert episode.level is lowest_sureness(episode.score, OWNER_PERSON_ID) is stored
+# Q1 S3: ADR-0435 §3's case of the owner's work falling to none by taking over a tap read
+# at none, after its episode stored the owner, cannot occur: an unidentified tap is refused
+# before it is recorded (``telegram.py``: ``if not tapper.identified or tapper.person !=
+# request.person``; ``engine.py``: ``if not found or not tapper.identified ...``), so no
+# such outcome is offered to the asking work. The case is not built here.

@@ -674,7 +674,7 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
 ) -> None:
     """ADR-0395 §3's row for a task's occurrence, §4:4: its work's input carries its
     instruction's say and level as the task stores them, not §3's last row, and its
-    setting level stays the setting work's.
+    setting level is read from that score (Q1 outcome 3).
 
     ADR-0417 §6's row (adversarial finding 19 on PR #4021): a task's firing carries the
     score of the task's instruction exactly, every stamp kept, an entity's among them."""
@@ -700,7 +700,9 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
         pending_limit=50,
     )
     assert spawned.task is not None
-    assert spawned.task.setting_level is Sureness.NORMAL
+    # Q1 outcome 3: the setting level is the owner's lowest stamp in the instruction's
+    # score, none where it holds none: here the stored level.
+    assert spawned.task.setting_level is stored[1]
     assert set(tools.stamps) <= set(spawned.task.score.stamps)
     await harness.engine.start()
     try:

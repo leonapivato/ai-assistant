@@ -93,7 +93,8 @@ def test_a_hub_chat_input_from_the_owner_is_the_owners_at_their_level() -> None:
 
 def test_admission_sets_each_messages_say_whatever_it_arrived_with() -> None:
     """§3:1: code sets it at admission from its sender and any forward mark, never taking
-    what the message arrived carrying; the forward is a stranger's at none (§3:2)."""
+    what the message arrived carrying; the forward is a stranger's beside its sender's (§3:2,
+    ADR-0417 §6's row)."""
     state = _admitted(
         _LINE,
         messages=(
@@ -102,7 +103,8 @@ def test_admission_sets_each_messages_say_whatever_it_arrived_with() -> None:
         ),
     )
     said = [(one.say, one.level) for one in state.trigger.messages]
-    assert said == [(_OWNER, Sureness.NORMAL), (_STRANGER, Sureness.NONE)]
+    # Q1 row A: a forward's arrival score holds its sender's stamp beside Unknown's.
+    assert said == [(_OWNER, Sureness.NORMAL), (_BOTH, Sureness.NORMAL)]
     # ADR-0407 §5:2: the input as a whole is the owner at normal with anyone, and so is
     # the work's state: anyone's voice lowers no level the owner's words hold.
     assert (state.trigger.say, state.trigger.level) == (_BOTH, Sureness.NORMAL)

@@ -112,13 +112,23 @@ def _joined(sender: InputSender, level: Sureness = Sureness.NORMAL) -> JoinedInp
     )
 
 
-def _facts(record: EpisodicMemory) -> list[str]:
-    """The facts section: from its first line to the stages."""
+def _detail(record: EpisodicMemory) -> list[str]:
+    """The human detail of ``record``, line by line."""
     buffer = StringIO()
     episode_inspection.render_detail(
         Console(file=buffer, force_terminal=False, width=200), record, stories=()
     )
-    lines = buffer.getvalue().splitlines()
+    return buffer.getvalue().splitlines()
+
+
+def _requesters(record: EpisodicMemory) -> list[str]:
+    """The detail's requesters lines."""
+    return [line for line in _detail(record) if line.startswith("Requesters")]
+
+
+def _facts(record: EpisodicMemory) -> list[str]:
+    """The facts section: from its first line to the stages."""
+    lines = _detail(record)
     start = next(n for n, line in enumerate(lines) if line.startswith("Facts"))
     end = next(n for n, line in enumerate(lines) if line.startswith("Stages"))
     return lines[start:end]
@@ -127,6 +137,8 @@ def _facts(record: EpisodicMemory) -> list[str]:
 def test_the_three_facts_and_the_sender_are_shown() -> None:
     record = _record(senders=(_OWNER_NORMAL,), requesters=_STARTED)
 
+    # Q1 outcome "Shown, not decided": the record's requesters are shown.
+    assert _requesters(record) == ['Requesters: "person:owner"']
     assert _facts(record) == [
         'Facts when it started: for person "person:owner"; authority: its senders\' '
         '("person:owner"); level: normal',
@@ -166,10 +178,8 @@ def test_an_unidentified_sender_and_a_link_lowered_to_none_are_said_so() -> None
         'Facts when it started: for person "person:owner"; authority: its senders\' '
         "(an unidentified sender); level: none"
     )
-    assert lines[-1] == (
-        '  The one it started from: from "person:owner", at none, so unidentified; '
-        "from an unidentified sender, at none"
-    )
+    # Q1 outcome C(1): a link lowered to none is Unknown, shown as an unidentified sender.
+    assert lines[-1] == "  The one it started from: from an unidentified sender, at none"
 
 
 def test_a_work_for_no_one_carrying_no_authority() -> None:
@@ -180,9 +190,14 @@ def test_a_work_for_no_one_carrying_no_authority() -> None:
 
 
 def test_a_work_with_none_recorded_says_so_plainly() -> None:
-    """A work recorded before the facts were, or built without them."""
-    assert _facts(_record()) == [
-        "Facts: none recorded yet",
+    """A work recorded with no sender: its requesters and the facts derived from them."""
+    record = _record()
+    # Q1 outcome "Shown, not decided": a Requesters line, and facts derived as DECIDE
+    # gives them, never "none recorded".
+    assert _requesters(record) == ["Requesters: Unknown"]
+    assert _facts(record) == [
+        'Facts when it started: for person "person:owner"; authority: its senders\' '
+        "(an unidentified sender); level: none",
         "Inputs:",
         "  The one it started from: sender none recorded yet",
     ]

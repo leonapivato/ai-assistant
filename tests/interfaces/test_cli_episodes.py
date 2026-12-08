@@ -983,7 +983,10 @@ def test_detail_labels_an_open_episodes_end_fields_in_progress_not_unavailable()
         f"Reason: {episode_inspection.IN_PROGRESS}",
         "Response: none yet",
         "Stories: none",
-        "Facts: none recorded yet",
+        # Q1 "shown, not decided": a Requesters line, and facts derived, never "none recorded".
+        "Requesters: Unknown",
+        'Facts when it started: for person "person:owner"; authority: its senders\' '
+        "(an unidentified sender); level: none",
         "Inputs:",
         "  The one it started from: sender none recorded yet",
         "Stages: none recorded yet",

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -71,9 +72,7 @@ from ai_assistant.core.types import (
     WorkFor,
 )
 from ai_assistant.orchestration.channel_kinds import (
-    ACCOUNT_KINDS,
     CONNECTION_KINDS,
-    EMAIL_ACCOUNT_KIND,
 )
 from ai_assistant.orchestration.could_use import WorkAuthority as Authority
 from ai_assistant.orchestration.could_use import (
@@ -84,13 +83,13 @@ from ai_assistant.orchestration.could_use import (
 )
 from ai_assistant.orchestration.cut import BlockKind, handed_round
 from ai_assistant.orchestration.matter_calls import MATTER_CALLS
+from ai_assistant.orchestration.matters import InputStanding, input_standing
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.say_check import CEILING_OFFER_COUNTED, SayCheckMode
-from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     FakeIdentityStore,
@@ -446,27 +445,20 @@ async def test_text_with_no_rows_takes_send_text_away_and_hides_the_place_once_d
 
 
 @_MODES
-@pytest.mark.parametrize("fall", ["join", "relay"])
-async def test_a_fall_after_the_first_round_hides_nothing_once_deciding(
-    fall: str, *, decides: bool
-) -> None:
-    """§5:2: the ceiling is fixed as the first round is briefed. An unidentified sender's
-    words joining the owner's work take its authority and its level away (ADR-0368 §2:5),
-    and a relay mark its say; counting, a later round's Connections section narrows, as
-    built; deciding, it shows what it showed. The capabilities are kept by planning in
-    both, as built."""
+async def test_a_fall_after_the_first_round_hides_nothing_once_deciding(*, decides: bool) -> None:
+    """§5:2: the ceiling is fixed as the first round is briefed. A relay mark takes the
+    owner's work's say; counting, a later round's Connections section narrows, as built;
+    deciding, it shows what it showed. The capabilities are kept by planning in both, as
+    built. (Q1 S4: an unidentified sender's words joining the owner's work, this case's
+    other fall, cannot occur: ``matters.InputStanding.meets`` refuses that join, ADR-0349
+    §7:5; :func:`test_the_join_rule_refuses_an_unidentified_or_other_authoritys_input`.)"""
     state, working = _owners(decides=decides)
     first, shown_first, _ = await _narrowed(state, working)
     assert (first, shown_first) == (_OWNERS_TOOLS, _EVERY_PLACE)
     working.work = cast("PlanningWork", object())  # its first round is briefed
 
-    if fall == "join":
-        state.take_inputs((_joining(_message("me too", sender=_UNLINKED)),), merged=("act-0",))
-        assert state.work_facts is not None
-        assert state.work_facts.authority.kind is AuthorityKind.NONE
-    else:
-        _version(state, relayed=True)
-        working.understood(1, relayed=True)
+    _version(state, relayed=True)
+    working.understood(1, relayed=True)
     later, shown_later, _ = await _narrowed(state, working)
 
     assert later is None, "planning keeps its first round's capabilities"
@@ -641,37 +633,24 @@ async def test_a_call_on_a_tool_not_shown_is_still_checked_once_deciding() -> No
     assert [run.checked_for for run in entry.check.runs] == [CheckedFor.anyone()]
 
 
-#: ``send_email``, its one kind starting at confirmed (ADR-0418 §3's table), and an email
-#: account the hub has, which it acts in (ADR-0364 §3:3).
-_SEND_EMAIL: Final = ToolDefinition.model_validate(
-    {**_DECLARED_BOOK.model_dump(), "id": "mail", "capability": "send_email"}
-)
-_MAIL: Final = ConnectionShown(
-    place="account:mail-1", kind=ACCOUNT_KINDS[EMAIL_ACCOUNT_KIND], account=EMAIL_ACCOUNT_KIND
-)
+def _standing(state: ActivationState) -> InputStanding:
+    """``state``'s input's standing, as the engine sets it once the input is read."""
+    trigger = state.trigger
+    return input_standing(parties=trigger.parties, senders=trigger.senders, facts=state.work_facts)
 
 
-@_MODES
-async def test_a_join_that_leaves_the_work_no_ones_hides_no_card_usable_connection(
-    *, decides: bool
-) -> None:
-    """§5:2, round 1's finding: the owner's work at weak, where ``send_email``'s kind at
-    confirmed falls short, so the email account is one a card could use. An
-    unidentified sender's words joining it leave it no person's, so no card could ask;
-    counting, a later round hides the account, as built; deciding, whose work it is was
-    fixed with its ceiling as its first round was briefed, and the account stays shown."""
-    weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
-    state = _on_the_line(_message(sender=weak), decides=decides)
-    working = _working(state, own_input=True, authored_input=True)
-    _, first, _ = await _narrowed(state, working, tools=(_SEND_EMAIL,), had=(*_HAD, _MAIL))
-    assert _MAIL.place in first
-    working.work = cast("PlanningWork", object())  # its first round is briefed
+def test_the_join_rule_refuses_an_unidentified_or_other_authoritys_input() -> None:
+    """Q1 S4, ADR-0349 §7:5, deciding: no join carries an unidentified sender's input, or
+    an input of another authority, into the owner's work, so whose work it is and its
+    level are never moved by one (ADR-0368 §2:5, ADR-0418 §5:4). ``InputStanding.meets``
+    refuses both; it meets the owner's own words alike, the premise."""
+    owners = _standing(_on_the_line(_message(), decides=True))
+    strangers = _standing(_on_the_line(_message("me too", sender=_UNLINKED), decides=True))
+    others = replace(owners, authority=())
 
-    state.take_inputs((_joining(_message("me too", sender=_UNLINKED)),), merged=("act-0",))
-    _, later, _ = await _narrowed(state, working, tools=(_SEND_EMAIL,), had=(*_HAD, _MAIL))
-
-    assert (_MAIL.place in later) is decides
-    assert later == (first if decides else _ITS_OWN)
+    assert owners.meets(owners, relayed=False, other_relayed=False), "the premise"
+    assert not owners.meets(strangers, relayed=False, other_relayed=False)
+    assert not owners.meets(others, relayed=False, other_relayed=False)
 
 
 async def test_mixed_senders_are_shown_the_owners_own_place_as_the_check_sorts_it() -> None:
@@ -708,6 +687,7 @@ async def test_a_join_after_the_first_round_keeps_the_owners_own_place_shown() -
     assert _OTHER in first
     working.work = cast("PlanningWork", object())  # its first round is briefed
 
+    # Q1 S4: a join the join rule refuses; kept for what it pins of the place list
     state.take_inputs((_joining(_message("me too", sender=_UNLINKED)),), merged=("act-0",))
     _, later, _ = await _narrowed(state, working, (household,))
 

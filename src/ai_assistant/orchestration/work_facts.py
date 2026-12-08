@@ -203,6 +203,7 @@ __all__ = [
     "persons_authority",
     "persons_work",
     "record_started",
+    "requesting_persons",
     "sender_of",
     "senders_of",
     "source_home",
@@ -561,6 +562,24 @@ def _carries_its_authors(
     return (
         bool(parties) and parties is not None and all(one.kind in _AUTHORS_WORDS for one in parties)
     )
+
+
+def requesting_persons(requesters: Iterable[Speaker] | None) -> frozenset[str]:
+    """The persons among a work's stored requesters whom the hub admits (ADR-0418 §5:4).
+
+    What authorizing and the offer read as "the persons among the activation's
+    requesters" (§4:8): each person the stored requesters name, the owner alone being one
+    the hub admits (:data:`_ADMITTED`); none for a state built without them.
+
+    Args:
+        requesters: The work's stored requesters, or ``None``.
+
+    Returns:
+        The persons.
+    """
+    if requesters is None:
+        return frozenset()
+    return frozenset(one for one in requesters if isinstance(one, str) and one in _ADMITTED)
 
 
 def tapper(tap: ApprovalTap) -> ReadSender:

@@ -214,8 +214,9 @@ ROWS: Final = {
         None,
         ("received", "an unknown sender"),
         ("received", "an unknown sender", True),
-        "- The sender: the message came by a device linked to Maren that is marked as not to "
-        "be relied on, so who or what sent it is unknown. " + _UNKNOWN_COUNTED,
+        # Q1 C(1): a sender whose link stands at none is Unknown, told as an untied device.
+        "- The sender: the message came by a device the system cannot tie to anyone, so who "
+        "or what sent it is unknown. " + _UNKNOWN_COUNTED,
     ),
     "no link": Row(
         CHAT,
@@ -586,9 +587,9 @@ async def test_a_work_that_is_no_persons_names_the_person_in_the_three_roles() -
         "- The origin: the system's own chat, Maren's private chat with the system."
         in heard.section("The situation").split("\n")
     )
-    assert "a device linked to Maren that is marked as not to be relied on" in heard.section(
-        "The situation"
-    )
+    # Q1 C(1): a sender whose link stands at none is Unknown, so its account is told as
+    # one the system cannot tie to anyone, naming no person.
+    assert "a device the system cannot tie to anyone" in heard.section("The situation")
     (item,) = heard.tags("Stimulus origin knowledge")
     assert item.attributes["from"] == MAREN
 
@@ -598,9 +599,8 @@ async def test_a_work_that_is_no_persons_names_the_person_in_the_three_roles() -
     assert "a message that arrived in Maren's private chat with the system" in section(
         briefing, "# The stimulus"
     )
-    assert "a device linked to Maren that is marked as not to be relied on" in section(
-        briefing, "## The situation"
-    )
+    # Q1 C(1): told as a device the system cannot tie to anyone.
+    assert "a device the system cannot tie to anyone" in section(briefing, "## The situation")
     written = tags(section(briefing, "## Stimulus origin knowledge"), "message")
     assert [one.get("from") for one in written] == [MAREN, "an unknown sender"]
 

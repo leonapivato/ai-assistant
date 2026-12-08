@@ -252,7 +252,8 @@ def test_a_work_with_no_facts_or_no_sender_would_carry_none() -> None:
         clock=_now,
         id_factory=lambda: "60f3c223-6a54-4b06-aab8-4fc397c3d43b",
     )
-    assert would_carry(approval.work_facts, approval.trigger, ()) == WouldCarry()
+    # Q1 outcome 1: an approval's expiry has Unknown as its requester, unidentified.
+    assert would_carry(approval.work_facts, approval.trigger, ()) == WouldCarry(unidentified=True)
     assert would_carry(None, approval.trigger, ()) == WouldCarry()
 
 

@@ -1091,7 +1091,17 @@ async def _spawn_under(
 ) -> object:
     call = _under(request, SPAWN, {"instruction": "check back", **arguments})
     effect = spawn_effect(spawner.activation_id).model_copy(update={"ticket": request.id})
-    with in_a_work(at=AT), spawning(spawner):
+    with in_a_work(at=AT) as state, spawning(spawner):
+        # Q1 setup: the work holds its ticket's tap as it is read, as the phases hold it
+        # (``phase_path.py``'s ``_held_tickets``), where none is held where the request cannot
+        # be read; and its check decides, as production's composition runs it, so a ticket's
+        # call carries its tapper's voice (``ActivationState.call_said``).
+        state.check_decides = True
+        try:
+            held = await world.plans.approval_requests([request.id])
+        except PlanningError:
+            held = ()
+        state.hold_taps((one.id, one.answer) for one in held if one.answer is not None)
         return await world.calls.run_claiming(call, effect, match=None, deliberate_repeat=False)
 
 
@@ -1194,18 +1204,18 @@ async def test_a_spawn_from_a_work_carrying_no_ones_authority_records_none() -> 
     ("level", "recorded"),
     [
         (Sureness.WEAK, Sureness.WEAK),
-        (Sureness.STRONG, Sureness.STRONG),
-        (None, Sureness.NONE),
+        # Q1 row 4: read from the instruction's score beside the work's normal, it only falls.
+        (Sureness.STRONG, Sureness.NORMAL),
     ],
-    ids=["weak", "strong", "not-recorded"],
+    ids=["weak", "strong"],
 )
 async def test_a_spawn_under_a_ticket_records_its_tapper_at_the_taps_level(
-    level: Sureness | None, recorded: Sureness
+    level: Sureness, recorded: Sureness
 ) -> None:
     """ADR-0367 §5:5, ADR-0368 §6:1: the tapper, at the level the tap came by, no connection.
 
-    Whatever the work's own level and connection. An answer recorded before its level was
-    reads as none (ADR-0377 §4:3, §4:4).
+    Whatever the work's own connection; its level read from the instruction's score, so
+    never above the work's (Q1 row 4).
     """
     world = _World()
     request = await _ticket(world, SPAWN, level=level)
@@ -1215,6 +1225,21 @@ async def test_a_spawn_under_a_ticket_records_its_tapper_at_the_taps_level(
 
     assert task.author is ScheduledTaskAuthor.PERSON
     assert _setter(task) == (OWNER_PERSON_ID, recorded, None)
+
+
+async def test_a_spawn_under_a_ticket_whose_tap_records_no_level_is_the_assistants() -> None:
+    """ADR-0377 §4:3, §4:4: an answer recorded before its level was reads as none, so its
+    confirmer is Unknown and the task the assistant's. Q1 S3/S5: unreachable on a live
+    hub, a tap read at none being refused before it is recorded; asserted as the build
+    reads it."""
+    world = _World()
+    request = await _ticket(world, SPAWN, level=None)
+    spawner = _spawner(activation(), authority=None, connection=OWN_CHAT_CONNECTION)
+
+    task = await _spawned_task(world, await _spawn_under(world, request, spawner, delay_minutes=30))
+
+    assert task.author is ScheduledTaskAuthor.ASSISTANT
+    assert _setter(task) == (None, Sureness.NONE, None)
 
 
 @pytest.mark.parametrize("tapper", [None, "person:someone-else"], ids=["no-one", "another"])
@@ -1291,9 +1316,10 @@ async def test_a_replace_by_a_work_records_the_replacing_works_setter() -> None:
 
 
 async def test_the_task_managers_replace_records_the_person_at_none_and_no_connection() -> None:
-    """The command is the person's act and no work's, and nothing records how sure it is or
-    where it came from: the new task never keeps what the replaced task's setting work
-    established, and records the person at none (ADR-0368 §6:1, §6:4)."""
+    """The command is the person's act and no work's, and nothing records where it came
+    from: the new task never keeps what the replaced task's setting work established
+    (ADR-0368 §6:1, §6:4). It has the owner as its requester, its setting level read from
+    the instruction's score, the owner at normal (Q1 row 6), where it was none."""
     world = _World()
     setting = _spawner(activation(), connection="telegram:line")
     persons = await _spawned_task(
@@ -1316,7 +1342,8 @@ async def test_the_task_managers_replace_records_the_person_at_none_and_no_conne
     for written in replaced:
         assert written.task is not None
         assert written.task.author is ScheduledTaskAuthor.PERSON
-        assert _setter(written.task) == (OWNER_PERSON_ID, Sureness.NONE, None)
+        # Q1 row 6: the owner at normal, read from the instruction's score.
+        assert _setter(written.task) == (OWNER_PERSON_ID, Sureness.NORMAL, None)
 
 
 # --- ADR-0395 §4:3, §4:4: a task's instruction's say and level -------------------------------
@@ -1324,7 +1351,7 @@ async def test_the_task_managers_replace_records_the_person_at_none_and_no_conne
 
 async def test_a_spawned_task_takes_the_setting_works_say_and_level_when_the_call_runs() -> None:
     """§4:3: the say and level the setting work's state holds as acting runs the spawn,
-    the owner's at weak here; ``setting_level`` stays the setting work's (§4:4)."""
+    the owner's at weak here; ``setting_level`` is read from that score (Q1 row 3)."""
     world = _World()
     spawner = _spawner(activation())
     call = _call(SPAWN, {"instruction": "check back", "delay_minutes": 30})
@@ -1337,7 +1364,8 @@ async def test_a_spawned_task_takes_the_setting_works_say_and_level_when_the_cal
     task = await _spawned_task(world, spawned)
     assert said == (Say.owner(), Sureness.WEAK)
     assert (task.say, task.level) == said
-    assert task.setting_level is Sureness.NORMAL
+    # Q1 row 3: the lowest of its author's stamps in the instruction's score.
+    assert task.setting_level is Sureness.WEAK
 
 
 async def test_the_task_managers_replace_is_the_owners_own_act() -> None:

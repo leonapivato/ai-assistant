@@ -928,6 +928,9 @@ class RoundToAuthorize:
             connection's kind, and then every account is read as one that does.
         card_line: The audience of the line's chat a card is posted into (ADR-0396 §3:3);
             ``None`` where it was not read, which reads as anyone, never narrower.
+        requesters: The persons among the activation's stored requesters whom the hub
+            admits (ADR-0418 §5:4), as the round is handed them; ``None`` where it was
+            handed none, and then they are read as the round's check reads its subject.
         say_check: What the worked-out check reads once for the round (ADR-0397 §2:1): the
             say, the level of context and the sureness the activation's state holds when
             authorizing takes it, and whose authority the work would carry (§2:3, §2:7).
@@ -995,6 +998,7 @@ class RoundToAuthorize:
     reaching_named: frozenset[str] | None = None
     card_line: PeopleSet | None = None
     say_check: SayCheckFacts | None = None
+    requesters: frozenset[str] | None = None
     ticket_places: tuple[str, ...] = ()
     card_places: frozenset[str] = frozenset()
     task_places: tuple[str, ...] = ()
@@ -1551,11 +1555,13 @@ def _replies_deciding(snapshot: RoundToAuthorize) -> frozenset[str]:
 def _requesters(snapshot: RoundToAuthorize) -> frozenset[str]:
     """The persons among the activation's requesters, as the round is handed them.
 
-    Until lane Q stores requesters (ADR-0418 §5), they are the persons whose authority the
-    work would carry (ADR-0397 §2:3, :class:`~ai_assistant.orchestration.say_check.
-    WouldCarry`), as the round reads them once, or, where it was handed nothing it reads,
-    the persons its check runs for.
+    The persons among its stored requesters whom the hub admits, as the round is handed
+    them (ADR-0418 §5:4); where it was handed none, the persons whose authority the work
+    would carry (ADR-0397 §2:3), or, where it was handed nothing it reads, the persons its
+    check runs for.
     """
+    if snapshot.requesters is not None:
+        return snapshot.requesters
     if snapshot.say_check is not None:
         return frozenset(snapshot.say_check.carries.persons)
     return frozenset(
