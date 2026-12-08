@@ -57,9 +57,11 @@ from ai_assistant.core.types import (
     RecordHome,
     Say,
     ScheduledTaskAuthor,
+    Score,
     Sight,
     SightBound,
     SightMode,
+    Stamp,
     Sureness,
     TextChannelPayload,
     Viewers,
@@ -126,7 +128,11 @@ _SAM: Final = ClaimedAuthor(name="Sam", account_id=777)
 _OWNERS_NOW: Final = WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,))
 _FOR_THE_OWNER: Final = WorkFor.for_person(OWNER_PERSON_ID)
 _THE_OWNER: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
-_OWNERS_HOME: Final = RecordHome.of_work(_FOR_THE_OWNER)
+_OWNERS_ALONE: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID, viewers=Viewers.named((OWNER_PERSON_ID,)), sureness=Sureness.NORMAL
+    )
+)
 
 #: ADR-0397 §7:4's first event, which ADR-0407 §16:3 says is no longer written.
 _CAPPED_SIGHT_COUNTED: Final = "capped_sight_counted"
@@ -222,9 +228,13 @@ def _holds_anyone(sight: Sight | None) -> bool:
 
 
 def _sees_the_owners(state: ActivationState) -> bool:
-    """Whether a read the work makes now sees a record of the owner's domain."""
+    """Whether a read the work makes now sees a record of the owner's alone.
+
+    From ADR-0420's PI-a by its stamps (§6:7): a record whose privacy names the owner
+    alone, as a record of the owner's domain read with stamps.
+    """
     assert state.sight is not None
-    return state.sight.sees(_OWNERS_HOME)
+    return state.sight.sees(_OWNERS_ALONE)
 
 
 # --- §2:3: a forward's facts, at a start and at a join -------------------------------------

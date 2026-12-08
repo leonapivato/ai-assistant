@@ -70,7 +70,7 @@ from ai_assistant.memory._home_guard import (
     refuse_home_change,
     refuse_unresolved_names,
 )
-from ai_assistant.memory._sight import count_records, made_by
+from ai_assistant.memory._sight import made_by
 from ai_assistant.memory._walk import (
     check_walk_limit,
     check_walk_name,
@@ -80,7 +80,7 @@ from ai_assistant.memory._walk import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import (
@@ -225,7 +225,12 @@ class InMemoryMemoryStore:
     they always did.
     """
 
-    def __init__(self, *, now: Clock = _utcnow, sight_mode: SightMode = SightMode.COUNT) -> None:
+    def __init__(
+        self,
+        *,
+        now: Clock = _utcnow,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
+    ) -> None:
         """Create an empty store.
 
         Args:
@@ -235,12 +240,11 @@ class InMemoryMemoryStore:
                 indeterminate reading is a ``MemoryStoreError`` rather than a
                 fabricated UTC instant the expiry comparison then trusts
                 (ADR-0026 §2).
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here for every binding of this store.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
         """
         self._records: dict[str, MemoryRecord] = {}
         self._clock = checked_clock(now, owner="InMemoryMemoryStore")
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         # The walk's order key, issued once per stored record and never reissued
         # (ADR-0114 §1). A dict preserves insertion order and re-assigning an
@@ -298,11 +302,8 @@ class InMemoryMemoryStore:
 
         A shallow copy sharing every piece of this store's state by reference — the
         records, their keys, the two counters and the walk positions — with the sight
-        set: the meet of the one it was already bound to, where it was (§6:6).
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        set: the meet of the one it was already bound to, where it was (§6:6). It
+        withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -310,23 +311,17 @@ class InMemoryMemoryStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _holds(self, record: MemoryRecord) -> bool:
         """Whether this store, as bound, holds ``record`` (ADR-0383 §7:2 to §7:4).
 
-        Every record, unbound or bound in the counting mode; otherwise the records its
-        sight sees, by the one predicate (§7:3), its activation's episode included.
+        Every record, unbound; otherwise the records its sight sees by their stamps, by
+        the one predicate (§7:3; ADR-0420 §6:7), its activation's episode included.
         """
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return True
-        return self._sight.sees(record.home, made_by=made_by(record))
-
-    def _counted(self, member: str, records: Iterable[MemoryRecord]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_records(self._sight, member, records)
+        return self._sight.sees(record.score, made_by=made_by(record))
 
     def _refuse_unresolved(self, records: Sequence[MemoryRecord]) -> None:
         """Refuse a write adding a name that resolves to no record this store holds.
@@ -334,14 +329,13 @@ class InMemoryMemoryStore:
         ADR-0388 §2:1 to §2:3 and §2:5, judged only where this store is bound and
         withholds, over the state before the write: a name resolves to a record the write
         itself writes or to one this store holds, and a name a held record already
-        carries is not judged again. Unbound, or bound in the counting mode, nothing is
-        judged here (§1:2).
+        carries is not judged again. Unbound, nothing is judged here (§1:2).
 
         Raises:
             UnresolvedEvidenceError: A record adds a name that does not resolve.
         """
         sight = self._sight
-        if sight is None or self._sight_mode is SightMode.COUNT:
+        if sight is None:
             return
         written = {record.id for record in records}
 
@@ -620,9 +614,7 @@ class InMemoryMemoryStore:
         ``None`` when the record is absent, expired, or not live at now — a closed
         or not-yet-open validity window, both ends (ADR-0045 §6).
         """
-        record = self._live(record_id)
-        self._counted("get", () if record is None else (record,))
-        return record
+        return self._live(record_id)
 
     def _live(self, record_id: str) -> MemoryRecord | None:
         """The live record this store holds at ``record_id``, a detached copy; else ``None``."""
@@ -656,18 +648,15 @@ class InMemoryMemoryStore:
             # Answered without reading the clock at all, matching the persistent
             # store's "no round trip": an empty argument must not be the one call
             # that surfaces a bad clock as ``MemoryStoreError``.
-            self._counted("get_many", ())  # a read that answered, counted (§11:1)
             return {}
         now = self._now_utc()  # one reading for the whole batch, never one per id
-        found = {
+        return {
             record_id: record.model_copy(deep=True)
             for record_id in wanted
             if (record := self._records.get(record_id)) is not None
             and self._is_readable(record, now)
             and self._holds(record)
         }
-        self._counted("get_many", found.values())
-        return found
 
     async def get_history(self, record_ids: Sequence[str]) -> Mapping[str, Memory]:
         """Return the memories held at ``record_ids``, whatever their status (ADR-0342 §2).
@@ -681,18 +670,15 @@ class InMemoryMemoryStore:
         """
         wanted = dict.fromkeys(record_ids)
         if not wanted:
-            self._counted("get_history", ())  # a read that answered, counted (§11:1)
             return {}
         now = self._now_utc()  # one reading for the whole batch, never one per id
-        found = {
+        return {
             record_id: record.model_copy(deep=True)
             for record_id in wanted
             if isinstance(record := self._records.get(record_id), Memory)
             and not self._is_expired(record, now)
             and self._holds(record)
         }
-        self._counted("get_history", found.values())
-        return found
 
     async def search(  # noqa: PLR0913 — one argument per eligibility axis
         self,
@@ -759,7 +745,6 @@ class InMemoryMemoryStore:
         # a read that matches nothing *by construction* and so is never a capped one
         # (ADR-0128 §2).
         if limit <= 0 or not query_terms or _selects_nothing(wanted, wanted_bands):
-            self._counted("search", ())  # a read that answered, counted (§11:1)
             return MemorySearchResult(records=())
 
         now = self._now_utc()  # one reading for the whole search, not one per record
@@ -776,9 +761,7 @@ class InMemoryMemoryStore:
             and (score := _relevance(query_terms, record.content)) > 0.0
         ]
         scored.sort(key=lambda record: record.relevance or 0.0, reverse=True)
-        found = MemorySearchResult(records=tuple(scored[:limit]))
-        self._counted("search", found.records)
-        return found
+        return MemorySearchResult(records=tuple(scored[:limit]))
 
     async def episodes(
         self,
@@ -823,7 +806,6 @@ class InMemoryMemoryStore:
         ]
         records.sort(key=lambda record: (record.occurred_at, record.id), reverse=True)
         page = records[:limit]
-        self._counted("episodes", page)
         return EpisodePage(
             items=tuple(summary_of(record) for record in page),
             next_cursor=encode_cursor(
@@ -849,11 +831,8 @@ class InMemoryMemoryStore:
         check_detail(episode_id, version, offset, max_bytes)
         record = self._live(episode_id)
         if not isinstance(record, EpisodicMemory):
-            self._counted("episode_chunk", ())
             return None
-        chunk = detail_of(record, version=version, offset=offset, max_bytes=max_bytes)
-        self._counted("episode_chunk", (record,))
-        return chunk
+        return detail_of(record, version=version, offset=offset, max_bytes=max_bytes)
 
     async def channel_episodes(
         self,
@@ -889,7 +868,7 @@ class InMemoryMemoryStore:
             if after is None
             else [entry for entry in matching if entry[0] > after][:limit]
         )
-        found = ChannelEpisodePage(
+        return ChannelEpisodePage(
             entries=tuple(
                 ChannelEpisode(
                     number=key, record=record.model_copy(deep=True, update={"relevance": None})
@@ -899,8 +878,6 @@ class InMemoryMemoryStore:
             ),
             total=len(matching),
         )
-        self._counted("channel_episodes", (entry.record for entry in found.entries))
-        return found
 
     async def channel_episode_ids(
         self,
@@ -924,7 +901,6 @@ class InMemoryMemoryStore:
                 held.append(ChannelEpisodeId(number=key, episode_id=rid))
                 if len(held) == limit:
                     break
-        self._counted("channel_episode_ids", (self._records[one.episode_id] for one in held))
         return tuple(held)
 
     async def open_episodes(
@@ -952,7 +928,6 @@ class InMemoryMemoryStore:
                 )
                 if len(found) == limit:
                     break
-        self._counted("open_episodes", (entry.record for entry in found))
         return tuple(found)
 
     async def list_beliefs(
@@ -999,7 +974,6 @@ class InMemoryMemoryStore:
         _check_page_bounds(limit, offset)
         selects_nothing = (wanted_bands is not None and not wanted_bands) or not wanted_kinds
         if limit == 0 or selects_nothing:
-            self._counted("list_beliefs", ())  # a read that answered, counted (§11:1)
             return []
 
         now = self._now_utc()  # one reading for the whole page, as ``search`` takes
@@ -1012,7 +986,6 @@ class InMemoryMemoryStore:
             and self._holds(record)
         ]
         page = _newest_revision_first(matched)[offset : offset + limit]
-        self._counted("list_beliefs", page)
         # ``score`` is cleared rather than left as stored: a record re-added after a
         # search carries that query's relevance, which means nothing here.
         return [record.model_copy(update={"relevance": None}, deep=True) for record in page]
@@ -1062,13 +1035,11 @@ class InMemoryMemoryStore:
         §6, amending ADR-0007 §3).
         """
         now = self._now_utc()
-        found = [
+        return [
             record.model_copy(deep=True)
             for record in self._records.values()
             if not self._is_expired(record, now) and self._holds(record)
         ]
-        self._counted("export", found)
-        return found
 
     async def purge_expired(self) -> int:
         """Physically remove expired records, returning the number removed."""
@@ -1133,7 +1104,6 @@ class InMemoryMemoryStore:
             for _, rid in examined
             if self._is_readable(self._records[rid], now)
         ]
-        self._counted("walk_records", eligible)
         # Absent exactly when nothing was examined — never merely when nothing was
         # eligible, which is how a walk crosses a dead range instead of stalling on
         # it forever.

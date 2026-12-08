@@ -62,11 +62,14 @@ from ai_assistant.core.types import (
     Score,
     Sight,
     SightMode,
+    Stamp,
+    Sureness,
     TaskSpawn,
     TaskWriteAnswer,
     TicketClaim,
     TicketState,
     ToolOutcome,
+    Viewers,
     converted_score,
     derived_home,
 )
@@ -87,7 +90,7 @@ from ai_assistant.testing.scores import (
     placed_home_stamps,
     stored_home_stamps,
 )
-from sight_equivalence import OWN_ACTIVATION, SIGHTS
+from sight_equivalence import AN_ENTITY, OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
@@ -104,6 +107,12 @@ def _fixed_now() -> datetime:
 #: The instant every effect record this suite claims was claimed at.
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
 #: The record tables this store creates. A refused open creates neither.
+#: A score whose privacy is an entity's alone: a record no sight but the entity's sees
+#: (ADR-0420 §6:7), where a test needs one the owner's binding does not hold.
+_ENTITYS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
+
 _RECORD_TABLES: Final = frozenset(
     {
         "stopped_activations",
@@ -1964,8 +1973,10 @@ def _scored_for_sam(at: str) -> tuple[str, tuple[object, ...]]:
 
 
 #: Rows a record's constructor reads but no write stores, by the table, the SQL planting
-#: it over the one row there, and whether a bound store that sees the owner's domain
-#: withholds the row (it holds no score it could derive a home from) rather than refusing it.
+#: it over the one row there, and whether a bound store that sees the owner's records
+#: withholds the row (it holds no score its sight could read, ADR-0420 §6:7) rather than
+#: refusing it: a task and a request are seen by their stamps, in place of their person's
+#: domain, from PI-a (ADR-0442 §14).
 _CONSTRUCTOR_COMPATIBLE: Final[dict[str, tuple[str, tuple[str, tuple[object, ...]], bool]]] = {
     "an-observation-built-not-scored": ("observations", _built_in_place_of_the_score("$"), True),
     "a-findings-score-for-sam": ("observations", _scored_for_sam("$.findings[0]"), False),
@@ -1975,8 +1986,8 @@ _CONSTRUCTOR_COMPATIBLE: Final[dict[str, tuple[str, tuple[str, tuple[object, ...
         _built_in_place_of_the_score(_FRAMED_MEMORY),
         False,
     ),
-    "a-task-built-not-scored": ("scheduled_tasks", _built_in_place_of_the_score("$"), False),
-    "a-request-built-not-scored": ("approval_requests", _built_in_place_of_the_score("$"), False),
+    "a-task-built-not-scored": ("scheduled_tasks", _built_in_place_of_the_score("$"), True),
+    "a-request-built-not-scored": ("approval_requests", _built_in_place_of_the_score("$"), True),
 }
 
 _MODELS: Final[dict[str, type[ObservationRecord | ScheduledTask | ApprovalRequest]]] = {
@@ -2012,8 +2023,9 @@ async def test_a_record_a_constructor_reads_but_no_write_stores_is_refused_on_ev
     on the read as the write judges it.
 
     Its own member's read and the export refuse it, unbound and bound alike. A record
-    holding no score at all is one no sight's statement finds a home for, so a bound store
-    withholds it, as the unbound decoder refuses it: the two read it alike, as no score."""
+    holding no score at all is one no sight's statement sees (ADR-0420 §6:7), so a bound
+    store withholds it, as the unbound decoder refuses it: the two read it alike, as no
+    score."""
     table, (sql, params), withheld = _CONSTRUCTOR_COMPATIBLE[planted]
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
@@ -2034,7 +2046,7 @@ async def test_a_record_a_constructor_reads_but_no_write_stores_is_refused_on_ev
         owners = store.bound(SIGHTS["run-over-the-owners-domain"])
         if withheld:
             assert await _read_back(owners, table) == ()
-            assert (await owners.export()).observations == ()
+            assert getattr(await owners.export(), table) == ()
         else:
             with pytest.raises(PlanningError, match="no longer validates"):
                 await _read_back(owners, table)
@@ -2438,28 +2450,29 @@ async def test_the_owners_sight_holds_no_effect_with_no_home_in_either_mode(
 
 
 @pytest.mark.integration
-async def test_a_request_whose_record_is_not_json_is_held_only_by_its_persons_domain(
+async def test_a_request_whose_record_is_not_json_is_held_by_no_binding(
     tmp_path: Path,
 ) -> None:
-    """§7:4 is read from the record; a record that cannot be read names no asker.
+    """§5:3, §7:4: a record that cannot be read names no asker and holds no score.
 
     A binding that holds the request only as asked by its own activation holds it no
-    more once its record is unreadable, and the condition is never an error; a binding
-    that sees the person's domain holds the row, and its read refuses it as corrupt, as
-    the unbound read does.
+    more once its record is unreadable, and nor does one that would see it by its stamps
+    (ADR-0420 §6:7): the condition is never an error, and the unbound read refuses the row
+    as corrupt.
     """
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
         await _asked(store, _request("q1", activation=OWN_ACTIVATION))
         own = store.bound(SIGHTS["unidentified-senders-work"])
+        owners = store.bound(SIGHTS["run-over-the-owners-domain"])
         assert [one.id for one in await own.approval_requests(["q1"])] == ["q1"]
+        assert [one.id for one in await owners.approval_requests(["q1"])] == ["q1"]
         with sqlite3.connect(path) as conn:
             conn.execute("UPDATE approval_requests SET data = '{broken' WHERE id = 'q1'")
         assert await own.approval_requests(["q1"]) == ()
-        assert await store.bound(SIGHTS["run-over-the-shared-things"]).export() is not None
-        with pytest.raises(PlanningError):
-            await store.bound(SIGHTS["run-over-the-owners-domain"]).approval_requests(["q1"])
+        assert await owners.approval_requests(["q1"]) == ()
+        assert (await owners.export()).approval_requests == ()
         with pytest.raises(PlanningError):
             await store.approval_requests(["q1"])
     finally:
@@ -2543,11 +2556,11 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
 async def test_a_row_of_the_own_activation_whose_home_is_unreadable_is_neither_read_nor_cleared(
     tmp_path: Path,
 ) -> None:
-    """§5:3, §7:4: a blank home id or person is no home, so the own activation holds none.
+    """§5:3, §7:4: a record holding no score is held by no sight, its own activation's too.
 
-    An effect whose ``home_id`` and a request whose ``person`` an outside writer blanked
-    are, to the work whose activation made them, records it does not hold: its reads do not
-    give them back or refuse them, and its ``clear`` neither removes nor counts them.
+    An effect and a request whose score an outside writer removed are, to the work whose
+    activation made them, records it does not hold: its reads do not give them back or
+    refuse them, and its ``clear`` neither removes nor counts them.
     """
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
@@ -2562,7 +2575,10 @@ async def test_a_row_of_the_own_activation_whose_home_is_unreadable_is_neither_r
                 "UPDATE activation_effects SET data = json_remove(data, '$.score') "
                 "WHERE id = 'e-own'"
             )
-            conn.execute("UPDATE approval_requests SET person = '  ' WHERE id = 'q-own'")
+            conn.execute(
+                "UPDATE approval_requests SET data = json_remove(data, '$.score') "
+                "WHERE id = 'q-own'"
+            )
         own = store.bound(SIGHTS["unidentified-senders-work"])
         # The request's own effect record, of a home it can read, is still held.
         held = [one.id for one in await own.activation_effects([OWN_ACTIVATION])]
@@ -2583,10 +2599,10 @@ async def test_no_record_a_binding_does_not_hold_reaches_a_json_function_that_ca
     """§7:2, §7:11: records of another home an outside writer broke stop no bound step.
 
     A shared effect whose record is not JSON, a task of another person's whose occurrences
-    hold a string, and a request of another person's whose cards hold one: through a
-    binding over the owner's domain, a read of a part, a claim spending a part and one
-    under a ticket, a push of a task never written and a card answer as though the broken
-    records were never written.
+    hold a string, and a request of the entity's alone whose cards hold one: through a
+    binding that does not see them by their stamps (ADR-0420 §6:7), a read of a part, a
+    claim spending a part and one under a ticket, a push of a task never written and a card
+    answer as though the broken records were never written.
     """
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
@@ -2597,7 +2613,9 @@ async def test_no_record_a_binding_does_not_hold_reaches_a_json_function_that_ca
         assert (
             await store.claim_activation_effect(broken, match=None) is ActivationEffectClaim.CLAIMED
         )
-        await _asked(store, _request("q-bob", person="person:bob", hotel="the Savoy"))
+        await _asked(
+            store, _request("q-bob", person="person:bob", hotel="the Savoy", score=_ENTITYS)
+        )
         await _approved(store, "q-owner")
         with sqlite3.connect(path) as conn:
             conn.execute("UPDATE activation_effects SET data = '{broken' WHERE id = 'e-broken'")
@@ -2637,7 +2655,7 @@ async def test_no_record_a_binding_does_not_hold_reaches_a_json_function_that_ca
 async def test_a_home_held_as_text_that_is_not_utf8_is_no_home_to_its_own_activation(
     tmp_path: Path,
 ) -> None:
-    """§5:3, §7:4: such a home id or person withholds the row, reads and clear alike.
+    """§5:3, §7:4: such a score withholds the row, reads and clear alike.
 
     Its own activation's binding neither gives it back, nor fails on it, nor removes it.
     """
@@ -2655,7 +2673,8 @@ async def test_a_home_held_as_text_that_is_not_utf8_is_no_home_to_its_own_activa
                 "SET data = json_set(data, '$.score', CAST(x'80' AS TEXT)) WHERE id = 'e-own'"
             )
             conn.execute(
-                "UPDATE approval_requests SET person = CAST(x'80' AS TEXT) WHERE id = 'q-own'"
+                "UPDATE approval_requests "
+                "SET data = json_set(data, '$.score', CAST(x'80' AS TEXT)) WHERE id = 'q-own'"
             )
         own = store.bound(SIGHTS["unidentified-senders-work"])
         held = [one.id for one in await own.activation_effects([OWN_ACTIVATION])]
@@ -2762,24 +2781,25 @@ async def test_every_key_a_statement_reads_from_a_record_is_the_decoders(
 ) -> None:
     """§7:3, §7:11: a key named twice in a record is the one the decoder keeps, the last.
 
-    Through a binding over the owner's domain, a shared effect whose record names no part
-    and then the part a claim spends answers that claim ``ALREADY_USED``; a held effect
-    whose record names another ticket and then the owner's answers ``USED``; and another
-    person's request whose record names two activations its outcome was pushed to refuses
-    a push to the last. Read as JSON, each would have been the first.
+    Through a binding over the owner's domain, an effect it does not see by its stamps
+    whose record names no part and then the part a claim spends answers that claim
+    ``ALREADY_USED``; a held effect whose record names another ticket and then the owner's
+    answers ``USED``; and a request it does not see whose record names two activations
+    its outcome was pushed to refuses a push to the last. Read as JSON, each would have
+    been the first.
     """
     path = tmp_path / "plans.db"
     store = SqlitePlanStore(path=path, now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
         await store.claim_activation_effect(
-            _effect("e-shared", activation="act-s").model_copy(
-                update={"score": home_stamps(RecordHome.shared())}
-            ),
+            _effect("e-shared", activation="act-s").model_copy(update={"score": _ENTITYS}),
             match=None,
         )
         await _approved(store, "q-owner")
         await store.claim_ticket_call(_spending_ticket("e-ticket", "q-owner"), match=None)
-        await _asked(store, _request("q-bob", person="person:bob", hotel="the Savoy"))
+        await _asked(
+            store, _request("q-bob", person="person:bob", hotel="the Savoy", score=_ENTITYS)
+        )
         await store.answer_approval_request(
             "q-bob",
             ApprovalRequestState.DENIED,

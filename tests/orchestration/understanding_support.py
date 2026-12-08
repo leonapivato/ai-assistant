@@ -14,17 +14,12 @@ from ai_assistant.core.protocols import StructuredCompleter
 from ai_assistant.core.reply_shapes import read_reply, reply_shape_version
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
-    AuthorityKind,
     InputSender,
     ReplyExchange,
     ReplyFailure,
     ReplyMode,
     Sight,
     StructuredReply,
-    Sureness,
-    WorkAuthority,
-    WorkFacts,
-    WorkFor,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.recall import RecallStage
@@ -68,15 +63,11 @@ FAKE_RECALL_THRESHOLD: Final = 0.5
 #: recalls over it; ``tests/app`` pins that the root wires this same one.
 ON_DEVICE_RECALL_THRESHOLD: Final = 0.58
 
-#: The sight of the owner's own message at normal, as admission makes it (ADR-0383 §6's
-#: first row): the owner's domain and the shared things. For suites that run a stage on
-#: its own, with no admitted work to carry one.
+#: The sight of the owner's own message, as admission makes it (ADR-0420 §6:8): the
+#: owner's ``person`` bound, by requester and by sender, so what the owner may see. For
+#: suites that run a stage on its own, with no admitted work to carry one.
 OWNERS_SIGHT: Final = Sight.of_work(
-    WorkFacts(
-        for_whom=WorkFor.for_person(OWNER_PERSON_ID),
-        authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
-        level=Sureness.NORMAL,
-    ),
+    (OWNER_PERSON_ID,),
     (InputSender(speaker=OWNER_PERSON_ID),),
     activation="00000000-0000-4000-8000-000000000000",
 )

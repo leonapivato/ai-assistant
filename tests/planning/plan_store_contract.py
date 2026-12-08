@@ -104,6 +104,7 @@ from ai_assistant.core.types import (
     ToolOutcome,
     Viewers,
     converted_score,
+    derived_home,
     derived_level,
     derived_reach,
     derived_say,
@@ -125,7 +126,7 @@ from ai_assistant.testing.scores import (
     home_stamps,
     placed_home_stamps,
 )
-from sight_equivalence import OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
+from sight_equivalence import AN_ENTITY, OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine
@@ -2295,23 +2296,25 @@ class PlanStoreContract:
         newest it holds are returned in its place."""
         store = sight_store_factory(SightMode.WITHHOLD)
         for effect, position in (
-            (_line("m-owners-old", activation="act-o"), 10),
-            (_line("m-owners", activation="act-o"), 20),
-            (_shared(_line("m-shared-newer", activation="act-s")), 30),
-            (_shared(_line("m-shared-newest", activation="act-s")), 40),
+            (_shared(_line("m-anyones-old", activation="act-s")), 10),
+            (_shared(_line("m-anyones", activation="act-s")), 20),
+            (_line("m-owners-newer", activation="act-o"), 30),
+            (_line("m-owners-newest", activation="act-o"), 40),
         ):
             await store.claim_activation_effect(effect, match=None)
             await store.finish_activation_effect(
                 effect.id, ToolOutcome.SUCCEEDED, position=position
             )
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+        # By stamps (ADR-0420 §6:7; ADR-0442 §3:4): an anyone bound holds the lines of
+        # anyone and not the owner's alone.
+        bound = store.bound(SIGHTS["producer-with-no-facts"])
 
         held = await bound.place_messages("telegram:line", limit=2)
 
-        assert [one.id for one in held] == ["m-owners-old", "m-owners"]
+        assert [one.id for one in held] == ["m-anyones-old", "m-anyones"]
         assert [one.id for one in await store.place_messages("telegram:line", limit=2)] == [
-            "m-shared-newer",
-            "m-shared-newest",
+            "m-owners-newer",
+            "m-owners-newest",
         ]
 
     async def test_a_finish_writes_the_outcome_once(self, store: PlanStore) -> None:
@@ -5411,125 +5414,104 @@ class PlanStoreContract:
     ) -> None:
         """The obligation above has something to bite on: each sight's held records.
 
-        A work's sight also holds its own activation's effect records and the approval
-        requests it asked, whatever their homes (§7:4), and no task it spawned; a task's
-        and a request's home is its person's domain (§3); no sight holds a stop record
-        (§3:3).
+        By each record's stamps (ADR-0420 §6:7), a task and a request in place of the
+        domain of their person (ADR-0442 §14): the owner's work and a run hold what anyone
+        may see or names the owner; an unidentified sender's and an event's with Unknown
+        requesting, what anyone may see; the entity's, what anyone may see or names it; a
+        producer with no requesters, what anyone may see (ADR-0442 §8:2). A work's sight
+        also holds its own activation's effect records and the approval requests it
+        asked, whatever their stamps (§7:4), and no task it spawned; no sight holds a stop
+        record (§3:3). Read off each record's privacy, not off the predicate.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         await _sight_history(store)
         whole = await store.export()
         assert whole.stopped_activations
-        effects = _by_home(
-            whole.activation_effects, lambda one: one.home, lambda one: one.activation_id
-        )
-        observed = _by_home(whole.observations, lambda one: one.home, lambda _one: None)
-        tasks = _by_home(
-            whole.scheduled_tasks, lambda one: RecordHome.person(one.person), lambda _one: None
-        )
-        requests = _by_home(
-            whole.approval_requests,
-            lambda one: RecordHome.person(one.person),
-            lambda one: one.activation_id,
-        )
-        # §7:4 is reached: an own effect in the owner's domain, and an own request in
-        # a domain no sight here sees.
-        assert {"e-own-owner", "ask-r-bob-own"} <= effects.own
-        assert "r-bob-own" in requests.own
-        assert "r-bob-own" not in requests.owners
-        assert tasks.other
-        assert requests.other
+        k = _kinds(whole)
+        # Every privacy is reached, and §7:4 too: an own effect of the owner's alone, and
+        # an own request the entity's alone, which no work here but the entity's sees.
+        assert k.effects.anyones
+        assert k.effects.entitys
+        assert k.observed.anyones
+        assert k.observed.owners - k.observed.anyones
+        assert k.tasks.entitys == {"t-bob-1", "t-bob-2"}
+        assert {"e-own-owner", "ask-r-bob-own"} <= k.effects.own
+        assert "r-bob-own" in k.requests.own & k.requests.entitys
+
+        def held_by(bounds: str, *, own: bool) -> tuple[set[str], ...]:
+            kinds = (k.effects, k.observed, k.tasks, k.requests)
+            sets = [
+                one.anyones
+                | (one.owners if bounds == "owner" else set())
+                | (one.entitys if bounds == "entity" else set())
+                for one in kinds
+            ]
+            if own:
+                sets[0] = sets[0] | k.effects.own
+                sets[3] = sets[3] | k.requests.own
+            return tuple(sets)
 
         expected = {
-            "owners-work": (
-                effects.owners | effects.shared,
-                observed.owners | observed.shared,
-                tasks.owners,
-                requests.owners | requests.own,
-            ),
-            "unidentified-senders-work": (effects.own, set(), set(), requests.own),
-            "work-for-no-one": (
-                effects.shared | effects.own,
-                observed.shared,
-                set(),
-                requests.own,
-            ),
-            "producer-with-no-facts": (set(), set(), set(), set()),
-            "run-over-the-shared-things": (effects.shared, observed.shared, set(), set()),
-            "run-over-the-owners-domain": (
-                effects.owners,
-                observed.owners,
-                tasks.owners,
-                requests.owners,
-            ),
+            "owners-work": held_by("owner", own=True),
+            "unidentified-senders-work": held_by("anyone", own=True),
+            "unknowns-work-with-no-sender": held_by("anyone", own=True),
+            "entitys-work": held_by("entity", own=True),
+            "producer-with-no-facts": held_by("anyone", own=False),
+            "run-over-the-shared-things": held_by("owner", own=False),
+            "run-over-the-owners-domain": held_by("owner", own=False),
         }
         for name, sight in SIGHTS.items():
             held = await store.bound(sight).export()
             assert held.stopped_activations == (), name
-            assert (
-                {one.id for one in held.activation_effects},
-                {one.episode for one in held.observations},
-                {one.id for one in held.scheduled_tasks},
-                {one.id for one in held.approval_requests},
-            ) == expected[name], name
+            assert _held_ids(held) == expected[name], name
             assert await store.bound(sight).stopped_activations(["act-stopped", "act-b"]) == ()
 
-    async def test_a_record_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+    async def test_a_record_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(
         self, sight_store_factory: Callable[[SightMode], PlanStore]
     ) -> None:
-        """ADR-0393 §6:3: a plan store's record is seen by its home alone, whatever its score.
+        """ADR-0420 §6:7 (ADR-0442 §14's row A1): a plan store's record by its stamps.
 
-        An effect of the owner's, scored anyone and not the sight's own activation's, is
-        withheld from a work for no one, which sees the shared things by home; the unbound
-        store holds it with that score.
+        An effect scored anyone and not the sight's own activation's is held by an
+        unidentified sender's work; one scored the owner's alone is not.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
-        effect = _effect("e-anyone", activation="act-o").model_copy(
-            update={"score": placed_home_stamps(RecordHome.owners(), Placement())}
-        )
-        assert await store.claim_activation_effect(effect, match=None) is (
-            ActivationEffectClaim.CLAIMED
-        )
-        [held] = (await store.export()).activation_effects
-        assert held.placement.reach.is_anyone
-        bound = await store.bound(SIGHTS["work-for-no-one"]).export()
-        assert bound.activation_effects == ()
+        anyones = _effect("e-anyone", activation="act-o").model_copy(update={"score": _ANYONES})
+        owners = _effect("e-owners", activation="act-o", values="1" * 64)
+        for effect in (anyones, owners):
+            assert await store.claim_activation_effect(effect, match=None) is (
+                ActivationEffectClaim.CLAIMED
+            )
+        bound = await store.bound(SIGHTS["unidentified-senders-work"]).export()
+        assert [one.id for one in bound.activation_effects] == ["e-anyone"]
 
-    async def test_a_work_with_no_facts_holds_its_own_records_and_nothing_else(
+    async def test_a_work_with_no_facts_holds_its_own_records_and_what_anyone_may_see(
         self,
         sight_store_factory: Callable[[SightMode], PlanStore],
         remove_records: Callable[[PlanStore, PlanRemoval], None],
     ) -> None:
         """ADR-0388 §5:1, §5:3: a work's sight of an anyone bound alone and its activation.
 
-        Withholding, it holds its own activation's effect records and the approval
-        requests it asked, whatever their homes, and nothing else: no observation, no
-        task and no stop record, as an unidentified sender's work holds (ADR-0383 §7:4);
-        and it answers every call in the battery as the same store holding only those
-        (§9:3).
+        It holds its own activation's effect records and the approval requests it asked,
+        whatever their stamps, and every record whose privacy is anyone (ADR-0420 §6:7),
+        no stop record, as an unidentified sender's work holds (ADR-0383 §7:4); and it
+        answers every call in the battery as the same store holding only those (§9:3).
         """
         sight = Sight.of_work(None, (), activation=OWN_ACTIVATION)
         bound_store = sight_store_factory(SightMode.WITHHOLD)
         holding_only = sight_store_factory(SightMode.WITHHOLD)
         await _sight_history(bound_store)
         await _sight_history(holding_only)
-        whole = await bound_store.export()
-        effects = _by_home(
-            whole.activation_effects, lambda one: one.home, lambda one: one.activation_id
-        )
-        requests = _by_home(
-            whole.approval_requests,
-            lambda one: RecordHome.person(one.person),
-            lambda one: one.activation_id,
-        )
-        assert effects.own
-        assert requests.own
+        k = _kinds(await bound_store.export())
+        assert k.effects.own
+        assert k.requests.own
         held = await bound_store.bound(sight).export()
         assert held.stopped_activations == ()
-        assert {one.id for one in held.activation_effects} == effects.own
-        assert {one.id for one in held.approval_requests} == requests.own
-        assert held.observations == ()
-        assert held.scheduled_tasks == ()
+        assert _held_ids(held) == (
+            k.effects.anyones | k.effects.own,
+            k.observed.anyones,
+            k.tasks.anyones,
+            k.requests.anyones | k.requests.own,
+        )
         assert held == await bound_store.bound(SIGHTS["unidentified-senders-work"]).export()
         remove_records(holding_only, _not_seen(await holding_only.export(), sight))
         await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
@@ -5539,13 +5521,14 @@ class PlanStoreContract:
     ) -> None:
         """§7:5, §8:2, §4:8: each answers as for a record never written, writing nothing.
 
-        Bound to the shared things, which hold no task and no request, a write naming the
-        owner's effect, observation, task or request, or a ticket of the owner's, is
-        refused as one naming a record never written, and the store is as it was.
+        Bound to a producer with no requesters, which holds what anyone may see alone and
+        nothing as its own, a write naming the owner's effect, observation, task or
+        request, or a ticket of the owner's, is refused as one naming a record never
+        written, and the store is as it was.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         await _sight_history(store)
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        bound = store.bound(SIGHTS["producer-with-no-facts"])
         before = await store.export()
 
         with pytest.raises(PlanningError):
@@ -5613,12 +5596,11 @@ class PlanStoreContract:
             ),
         )
         await store.answer_approval_request("r-text-own", ApprovalRequestState.APPROVED, _tap())
-        shared = store.bound(SIGHTS["run-over-the-shared-things"])
         nothing = store.bound(SIGHTS["producer-with-no-facts"])
         own = store.bound(SIGHTS["unidentified-senders-work"])
         before = await store.export()
 
-        assert await shared.claim_ticket_message(
+        assert await nothing.claim_ticket_message(
             _ticket_message("m-unheld", "r-text-owner", activation="act-x")
         ) is (TicketClaim.NOT_GRANTED)
         with pytest.raises(ClaimStopped):
@@ -5691,13 +5673,13 @@ class PlanStoreContract:
     ) -> None:
         """§4, §7:1, §7:5: a binding is over the store's own records, not a copy.
 
-        A write through a binding carries its own home whether or not the sight sees it;
-        the binding then holds it only where the sight does. A write through the unbound
-        store after binding is read through the binding, and the revision a binding's
-        write is stamped with is the store's next (§8:5).
+        A write through a binding carries its own stamps whether or not the sight sees
+        them; the binding then holds it only where the sight does (ADR-0420 §6:7). A write
+        through the unbound store after binding is read through the binding, and the
+        revision a binding's write is stamped with is the store's next (§8:5).
         """
         store = sight_store_factory(SightMode.WITHHOLD)
-        shared = store.bound(SIGHTS["run-over-the-shared-things"])
+        shared = store.bound(SIGHTS["producer-with-no-facts"])
         assert (
             await shared.claim_activation_effect(_effect("e-minted", activation="a"), match=None)
             is ActivationEffectClaim.CLAIMED
@@ -5705,16 +5687,12 @@ class PlanStoreContract:
         assert await shared.activation_effects(["a"]) == ()
         assert [one.id for one in await store.activation_effects(["a"])] == ["e-minted"]
         first = await store.write_observation(
-            _observation("activation:o").model_copy(
-                update={"score": home_stamps(RecordHome.shared())}
-            ),
+            _observation("activation:o").model_copy(update={"score": _ANYONES}),
             expected_revision=0,
         )
         assert await shared.observations(["activation:o"]) == (first,)
         second = await shared.write_observation(
-            _observation("activation:p").model_copy(
-                update={"score": home_stamps(RecordHome.shared())}
-            ),
+            _observation("activation:p").model_copy(update={"score": _ANYONES}),
             expected_revision=0,
         )
         assert second.revision > first.revision
@@ -5767,111 +5745,29 @@ class PlanStoreContract:
         for name, sight in SIGHTS.items():
             assert await store.bound(sight).observer_calls_since(since) == everything, name
 
-    async def test_a_store_bound_in_the_counting_mode_answers_as_unbound_and_counts(
+    async def test_a_store_built_to_count_withholds_all_the_same(
         self, sight_store_factory: Callable[[SightMode], PlanStore]
     ) -> None:
-        """§7:10, §11:1 to §11:3: counting changes no answer and writes one event a read.
+        """ADR-0420 §6:10: ``SightMode`` is read by nothing from PI-a.
 
-        Every call in the battery answers through a counting binding as the unbound store
-        does, the stop records included, and no write is refused for the sight. A read's
-        event carries the store, the member, how many records it gave back, how many the
-        sight would have withheld by reason, a stop record as one with no home, and the
-        reader and bounds as codes, and nothing else: no id, no text.
+        A store built in the counting mode and bound to a sight answers every call in the
+        battery as one built to withhold, writes no ``sight_counted`` event, and refuses
+        a write naming a record its sight does not hold.
         """
-        store = sight_store_factory(SightMode.COUNT)
-        await _sight_history(store)
         sight = SIGHTS["unidentified-senders-work"]
-        await assert_answers_alike(store.bound(sight), store, _sight_battery())
+        counting = sight_store_factory(SightMode.COUNT)
+        withholding = sight_store_factory(SightMode.WITHHOLD)
+        await _sight_history(counting)
+        await _sight_history(withholding)
         with structlog.testing.capture_logs() as events:
-            stopped = await store.bound(sight).stopped_activations(["act-stopped", "act-b", "x"])
-            tasks = await store.bound(sight).scheduled_tasks(_TASK_IDS)
-        assert stopped == ("act-stopped", "act-b")
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert counted == [
-            {
-                "event": "sight_counted",
-                "log_level": "info",
-                "store": "plans",
-                "member": "stopped_activations",
-                "given": 2,
-                "other_home": 0,
-                "no_home": 2,
-                "sees_nothing": 0,
-                "reader": "work",
-                "bounds": ["anyone", "person_owner"],
-            },
-            {
-                "event": "sight_counted",
-                "log_level": "info",
-                "store": "plans",
-                "member": "scheduled_tasks",
-                "given": len(tasks),
-                "other_home": sum(one.person == _BOB for one in tasks),
-                "no_home": 0,
-                "sees_nothing": sum(one.person == OWNER_PERSON_ID for one in tasks),
-                "reader": "work",
-                "bounds": ["anyone", "person_owner"],
-            },
-        ]
-        bound = store.bound(SIGHTS["producer-with-no-facts"])
-        await bound.finish_activation_effect("e-part-owner", ToolOutcome.SUCCEEDED)
-        assert (await bound.cancel_scheduled_task("t-owner-2")).task is not None
-
-    async def test_every_read_member_writes_one_count_event_when_counting(
-        self, sight_store_factory: Callable[[SightMode], PlanStore]
-    ) -> None:
-        """§11:1: one event for each read, named by its member; the writes write none.
-
-        The owner's domain's run withholds bob's tasks and requests, as another home, and
-        the stop records, as records with no home; the count of the observer's calls
-        counts no record.
-        """
-        store = sight_store_factory(SightMode.COUNT)
-        await _sight_history(store)
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
-        everything = await store.export()
-        bobs = sum(one.person == _BOB for one in everything.scheduled_tasks) + sum(
-            one.person == _BOB for one in everything.approval_requests
-        )
-        reads: list[tuple[str, Callable[[PlanStore], Awaitable[object]]]] = [
-            ("activation_effects", _on("activation_effects", ["act-o", "x"])),
-            ("activation_effects", _on("activation_effects", [])),
-            ("part_effects", _on("part_effects", [QuestionPart(round="q", part=1)])),
-            ("place_messages", _place_messages(_TEXT_PLACE, 10)),
-            ("observations", _on("observations", ["activation:act-o"])),
-            ("observer_calls_since", _on("observer_calls_since", _WHEN)),
-            ("scheduled_tasks", _on("scheduled_tasks", _TASK_IDS)),
-            ("person_scheduled_tasks", _on("person_scheduled_tasks", _BOB, list(OccurrenceState))),
-            ("spawned_tasks", _on("spawned_tasks", ["act-tb"])),
-            ("scheduled_lineage", _on("scheduled_lineage", "act-tb")),
-            ("live_below", _on("live_below", "t-bob-1")),
-            ("due_occurrences", _on("due_occurrences", _WHEN + timedelta(days=10))),
-            ("stopped_activations", _on("stopped_activations", ["act-stopped"])),
-            ("approval_requests", _on("approval_requests", _REQUEST_IDS)),
-            (
-                "person_approval_requests",
-                _on("person_approval_requests", _BOB, list(ApprovalRequestState)),
-            ),
-            ("approval_request_by_token", _on("approval_request_by_token", "tok-bob")),
-            ("due_approval_outcomes", _on("due_approval_outcomes", _EXPIRY + _DAY)),
-            ("pushed_approval_outcomes", _on("pushed_approval_outcomes")),
-            ("export", _on("export")),
-        ]
-        withheld = 0
-        for member, call in reads:
-            with structlog.testing.capture_logs() as events:
-                await call(bound)
-            counted = [event for event in events if event["event"] == "sight_counted"]
-            assert [event["member"] for event in counted] == [member], member
-            assert counted[0]["bounds"] == ["domain", "person_owner"]
-            withheld += counted[0]["other_home"] + counted[0]["no_home"]
-        assert withheld > bobs
-        with structlog.testing.capture_logs() as events:
-            await bound.record_stop("act-later")
-            await bound.finish_activation_effect("e-part-owner", ToolOutcome.SUCCEEDED)
-            await bound.cancel_scheduled_task("t-owner-2")
-            await bound.void_approval_ticket("r-owner")
+            await assert_answers_alike(
+                counting.bound(sight), withholding.bound(sight), _sight_battery()
+            )
         assert not [event for event in events if event["event"] == "sight_counted"]
+        bound = counting.bound(SIGHTS["producer-with-no-facts"])
+        with pytest.raises(PlanningError):
+            await bound.finish_activation_effect("e-part-owner", ToolOutcome.SUCCEEDED)
+        assert (await bound.cancel_scheduled_task("t-owner-2")).reason is (TaskRefusal.UNKNOWN_TASK)
 
     async def test_a_store_bound_twice_is_bound_to_the_meet_of_the_two_sights(
         self, sight_store_factory: Callable[[SightMode], PlanStore]
@@ -5917,54 +5813,43 @@ class PlanStoreContract:
     async def test_the_owners_sight_holds_the_domain_it_names_and_from_none_both(
         self, sight_store_factory: Callable[[SightMode], PlanStore], mode: SightMode
     ) -> None:
-        """ADR-0385 §3:3, §3:4: from none both homes; from a domain that domain alone.
+        """ADR-0420 §6:9, ADR-0442 §8:4: from none what the owner may see; from a domain,
+        of that, the records whose score derives that domain (``export_domain``'s).
 
-        The owner's act carries no activation, so nothing is its own (ADR-0383 §7:4):
-        the effect and the request of the activation the work sights call their own are
-        held by their homes alone, and another person's task and request by none. No
-        stop record is held (ADR-0383 §3:3).
+        The owner's act carries no activation, so nothing is its own (ADR-0383 §7:4): the
+        effect and the request of the activation the work sights call their own are held
+        by their stamps alone, and the entity's task and request by none (§14's row A4).
+        No stop record is held (ADR-0383 §3:3).
         """
         store = sight_store_factory(mode)
         await _sight_history(store)
         whole = await store.export()
-        effects = _by_home(
-            whole.activation_effects, lambda one: one.home, lambda one: one.activation_id
-        )
-        observed = _by_home(whole.observations, lambda one: one.home, lambda _one: None)
-        tasks = _by_home(
-            whole.scheduled_tasks, lambda one: RecordHome.person(one.person), lambda _one: None
-        )
-        requests = _by_home(
-            whole.approval_requests,
-            lambda one: RecordHome.person(one.person),
-            lambda one: one.activation_id,
-        )
-        assert "r-bob-own" in requests.own
-        assert tasks.other
-        expected = {
-            "from-none": (
-                effects.owners | effects.shared,
-                observed.owners | observed.shared,
-                tasks.owners,
-                requests.owners,
-            ),
-            "from-the-owners-domain": (
-                effects.owners,
-                observed.owners,
-                tasks.owners,
-                requests.owners,
-            ),
-            "from-the-shared-things": (effects.shared, observed.shared, set(), set()),
+        k = _kinds(whole)
+        homes = {
+            **{one.id: derived_home(one.score) for one in whole.activation_effects},
+            **{one.episode: derived_home(one.score) for one in whole.observations},
+            **{one.id: derived_home(one.score) for one in whole.scheduled_tasks},
+            **{one.id: derived_home(one.score) for one in whole.approval_requests},
         }
+        assert "r-bob-own" in k.requests.own
+        assert k.tasks.entitys
+        seen = tuple(
+            one.anyones | one.owners for one in (k.effects, k.observed, k.tasks, k.requests)
+        )
+
+        def of(home: RecordHome) -> tuple[set[str], ...]:
+            return tuple({key for key in one if homes[key] == home} for one in seen)
+
+        expected = {
+            "from-none": seen,
+            "from-the-owners-domain": of(RecordHome.owners()),
+            "from-the-shared-things": of(RecordHome.shared()),
+        }
+        assert all(expected["from-the-shared-things"][:2])
         for name, sight in _OWNERS_ACTS.items():
             held = await store.bound(sight).export()
             assert held.stopped_activations == (), name
-            assert (
-                {one.id for one in held.activation_effects},
-                {one.episode for one in held.observations},
-                {one.id for one in held.scheduled_tasks},
-                {one.id for one in held.approval_requests},
-            ) == expected[name], name
+            assert _held_ids(held) == expected[name], name
 
     @pytest.mark.parametrize("mode", list(SightMode))
     async def test_the_owners_sight_refuses_a_write_naming_a_record_it_does_not_see(
@@ -5973,8 +5858,9 @@ class PlanStoreContract:
         """ADR-0383 §7:5, §8:2 for the owner's sight, in either mode.
 
         From the shared things, a write naming the owner's effect, task or request is
-        refused as one naming a record never written; from none, so is one naming
-        another person's task. Nothing is written.
+        refused as one naming a record never written; from none, so is one naming the
+        entity's task, whose privacy names neither the owner nor anyone (§14's row A4).
+        Nothing is written.
         """
         store = sight_store_factory(mode)
         await _sight_history(store)
@@ -5990,30 +5876,6 @@ class PlanStoreContract:
         others = await store.bound(_OWNERS_ACTS["from-none"]).cancel_scheduled_task("t-bob-1")
         assert others.reason is TaskRefusal.UNKNOWN_TASK
         assert await store.export() == before
-
-    async def test_a_counting_store_bound_to_a_runs_sight_still_counts(
-        self, sight_store_factory: Callable[[SightMode], PlanStore]
-    ) -> None:
-        """ADR-0383 §7:10, §11:1 stand for every other reader of a store built to count.
-
-        Bound to the owner's sight, the store withholds and counts nothing; the same
-        store bound to a run's sight answers as unbound and counts, as before.
-        """
-        store = sight_store_factory(SightMode.COUNT)
-        await _sight_history(store)
-        with structlog.testing.capture_logs() as events:
-            withheld = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).scheduled_tasks(
-                ["t-owner-1"]
-            )
-            counted_read = await store.bound(SIGHTS["run-over-the-shared-things"]).scheduled_tasks(
-                ["t-owner-1"]
-            )
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert withheld == ()
-        assert counted_read
-        assert [(event["member"], event["reader"]) for event in counted] == [
-            ("scheduled_tasks", "run")
-        ]
 
     # --- ADR-0417 §6, §9: each record's score; a task's and a request's mark derived from it
 
@@ -6455,10 +6317,20 @@ class PlanStoreContract:
         assert held_old.score == replaced
 
 
-#: A person whose domain no sight :data:`SIGHTS` holds sees: whom a task or a request
-#: of another home is for. No write refuses one, since a task's and a request's home is
-#: the person it names (ADR-0383 §3, §5:2).
+#: A person a task or a request of the entity's alone is for: no sight :data:`SIGHTS` holds
+#: is a ``person`` bound for them, and their records are scored the entity's alone
+#: (:data:`_ENTITYS`), since no write stores a stamp of a person not admitted (ADR-0417
+#: §10:1).
 _BOB = "person:bob"
+
+#: A score whose privacy is the entity's alone: names neither the owner nor anyone
+#: (ADR-0442 §14's row A4), seen by the entity's work (row A3) and by no other.
+_ENTITYS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
+
+#: A score whose privacy is anyone: Unknown's stamp at anyone, of the shared things.
+_ANYONES: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
 
 _TASK_IDS = ["t-owner-1", "t-owner-2", "t-bob-1", "t-owner-3", "t-bob-2", "t-owner-wait", "t-x"]
 _REQUEST_IDS = ["r-owner", "r-bob", "r-bob-own", "r-owner-own", "r-x"]
@@ -6482,56 +6354,92 @@ class PlanRemoval:
 
 
 @dataclass
-class _Homed:
-    """A kind of record's ids, by the home each is in, and those made by the own activation."""
+class _Held:
+    """A kind of record's ids, by its privacy, and those made by the own activation.
 
+    Read off each record's privacy (:func:`~ai_assistant.core.types.privacy_of`), never by
+    the sight's predicate (ADR-0420 §6:7).
+    """
+
+    anyones: set[str] = field(default_factory=set)
     owners: set[str] = field(default_factory=set)
-    shared: set[str] = field(default_factory=set)
-    other: set[str] = field(default_factory=set)
+    entitys: set[str] = field(default_factory=set)
     own: set[str] = field(default_factory=set)
 
 
-def _by_home[R](
+def _by_privacy[R](
     records: tuple[R, ...],
-    home_of: Callable[[R], RecordHome],
+    score_of: Callable[[R], Score],
     made_by: Callable[[R], str | None],
-) -> _Homed:
-    """Sort records' ids by home, named here by hand rather than by the sight's predicate."""
-    homed = _Homed()
+) -> _Held:
+    """Sort records' ids by their privacy: anyone, naming the owner, naming the entity."""
+    held = _Held()
     for record in records:
         key = getattr(record, "id", None) or cast("ObservationRecord", record).episode
-        home = home_of(record)
-        if home == RecordHome.owners():
-            homed.owners.add(key)
-        elif home == RecordHome.shared():
-            homed.shared.add(key)
-        else:
-            homed.other.add(key)
+        privacy = privacy_of(score_of(record))
+        if privacy.is_anyone:
+            held.anyones.add(key)
+        if OWNER_PERSON_ID in privacy.names:
+            held.owners.add(key)
+        if AN_ENTITY in privacy.names:
+            held.entitys.add(key)
         if made_by(record) == OWN_ACTIVATION:
-            homed.own.add(key)
-    return homed
+            held.own.add(key)
+    return held
+
+
+@dataclass(frozen=True)
+class _Kinds:
+    """Each kind of record in an export, sorted by privacy."""
+
+    effects: _Held
+    observed: _Held
+    tasks: _Held
+    requests: _Held
+
+
+def _kinds(whole: PlanExport) -> _Kinds:
+    return _Kinds(
+        effects=_by_privacy(
+            whole.activation_effects, lambda one: one.score, lambda one: one.activation_id
+        ),
+        observed=_by_privacy(whole.observations, lambda one: one.score, lambda _one: None),
+        tasks=_by_privacy(whole.scheduled_tasks, lambda one: one.score, lambda _one: None),
+        requests=_by_privacy(
+            whole.approval_requests, lambda one: one.score, lambda one: one.activation_id
+        ),
+    )
+
+
+def _held_ids(held: PlanExport) -> tuple[set[str], set[str], set[str], set[str]]:
+    return (
+        {one.id for one in held.activation_effects},
+        {one.episode for one in held.observations},
+        {one.id for one in held.scheduled_tasks},
+        {one.id for one in held.approval_requests},
+    )
 
 
 def _not_seen(document: PlanExport, sight: Sight) -> PlanRemoval:
-    """What ``sight`` does not see of ``document``, by the one predicate (§7:3, §7:4)."""
+    """What ``sight`` does not see of ``document``, by the one predicate (§7:3, §7:4).
+
+    By each record's stamps (ADR-0420 §6:7): a task and a request in place of the domain
+    of their person (ADR-0442 §14).
+    """
     return PlanRemoval(
         effects=tuple(
             one.id
             for one in document.activation_effects
-            if not sight.sees(one.home, made_by=one.activation_id)
+            if not sight.sees(one.score, made_by=one.activation_id)
         ),
         observations=tuple(
-            one.episode for one in document.observations if not sight.sees(one.home)
+            one.episode for one in document.observations if not sight.sees(one.score)
         ),
-        tasks=tuple(
-            one.id
-            for one in document.scheduled_tasks
-            if not sight.sees(RecordHome.person(one.person))
-        ),
+        tasks=tuple(one.id for one in document.scheduled_tasks if not sight.sees(one.score)),
         requests=tuple(
             one.id
             for one in document.approval_requests
-            if not sight.sees(RecordHome.person(one.person), made_by=one.activation_id)
+            if not sight.sees(one.score, made_by=one.activation_id)
         ),
     )
 
@@ -6542,17 +6450,18 @@ def _observation_revision(document: PlanExport, episode: str) -> int:
 
 
 def _shared[E: (ActivationEffect, ObservationRecord)](record: E) -> E:
-    """``record`` landed in the hub's shared things."""
-    return record.model_copy(update={"score": home_stamps(RecordHome.shared())})
+    """``record`` landed in the hub's shared things, its privacy anyone (:data:`_ANYONES`)."""
+    return record.model_copy(update={"score": _ANYONES})
 
 
 async def _sight_history(store: PlanStore) -> None:
-    """Write one history of every kind of record, of every home, by the unbound doors.
+    """Write one history of every kind of record, of every privacy, by the unbound doors.
 
-    Effects of the owner's domain and of the shared things, two of each claimed by the
-    sight's own activation (:data:`OWN_ACTIVATION`), two spending question parts, and
-    messages; observation records of both, one written twice; tasks of the owner's and
-    of :data:`_BOB`'s, pushed, spawned below one another across the two, one waiting on
+    Effects of the owner's alone, of anyone's (the shared things) and one of the
+    entity's alone, two claimed by the sight's own activation (:data:`OWN_ACTIVATION`),
+    two spending question parts, and messages; observation records of the first two, one
+    written twice; tasks of the owner's alone and of the entity's alone (for
+    :data:`_BOB`), pushed, spawned below one another across the two, one waiting on
     another and one spawned by the own activation; requests of both, one approved and
     carded, one denied and its outcome pushed, two asked by the own activation; and two
     stop records.
@@ -6573,6 +6482,9 @@ async def _sight_history(store: PlanStore) -> None:
         ),
         _shared(_message("m-shared", activation="act-s")),
         _message("m-own", activation=OWN_ACTIVATION),
+        _effect("e-entity", activation="act-e", values="9" * 64).model_copy(
+            update={"score": _ENTITYS}
+        ),
     ):
         claimed = await store.claim_activation_effect(effect, match=None)
         assert claimed is ActivationEffectClaim.CLAIMED, effect.id
@@ -6606,21 +6518,29 @@ async def _sight_history(store: PlanStore) -> None:
     await _written(store, "t-owner-1", spawner="act-o", when=DueAt(at=_WHEN))
     await _step(store, "t-owner-1", "act-t1")
     await _written(store, "t-owner-2", spawner="act-t1", when=DueAt(at=_WHEN + 3 * _DAY))
-    await _written(store, "t-bob-1", spawner="act-b", person=_BOB, when=DueAt(at=_WHEN))
+    await _written(
+        store, "t-bob-1", spawner="act-b", person=_BOB, when=DueAt(at=_WHEN), score=_ENTITYS
+    )
     await _step(store, "t-bob-1", "act-tb")
     await _written(store, "t-owner-3", spawner="act-tb", when=DueAt(at=_WHEN))
     await _step(store, "t-owner-3", "act-t3")
-    await _written(store, "t-bob-2", spawner=OWN_ACTIVATION, person=_BOB)
+    await _written(store, "t-bob-2", spawner=OWN_ACTIVATION, person=_BOB, score=_ENTITYS)
     await _written(store, "t-owner-wait", spawner="act-o", when=DueAfterTasks(tasks=("t-owner-1",)))
     await store.settle_occurrence("act-t1", OccurrenceState.DONE)
 
     await _asked(store, _request("r-owner", activation="act-o", hotel="the Ritz"))
     await store.answer_approval_request("r-owner", ApprovalRequestState.APPROVED, _tap())
     await store.record_approval_card("r-owner", _card("tok-owner"))
-    await _asked(store, _request("r-bob", person=_BOB, activation="act-b", hotel="the Savoy"))
+    await _asked(
+        store,
+        _request("r-bob", person=_BOB, activation="act-b", hotel="the Savoy", score=_ENTITYS),
+    )
     await store.record_approval_card("r-bob", _card("tok-bob"))
     await _asked(
-        store, _request("r-bob-own", person=_BOB, activation=OWN_ACTIVATION, hotel="the Plaza")
+        store,
+        _request(
+            "r-bob-own", person=_BOB, activation=OWN_ACTIVATION, hotel="the Plaza", score=_ENTITYS
+        ),
     )
     await store.answer_approval_request("r-bob-own", ApprovalRequestState.DENIED, _tap())
     pushed = await store.mark_approval_outcome_pushed("r-bob-own", "act-push")

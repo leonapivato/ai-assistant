@@ -40,12 +40,14 @@ reads or writes anything, as a store fault would.
 Every member runs to its end without awaiting, so on one event loop each is one
 indivisible step, which is the exclusion the contract asks of it.
 
-**It can be bound to a sight** (ADR-0383 §7:1), as the store is: a record's home is its
-person's domain (§3, §5:2), and :meth:`FakePersonModelStore.bound` returns a copy sharing
-every piece of this fake's state, with the sight set. Built to withhold, the copy answers
-as this fake would holding only the people whose domain the sight sees, and refuses a
-write naming another ``unknown_person``; built to count, the default, it answers as
-unbound and logs ``sight_counted`` for each read (§11:1).
+**It can be bound to a sight** (ADR-0383 §7:1), as the store is:
+:meth:`FakePersonModelStore.bound` returns a copy sharing every piece of this fake's
+state, with the sight set, which withholds, whatever mode it was built in (ADR-0420
+§6:10). The copy answers as this fake would holding only the people the sight holds
+(ADR-0442 §9:3, :meth:`~ai_assistant.core.types.Sight.holds_person`), each with their
+profile, and of their changes, pins, marks and suggestions those the sight also sees by
+their own stamps (§9:4); it refuses a write naming another person ``unknown_person``, and
+one naming a pin, a mark or a suggestion it does not see ``unknown_record``.
 """
 
 from __future__ import annotations
@@ -89,10 +91,9 @@ from ai_assistant.core.types import (
     privacy_of,
     scores_together,
 )
-from ai_assistant.testing._home_count import count_homes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
 
     from ai_assistant.core.types import ProposedSuggestion, Sight
 
@@ -107,8 +108,6 @@ __all__ = [
 #: is a composition-root constant (ADR-0338 §3:2); this is only the fake's default.
 DEFAULT_PROFILE_FIELD_CHARS: Final = 200
 
-#: The store's code in ADR-0383 §11:1's event, as the person-model store writes it.
-_STORE_CODE: Final = "person_model"
 
 _WRITTEN: Final = PersonModelWriteKind.WRITTEN
 _UNCHANGED: Final = PersonModelWriteKind.UNCHANGED
@@ -247,7 +246,7 @@ class FakePersonModelStore:
         field_chars: int = DEFAULT_PROFILE_FIELD_CHARS,
         now: Callable[[], datetime] = _utcnow,
         new_id: Callable[[str], str] | None = None,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Build the store as first created: the owner, with an empty profile.
 
@@ -279,7 +278,6 @@ class FakePersonModelStore:
         self._people: dict[str, _Held] = {owner.id: _Held(person=owner, profile=first)}
         #: Whether the next member fails, held in a list so a bound copy shares it.
         self._fail = [False]
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
 
     def _now(self) -> datetime:
@@ -315,9 +313,7 @@ class FakePersonModelStore:
         A shallow copy sharing every piece of this fake's state, with the sight set: the
         meet of the one it was already bound to, where it was (§6:6).
 
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        It withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this fake is already bound to a sight of another reader or
@@ -325,14 +321,17 @@ class FakePersonModelStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _sees(self, person_id: str) -> bool:
         """Whether this fake, as bound, holds ``person_id``'s records (§7:2)."""
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return True
-        return self._sight.sees(_home_of(person_id))
+        return _home_of(person_id) is not None and self._sight.holds_person(person_id)
+
+    def _sees_own(self, score: Score) -> bool:
+        """Whether this fake, as bound, sees a change, pin, mark or suggestion (§9:4)."""
+        return self._sight is None or self._sight.sees(score)
 
     def _held(self, person_id: str) -> _Held | None:
         """The person's records, where this fake, as bound, holds them."""
@@ -341,14 +340,6 @@ class FakePersonModelStore:
     def _holding(self) -> list[_Held]:
         """Every person this fake, as bound, holds, in the order created."""
         return [one for one in self._people.values() if self._sees(one.person.id)]
-
-    def _counted(self, member: str, given: Iterable[str]) -> None:
-        """Write §11:1's count of one read, given each record's person, where counting."""
-        if self._sight is None or self._sight_mode is not SightMode.COUNT:
-            return
-        count_homes(
-            self._sight, store=_STORE_CODE, member=member, homes=(_home_of(one) for one in given)
-        )
 
     def _mint(self, kind: str) -> str:
         """A new record's id, never one a held record carries, minted before any change.
@@ -376,27 +367,18 @@ class FakePersonModelStore:
         self._fault()
         held = self._held(person_id)
         if held is None:
-            self._counted("read", ())
             return None
-        self._counted(
-            "read",
-            [held.person.id]
-            * (
-                1
-                + len(held.changes)
-                + len(held.pins)
-                + len(held.marks)
-                + sum(one.state is SuggestionState.PENDING for one in held.suggestions)
-            ),
-        )
+        # ADR-0442 §9:4: each change, pin, mark and suggestion also by its own stamps.
         return PersonModel(
             person=held.person,
             profile=held.profile,
-            changes=tuple(held.changes),
-            pins=tuple(held.pins),
-            style_marks=tuple(held.marks),
+            changes=tuple(one for one in held.changes if self._sees_own(one.score)),
+            pins=tuple(one for one in held.pins if self._sees_own(one.score)),
+            style_marks=tuple(one for one in held.marks if self._sees_own(one.score)),
             suggestions=tuple(
-                one for one in held.suggestions if one.state is SuggestionState.PENDING
+                one
+                for one in held.suggestions
+                if one.state is SuggestionState.PENDING and self._sees_own(one.score)
             ),
         )
 
@@ -404,23 +386,19 @@ class FakePersonModelStore:
         """Every record held (ADR-0338 §10:5)."""
         self._fault()
         people = self._holding()
-        self._counted(
-            "export",
-            [
-                one.person.id
-                for one in people
-                for _ in range(
-                    1 + len(one.changes) + len(one.pins) + len(one.marks) + len(one.suggestions)
-                )
-            ],
-        )
+        sees = self._sees_own
         return PersonModelExport(
             persons=tuple(one.person for one in people),
             profiles=tuple((one.person.id, one.profile) for one in people),
-            changes=tuple(change for one in people for change in one.changes),
-            pins=tuple(pin for one in people for pin in one.pins),
-            style_marks=tuple(mark for one in people for mark in one.marks),
-            suggestions=tuple(suggestion for one in people for suggestion in one.suggestions),
+            changes=tuple(change for one in people for change in one.changes if sees(change.score)),
+            pins=tuple(pin for one in people for pin in one.pins if sees(pin.score)),
+            style_marks=tuple(mark for one in people for mark in one.marks if sees(mark.score)),
+            suggestions=tuple(
+                suggestion
+                for one in people
+                for suggestion in one.suggestions
+                if sees(suggestion.score)
+            ),
         )
 
     async def clear(self) -> int:
@@ -583,7 +561,7 @@ class FakePersonModelStore:
         if held is None:
             return _refused(PersonModelRefusal.UNKNOWN_PERSON)
         for index, pin in enumerate(held.pins):
-            if pin.id == pin_id:
+            if pin.id == pin_id and self._sees_own(pin.score):
                 if pin.removed_at is not None:
                     return PersonModelWrite(kind=_UNCHANGED, record_id=pin.id)
                 held.pins[index] = pin.model_copy(
@@ -630,7 +608,7 @@ class FakePersonModelStore:
         if held is None:
             return _refused(PersonModelRefusal.UNKNOWN_PERSON)
         for index, mark in enumerate(held.marks):
-            if mark.id == mark_id:
+            if mark.id == mark_id and self._sees_own(mark.score):
                 if mark.removed_at is not None:
                     return PersonModelWrite(kind=_UNCHANGED, record_id=mark.id)
                 held.marks[index] = mark.model_copy(
@@ -687,7 +665,14 @@ class FakePersonModelStore:
         return PersonModelWrite(kind=_WRITTEN, record_id=recorded.id)
 
     def _pending(self, held: _Held, suggestion_id: str) -> PersonSuggestion | PersonModelWrite:
-        found = next((one for one in held.suggestions if one.id == suggestion_id), None)
+        found = next(
+            (
+                one
+                for one in held.suggestions
+                if one.id == suggestion_id and self._sees_own(one.score)
+            ),
+            None,
+        )
         if found is None:
             return _refused(PersonModelRefusal.UNKNOWN_RECORD)
         if found.state is not SuggestionState.PENDING:

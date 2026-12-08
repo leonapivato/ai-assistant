@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from ai_assistant.core.protocols import ConversationStore
-    from ai_assistant.core.types import ChatChange, PeopleSet, Sight
+    from ai_assistant.core.types import ChatChange, Sight
     from ai_assistant.testing.cancellation import SuspendedCall
 
 #: The fake's own defaults, restated here rather than imported: the suite asserts
@@ -246,44 +246,40 @@ async def test_the_fake_refuses_a_clock_that_is_not_a_conforming_reading() -> No
         await store.start(score=OWNERS_STAMPS)
 
 
-def _keep_only(store: ConversationStore, sight: Sight, *, by_score: bool = False) -> None:
+def _keep_only(store: ConversationStore, sight: Sight) -> None:
     """Make the fake hold only what ``sight`` sees, as though nothing else was written.
 
     The ``KeepOnly`` the shared suite asks of each implementation, written against the
-    fake's own state: every conversation and every message or marker ``sight`` does not
-    see goes, with its bookkeeping, claims and changes; a deletion goes where ``sight``
-    does not see the home kept beside it, whether or not its conversation stands
-    (ADR-0389 §3:2). Every device row goes, a start is recorded with no devices and a
-    deletion with no readers (ADR-0383 §3:3), save for the owner's sight, which keeps "my
-    devices" and the device rows of each conversation kept (ADR-0389 §2:1). The counter
-    is left as it is (ADR-0383 §8:5). With ``by_score``, a message is kept by its home or
-    its score, and a conversation by its home or a message only its score makes the
-    sight see, each judged before anything goes (ADR-0393 §6:1, §6:2).
+    fake's own state and decided by the one predicate (ADR-0420 §6:7, ADR-0442 §9:2):
+    every message or marker ``sight`` does not see by its stamps goes, with its
+    bookkeeping, claims and changes; a conversation goes unless the sight holds it by
+    itself (:meth:`~ai_assistant.core.types.Sight.holds_conversation`) or, where it holds
+    one so, through a message of it it sees, judged before anything goes; a deletion goes
+    unless the sight holds a conversation of the home kept beside it, whether or not its
+    conversation stands (ADR-0389 §3:2, ADR-0442 §9:5). Every device row goes, a start is
+    recorded with no devices and a deletion with no readers (ADR-0383 §3:3), save for the
+    owner's sight, which keeps "my devices" and the device rows of each conversation kept
+    (ADR-0389 §2:1). The counter is left as it is (ADR-0383 §8:5).
     """
     assert isinstance(store, FakeConversationStore)
     owners = sight.reader is SightReader.OWNERS_ACT
-
-    def score(conversation_id: str, position: int) -> PeopleSet | None:
-        return store._message_score(conversation_id, position) if by_score else None
-
     kept_conversations = {
         conversation_id
         for conversation_id, conversation in store._conversations.items()
-        if sight.sees(conversation.home)
-        or any(
-            (found := score(conversation_id, position)) is not None
-            and sight.sees_by_its_score(store._message_home(conversation_id, position), found)
-            for position in store._messages.get(conversation_id, {})
+        if sight.holds_conversation(conversation.home)
+        or (
+            sight.holds_by_its_messages
+            and any(
+                sight.sees(store._message_score(conversation_id, position))
+                for position in store._messages.get(conversation_id, {})
+            )
         )
     }
     kept_messages = {
         (conversation_id, position)
         for conversation_id, held in store._messages.items()
         for position in held
-        if sight.sees(
-            store._message_home(conversation_id, position),
-            score=score(conversation_id, position),
-        )
+        if sight.sees(store._message_score(conversation_id, position))
     }
     for conversation_id in list(store._conversations):
         if conversation_id not in kept_conversations:
@@ -325,7 +321,7 @@ def _forget_message(store: FakeConversationStore, conversation_id: str, position
 def _kept(store: FakeConversationStore, change: ChatChange, sight: Sight) -> bool:
     """Whether a store holding only what is left would have recorded ``change``."""
     if isinstance(change, ConversationDeletedChange):
-        return sight.sees(store._deleted_homes.get(change.seq))
+        return sight.holds_conversation(store._deleted_homes.get(change.seq))
     owners = sight.reader is SightReader.OWNERS_ACT
     if isinstance(change, DevicesChangedChange) and (not owners or change.conversation_id is None):
         return owners
