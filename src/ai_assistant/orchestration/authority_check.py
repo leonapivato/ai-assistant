@@ -9,11 +9,10 @@ alone. Each gives one :class:`~ai_assistant.core.types.AuthorityCheck`. This mod
 those two functions and **nothing else**: what a caller hands them and what it does with
 an outcome are the caller's (ADR-0418 §6's note; ADR-0441 §4 to §9).
 
-**Built by lane Q2a and called by nothing yet** (ADR-0441 §2:2): the built check
-(``say_check``, ``permission_check``, the authorizer) still decides every call, and R's
-interim function of the same name in
-:mod:`~ai_assistant.orchestration.permission_check` stays where it is until lane Q2c swaps
-the check (ADR-0418 §10:3, ADR-0441 §2:4).
+**Built by lane Q2a, and from lane Q2c the authorizer's check** (ADR-0418 §10:3, ADR-0441
+§2:4): every call the authorizer decides is decided here. R's interim function of the same
+name in :mod:`~ai_assistant.orchestration.permission_check` stays where it is for the offer's
+weighing alone, until PT (ADR-0441 §9:1).
 
 **The voices** (§6:2 to §6:4). One voice for each speaker of the score's stamps, at that
 speaker's lowest sureness (:func:`~ai_assistant.core.types.lowest_sureness`), Unknown

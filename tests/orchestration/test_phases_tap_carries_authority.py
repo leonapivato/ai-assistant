@@ -44,23 +44,24 @@ from test_phases_check import _linked
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     ApprovalGiver,
     ApprovalRequestState,
     AuthorityKind,
-    CallCheck,
-    CallCheckKind,
     CallOutcomeKind,
-    CheckedFor,
+    CheckVerdict,
     EpisodicMemory,
     ProposedCall,
     RecordHome,
     RoundResponse,
     Say,
+    Speaker,
     Sureness,
     WorkAuthority,
     WorkFacts,
     WorkFor,
     holders_of,
+    lowest_sureness,
 )
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing.parties import tap_read_as
@@ -111,11 +112,9 @@ async def _answered_at(
     return conversation, await _approvals_episode(harness)
 
 
-def _approvals_rounds(rounds: _Rounds) -> list[CheckedFor]:
-    """Whom each round of the approval's work was checked for, as the phases handed it."""
-    return [
-        run for one in rounds.handed if one.asked_from is not None for run in one.check_for.runs
-    ]
+def _approvals_rounds(rounds: _Rounds) -> list[tuple[Speaker, ...] | None]:
+    """Each round of the approval's work's requesters, as the phases handed them."""
+    return [one.requesters for one in rounds.handed if one.asked_from is not None]
 
 
 @_MODES
@@ -125,8 +124,10 @@ async def test_a_taps_work_keeps_its_say_and_level_and_decides_only_from_the_swi
     state: State, level: Sureness, *, decides: bool
 ) -> None:
     """§2:1 to §2:3, §1:2: its episode stores the owner's say at the tap's level, never none
-    as before (#3869); while the check counts its rounds are checked for no one; once it
-    decides, for its tapper at the tap's level. Its episode's facts are its tapper's in
+    as before (#3869); its rounds are checked for its tapper at the tap's level in either
+    mode, its requester, the score it is handed holding them at that level (ADR-0441 §4:1):
+    on ``main`` a counting work's were checked for no one, a reading that ended with the
+    check's swap (ADR-0441 §8:1, ADR-0439 §10:2). Its episode's facts are its tapper's in
     both, derived knowing no mode (Q1 "Shown, not decided")."""
     rounds = _Rounds()
     harness = _checked_harness(_Planner(_asks, _Telling()), rounds)
@@ -152,11 +153,17 @@ async def test_a_taps_work_keeps_its_say_and_level_and_decides_only_from_the_swi
     assert processing.facts == tapped
     runs = _approvals_rounds(rounds)
     assert runs, "the approval's work's rounds"
-    expected = CheckedFor.for_person(OWNER_PERSON_ID, level) if decides else CheckedFor.no_one()
-    assert set(runs) == {expected}
-    # ADR-0382 §2:1 stands in either mode: told where the request was asked, outside the check.
+    assert set(runs) == {(OWNER_PERSON_ID,)}
+    handed = [one.score for one in rounds.handed if one.asked_from is not None]
+    assert {None if one is None else lowest_sureness(one, OWNER_PERSON_ID) for one in handed} == {
+        level
+    }
+    # ADR-0397 §6:4: told where the request was asked, a reply, checked as one, none kept
+    # outside the check; no entry writes the built check (ADR-0418 §6:16).
     told = _entry(episode, "t1")
-    assert told.check == CallCheck(kind=CallCheckKind.OUTSIDE)
+    assert told.check is None
+    assert told.authority is not None
+    assert told.authority.verdict is CheckVerdict.PASSES
     assert told.outcome is CallOutcomeKind.DONE
 
 
@@ -192,12 +199,11 @@ async def test_a_tap_at_none_carries_an_unidentified_senders_authority_once_it_d
     assert OWNER_PERSON_ID in holders_of(processing.trigger.score)
     approvals = [one for one in rounds.handed if one.asked_from is not None]
     assert approvals
-    if decides:
-        assert {run for one in approvals for run in one.check_for.runs} == {CheckedFor.anyone()}
-        assert all(one.places is None for one in approvals)
-    else:
-        assert {run for one in approvals for run in one.check_for.runs} == {CheckedFor.no_one()}
-        assert all(one.places is not None for one in approvals)
+    # ADR-0441 §8:1, ADR-0439 §10:2: its requester Unknown in either mode; on ``main`` a
+    # counting work was checked for no one. Whether it keeps a place list is the work's
+    # facts' (``persons_work``), now the deciding limb's in either mode too.
+    assert {one.requesters for one in approvals} == {(UNKNOWN,)}
+    assert all(one.places is None for one in approvals)
 
 
 @_MODES
@@ -348,57 +354,6 @@ async def test_a_taps_work_taking_another_taps_outcome_keeps_its_level() -> None
     (taken,) = processing.joined
     assert (taken.say, taken.level) == (_OWNER, Sureness.NORMAL)
     assert (episode.say, episode.level) == (_OWNER, Sureness.NORMAL)
-
-
-@pytest.mark.parametrize("second", [None, Sureness.NORMAL], ids=["at-none", "at-normal"])
-async def test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none(
-    second: Sureness | None,
-) -> None:
-    """ADR-0402 §3:1, while the check counts (from the switch a work carrying none writes no
-    request, §2): the work a tap at none started stands at none, asks again, and takes the
-    second tap's outcome over. ADR-0434 §3:1,
-    point 3: while the work stands at none its episode takes each part in with every
-    person's stamp held as Unknown at the same viewers (ADR-0417 §2:3), so the owner's
-    stamps its trigger carries, and a second tap's at normal its joined input carries, raise
-    nothing: its say and level stay a stranger's at none and its home the shared things
-    (ADR-0402 §2:2, §3:1's "raises no level"), as the tree before the format step gave them,
-    each part keeping its own score whole."""
-    taking = _AsksAgainAndTakesItOver()
-    harness = _harness(_Planner(_asks, taking), identities=_linked())
-    await harness.engine.start()
-    try:
-        conversation = await open_conversation(harness)
-        await harness.engine.write_message(conversation, message=said("m-1", "book the table"))
-        (first,) = await _until_requests(harness, 1)
-        await _frozen(harness, str(first.activation_id))
-        await _tapped(harness, first, State.APPROVED, None)
-        requests = await _until_requests(harness, 2)
-        (again,) = [one for one in requests if one.id != first.id]
-        work = str(again.activation_id)
-        await _tapped(harness, again, State.APPROVED, second)
-
-        async def offered() -> bool:
-            state = harness.engine._running_state(work)
-            return state is not None and bool(state.offers)
-
-        await until(offered, what="the second outcome to be offered to the first tap's work")
-        taking.gate.set()
-        episode = await _frozen(harness, work)
-    finally:
-        await harness.engine.aclose()
-
-    assert taking.took
-    processing = episode.processing_record
-    assert processing is not None
-    (taken,) = processing.joined
-    assert OWNER_PERSON_ID in holders_of(processing.trigger.score)
-    assert (OWNER_PERSON_ID in holders_of(taken.score)) is (second is not None)
-    assert (episode.say, episode.level, episode.home) == (
-        Say.a_stranger(),
-        Sureness.NONE,
-        RecordHome.shared(),
-    )
-    assert OWNER_PERSON_ID not in holders_of(episode.score)
 
 
 # ADR-0439 §9:1: ADR-0435 §3's case of the owner's work falling to none by taking over a tap read

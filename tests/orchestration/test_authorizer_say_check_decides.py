@@ -14,14 +14,12 @@ and the owner's own words, nothing outside, decided exactly as today.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from sight_support import SIGHT, holder
-from structlog.testing import capture_logs
-from test_authorizer import _AT, _DIAGNOSED, _call, _diagnosed_clock, _episode, _Ids, _now, _round
-from test_authorizer_say_check import (
+from say_support import (
     _ANYONE,
     _APPROVALS,
     _BOOK,
@@ -41,7 +39,11 @@ from test_authorizer_say_check import (
     _UNIDENTIFIED,
     _calls,
     _messages,
+    _read,
 )
+from sight_support import SIGHT, holder
+from structlog.testing import capture_logs
+from test_authorizer import _AT, _DIAGNOSED, _call, _diagnosed_clock, _episode, _Ids, _now, _round
 from test_authorizer_send_check import (
     _ASK_EMAIL,
     _ASK_LOOKUP,
@@ -59,11 +61,11 @@ from ai_assistant.core.types import (
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
-    CallCheck,
-    CallCheckKind,
+    AuthorityCheck,
     CallKind,
     CheckedFor,
     CheckOutcomeKind,
+    CheckVerdict,
     DiagnosticKind,
     DiagnosticSource,
     EgressBinding,
@@ -73,8 +75,11 @@ from ai_assistant.core.types import (
     PlanningRound,
     ProposedCall,
     RecordHome,
+    Say,
     StartingTable,
     Sureness,
+    Unknown,
+    VoiceOutcome,
     converted_score,
     reach_score,
 )
@@ -88,10 +93,8 @@ from ai_assistant.orchestration.authorizer import (
     Verdict,
     WorkingRecord,
 )
-from ai_assistant.orchestration.permission_check import CheckSubject
-from ai_assistant.orchestration.say_check import SAY_CHECK_COUNTED, SayCheckMode
+from ai_assistant.orchestration.say_check import SayCheckMode, WouldCarry
 from ai_assistant.orchestration.send_check import SendCheckMode
-from ai_assistant.orchestration.stand_in_count import STAND_IN_COUNTED
 from ai_assistant.permissions.policy import ThresholdActionPolicy
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -114,7 +117,6 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.protocols import ActionPolicy
     from ai_assistant.core.types import ActionRequest, RequestedCall
-    from ai_assistant.orchestration.say_check import SayCheckFacts
 
 pytestmark = pytest.mark.anyio
 
@@ -207,15 +209,36 @@ def _said(decided: RoundAuthorization) -> list[tuple[str, Verdict, str | None]]:
     return [(one.call_id, one.verdict, one.reason) for one in decided.verdicts]
 
 
-def _runs(check: CallCheck | None) -> list[tuple[CheckedFor, CheckOutcomeKind]]:
+#: ADR-0418 §6's note: each voice outcome as the built outcome it reads as of rows.
+_BUILT_AS: Final = {
+    VoiceOutcome.ALLOWED_ON_NO_ROW: CheckOutcomeKind.ALLOWED_ON_NO_LINE,
+    VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW: CheckOutcomeKind.ALLOWED_ON_MADE_GRANT,
+    VoiceOutcome.SHORT_BY_SURENESS: CheckOutcomeKind.NEEDS_YES_SHORTFALL,
+    VoiceOutcome.SHORT_BY_SPEAKER: CheckOutcomeKind.NOT_DONE_NO_GRANT,
+}
+
+
+def _runs(check: AuthorityCheck | None) -> list[tuple[CheckedFor, CheckOutcomeKind]]:
+    """Each voice ADR-0418 §6's check recorded, read as the run of the built check it
+    replaces: a person at their sureness, Unknown as anyone, and each outcome as ADR-0379
+    §3:1's it reads as (§6's note). The voices are in the requesters' one order."""
     assert check is not None
-    assert check.kind is CallCheckKind.CHECKED
-    return [(one.checked_for, one.outcome.kind) for one in check.runs]
+    return [
+        (
+            CheckedFor.anyone()
+            if isinstance(one.speaker, Unknown) or one.sureness is None
+            else CheckedFor.for_person(one.speaker, one.sureness),
+            _BUILT_AS[one.outcome],
+        )
+        for one in check.voices
+    ]
 
 
 def _events(logs: Sequence[Mapping[str, Any]]) -> list[str]:
     return [
-        str(one["event"]) for one in logs if one["event"] in {SAY_CHECK_COUNTED, STAND_IN_COUNTED}
+        str(one["event"])
+        for one in logs
+        if one["event"] in {"say_check_counted", "stand_in_counted"}
     ]
 
 
@@ -230,15 +253,13 @@ def _search() -> ProposedCall:
 
 _AS_TODAY: Final = (
     pytest.param(
-        _calls("lookup", "send_email", "book", check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
+        _calls("lookup", "send_email", "book", **_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
         id="calls",
     ),
-    pytest.param(_asking(_ASK_EMAIL, check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS), id="ask"),
+    pytest.param(_asking(_ASK_EMAIL, **_OWNER_AT_NORMAL, say_check=_OWN_WORDS), id="ask"),
+    pytest.param(_messages(place=_CHAT, **_OWNER_AT_NORMAL, say_check=_OWN_WORDS), id="reply"),
     pytest.param(
-        _messages(place=_CHAT, check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS), id="reply"
-    ),
-    pytest.param(
-        _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
+        _messages(place=_LINE, **_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
         id="text_elsewhere",
     ),
 )
@@ -272,24 +293,22 @@ async def test_the_owners_own_words_nothing_outside_are_decided_exactly_as_today
     assert decided.verdicts == before.verdicts
     assert decided.allowed == before.allowed
     assert decided.message == before.message
-    assert [replace(one, check=None) for one in decided.call_messages] == [
-        replace(one, check=None) for one in before.call_messages
-    ]
+    assert decided.call_messages == before.call_messages
     assert await deciding.trail.export() == await counting.trail.export()
 
 
 async def test_after_a_search_a_look_up_runs_and_an_email_takes_the_first_card() -> None:
     """Row 2 (OUT-02, OUT-03): checked for the owner at weak, the level of the work's
     context, whatever sureness the round's built subject says."""
-    given = _calls("lookup", "send_email", check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+    given = _calls("lookup", "send_email", **_OWNER_AT_NORMAL, say_check=_SEARCHED)
     decided = await _Hub().authorize(given)
     assert _said(decided) == [
         ("c1", Verdict.ALLOWED, None),
         ("c2", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH),
     ]
     lookup, email = decided.verdicts
-    assert _runs(lookup.check) == [(_OWNER_AT_WEAK, CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
-    assert _runs(email.check) == [(_OWNER_AT_WEAK, CheckOutcomeKind.NEEDS_YES_SHORTFALL)]
+    assert _runs(lookup.authority) == [(_OWNER_AT_WEAK, CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
+    assert _runs(email.authority) == [(_OWNER_AT_WEAK, CheckOutcomeKind.NEEDS_YES_SHORTFALL)]
 
 
 async def test_a_forward_looks_up_and_takes_the_first_card_for_a_write() -> None:
@@ -299,17 +318,17 @@ async def test_a_forward_looks_up_and_takes_the_first_card_for_a_write() -> None
     one."""
     hub = _Hub()
     await hub.own_row(_BOOK_KIND, Sureness.WEAK)
-    decided = await hub.authorize(_calls("lookup", "book", check_for=_NO_ONE, say_check=_FORWARD))
+    decided = await hub.authorize(_calls("lookup", "book", **_NO_ONE, say_check=_FORWARD))
     assert _said(decided) == [
         ("c1", Verdict.ALLOWED, None),
         ("c2", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH),
     ]
     lookup, book = decided.verdicts
-    assert _runs(lookup.check) == [
+    assert _runs(lookup.authority) == [
         (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
         (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
     ]
-    assert _runs(book.check) == [
+    assert _runs(book.authority) == [
         (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_MADE_GRANT),
         (CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT),
     ]
@@ -319,10 +338,10 @@ async def test_a_forward_asks_the_first_card_for_an_email() -> None:
     """ADR-0407 §15: a send is a person's (§8:3, §8:4); the owner at normal falls short of
     the email's confirmed row, anyone's voice reads no row, Unknown may not (ADR-0418
     §10:2), and one first card asks the owner."""
-    decided = await _Hub().authorize(_calls("send_email", check_for=_NO_ONE, say_check=_FORWARD))
+    decided = await _Hub().authorize(_calls("send_email", **_NO_ONE, say_check=_FORWARD))
     assert _said(decided) == [("c1", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)]
     (email,) = decided.verdicts
-    assert _runs(email.check) == [
+    assert _runs(email.authority) == [
         (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.NEEDS_YES_SHORTFALL),
         (CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT),
     ]
@@ -330,7 +349,7 @@ async def test_a_forward_asks_the_first_card_for_an_email() -> None:
 
 async def test_a_forwards_call_its_author_holds_no_grant_for_is_not_done() -> None:
     """§2:5's first limb: no grant for the owner, whose authority it carries, asks no one."""
-    decided = await _Hub().authorize(_calls("book", check_for=_NO_ONE, say_check=_FORWARD))
+    decided = await _Hub().authorize(_calls("book", **_NO_ONE, say_check=_FORWARD))
     assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._NOT_GRANTED)]
 
 
@@ -338,17 +357,17 @@ async def test_an_unidentified_senders_work_looks_up_and_asks_no_one_for_a_send(
     """Row 4, ADR-0407 §15's unknown sender: a member of anyone alone, read as Unknown. A
     look-up runs, Unknown may; a send is not done, Unknown reading no row on it (ADR-0418
     §10:2)."""
-    given = _calls("lookup", "send_email", check_for=_ANYONE, person=None, say_check=_UNIDENTIFIED)
+    given = _calls("lookup", "send_email", **_ANYONE, person=None, say_check=_UNIDENTIFIED)
     decided = await _Hub().authorize(given)
     assert _said(decided) == [
         ("c1", Verdict.ALLOWED, None),
         ("c2", Verdict.NOT_DONE, authorizer._NOT_GRANTED),
     ]
     lookup, email = decided.verdicts
-    assert _runs(lookup.check) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
-    assert _runs(email.check) == [(CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT)]
+    assert _runs(lookup.authority) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
+    assert _runs(email.authority) == [(CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT)]
     built = (await _Hub(deciding=False).authorize(given)).verdicts
-    assert [one.check for one in decided.verdicts] == [one.check for one in built]
+    assert [one.authority for one in decided.verdicts] == [one.authority for one in built]
 
 
 async def test_a_task_whose_say_holds_a_stranger_asks_its_author_on_the_first_card() -> None:
@@ -356,12 +375,12 @@ async def test_a_task_whose_say_holds_a_stranger_asks_its_author_on_the_first_ca
     the owner's grant covers falls short for the stranger, so its author is asked."""
     hub = _Hub()
     await hub.own_row(_BOOK_KIND, Sureness.WEAK)
-    given = _calls("book", check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    given = _calls("book", **_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
     decided = await hub.authorize(given)
     assert _said(decided) == [("c1", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)]
     (verdict,) = decided.verdicts
     owner = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
-    assert _runs(verdict.check) == [
+    assert _runs(verdict.authority) == [
         (owner, CheckOutcomeKind.ALLOWED_ON_MADE_GRANT),
         (CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT),
     ]
@@ -375,34 +394,46 @@ async def test_a_kind_with_no_rows_refuses_before_any_card() -> None:
     work carries, and a forward's look-up would otherwise take one (ADR-0415 §3:5)."""
     hub = _Hub()
     await hub.no_rows(CallKind(capability="lookup", name="any"))
-    decided = await hub.authorize(_calls("lookup", check_for=_NO_ONE, say_check=_FORWARD))
+    decided = await hub.authorize(_calls("lookup", **_NO_ONE, say_check=_FORWARD))
     assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._NOT_GRANTED)]
 
 
 async def test_a_ruling_names_the_row_the_one_run_rests_on_and_anyones_names_none() -> None:
     """§2:6 as ADR-0406 §4:3 amends it, read of rows (ADR-0418 §6:14): run for the owner
-    alone, the ruling rests on their own row; run for the owner and a stranger, both
-    allowed, it names what the run for anyone's voice rested on, Unknown's row, which is
-    never named, so none."""
+    alone, the ruling rests on their own row; and, from lane Q2c, with a stranger's voice
+    beside, both allowed, on the same row (ADR-0418 §6:14)."""
     hub = _Hub()
     made = await hub.own_row(_BOOK_KIND, Sureness.WEAK)
-    alone = await hub.authorize(_calls("book", check_for=_NO_ONE, say_check=_SEARCHED))
+    alone = await hub.authorize(_calls("book", **_NO_ONE, say_check=_SEARCHED))
     assert [one.call.request.rests_on for one in alone.allowed] == [made]
     await hub.tables.set_default_rows(
         _BOOK_KIND, Sureness.WEAK, unknown_may=True, by=OWNER_PERSON_ID
     )
-    both = await hub.authorize(_calls("book", check_for=_NO_ONE, say_check=_TASK_WITH_A_STRANGER))
+    both = await hub.authorize(_calls("book", **_NO_ONE, say_check=_TASK_WITH_A_STRANGER))
     assert _said(both) == [("c1", Verdict.ALLOWED, None)]
-    assert [one.call.request.rests_on for one in both.allowed] == [None]
+    # ADR-0418 §6:14: a several-voice work rests on the earliest made speaker's row any of
+    # its voices is allowed on, the owner's; on ``main`` it named what the run for anyone's
+    # voice rested on, none (ADR-0441 §12's bullet on ``rests_on``: no verdict moves).
+    assert [one.call.request.rests_on for one in both.allowed] == [made]
 
 
 async def test_a_strangers_work_is_checked_for_anyone_alone_the_owners_row_binding_not() -> None:
     """ADR-0406 §4:1, §5:1, §7's third row, through the stage: a work carrying an
     unidentified sender's authority and no person's, the owner's words in its voices, is
-    checked once, for anyone at none, as Unknown (ADR-0418 §10:2). A call whose kind lets
-    Unknown is allowed on no row, whatever the owner's own row holds; a call only the
-    owner's own row lets is not done, and no one is asked."""
-    keeping_the_owners = replace(_UNIDENTIFIED, say=_FORWARD.say, level=Sureness.NORMAL)
+    checked for Unknown's voice and, from lane Q2c, the owner's voice its score holds too
+    (ADR-0418 §6:2): on ``main`` it was checked once, for anyone at none (ADR-0406 §4:1). A
+    call whose kind lets Unknown, and the owner at normal, is allowed on no row; one whose
+    owner's own row asks ``confirmed`` now falls short for the owner's voice and, no person
+    requester being there to ask, is refused (ADR-0441 §12's row on a work Unknown alone
+    requests whose score holds a person's stamp below that person's row: only lowers; on
+    ``main`` allowed). A call only the owner's own row lets is not done, and no one is
+    asked."""
+    keeping_the_owners = _read(
+        say=Say.owner_with_a_stranger(),
+        level=Sureness.NORMAL,
+        carries=WouldCarry(unidentified=True),
+        sureness=Sureness.NONE,
+    )
     hub = _Hub()
     await hub.own_row(_BOOK_KIND, Sureness.CONFIRMED)
     await hub.tables.set_default_rows(
@@ -412,20 +443,32 @@ async def test_a_strangers_work_is_checked_for_anyone_alone_the_owners_row_bindi
     await owners.own_row(_BOOK_KIND, Sureness.WEAK)
 
     decided = await hub.authorize(
-        _calls("book", "lookup", check_for=_ANYONE, person=None, say_check=keeping_the_owners)
+        _calls("book", "lookup", **_ANYONE, person=None, say_check=keeping_the_owners)
     )
     refused = await owners.authorize(
-        _calls("book", check_for=_ANYONE, person=None, say_check=keeping_the_owners)
+        _calls("book", **_ANYONE, person=None, say_check=keeping_the_owners)
     )
 
-    assert _said(decided) == [("c1", Verdict.ALLOWED, None), ("c2", Verdict.ALLOWED, None)]
+    assert _said(decided) == [
+        ("c1", Verdict.NOT_DONE, authorizer._NO_ONE_ASKED),
+        ("c2", Verdict.ALLOWED, None),
+    ]
     booking, lookup = decided.verdicts
-    assert _runs(booking.check) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
-    assert _runs(lookup.check) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
-    assert [one.call.request.rests_on for one in decided.allowed] == [None, None]
+    assert _runs(booking.authority) == [
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.NEEDS_YES_SHORTFALL),
+        (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+    ]
+    assert _runs(lookup.authority) == [
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+        (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+    ]
+    assert [one.call.request.rests_on for one in decided.allowed] == [None]
     assert _said(refused) == [("c1", Verdict.NOT_DONE, authorizer._NOT_GRANTED)]
-    ((refusal,),) = [[one.check for one in refused.verdicts]]
-    assert _runs(refusal) == [(CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT)]
+    ((refusal,),) = [[one.authority for one in refused.verdicts]]
+    assert _runs(refusal) == [
+        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_MADE_GRANT),
+        (CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT),
+    ]
 
 
 # --- the first card joined with the mark's yes and the floor (§3:5) ----------------------------
@@ -435,9 +478,9 @@ async def test_a_first_card_that_also_needs_the_marks_yes_is_one_request() -> No
     """§3:5, ADR-0396 §4:4: the email comes back once under the check's reason; asked, its
     one card asks for the mark's yes too and is posted on the line."""
     hub = _Hub(send_check=SendCheckMode.DECIDE)
-    decided = await hub.authorize(_calls("send_email", check_for=_NO_ONE, say_check=_SEARCHED))
+    decided = await hub.authorize(_calls("send_email", **_NO_ONE, say_check=_SEARCHED))
     assert _said(decided) == [("c1", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)]
-    asked = await hub.authorize(_asking(_ASK_EMAIL, check_for=_NO_ONE, say_check=_SEARCHED))
+    asked = await hub.authorize(_asking(_ASK_EMAIL, **_NO_ONE, say_check=_SEARCHED))
     assert _said(asked) == [("ask-1", Verdict.ALLOWED, None)]
     (request,) = asked.allowed
     assert request.requested is not None
@@ -448,11 +491,11 @@ async def test_a_first_card_on_an_email_is_ruled_allowed_by_the_shipped_policy()
     """ADR-0418 §6:17, §6:19: the disclosure floor fires on no request, so the shipped policy
     allows the email and the check's shortfall alone asks; one request carries it."""
     hub = _Hub(policy=ThresholdActionPolicy())
-    decided = await hub.authorize(_calls("send_email", check_for=_NO_ONE, say_check=_SEARCHED))
+    decided = await hub.authorize(_calls("send_email", **_NO_ONE, say_check=_SEARCHED))
     assert _said(decided) == [("c1", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)]
     (decision,) = await hub.trail.export()
     assert decision.ruling.outcome is PermissionOutcome.ALLOW
-    asked = await hub.authorize(_asking(_ASK_EMAIL, check_for=_NO_ONE, say_check=_SEARCHED))
+    asked = await hub.authorize(_asking(_ASK_EMAIL, **_NO_ONE, say_check=_SEARCHED))
     assert [one.requested is not None for one in asked.allowed] == [True]
 
 
@@ -464,14 +507,14 @@ async def _ticketed(
     ask: Mapping[str, Any],
     *,
     tapped_at: Sureness,
-    facts: SayCheckFacts,
+    facts: dict[str, Any],
     asker: _Hub | None = None,
 ) -> RoundToAuthorize:
     """A request asked in a searched work, by ``asker`` where one is named, its card tapped
     by the owner at ``tapped_at``, and the approval's round running its ticket on ``hub``,
     in a work reading ``facts``."""
     asking_hub = hub if asker is None else asker
-    asked = await asking_hub.authorize(_asking(ask, check_for=_NO_ONE, say_check=_SEARCHED))
+    asked = await asking_hub.authorize(_asking(ask, **_NO_ONE, say_check=_SEARCHED))
     (asking,) = asked.allowed
     requested: RequestedCall | None = asking.requested
     assert requested is not None
@@ -522,20 +565,22 @@ async def _ticketed(
             ),
             input_place=_APPROVALS,
             tickets=frozenset({str(request.id)}),
-            check_for=_NO_ONE,
-            say_check=facts,
+            **facts,
         )
     )
 
 
-async def test_a_ticket_tapped_below_normal_is_not_done() -> None:
-    """ADR-0418 §10:2, the built condition kept beside it: a tap that arrived below normal
-    answers nothing, whatever row its call meets at confirmed."""
+async def test_a_ticket_tapped_below_normal_runs_on_its_confirmer_at_confirmed() -> None:
+    """ADR-0418 §6:9, §7:4: a ticket's call is checked for its confirmer at ``confirmed``,
+    whatever row its call meets; the tap's own sureness is §7:3's, read where the answer
+    lands, and no surface settles a request on a tap below normal (ADR-0441 §12's bullet on
+    a ticket's call). On ``main`` the built condition beside the check left a stored weak
+    tap's call not done; such a tap reaches no ticket."""
     hub = _Hub()
     await hub.own_row(_BOOK_KIND, Sureness.WEAK)
     given = await _ticketed(hub, _ASK_BOOK, tapped_at=Sureness.WEAK, facts=_OWN_WORDS)
     decided = await hub.authorize(given)
-    assert _said(decided) == [("run-1", Verdict.NOT_DONE, authorizer._TAPPED_SHORT)]
+    assert _said(decided) == [("run-1", Verdict.ALLOWED, None)]
 
 
 # --- replies, and the round's own message (§6, §3:6) -------------------------------------------
@@ -547,7 +592,7 @@ async def test_a_reply_is_a_reply_into_each_place_its_inputs_came_from_as_handed
 ) -> None:
     """§6:3: each place the built exemption kept a ``text`` outside the check for is a
     reply's, whichever field hands it in, alone."""
-    given = _messages(place=_CHAT, input_place=_LINE, check_for=_NO_ONE, say_check=_FORWARD)
+    given = _messages(place=_CHAT, input_place=_LINE, **_NO_ONE, say_check=_FORWARD)
     fields: dict[str, Any] = {"input_place": None, "taken_places": (), "input_places": ()}
     fields[handed] = _CHAT if handed == "input_place" else (_CHAT,)
     decided = await _Hub().authorize(replace(given, **fields))
@@ -558,12 +603,12 @@ async def test_a_reply_is_a_reply_into_each_place_its_inputs_came_from_as_handed
 async def test_a_forwards_reply_is_checked_under_the_reply_line_and_sent() -> None:
     """§6:3, §6:4: no message stays outside the check; the chat's reply line, at none,
     covers the owner and a stranger alike."""
-    decided = await _Hub().authorize(_messages(place=_CHAT, check_for=_NO_ONE, say_check=_FORWARD))
+    decided = await _Hub().authorize(_messages(place=_CHAT, **_NO_ONE, say_check=_FORWARD))
     assert decided.message is not None
     assert decided.message.allowed
     (text,) = decided.call_messages
     assert text.allowed
-    assert _runs(text.check) == [
+    assert _runs(text.authority) == [
         (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
         (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
     ]
@@ -574,11 +619,11 @@ async def test_a_reply_kind_with_no_rows_stops_a_reply_and_the_rounds_own_messag
     may make it (ADR-0415 §3:5)."""
     hub = _Hub()
     await hub.no_rows(CallKind(capability="send_text", name="reply"))
-    given = _messages(place=_CHAT, check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS)
+    given = _messages(place=_CHAT, **_OWNER_AT_NORMAL, say_check=_OWN_WORDS)
     decided = await hub.authorize(given)
     assert decided.message is not None
     assert (decided.message.allowed, decided.message.reason) == (False, authorizer._NOT_GRANTED)
-    assert decided.message.check is None
+    assert decided.message.authority is None
     (text,) = decided.call_messages
     assert (text.allowed, text.reason) == (False, authorizer._NOT_GRANTED)
 
@@ -588,9 +633,7 @@ async def test_a_message_that_needs_a_yes_is_not_sent_saying_why() -> None:
     (ADR-0418 §4:8), where a forward's stranger reads no row: the round's own message is
     never asked about; a ``send_text`` needs the person, as any call does, to be asked on a
     card (ADR-0408 §2:1)."""
-    given = _messages(
-        place=_LINE, check_for=_NO_ONE, say_check=_FORWARD, audience=PeopleSet.anyone()
-    )
+    given = _messages(place=_LINE, **_NO_ONE, say_check=_FORWARD, audience=PeopleSet.anyone())
     decided = await _Hub().authorize(replace(given, card_places=frozenset({_LINE})))
     assert decided.message is not None
     assert (decided.message.allowed, decided.message.reason) == (
@@ -611,7 +654,7 @@ async def test_an_approvals_message_where_the_request_was_asked_is_a_reply() -> 
     given = _messages(
         place=_CHAT,
         input_place=_APPROVALS,
-        check_for=_NO_ONE,
+        **_NO_ONE,
         asked_from=AskedFrom(places=(_CHAT,), read=True),
         say_check=_NO_AUTHORITY,
     )
@@ -621,15 +664,27 @@ async def test_an_approvals_message_where_the_request_was_asked_is_a_reply() -> 
     assert decided.message.allowed
     (text,) = decided.call_messages
     assert text.allowed
-    assert _runs(text.check) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
+    assert _runs(text.authority) == [(CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE)]
 
 
 async def test_a_message_of_a_work_with_no_authority_that_is_no_reply_is_not_sent() -> None:
-    """§6:5, ADR-0368 §7:5: checked for no one, it holds no grant."""
-    given = _messages(
-        place=_CHAT, input_place=_SCHEDULE, check_for=_NO_ONE, say_check=_NO_AUTHORITY
-    )
-    decided = await _Hub().authorize(replace(given, shown_places=(_CHAT,)))
+    """§6:5, ADR-0368 §7:5: a work carrying no one's authority, Unknown its requester from
+    lane Q2c (ADR-0418 §10's note), its voice reading no row on the kind, holds no grant.
+    On ``main`` it was checked for no one; with Unknown's row standing on the kind the check
+    now passes it (ADR-0441 §12's row on Unknown requesters, test-only), so Unknown's row is
+    taken off here."""
+    hub = _Hub()
+    await hub.tables.write_starting_tables(_HUBS_STARTING)
+    for name in ("to_household", "to_contact", "to_place"):
+        with contextlib.suppress(Exception):
+            await hub.tables.set_default_rows(
+                CallKind(capability="send_text", name=name),
+                Sureness.NORMAL,
+                unknown_may=False,
+                by=OWNER_PERSON_ID,
+            )
+    given = _messages(place=_CHAT, input_place=_SCHEDULE, **_NO_ONE, say_check=_NO_AUTHORITY)
+    decided = await hub.authorize(replace(given, shown_places=(_CHAT,)))
     assert decided.message is not None
     assert (decided.message.allowed, decided.message.reason) == (False, authorizer._NOT_GRANTED)
     (text,) = decided.call_messages
@@ -638,16 +693,27 @@ async def test_a_message_of_a_work_with_no_authority_that_is_no_reply_is_not_sen
 
 async def test_where_the_request_was_asked_could_not_be_read_says_so() -> None:
     """ADR-0382 §4:4: no place is a reply, so a text the list allows is not done, saying
-    why, as built."""
+    why, as built, where Unknown, the requester of a work carrying no one's authority,
+    reads no row on its kind (Unknown's row taken off here)."""
+    hub = _Hub()
+    await hub.tables.write_starting_tables(_HUBS_STARTING)
+    for name in ("to_household", "to_contact", "to_place"):
+        with contextlib.suppress(Exception):
+            await hub.tables.set_default_rows(
+                CallKind(capability="send_text", name=name),
+                Sureness.NORMAL,
+                unknown_may=False,
+                by=OWNER_PERSON_ID,
+            )
     given = _messages(
         place=_CHAT,
         input_place=_APPROVALS,
         own=False,
-        check_for=_NO_ONE,
+        **_NO_ONE,
         asked_from=AskedFrom(places=(), read=False),
         say_check=_NO_AUTHORITY,
     )
-    decided = await _Hub().authorize(replace(given, places=(_CHAT,)))
+    decided = await hub.authorize(replace(given, places=(_CHAT,)))
     (text,) = decided.call_messages
     assert (text.allowed, text.reason) == (False, authorizer._ASKED_UNREAD)
 
@@ -667,7 +733,7 @@ async def test_the_call_a_request_asks_about_is_checked_at_the_level_of_context(
     ask: Mapping[str, Any], asked: bool
 ) -> None:
     """Point b: allowed or carded at weak, the request is written; not done, it is not."""
-    decided = await _Hub().authorize(_asking(ask, check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED))
+    decided = await _Hub().authorize(_asking(ask, **_OWNER_AT_NORMAL, say_check=_SEARCHED))
     if asked:
         assert _said(decided) == [("ask-1", Verdict.ALLOWED, None)]
         assert [one.requested is not None for one in decided.allowed] == [True]
@@ -682,17 +748,17 @@ async def test_anyones_voice_may_ask_the_works_person_for_a_yes() -> None:
     """ADR-0407 §8:1, ADR-0418 §4:2: ``request_approval`` is never checked on its own
     kinds, so in a forward's work it is checked on none, and the email it asks about, which
     takes the first card, is asked: the request is written."""
-    decided = await _Hub().authorize(_asking(_ASK_EMAIL, check_for=_NO_ONE, say_check=_FORWARD))
+    decided = await _Hub().authorize(_asking(_ASK_EMAIL, **_NO_ONE, say_check=_FORWARD))
     assert _said(decided) == [("ask-1", Verdict.ALLOWED, None)]
     (verdict,) = decided.verdicts
-    assert verdict.check is None
+    assert verdict.authority is None
     assert [one.requested is not None for one in decided.allowed] == [True]
 
 
 async def test_in_a_work_that_is_no_persons_request_approval_asks_no_one() -> None:
     """ADR-0407 §3:4, ADR-0368 §7:4: an unknown sender's work may make the call, but a send
     it asks about needs a card no one can be asked, so no request is written."""
-    given = _asking(_ASK_EMAIL, check_for=_ANYONE, person=None, say_check=_UNIDENTIFIED)
+    given = _asking(_ASK_EMAIL, **_ANYONE, person=None, say_check=_UNIDENTIFIED)
     decided = await _Hub().authorize(given)
     ((call, verdict, _),) = _said(decided)
     assert (call, verdict) == ("ask-1", Verdict.NOT_DONE)
@@ -704,17 +770,15 @@ async def test_in_a_work_that_is_no_persons_request_approval_asks_no_one() -> No
 
 async def test_a_round_handed_nothing_it_reads_fails_closed() -> None:
     """Point 5: every call not done, its check recorded as failed, and no message sent."""
-    calls = _calls("lookup", "send_email", check_for=_OWNER_AT_NORMAL, say_check=None)
+    calls = _calls("lookup", "send_email", **_OWNER_AT_NORMAL, say_check=None)
     decided = await _Hub().authorize(calls)
     assert _said(decided) == [
         ("c1", Verdict.NOT_DONE, authorizer._CHECK_FAILED),
         ("c2", Verdict.NOT_DONE, authorizer._CHECK_FAILED),
     ]
-    assert [one.check for one in decided.verdicts] == [CallCheck(kind=CallCheckKind.FAILED)] * 2
+    assert [one.authority for one in decided.verdicts] == [None, None]
     assert decided.allowed == ()
-    messages = await _Hub().authorize(
-        _messages(place=_CHAT, check_for=_OWNER_AT_NORMAL, say_check=None)
-    )
+    messages = await _Hub().authorize(_messages(place=_CHAT, **_OWNER_AT_NORMAL, say_check=None))
     assert messages.message is not None
     assert (messages.message.allowed, messages.message.reason) == (False, authorizer._CHECK_FAILED)
     assert [(one.allowed, one.reason) for one in messages.call_messages] == [
@@ -722,17 +786,22 @@ async def test_a_round_handed_nothing_it_reads_fails_closed() -> None:
     ]
 
 
-async def test_a_stage_handed_no_table_store_fails_closed() -> None:
-    """Deciding, no table store is the check not having run: not done, never allowed."""
+async def test_a_stage_handed_no_table_store_checks_nothing() -> None:
+    """A stage built with no table store checks nothing, as every stage built to test the
+    other checks is (the composition root always hands one). On ``main`` a stage set
+    deciding by hand read a missing store as the check not having run, not done; the lane
+    keeps one reading for every stage, the built stage's, its check deciding whatever the
+    mode (ADR-0441 §8:1; the lane's FLAG on the seam)."""
     decided = await _Hub(tables=False).authorize(
-        _calls("lookup", check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS)
+        _calls("lookup", **_OWNER_AT_NORMAL, say_check=_OWN_WORDS)
     )
-    assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._CHECK_UNREAD)]
+    assert _said(decided) == [("c1", Verdict.ALLOWED, None)]
 
 
-async def test_a_ticket_on_a_stage_handed_no_table_store_fails_closed() -> None:
-    """A ticket's call is still checked for its tapper (§2:1): with no table store,
-    deciding, the check has not run, so even a tap at normal runs nothing."""
+async def test_a_ticket_on_a_stage_handed_no_table_store_is_checked_by_nothing() -> None:
+    """A ticket's call on a stage with no table store is checked by nothing, as every call
+    there is; on ``main``, set deciding by hand, it ran nothing (the lane's FLAG on the
+    seam)."""
     asker = _Hub()
     await asker.own_row(_BOOK_KIND, Sureness.NORMAL)
     hub = _Hub(tables=False)
@@ -740,9 +809,8 @@ async def test_a_ticket_on_a_stage_handed_no_table_store_fails_closed() -> None:
         hub, _ASK_BOOK, tapped_at=Sureness.NORMAL, facts=_OWN_WORDS, asker=asker
     )
     decided = await hub.authorize(given)
-    assert _said(decided) == [("run-1", Verdict.NOT_DONE, authorizer._CHECK_UNREAD)]
-    assert [one.check for one in decided.verdicts] == [CallCheck(kind=CallCheckKind.LINES_UNREAD)]
-    assert decided.allowed == ()
+    assert _said(decided) == [("run-1", Verdict.ALLOWED, None)]
+    assert [one.authority for one in decided.verdicts] == [None]
 
 
 # --- every path a call that leaves the hub takes (ADR-0398 §2:2, §2:3) -------------------------
@@ -773,7 +841,7 @@ async def test_every_path_a_call_that_leaves_the_hub_takes_is_checked_at_its_lev
             _outside(
                 _search(),
                 _call("c2", "send_email", **_email_values()),
-                check_for=_OWNER_AT_NORMAL,
+                **_OWNER_AT_NORMAL,
                 say_check=_SEARCHED,
             )
         )
@@ -781,7 +849,7 @@ async def test_every_path_a_call_that_leaves_the_hub_takes_is_checked_at_its_lev
             (Verdict.ALLOWED, None),
             (Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH),
         ]
-        assert [_runs(one.check)[0][0] for one in plain.verdicts] == [_OWNER_AT_WEAK] * 2
+        assert [_runs(one.authority)[0][0] for one in plain.verdicts] == [_OWNER_AT_WEAK] * 2
 
         # The call a request asks about: the owner's own row at normal falls short at weak.
         sink = FakeDiagnosticSink()
@@ -791,14 +859,12 @@ async def test_every_path_a_call_that_leaves_the_hub_takes_is_checked_at_its_lev
             call_id="ask-1", name="request_approval", arguments={"call": _ASK_BOOK, "why": "Asked."}
         )
         with diagnosed_activation(_DIAGNOSED, clock=_diagnosed_clock):
-            asked = await hub.authorize(
-                _outside(ask, check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
-            )
+            asked = await hub.authorize(_outside(ask, **_OWNER_AT_NORMAL, say_check=_SEARCHED))
         assert _said(asked) == [("ask-1", Verdict.ALLOWED, None)]
-        assert _asked_check(sink) == [CheckOutcomeKind.NEEDS_YES_SHORTFALL.value]
+        assert _asked_check(sink) == [CheckVerdict.ASKS.value]
 
-        # A ticket's call: its tapper at confirmed, run at the tap's level, whatever the
-        # work reads (ADR-0418 §10:2).
+        # A ticket's call: its confirmer at confirmed, whatever the work reads (ADR-0418
+        # §6:9, §7:4).
         hub = _Hub(bound=bound)
         given = await _ticketed(
             hub,
@@ -808,19 +874,22 @@ async def test_every_path_a_call_that_leaves_the_hub_takes_is_checked_at_its_lev
         )
         ticket = await hub.authorize(given)
         assert _said(ticket) == [("run-1", Verdict.ALLOWED, None)]
-        assert _runs(ticket.verdicts[0].check) == [
-            (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE)
-        ]
+        made = ticket.verdicts[0].authority
+        assert made is not None
+        assert (made.confirmer, made.voices) == (OWNER_PERSON_ID, ())
 
         # A round with no say: not done, never run.
         none = await _Hub(bound=bound).authorize(
-            _outside(_search(), check_for=_OWNER_AT_NORMAL, say_check=None)
+            _outside(_search(), **_OWNER_AT_NORMAL, say_check=None)
         )
         assert _said(none) == [("c1", Verdict.NOT_DONE, authorizer._CHECK_FAILED)]
 
         for decided in (plain, asked, ticket, none):
             assert decided.read_outside_content
-            assert all(one.reason != authorizer._STAND_IN for one in decided.verdicts)
+            assert all(
+                one.reason is None or "outside content" not in one.reason
+                for one in decided.verdicts
+            )
 
 
 @pytest.mark.parametrize(
@@ -850,7 +919,7 @@ async def test_a_bound_call_over_outside_content_is_held_by_the_check_and_not_th
     await hub.own_row(_BOOK_KIND, bar)
 
     decided = await hub.authorize(
-        _outside(_call("c1", "book", q="a table"), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED)
+        _outside(_call("c1", "book", q="a table"), **_OWNER_AT_NORMAL, say_check=_SEARCHED)
     )
 
     (verdict,) = decided.verdicts
@@ -861,14 +930,6 @@ async def test_a_bound_call_over_outside_content_is_held_by_the_check_and_not_th
     assert isinstance(recorded.egress_binding, EgressBinding)
     assert recorded.egress_binding.planned_with_external_content is True
     assert recorded.ruling.outcome is PermissionOutcome.ALLOW
-
-
-async def test_counting_the_same_round_the_hold_still_holds() -> None:
-    """ADR-0398 §2:1, §6:2: nothing changes for a hub whose mode counts."""
-    owner_at_weak = CheckSubject(runs=(_OWNER_AT_WEAK,))
-    given = _outside(_search(), check_for=owner_at_weak, say_check=_SEARCHED)
-    decided = await _Hub(deciding=False, bound=False).authorize(given)
-    assert _said(decided) == [("c1", Verdict.NEEDS_YOU, authorizer._STAND_IN)]
 
 
 # --- the counts stop where the check decides ---------------------------------------------------
@@ -885,19 +946,19 @@ class _FloorAlone(_Allowing):
 
 
 @pytest.mark.parametrize("bound", [False, True])
-async def test_deciding_writes_neither_count(bound: bool) -> None:
-    """ADR-0397 §7:3, ADR-0398 §6:4: each count is written only while the mode counts; the
-    same rounds counting write both."""
+async def test_neither_mode_writes_either_count(bound: bool) -> None:
+    """ADR-0397 §7:3, ADR-0398 §6:4: the counts left with the counting arm (ADR-0441 §8:1),
+    so neither is written in either mode. On ``main`` the same rounds counting wrote both."""
     rounds = (
-        _outside(_search(), check_for=_OWNER_AT_NORMAL, say_check=_SEARCHED),
-        _calls("lookup", check_for=_NO_ONE, say_check=_FORWARD),
-        _messages(place=_LINE, check_for=_NO_ONE, say_check=_FORWARD),
+        _outside(_search(), **_OWNER_AT_NORMAL, say_check=_SEARCHED),
+        _calls("lookup", **_NO_ONE, say_check=_FORWARD),
+        _messages(place=_LINE, **_NO_ONE, say_check=_FORWARD),
     )
-    for deciding, expected in ((False, True), (True, False)):
+    for deciding in (False, True):
         hub = _Hub(deciding=deciding, bound=bound, policy=_FloorAlone())
         with capture_logs() as logs:
             for given in rounds:
                 await hub.authorize(given)
         events = _events(logs)
-        assert (SAY_CHECK_COUNTED in events) is expected
-        assert (STAND_IN_COUNTED in events) is expected
+        assert "say_check_counted" not in events
+        assert "stand_in_counted" not in events

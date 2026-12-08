@@ -20,37 +20,41 @@ import pytest
 from test_approval_calls import _request
 from test_authorizer_check import (
     _LINE,
-    _NO_ONE_NO_ROW,
     _approvals_texts,
     _Hub,
     _tables,
 )
+from voices_support import owners, unknowns
 
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ApprovalGiver,
     ApprovalRequestState,
     ApprovalTap,
+    AuthorityCheck,
     AuthorityKind,
-    CallCheck,
-    CallCheckKind,
+    CallKind,
     ChannelIdentity,
     ChannelInput,
     CheckedFor,
-    CheckOutcome,
-    CheckOutcomeKind,
-    CheckRun,
+    CheckVerdict,
     DueNow,
     InputSender,
     RecordedChannelTrigger,
     RecordedInputMessage,
+    RefusalGround,
     Say,
     ScheduledOccurrence,
     ScheduledTask,
+    Speaker,
     Sureness,
     TextChannelPayload,
+    Unknown,
+    VoiceCheck,
+    VoiceOutcome,
     WholeTextReply,
     WorkAuthority,
     WorkFacts,
@@ -63,8 +67,7 @@ from ai_assistant.orchestration.activation_state import ActivationState, admit_c
 from ai_assistant.orchestration.approvals import THE_APPROVALS, AskedFrom, tap_of, tap_said
 from ai_assistant.orchestration.cut import CutMode, has_a_sender
 from ai_assistant.orchestration.matters import held_inputs
-from ai_assistant.orchestration.permission_check import CheckSubject
-from ai_assistant.orchestration.say_check import SayCheckMode, WouldCarry, say_check_facts
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.work_facts import (
     check_runs_for,
@@ -192,7 +195,7 @@ def _task_work() -> ActivationState:
 
 def _tap_started(trigger: RecordedChannelTrigger, tap: ApprovalTap) -> WorkFacts:
     """The facts a tap gives its outcome's work, its requesters found from the tap (§2:1)."""
-    return started(trigger, found_requesters(trigger, tap=tap), tap=tap, decides=True)
+    return started(trigger, found_requesters(trigger, tap=tap), tap=tap)
 
 
 def _taken(asking: ActivationState, outcome: ActivationState) -> None:
@@ -231,7 +234,7 @@ def test_a_tapper_at_none_counts_as_an_unidentified_sender(tap: ApprovalTap) -> 
     )
     assert facts == WorkFacts(for_whom=_FOR_THE_OWNER, authority=_UNIDENTIFIED, level=Sureness.NONE)
     assert persons_work(facts, ()) is None
-    assert check_runs_for(facts, own_input=True, relayed=False) == (CheckedFor.anyone(),)
+    assert check_runs_for(facts, own_input=True) == (CheckedFor.anyone(),)
 
 
 def test_an_expiry_is_no_taps_and_a_tap_on_another_input_reads_as_built() -> None:
@@ -248,23 +251,24 @@ def test_an_expiry_is_no_taps_and_a_tap_on_another_input_reads_as_built() -> Non
 # --- §1:2: what decides, and what is kept ---------------------------------------------------
 
 
-def test_while_the_check_counts_the_recorded_facts_are_as_built() -> None:
-    """§1:2: every built reader reads the facts recorded, as built: none, at none, for the
-    owner; the tap's are kept beside them, and decide nothing."""
+def test_while_the_check_counts_the_recorded_facts_are_the_taps_too() -> None:
+    """§1:2: the count mode's reading, a tap's facts kept beside facts as built, none at none,
+    ended with the check's swap (ADR-0441 §8:1, ADR-0439 §10:2): a work admitted counting
+    records the tap's facts, and every reader reads them. On ``main`` it recorded none, at
+    none, for the owner, ran the check for no one and read no person's authority."""
     state = _outcome(_answered(ApprovalRequestState.APPROVED, _tap(Sureness.NORMAL)), decides=False)
 
-    assert state.started_facts == _BUILT
-    assert state.work_facts == _BUILT
-    assert state.tapped_facts == WorkFacts(
-        for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.NORMAL
-    )
+    tapped = WorkFacts(for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.NORMAL)
+    assert state.started_facts == tapped
+    assert state.work_facts == tapped
+    assert state.tapped_facts == tapped
     assert not state.check_decides
-    assert state.tap_lowers is None
-    assert check_runs_for(state.work_facts, own_input=True, relayed=False) == (CheckedFor.no_one(),)
-    assert persons_authority(state.work_facts, state.held_senders) is None
+    assert state.tap_lowers is Sureness.NORMAL
+    assert check_runs_for(state.work_facts, own_input=True) == (
+        CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
+    )
+    assert persons_authority(state.work_facts, state.held_senders) == OWNER_PERSON_ID
     assert persons_work(state.work_facts, state.held_senders) == OWNER_PERSON_ID
-    # ADR-0439 §8:3 (shown, not decided): a stored record's derived facts do not know the
-    # mode, so its episode reads its requester's, the tapper's, as the switch gives them.
     assert state.open_processing().facts == state.tapped_facts
 
 
@@ -277,23 +281,11 @@ def test_once_the_check_decides_the_recorded_facts_are_the_taps() -> None:
     assert state.started_facts == tapped
     assert state.tapped_facts == tapped
     assert state.tap_lowers is Sureness.NORMAL
-    assert check_runs_for(state.work_facts, own_input=True, relayed=False) == (
+    assert check_runs_for(state.work_facts, own_input=True) == (
         CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
     )
     assert persons_authority(state.work_facts, state.held_senders) == OWNER_PERSON_ID
     assert persons_work(state.work_facts, state.held_senders) == OWNER_PERSON_ID
-
-
-@_MODES
-def test_the_say_check_counts_the_taps_facts_in_either_mode(*, decides: bool) -> None:
-    """ADR-0397 §7:2: the count works out what the switch would make of the work, so it
-    reads the tap's facts whether or not they decide yet."""
-    state = _outcome(_answered(ApprovalRequestState.APPROVED, _tap(Sureness.WEAK)), decides=decides)
-
-    facts = say_check_facts(state)
-    assert facts.carries == WouldCarry(persons=(OWNER_PERSON_ID,))
-    assert facts.sureness is Sureness.WEAK
-    assert facts.context_level is Sureness.WEAK
 
 
 # --- §2:3: the input's say and level, kept from this build ---------------------------------
@@ -334,7 +326,11 @@ def test_a_tapper_at_none_adds_a_stranger_at_none() -> None:
 
     assert (state.trigger.say, state.trigger.level) == (_BOTH, Sureness.NORMAL)
     assert state.episode_said() == (_BOTH, Sureness.NONE)
-    assert state.started_facts == _BUILT, "and decides nothing before the switch"
+    # The count mode's reading, the facts as built, ended with the check's swap (ADR-0441
+    # §8:1): an unidentified sender's, at none, in either mode; ``_BUILT`` on ``main``.
+    assert state.started_facts == WorkFacts(
+        for_whom=_FOR_THE_OWNER, authority=_UNIDENTIFIED, level=Sureness.NONE
+    )
 
 
 def test_the_episode_of_an_approved_card_from_a_normal_work_is_not_at_none() -> None:
@@ -439,7 +435,7 @@ def test_a_tasks_work_taking_its_own_taps_outcome_keeps_its_authors_authority(
     assert facts.authority == _IN_ADVANCE
     # ADR-0439 §6:1: the outcome's score lowers the taking work, in count mode too.
     assert facts.level is Sureness.WEAK
-    assert check_runs_for(facts, own_input=False, relayed=False) == (
+    assert check_runs_for(facts, own_input=False) == (
         CheckedFor.for_person(OWNER_PERSON_ID, facts.level),
     )
 
@@ -470,7 +466,7 @@ def test_a_join_with_a_taps_level_lowers_and_never_raises() -> None:
 def test_a_taps_work_taking_another_taps_outcome_keeps_its_level(*, decides: bool) -> None:
     """§2:2, §3:1, ADR-0395 §5:1: a tap's work that asked again takes the second tap's
     outcome over; its say and level, and its episode's, stay at the taps' level, never at
-    the built facts' none, while the facts it records stay as built until the switch."""
+    the built facts' none, and the facts it records are its tapper's in either mode."""
     first = _outcome(
         _answered(ApprovalRequestState.APPROVED, _tap(Sureness.NORMAL)), decides=decides
     )
@@ -488,8 +484,10 @@ def test_a_taps_work_taking_another_taps_outcome_keeps_its_level(*, decides: boo
     assert first.cut_said is None or first.cut_said.level is Sureness.NORMAL
     (_taken_in,) = first.joined
     # A joined input records no facts (ADR-0418 §5:7): the work's, derived, stand for them.
-    assert first.work_facts == (first.tapped_facts if decides else _BUILT)
-    assert say_check_facts(first).carries == WouldCarry(persons=(OWNER_PERSON_ID,))
+    # The count mode's reading, the facts as built, none at none, ended with the check's
+    # swap (ADR-0441 §8:1): on ``main`` a counting work's were ``_BUILT``.
+    assert first.work_facts == first.tapped_facts
+    assert first.requesters == (OWNER_PERSON_ID,)
 
 
 def test_a_taps_work_at_weak_taking_a_normal_tap_stays_at_weak() -> None:
@@ -504,7 +502,10 @@ def test_a_taps_work_at_weak_taking_a_normal_tap_stays_at_weak() -> None:
     _taken(first, second)
 
     assert (first.say, first.level) == (_OWNER, Sureness.WEAK)
-    assert first.work_facts == _BUILT
+    # The count mode's facts as built (``_BUILT`` on ``main``) ended with the swap (§8:1).
+    assert first.work_facts == WorkFacts(
+        for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.WEAK
+    )
 
 
 # --- §2:5, §7's table: ADR-0382 §4:4's refusal ----------------------------------------------
@@ -514,31 +515,52 @@ async def test_a_text_the_place_list_allows_is_checked_for_its_tapper() -> None:
     """ADR-0382 §4:4's "a text the list allows is not done" no longer holds for a tap's work
     whose facts carry its tapper's authority, as from the switch: its text into the line's
     chat, where the request was not asked, is checked for the tapper as any work's text and
-    sent; a work carrying none, an expiry's and a tap's before the switch, as built."""
-    hub = _Hub(tables=await _tables())
+    sent. A work Unknown alone requests, whose voice reads no row on the text's kind, is
+    refused saying where the request was asked could not be read; on ``main`` a work
+    carrying none was checked for no one. Unknown's row is taken off the kind here, so the
+    case still reads no row."""
+    tables = await _tables()
+    await tables.set_default_rows(
+        CallKind(capability="send_text", name="to_household"),
+        Sureness.NORMAL,
+        unknown_may=False,
+        by=OWNER_PERSON_ID,
+    )
+    hub = _Hub(tables=tables)
     round_ = _approvals_texts(_LINE, asked=AskedFrom(read=False), listed=(_LINE,))
 
-    built = await hub.authorize(round_)
+    built = await hub.authorize(replace(round_, **unknowns()))
     (refused,) = built.call_messages
-    assert refused.check == _NO_ONE_NO_ROW
+    assert refused.authority is not None
+    assert [(one.speaker, one.outcome) for one in refused.authority.voices] == [
+        (UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER)
+    ]
     assert (refused.allowed, refused.reason) == (False, authorizer._ASKED_UNREAD)
 
-    tappers = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),))
-    switched = await hub.authorize(replace(round_, check_for=tappers))
+    tappers = owners(Sureness.NORMAL)
+    switched = await hub.authorize(replace(round_, **tappers))
     (sent,) = switched.call_messages
     assert (sent.allowed, sent.reason) == (True, None)
 
 
-def test_only_a_check_run_for_no_one_says_where_the_request_was_asked_is_unread() -> None:
-    """ADR-0382 §4:4's reason is a work's carrying none: a check run for anyone else, a
-    tapper's, keeps its own reason (ADR-0402 §2:5)."""
-    no_grant = CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT)
+def test_only_a_check_of_unknowns_voice_alone_says_where_the_request_was_asked_is_unread() -> None:
+    """ADR-0382 §4:4's reason is a work no person requested: a check of Unknown's voice
+    alone; one of a person's voice, a tapper's, keeps its own reason (ADR-0402 §2:5). The
+    built check's run for no one, which said it on ``main``, left with the swap."""
+    kind = CallKind(capability="send_text", name="to_household")
 
-    def made(who: CheckedFor) -> CallCheck:
-        return CallCheck(
-            kind=CallCheckKind.CHECKED, runs=(CheckRun(checked_for=who, outcome=no_grant),)
+    def refused(speaker: Speaker) -> AuthorityCheck:
+        sureness = None if isinstance(speaker, Unknown) else Sureness.NORMAL
+        voice = VoiceCheck(
+            speaker=speaker, sureness=sureness, outcome=VoiceOutcome.SHORT_BY_SPEAKER
+        )
+        return AuthorityCheck(
+            kind=kind,
+            verdict=CheckVerdict.REFUSES,
+            voices=(voice,),
+            refusal=RefusalGround.NO_ONE_TO_ASK,
         )
 
-    assert authorizer._for_no_one(made(CheckedFor.no_one()))
-    assert not authorizer._for_no_one(made(CheckedFor.anyone()))
-    assert not authorizer._for_no_one(made(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)))
+    assert authorizer._unknown_alone(refused(UNKNOWN))
+    assert not authorizer._unknown_alone(refused(OWNER_PERSON_ID))
+    assert not authorizer._unknown_alone(None)

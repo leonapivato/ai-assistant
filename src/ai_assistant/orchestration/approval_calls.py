@@ -125,12 +125,14 @@ class ApprovalAsker:
     """What the phases know of the activation calling ``request_approval`` (§2:5-§2:6).
 
     Attributes:
-        person: The person the activation is for, whom the request is for: its one
-            addressee until the check's addressees are found (ADR-0441 §2:3).
+        person: The person the activation is for: only a person's work asks (§2:5).
         activation_id: The asking activation.
         round_id: The round whose calls acting runs.
         requested: The call each ``request_approval`` call of the round asks about, by
             the id of the decision that allowed it, as authorizing ruled it (§2:3).
+        addressees: Whom each request is raised to, by the id of the decision that
+            allowed its ``request_approval`` call: the addressees ADR-0418 §6:8 found for
+            the call it asks about, as authorizing ruled it (ADR-0441 §3:4, §7:1).
         read_outside: Whether the activation had read outside content when authorizing
             ruled the round (ADR-0306 §4:5), which the card says (ADR-0361 §2:11).
         off_the_line: The ``request_approval`` calls whose card the check of a send holds
@@ -142,6 +144,7 @@ class ApprovalAsker:
     activation_id: str
     round_id: str
     requested: Mapping[str, RequestedCall] = field(default_factory=dict)
+    addressees: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     read_outside: bool = False
     off_the_line: frozenset[str] = frozenset()
 
@@ -332,10 +335,12 @@ class ApprovalCalls:
         if asker is None or asker.activation_id != effect.activation_id:
             return Unwritten(reason=_NOT_OFFERED)
         requested = asker.requested.get(str(call.decision.id))
+        addressees = asker.addressees.get(str(call.decision.id), ())
         why = call.request.parameters.get(WHY_ARGUMENT)
         if (
             str(call.request.tool.capability) != REQUEST_APPROVAL_CAPABILITY
             or requested is None
+            or not addressees
             or not isinstance(why, str)
             or not why.strip()
         ):
@@ -349,12 +354,12 @@ class ApprovalCalls:
         scored = _work_said()
         asking = _asking_work()
         try:
-            home = RecordHome.person(asker.person)
+            # ADR-0441 §3:4: the request's home is its derived person's, the first of the
+            # addressees it is raised to, as the check found them (§7:1, ADR-0418 §6:8).
+            home = RecordHome.person(addressees[0])
             request = ApprovalRequest(
                 id=f"approval:{uuid4().hex}",
-                # ADR-0441 §2:3: until the check's addressees are found (Q2c), the
-                # request asks the one person the build asks, whose work this is.
-                addressees=(asker.person,),
+                addressees=addressees,
                 activation_id=asker.activation_id,
                 round=asker.round_id,
                 call=requested,

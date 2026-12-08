@@ -4,12 +4,13 @@ Every case runs in both modes, the mode set on the work as the engine's one read
 in at admission (``check_decides``), or on the engine by hand as the switch's build would
 read it from its phases (``test_phases_tap_carries_authority`` does the same):
 
-- **While the check counts**, every fact, sight and reader is exactly as built: a forward,
-  and a relayed paste, carry no authority; the sight takes no say.
-- **Once it decides**, a forward's input and one marked relayed carry the authority
-  ADR-0392 §6:4 gives its author, at a start and at a join (§2:3), every reader built on
-  ``persons_authority`` reads them so and a task such a work sets is its author's (§2:7);
-  the stranger such words add reaches the check through the say alone, never the facts.
+- **In both modes, from lane Q2c**, the count mode's readings having left with the check's
+  swap (ADR-0441 §8:1, ADR-0439 §10:2): on ``main`` a work admitted counting read a
+  forward, and a relayed paste, as carrying no authority. A forward's input and one marked
+  relayed carry the authority ADR-0392 §6:4 gives its author, at a start and at a join
+  (§2:3), every reader built on ``persons_authority`` reads them so and a task such a work
+  sets is its author's (§2:7); the stranger such words add reaches the check through the
+  score it is handed, never the facts (ADR-0441 §4:3).
 - **In either mode** the work's sight takes no bound from its say (ADR-0407 §7:2, which
   replaces ADR-0397 §4 whole): a stranger in it, at a start, a run, a join, a relay mark
   or a re-run, leaves the sight as its facts and senders give it, so the work still reads
@@ -65,6 +66,7 @@ from ai_assistant.core.types import (
     WorkAuthority,
     WorkFacts,
     WorkFor,
+    lowest_sureness,
     said_score,
 )
 from ai_assistant.orchestration.activation_state import (
@@ -236,7 +238,7 @@ def test_a_forward_at_its_start_records_its_authors_authority_once_the_check_dec
     state = _on_the_line(_message("see this", forwarded=True), decides=decides)
 
     assert state.check_decides is decides
-    authority = _OWNERS_NOW if decides else WorkAuthority.none()
+    authority = _OWNERS_NOW
     assert state.started_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=authority, level=Sureness.NORMAL
     )
@@ -257,11 +259,6 @@ def test_a_forward_joining_the_owners_work_keeps_their_authority_once_the_check_
     assert state.work_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.NORMAL
     )
-    if not decides:
-        # ADR-0439 §9:2: a join carrying another authority's input cannot occur:
-        # ``matters.InputStanding.meets`` refuses it (ADR-0349 §7:5).
-        return
-
     state.take_inputs((_joining(_message("see this", forwarded=True)),), merged=("act-0",))
 
     assert state.work_facts == WorkFacts(
@@ -281,15 +278,11 @@ def test_a_forward_an_unidentified_sender_sent_carries_theirs_only_once_it_decid
     working = _working(state, own_input=False, authored_input=True)
 
     assert state.started_facts is not None
-    assert state.started_facts.authority == (
-        WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True)
-        if decides
-        else WorkAuthority.none()
+    assert state.started_facts.authority == WorkAuthority(
+        kind=AuthorityKind.SENDERS, unidentified=True
     )
     assert working.authority is None
-    assert working.check_subject().runs == (
-        (CheckedFor.anyone(),) if decides else (CheckedFor.no_one(),)
-    )
+    assert working.check_subject().runs == (CheckedFor.anyone(),)
 
 
 # --- §2:7: every reader built on persons_authority ----------------------------------------
@@ -305,8 +298,8 @@ def test_every_reader_reads_a_forwards_work_as_its_authors_once_the_check_decide
     state = _on_the_line(_message("see this", forwarded=True), decides=decides)
     working = _working(state, own_input=False, authored_input=True)
 
-    assert working.authority == (OWNER_PERSON_ID if decides else None)
-    assert working.check_subject().runs == ((_THE_OWNER,) if decides else (CheckedFor.no_one(),))
+    assert working.authority == OWNER_PERSON_ID
+    assert working.check_subject().runs == (_THE_OWNER,)
 
 
 @_MODES
@@ -327,14 +320,12 @@ def test_a_paste_a_model_marks_relayed_keeps_its_authority_once_the_check_decide
 
     assert state.work_facts == before, "a relay mark changes no fact"
     assert state.say == Say.owner_with_a_stranger()
-    assert working.authority == (OWNER_PERSON_ID if decides else None)
-    assert working.check_subject().runs == ((_THE_OWNER,) if decides else (CheckedFor.no_one(),))
+    assert working.authority == OWNER_PERSON_ID
+    assert working.check_subject().runs == (_THE_OWNER,)
     assert not _holds_anyone(state.sight)
     assert state.sight == sight
     senders = state.held_senders
-    assert persons_authority(before, senders, relayed=True, decides=decides) == (
-        OWNER_PERSON_ID if decides else None
-    )
+    assert persons_authority(before, senders) == OWNER_PERSON_ID
 
 
 @_MODES
@@ -348,12 +339,9 @@ def test_a_tasks_work_holding_a_relayed_input_keeps_its_authors_once_it_decides(
         authority=WorkAuthority(kind=AuthorityKind.IN_ADVANCE, persons=(OWNER_PERSON_ID,)),
         level=Sureness.WEAK,
     )
-    runs = check_runs_for(facts, own_input=False, relayed=True, decides=decides)
-    assert runs == (
-        (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),)
-        if decides
-        else (CheckedFor.no_one(),)
-    )
+    del decides
+    runs = check_runs_for(facts, own_input=False)
+    assert runs == (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),)
 
 
 # --- the works the switch must leave alone (#3798) ----------------------------------------
@@ -380,9 +368,7 @@ def test_an_unidentified_senders_own_work_is_the_same_in_both_modes() -> None:
 
     assert _read(counting) == _read(deciding)
     assert _holds_anyone(deciding.sight)
-    assert check_runs_for(deciding.work_facts, own_input=True, relayed=False) == (
-        CheckedFor.anyone(),
-    )
+    assert check_runs_for(deciding.work_facts, own_input=True) == (CheckedFor.anyone(),)
 
 
 def test_the_owners_own_words_with_nothing_outside_are_the_same_in_both_modes() -> None:
@@ -723,8 +709,14 @@ async def test_a_relayed_paste_through_the_engine(
         for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.NORMAL
     )
     assert handed
-    expected = _THE_OWNER if decides else CheckedFor.no_one()
-    assert {run for one in handed for run in one.check_for.runs} == {expected}
+    # ADR-0441 §4:3: the owner the requester, and the relay mark's voice, Unknown's, in the
+    # score the check is handed, in either mode: the count mode's reading of a relayed
+    # input as carrying none (``main``'s counting value, no one) left with the swap (§8:1).
+    assert {one.requesters for one in handed} == {(OWNER_PERSON_ID,)}
+    assert all(
+        one.score is not None and UNKNOWN in {each.speaker for each in one.score.stamps}
+        for one in handed
+    )
     assert _events(logs, _CAPPED_SIGHT_COUNTED) == []
 
 
@@ -749,7 +741,11 @@ async def test_the_owners_own_chat_turn_through_the_engine_is_the_same_in_both_m
     assert record.facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.NORMAL
     )
-    assert {run for one in handed for run in one.check_for.runs} == {_THE_OWNER}
+    assert {one.requesters for one in handed} == {(OWNER_PERSON_ID,)}
+    assert all(
+        one.score is not None and lowest_sureness(one.score, OWNER_PERSON_ID) is Sureness.NORMAL
+        for one in handed
+    )
     reads = _events(logs, "sight_counted")
     assert reads
     assert {tuple(one["bounds"]) for one in reads if one["reader"] == "work"} == {("person_owner",)}
@@ -787,13 +783,11 @@ def test_a_task_a_forwards_work_sets_takes_its_author_once_the_check_decides(
 
     # ADR-0418 §5:3: a task's author is the person among the requesters it stores, else
     # the assistant; its setting level is read from its score (§5:6), not the spawner.
-    if decides:
-        assert spawner.requesters == (OWNER_PERSON_ID,)
-        assert spawner.carries_the_persons
-    else:
-        # ADR-0439 §10: counting, the task stores the work's requesters, so it is the owner's.
-        assert spawner.requesters == (OWNER_PERSON_ID,)
-        assert not spawner.carries_the_persons
+    # The count mode's reading, a forward carrying none, ended with the check's swap
+    # (ADR-0441 §8:1): on ``main`` a work admitted counting did not carry the person's.
+    del decides
+    assert spawner.requesters == (OWNER_PERSON_ID,)
+    assert spawner.carries_the_persons
 
 
 @_MODES

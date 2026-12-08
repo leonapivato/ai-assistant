@@ -57,10 +57,8 @@ from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.cut import GROUNDS_CUT_COUNTED, GROUNDS_RERAN, GROUNDS_RUN_COUNTED
 from ai_assistant.orchestration.say_check import (
     CEILING_OFFER_COUNTED,
-    SAY_CHECK_COUNTED,
     SayCheckMode,
 )
-from ai_assistant.orchestration.stand_in_count import STAND_IN_COUNTED
 from ai_assistant.orchestration.task_sensor import TaskSchedulerSensor
 from ai_assistant.testing import FakeToolCallingCompleter
 
@@ -527,8 +525,8 @@ async def owners_case(
 #: §6:3, §6:4); ADR-0397 §7:4's first event is written in no build (ADR-0407 §16:3).
 _STOPPED: Final = frozenset(
     {
-        SAY_CHECK_COUNTED,
-        STAND_IN_COUNTED,
+        "say_check_counted",
+        "stand_in_counted",
         CEILING_OFFER_COUNTED,
         GROUNDS_CUT_COUNTED,
         GROUNDS_RUN_COUNTED,

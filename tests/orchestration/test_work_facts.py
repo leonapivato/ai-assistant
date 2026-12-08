@@ -303,16 +303,17 @@ async def test_an_owners_message_on_the_line_is_theirs_with_their_authority() ->
     assert _reads(state) == _THE_OWNERS
 
 
-async def test_a_forward_is_the_forwarders_and_carries_no_authority() -> None:
-    """ADR-0368 §3:2, ADR-0351 §6:2: the forward was sent by the owner, who forwarded it,
-    so it is for them at their level, and its words are its original sender's, claimed,
-    so it carries none: the owner's work, carrying no one's authority, as before."""
+async def test_a_forward_is_the_forwarders_and_carries_their_authority() -> None:
+    """ADR-0368 §3:2: the forward was sent by the owner, who forwarded it, so it is for them
+    at their level, and it carries its author's authority (ADR-0392 §6:4, ADR-0397 §2:3).
+    On ``main`` a work admitted counting read it as carrying none (ADR-0439 §10:2), a
+    reading that ended with the check's swap (ADR-0441 §8:1, ADR-0439 §11's row on §10)."""
     state = await _line("see this", forwarded_from=ClaimedAuthor(name="Sam", account_id=777))
     assert state.trigger.senders == (_OWNER,)
     assert _facts(state) == WorkFacts(
-        for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NORMAL
+        for_whom=_OWNERS_WORK, authority=_OWNERS_AUTHORITY, level=Sureness.NORMAL
     )
-    assert _reads(state) == _FOR_THE_OWNER
+    assert _reads(state) == _THE_OWNERS
 
 
 async def test_nothing_a_message_says_counts() -> None:
@@ -785,10 +786,12 @@ async def test_a_forward_an_unidentified_sender_sent_is_no_persons_work(
     sender: ReadSender,
 ) -> None:
     """ADR-0368 §9:5: a person's work has no unidentified sender, read apart from its
-    authority. A forward carries no authority (ADR-0351 §6:2), so its facts' authority
-    says nothing of who sent it; an unidentified sender's forward is still no person's
-    work, and no reader gives it the owner's block, spawn or approvals. The positive
-    control: the owner's own forward is the owner's work, carrying none."""
+    authority. A forward carries its author's authority (ADR-0397 §2:3), an unidentified
+    sender's an unidentified sender's, so an unidentified sender's forward is still no
+    person's work, and no reader gives it the owner's block, spawn or approvals. The
+    positive control: the owner's own forward is the owner's work, carrying theirs. On
+    ``main`` a work admitted counting read each forward as carrying none (ADR-0439 §10:2),
+    a reading that ended with the check's swap (ADR-0441 §8:1)."""
     forward = ClaimedAuthor(name="Sam", account_id=777)
 
     def sent_by(one: ReadSender) -> ActivationState:
@@ -803,18 +806,20 @@ async def test_a_forward_an_unidentified_sender_sent_is_no_persons_work(
         return _admitted(_LINE, "see this", messages=(message,))
 
     state = sent_by(sender)
-    assert _facts(state).authority == WorkAuthority.none()
+    assert _facts(state).authority.unidentified
     assert _reads(state) == _NO_ONES
-    assert _reads(sent_by(_OWNER_READ)) == _FOR_THE_OWNER
+    assert _reads(sent_by(_OWNER_READ)) == _THE_OWNERS
     owners = await _chat(_PHONE)
     owners.take_inputs((_joining(sender, forwarded=True),), merged=("act-other",))
     assert _reads(owners) == _NO_ONES, "a forward of theirs joining makes it no one's"
 
 
-def test_a_relay_mark_takes_the_authority_away_and_leaves_the_work() -> None:
-    """ADR-0351 §6:5, ADR-0368 §2:4: no fact records the mark; the reader takes it."""
+def test_a_relay_mark_leaves_the_authority_and_the_work() -> None:
+    """ADR-0368 §2:4, ADR-0397 §2:7: no fact records the mark, and the reader no longer
+    takes the authority away for it, the count mode's reading having ended with the check's
+    swap (ADR-0441 §8:1). On ``main`` the reader handed the mark read none."""
     owners = _work(_OWNERS_WORK, _OWNERS_AUTHORITY)
-    assert persons_authority(owners, (_OWNER,), relayed=True) is None
+    assert persons_authority(owners, (_OWNER,)) == OWNER_PERSON_ID
     assert persons_work(owners, (_OWNER,)) == OWNER_PERSON_ID
 
 

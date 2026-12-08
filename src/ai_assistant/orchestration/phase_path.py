@@ -270,7 +270,7 @@ from ai_assistant.core.types import (
     UNKNOWN,
     ActivationEffect,
     ActivationRecall,
-    CallCheck,
+    AuthorityCheck,
     CallShowed,
     CapabilityEffect,
     CapabilityResult,
@@ -496,7 +496,6 @@ from ai_assistant.orchestration.say_check import (
     SayCheckMode,
     ceiling_offer_counted,
     ceiling_subject,
-    say_check_facts,
     would_carry,
 )
 from ai_assistant.orchestration.send_check import SendCheckMode, inside_the_mark
@@ -2294,9 +2293,9 @@ class _Round:
         handed: What came of each call acting finished, by its decision's id, as acting
             handed each back (ADR-0356 §8:6). Where acting raised or was cancelled before
             handing back the round, each finished call's entry is made from it.
-        checks: What the check made of each call it reached, by call id, written as each
-            is made (ADR-0379 §3:2), so a call's entry keeps it where authorizing then
-            failed or was cancelled.
+        checks: What ADR-0418 §6's check decided of each call it reached, by call id,
+            written as each is made (§6:16), so a call's entry keeps it where authorizing
+            then failed or was cancelled.
         ticketed: Each ticket's text of the round, by call id, as the phases filled it in
             from its request when the round was authorized (ADR-0408 §5:1), which acting
             writes where authorizing allowed it.
@@ -2316,7 +2315,7 @@ class _Round:
     effects: Mapping[str, bool] = field(default_factory=dict)
     finished: Mapping[str, tuple[ToolOutcome, str | None]] = field(default_factory=dict)
     handed: dict[str, ActedCall] = field(default_factory=dict)
-    checks: dict[str, CallCheck] = field(default_factory=dict)
+    checks: dict[str, AuthorityCheck] = field(default_factory=dict)
     ticketed: dict[str, _TicketText] = field(default_factory=dict)
 
     def acted_one(self, acted: ActedCall) -> None:
@@ -3106,20 +3105,13 @@ class PhaseWorking:
         return self.trigger_relayed or self.joined_relayed
 
     @property
-    def _decides(self) -> bool:
-        """Whether the check's mode decides, as the work's state reads it (ADR-0397 §7:6)."""
-        state = self._activation
-        return state is not None and state.check_decides
-
-    @property
     def _input_carries(self) -> bool:
-        """Whether the input's messages carry its senders' authority, as the mode reads it.
+        """Whether the input's messages carry its senders' authority (ADR-0397 §2:3).
 
-        Every one its sender's own while the check's mode counts (``own_input``, ADR-0321
-        §3:3); every one a person's, a forward among them, once it decides (ADR-0397 §2:3,
-        ADR-0392 §6:4).
+        Every one a person's, a forward among them (ADR-0392 §6:4): the deciding limb, the
+        count's reading having left with the check's swap (ADR-0441 §8:1).
         """
-        return self._authored_input if self._decides else self._own_input
+        return self._authored_input
 
     @property
     def authority(self) -> str | None:
@@ -3136,11 +3128,12 @@ class PhaseWorking:
         input's words (ADR-0368 §6:1, :func:`~ai_assistant.orchestration.work_facts.
         carries_in_advance`). ``None`` where it carries no person's.
 
-        **Once the check's mode decides** (ADR-0397 §2:7), a forward's or a relayed input's
-        work carries the authority ADR-0392 §6:4 gives its author, as its facts record it:
-        no relay mark takes it away, and a forward among the messages it took in does not.
-        Every reader of it reads the same: the stop call offered and allowed, and a task
-        the work sets, which takes that author as its author (ADR-0368 §6:1).
+        A forward's or a relayed input's work carries the authority ADR-0392 §6:4 gives its
+        author, as its facts record it (ADR-0397 §2:7): no relay mark takes it away, and a
+        forward among the messages it took in does not, the count's reading having left with
+        the check's swap (ADR-0441 §8:1). Every reader of it reads the same: the stop call
+        offered and allowed, and a task the work sets, which takes that author as its author
+        (ADR-0368 §6:1).
         """
         state = self._activation
         if state is None:
@@ -3148,9 +3141,7 @@ class PhaseWorking:
         facts = state.work_facts
         if not self._input_carries and not carries_in_advance(facts):
             return None
-        return persons_authority(
-            facts, state.held_senders, relayed=self.relayed, decides=state.check_decides
-        )
+        return persons_authority(facts, state.held_senders)
 
     def check_subject(self, has: Collection[str] | None = None) -> CheckSubject:
         """Whom the check runs for in this work, at what level, and where a condition is met.
@@ -3160,8 +3151,9 @@ class PhaseWorking:
         the level the task records, as its facts record them in advance (§6:1, §6:3); a
         sender's work from its facts as they stand, read as carrying none where
         :attr:`authority` would; and the one connection every one of its senders' inputs
-        came by, or its task records (§4:2, §6:4). Handed to the authorizer, which decides
-        none of it.
+        came by, or its task records (§4:2, §6:4). Read by the offer's weighing alone, which
+        keeps the built pieces until PT (ADR-0441 §9:1); the authorizer's check reads none
+        of it (ADR-0418 §10:3).
 
         Args:
             has: The connections the hub has, as a line names them, where they are known:
@@ -3182,10 +3174,7 @@ class PhaseWorking:
             met = None
         return CheckSubject(
             runs=check_runs_for(
-                None if state is None else state.work_facts,
-                own_input=self._input_carries,
-                relayed=self.relayed,
-                decides=self._decides,
+                None if state is None else state.work_facts, own_input=self._input_carries
             ),
             met=met,
         )
@@ -3584,7 +3573,9 @@ class PhaseWorking:
                         marked=one.planned.read_outside
                         or (outcome is not None and outcome.digested),
                         showed=shown,
-                        check=_checked(one.authorization, call.call_id)
+                        # ADR-0418 §6:16: the check's outcome, whole; no entry writes the
+                        # built check's ``check`` from lane Q2c (ADR-0441 §2:5).
+                        authority=_checked(one.authorization, call.call_id)
                         or one.checks.get(call.call_id),
                     )
                 )
@@ -3944,8 +3935,8 @@ def _acted_kind(one: ActedCall) -> CallOutcomeKind:
     }[one.outcome]
 
 
-def _checked(authorization: RoundAuthorization | None, call_id: str) -> CallCheck | None:
-    """What the check made of a call, as its verdict carries it (ADR-0379 §3:2).
+def _checked(authorization: RoundAuthorization | None, call_id: str) -> AuthorityCheck | None:
+    """What ADR-0418 §6's check decided of a call, as its verdict carries it (§6:16).
 
     A ``text`` call's is on its message's verdict, every other call's on its own; ``None``
     where the round was not authorized or the call never reached the check.
@@ -3954,10 +3945,10 @@ def _checked(authorization: RoundAuthorization | None, call_id: str) -> CallChec
         return None
     for one in authorization.verdicts:
         if one.call_id == call_id:
-            return one.check
+            return one.authority
     for message in authorization.call_messages:
         if message.call_id == call_id:
-            return message.check
+            return message.authority
     return None
 
 
@@ -7050,12 +7041,13 @@ class PhasePath:
             places=places,
             gone=gone,
             person=None if state is None else persons_work(state.work_facts, state.held_senders),
-            # ADR-0418 §5:4: the persons among the stored requesters, as authorizing reads them.
-            requesters=None if state is None else _requesters(state),
+            # ADR-0418 §6:1, §5:1: the work's requesters, whole, and ADR-0441 §4:1's score:
+            # its activation's score with its live stamps, read now, handed to the check
+            # alone. A work whose facts could not be decided is handed neither, so the
+            # check fails closed as it did when it read them (``record_started``).
+            requesters=None if state is None or state.work_facts is None else state.requesters,
+            score=None if state is None or state.work_facts is None else state.checked_score(),
             tickets=frozenset(one.request_id for one in held_tickets),
-            check_for=working.check_subject(
-                None if self._connections is None else had_connections(working.connections)
-            ),
             input_places=_input_places(state),
             asked_from=working.asked_from,
             check_sink=latest.checks,
@@ -7081,8 +7073,6 @@ class PhasePath:
             if self._connections is None
             else frozenset(one.place for one in working.connections if one.kind.reaches_named),
             card_line=self._card_line,
-            # ADR-0397 §2:1, §7:2: what the worked-out check reads, once for the round.
-            say_check=None if state is None else say_check_facts(state, working.tables_read),
             ticket_places=ticket_places,
             # ADR-0408 §3:6, §3:7: the places a text that needs a yes may be asked into,
             # of every connection the hub holds, as the Connections section was built.
@@ -7730,6 +7720,12 @@ class PhasePath:
             activation_id=working.activation_id,
             round_id=decided.round_id,
             requested=await self._requests_worded(working, requested),
+            # ADR-0441 §3:4, §7:1: each request raised to the addressees the check found.
+            addressees={
+                str(one.call.decision.id): one.addressees
+                for one in decided.allowed
+                if one.requested is not None
+            },
             read_outside=decided.read_outside_content,
             # ADR-0396 §5:3: each card the check of a send holds off the line.
             off_the_line=frozenset(

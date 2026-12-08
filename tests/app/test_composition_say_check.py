@@ -20,9 +20,9 @@ from phases_composition_support import REPLY, build_phased, wired_phases
 from structlog.testing import capture_logs
 
 from ai_assistant.app import composition
-from ai_assistant.core.types import OWNER_PERSON_ID, Say, Sureness
+from ai_assistant.core.types import OWNER_PERSON_ID, Sureness, lowest_sureness
 from ai_assistant.orchestration.authorizer import AuthorizingStage
-from ai_assistant.orchestration.say_check import SAY_CHECK_COUNTED, SayCheckMode, WouldCarry
+from ai_assistant.orchestration.say_check import SayCheckMode
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -41,9 +41,10 @@ def test_this_build_decides() -> None:
 async def test_the_owners_reply_is_handed_what_it_reads_and_writes_no_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """§2:1, §7:6: the authorizer is built deciding, each round is handed the say, level and
-    authority its activation's state holds, and the owner's reply into their own chat is
-    sent as before, with nothing counted."""
+    """§2:1, §7:6: the authorizer is built deciding, each round is handed the requesters and
+    the score ADR-0418 §6's check reads (ADR-0441 §4:1), the owner at the sureness they said
+    it at, and the owner's reply into their own chat is sent as before, with nothing
+    counted: no counting arm is left to count (ADR-0441 §8:1)."""
     handed: list[RoundToAuthorize] = []
     authorize = AuthorizingStage.authorize
 
@@ -68,10 +69,8 @@ async def test_the_owners_reply_is_handed_what_it_reads_and_writes_no_count(
     assert answered == [REPLY]
     assert handed
     for given in handed:
-        read = given.say_check
-        assert read is not None
-        assert read.say == Say.owner()
-        assert read.level is Sureness.NORMAL
-        assert read.carries == WouldCarry(persons=(OWNER_PERSON_ID,))
+        assert given.requesters == (OWNER_PERSON_ID,)
+        assert given.score is not None
+        assert lowest_sureness(given.score, OWNER_PERSON_ID) is Sureness.NORMAL
     assert logs, "the turn's logs are captured"
-    assert [one for one in logs if one["event"] == SAY_CHECK_COUNTED] == []
+    assert [one for one in logs if one["event"] == "say_check_counted"] == []

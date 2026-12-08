@@ -26,9 +26,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
 from phases_support import phases_harness
-from structlog.testing import capture_logs
-from test_authorizer import _AT
-from test_authorizer_say_check import (
+from say_support import (
     _ANYONE,
     _APPROVALS,
     _CHAT,
@@ -39,25 +37,24 @@ from test_authorizer_say_check import (
     _OWN_WORDS,
     _OWNER_AT_NORMAL,
     _SCHEDULE,
-    _STARTING,
     _TASK_WITH_A_STRANGER,
     _UNIDENTIFIED,
-    _as_built,
-    _counted,
-    _event,
     _read,
 )
-from test_authorizer_say_check import _Hub as _CountingHub
+from structlog.testing import capture_logs
+from test_authorizer import _AT
 from test_authorizer_say_check_decides import _Hub, _runs
 from test_authorizer_send_check import _sends
 from test_engine_phases import _CAPABILITIES
 from test_offer_at_the_ceiling import _kind_of_work
 from test_phases_check import _linked
 from test_phases_could_use import _DECLARED_BOOK
+from voices_support import stamp
 
 from ai_assistant.core.errors import PlaceSettingsStoreError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     CallKind,
     CheckedFor,
     CheckOutcomeKind,
@@ -65,10 +62,12 @@ from ai_assistant.core.types import (
     PlanningRound,
     ProposedCall,
     Say,
+    Score,
     Sureness,
     ThingKey,
     ThingKind,
     Viewers,
+    lowest_sureness,
     reach_score,
 )
 from ai_assistant.orchestration import authorizer, place_acts
@@ -96,7 +95,6 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.authorizer import MessageVerdict
     from ai_assistant.orchestration.phase_path import PhasePass, PhasePath, PhaseWorking
-    from ai_assistant.orchestration.say_check import SayCheckFacts
 
 pytestmark = pytest.mark.anyio
 
@@ -261,20 +259,21 @@ _CHANGED: Final = (
 @pytest.mark.parametrize("read", _ANYONES_VOICE)
 @pytest.mark.parametrize(("came_from", "place", "as_built"), _CHANGED)
 async def test_a_text_into_another_of_the_persons_own_places_is_sent_no_card(
-    came_from: str, place: str, as_built: tuple[bool, bool, str | None], read: SayCheckFacts
+    came_from: str, place: str, as_built: tuple[bool, bool, str | None], read: dict[str, Any]
 ) -> None:
     """§4's first two rows: as built, a text from the hub chat into the line's chat asked the
     first card (ADR-0408 §1:2), and one into another conversation was not sent, no card
     asked (§3:6, §3:7); in the owner's work it is now covered at none, the owner's run and
     anyone's both allowed."""
-    given = _text(place, input_place=came_from, own=True, check_for=_OWNER_AT_NORMAL)
-    before = await (await _hub()).authorize(replace(given, say_check=read, own_places={}))
-    after = await (await _hub()).authorize(replace(given, say_check=read))
+    given = _text(place, input_place=came_from, own=True, **_OWNER_AT_NORMAL)
+    before = await (await _hub()).authorize(replace(given, **read, own_places={}))
+    after = await (await _hub()).authorize(replace(given, **read))
 
     assert _outcome(_sent(before)) == as_built
     assert _outcome(_sent(after)) == _SENT
-    level = read.context_level
-    assert _runs(_sent(after).check) == [
+    level = lowest_sureness(read["score"], OWNER_PERSON_ID)
+    assert level is not None
+    assert _runs(_sent(after).authority) == [
         (
             CheckedFor.for_person(OWNER_PERSON_ID, level),
             CheckOutcomeKind.ALLOWED_ON_NO_LINE,
@@ -300,7 +299,7 @@ async def test_an_approvals_work_writes_into_the_persons_other_place_on_its_list
         place,
         input_place=_APPROVALS,
         own=True,
-        check_for=_OWNER_AT_NORMAL,
+        **_OWNER_AT_NORMAL,
         say_check=_FORWARD,
         asked_from=AskedFrom(places=(_CHAT,), read=True),
         places=(_CHAT, place),
@@ -323,7 +322,7 @@ async def test_the_rounds_own_message_into_the_persons_own_place_is_sent() -> No
         input_place=_APPROVALS,
         own=True,
         message=True,
-        check_for=_OWNER_AT_NORMAL,
+        **_OWNER_AT_NORMAL,
         say_check=_FORWARD,
         asked_from=AskedFrom(places=(_CHAT,), read=True),
         places=(_CHAT, _OTHER),
@@ -349,7 +348,11 @@ async def _alike(given: RoundToAuthorize, **hub: Any) -> RoundAuthorization:
     with_own, without = await _hub(**hub), await _hub(**hub)
     after = await with_own.authorize(given)
     before = await without.authorize(replace(given, own_places={}))
-    assert after.call_messages == before.call_messages
+    # The record names the kind each was checked as (ADR-0418 §6:11), which a place read as
+    # the person's own sorts apart: every verdict is alike.
+    assert [replace(one, authority=None) for one in after.call_messages] == [
+        replace(one, authority=None) for one in before.call_messages
+    ]
     assert after.message == before.message
     assert after.verdicts == before.verdicts
     assert await with_own.trail.export() == await without.trail.export()
@@ -358,7 +361,7 @@ async def _alike(given: RoundToAuthorize, **hub: Any) -> RoundAuthorization:
 
 _UNCHANGED_SENT: Final = (
     pytest.param(
-        _text(_CHAT, own=True, message=True, check_for=_NO_ONE, say_check=_FORWARD),
+        _text(_CHAT, own=True, message=True, **_NO_ONE, say_check=_FORWARD),
         id="a-reply-in-the-persons-own-chat",
     ),
     pytest.param(
@@ -367,7 +370,7 @@ _UNCHANGED_SENT: Final = (
             input_place=_SCHEDULE,
             own=True,
             message=True,
-            check_for=_OWNER_AT_NORMAL,
+            **_OWNER_AT_NORMAL,
             say_check=_TASK_WITH_A_STRANGER,
             places=(_LINE,),
             task_places=(_LINE,),
@@ -375,7 +378,7 @@ _UNCHANGED_SENT: Final = (
         id="a-tasks-report",
     ),
     pytest.param(
-        _text(_LINE, own=True, check_for=_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
+        _text(_LINE, own=True, **_OWNER_AT_NORMAL, say_check=_OWN_WORDS),
         id="a-plain-requests-text",
     ),
 )
@@ -398,9 +401,7 @@ async def test_what_was_sent_is_sent_alike(given: RoundToAuthorize) -> None:
 _NO_PERSONS: Final = (
     pytest.param({"person": OWNER_PERSON_ID, "say_check": _NO_AUTHORITY}, id="signal-or-upkeep"),
     pytest.param({"person": None, "say_check": _NO_AUTHORITY}, id="no-person"),
-    pytest.param(
-        {"person": None, "check_for": _ANYONE, "say_check": _UNIDENTIFIED}, id="unidentified"
-    ),
+    pytest.param({"person": None, **_ANYONE, "say_check": _UNIDENTIFIED}, id="unidentified"),
 )
 
 
@@ -409,7 +410,7 @@ _NO_PERSONS: Final = (
 async def test_a_work_that_is_no_persons_gains_nothing(place: str, facts: dict[str, Any]) -> None:
     """§3:1: a text into a place no input of its came from is not done, though the place is
     the owner's own; checked as before, by the same verdicts."""
-    given = _text(place, input_place=_SCHEDULE, own=True, **{"check_for": _NO_ONE, **facts})
+    given = _text(place, input_place=_SCHEDULE, own=True, **{**_NO_ONE, **facts})
     decided = await _alike(given)
     assert not _sent(decided).allowed
     assert not _sent(decided).needs_you
@@ -419,16 +420,16 @@ async def test_a_work_that_is_no_persons_gains_nothing(place: str, facts: dict[s
 async def test_a_work_that_is_no_persons_still_replies(facts: dict[str, Any]) -> None:
     """§3:1, ADR-0397 §6:5: its reply into the place its input came from, as a member of
     anyone at none, under ``send_text``'s ``reply`` kind's rows."""
-    given = _text(_LINE, input_place=_LINE, own=True, **{"check_for": _NO_ONE, **facts})
+    given = _text(_LINE, input_place=_LINE, own=True, **{**_NO_ONE, **facts})
     assert _outcome(_sent(await _alike(given))) == _SENT
 
 
 @pytest.mark.parametrize("read", _ANYONES_VOICE)
-async def test_a_place_not_the_persons_own_is_checked_as_before(read: SayCheckFacts) -> None:
+async def test_a_place_not_the_persons_own_is_checked_as_before(read: dict[str, Any]) -> None:
     """§3:2: a chat whose start level is set to anyone is no one's own, its owner's work
     included; the phases hand it in as no one's (:func:`place_acts.whose_own`), and a text
     into it from anyone's voice is checked as before, by the same verdicts."""
-    given = _text(_LINE, own=True, check_for=_OWNER_AT_NORMAL, say_check=read)
+    given = _text(_LINE, own=True, **_OWNER_AT_NORMAL, say_check=read)
     given = replace(given, own_places={_CHAT: OWNER_PERSON_ID})
     assert _outcome(_sent(await _alike(given))) == _ASKED
 
@@ -441,10 +442,11 @@ async def test_the_rows_of_a_text_to_oneself_still_decide_a_text_into_the_person
     run and anyone's (limits retired with ADR-0415 §4:11)."""
     hub = await _hub()
     await hub.no_rows(CallKind(capability="send_text", name="to_self"))
-    given = _text(_OTHER, own=True, check_for=_OWNER_AT_NORMAL, say_check=_FORWARD)
+    given = _text(_OTHER, own=True, **_OWNER_AT_NORMAL, say_check=_FORWARD)
     decided = await hub.authorize(given)
     assert _outcome(_sent(decided)) == (False, False, authorizer._NOT_GRANTED)
-    assert set(dict(_runs(_sent(decided).check)).values()) == {CheckOutcomeKind.NOT_DONE_NO_GRANT}
+    runs = _runs(_sent(decided).authority)
+    assert {kind for _, kind in runs} == {CheckOutcomeKind.NOT_DONE_NO_GRANT}
 
 
 async def test_a_text_beyond_the_works_mark_is_still_asked_or_not_sent() -> None:
@@ -458,7 +460,7 @@ async def test_a_text_beyond_the_works_mark_is_still_asked_or_not_sent() -> None
         own=True,
         message=True,
         audience=PeopleSet.anyone(),
-        check_for=_OWNER_AT_NORMAL,
+        **_OWNER_AT_NORMAL,
         say_check=_FORWARD,
     )
     deciding = SendCheckMode.DECIDE
@@ -479,57 +481,6 @@ async def test_a_text_beyond_the_works_mark_is_still_asked_or_not_sent() -> None
 # --- while the check counts: the outcome worked out (§7:2) -----------------------------------
 
 
-async def _as_built_tight(given: RoundToAuthorize) -> list[Any]:
-    """:func:`_as_built` over hubs whose household's text is held to the owner's rows alone,
-    as :func:`_hub`'s is."""
-    counting, plain = _CountingHub(), _CountingHub()
-    for hub in (counting, plain):
-        await hub.tables.write_starting_tables(_STARTING)
-        await hub.tables.set_default_rows(
-            _HOUSEHOLD, Sureness.NORMAL, unknown_may=False, by=OWNER_PERSON_ID
-        )
-    with capture_logs() as logs:
-        decided = await counting.authorize(given)
-    before = await plain.authorize(replace(given, say_check=None))
-    assert decided == before
-    assert await counting.trail.export() == await plain.trail.export()
-    return _counted(logs)
-
-
-async def test_counting_a_text_into_the_persons_own_place_is_worked_out_allowed() -> None:
-    """§7:2: built, the owner's text into the line's chat is allowed (the household's
-    default row at normal, the owner's run meeting it); worked out it took the first card
-    on another, and wrote the event; now it is worked out as allowed and writes none.
-    Nothing built changes (``_as_built``)."""
-    given = _text(_LINE, own=True, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
-
-    assert await _as_built_tight(replace(given, own_places={})) == [
-        _event("send_text", _TASK_WITH_A_STRANGER, built="allowed", worked="first_card_on_another")
-    ]
-    assert await _as_built_tight(given) == []
-
-
-async def test_counting_a_reply_still_says_it_is_one() -> None:
-    """§7:2: ``into_input_place`` still says whether the text is a reply: a forward's work
-    built for no one, worked out allowed either way, the reply into its input's place."""
-    reply = _text(_CHAT, own=True, check_for=_NO_ONE, say_check=_FORWARD)
-    other = _text(_LINE, own=True, check_for=_NO_ONE, say_check=_FORWARD)
-
-    assert await _as_built(reply) == []
-    assert await _as_built(other) == [
-        _event("send_text", _FORWARD, built="not_done", worked="allowed", reply=False)
-    ]
-
-
-@pytest.mark.parametrize("facts", _NO_PERSONS)
-async def test_counting_a_work_that_is_no_persons_works_out_as_before(
-    facts: dict[str, Any],
-) -> None:
-    """§3:1, §7:2: the same events, the owner's places read as theirs or not."""
-    given = _text(_OTHER, input_place=_SCHEDULE, own=True, **{"check_for": _NO_ONE, **facts})
-    assert await _as_built(given) == await _as_built(replace(given, own_places={}))
-
-
 # --- the offer the phases weigh, and the three agreeing (§10:2) -------------------------------
 
 
@@ -543,7 +494,16 @@ _HAD: Final = (
 
 #: A task's work set at none, as the authorizer reads it: its author's authority alone, at
 #: none, below ``send_text``'s default bar of weak.
-_AT_NONE: Final = _read(level=Sureness.NONE, sureness=Sureness.NONE)
+#: A person's work at none, as a task set at none is: the owner its requester, the score
+#: holding the owner's stamps as Unknown's (ADR-0440 §3:2), so the score holds no stamp of
+#: its requester. From lane Q2c the check refuses that argument and no call is done
+#: (ADR-0441 §5:1, §12's row "A requester of whom the score holds no stamp", test-only);
+#: on ``main`` the built check read the owner at none against Unknown's row.
+_REFUSED_ARGUMENT: Final = (False, False, authorizer._CHECK_FAILED)
+_AT_NONE: Final[dict[str, Any]] = {
+    "requesters": (OWNER_PERSON_ID,),
+    "score": Score.of(stamp(UNKNOWN)),
+}
 
 
 def _a_task_at_none() -> tuple[ActivationState, PhaseWorking]:
@@ -598,22 +558,24 @@ async def test_the_offer_shows_another_conversation_reader_or_not() -> None:
 
 async def test_the_authorizer_sends_into_the_persons_own_place_the_household_would_not() -> None:
     """§10:2: with the household's text held to the owner's rows, a person's work at none
-    sends nothing into another conversation as the household's; read as the author's own,
-    its ``to_self`` kind's row covers it, so it is sent."""
-    given = _text(_OTHER, input_place=_LINE, own=True, check_for=_OWNER_AT_NORMAL)
-    before = await (await _hub()).authorize(replace(given, say_check=_AT_NONE, own_places={}))
-    after = await (await _hub()).authorize(replace(given, say_check=_AT_NONE))
-    # At none the author is read as Unknown, whom the household's rows do not let.
-    assert _outcome(_sent(before)) == _NOT_LET
-    assert _outcome(_sent(after)) == _SENT
+    sends nothing into another conversation as the household's. On ``main``, read as the
+    author's own, its ``to_self`` kind's row covered it at none and it was sent; from lane
+    Q2c such a work's score holds no stamp of its requester and no call is done (ADR-0441
+    §5:1, §12's row on it, test-only)."""
+    given = _text(_OTHER, input_place=_LINE, own=True, **_OWNER_AT_NORMAL)
+    before = await (await _hub()).authorize(replace(given, **_AT_NONE, own_places={}))
+    after = await (await _hub()).authorize(replace(given, **_AT_NONE))
+    assert _outcome(_sent(before)) == _REFUSED_ARGUMENT
+    assert _outcome(_sent(after)) == _REFUSED_ARGUMENT
 
 
 async def test_the_authorizer_sends_nothing_into_a_place_not_the_persons_own() -> None:
     """§3:2: a conversation set to anyone is no one's own, so the phases hand the
     authorizer no entry for it, and it sends nothing into it."""
-    given = _text(_OTHER, input_place=_LINE, own=False, check_for=_OWNER_AT_NORMAL)
-    decided = await (await _hub()).authorize(replace(given, say_check=_AT_NONE))
-    assert _outcome(_sent(decided)) == _NOT_LET
+    given = _text(_OTHER, input_place=_LINE, own=False, **_OWNER_AT_NORMAL)
+    decided = await (await _hub()).authorize(replace(given, **_AT_NONE))
+    # ``_NOT_LET`` on ``main``; from lane Q2c a work at none is refused its argument first.
+    assert _outcome(_sent(decided)) == _REFUSED_ARGUMENT
 
 
 async def test_the_offer_of_a_work_that_is_no_persons_gains_nothing() -> None:
@@ -661,21 +623,21 @@ async def _self_stricter() -> _Hub:
 
 @pytest.mark.parametrize("read", _ANYONES_VOICE)
 async def test_a_text_no_reply_into_a_chat_whose_holder_is_unread_is_a_broken_call(
-    read: SayCheckFacts,
+    read: dict[str, Any],
 ) -> None:
     """ADR-0427 §3:4, §4's last row, at the authorizer: a record missing or unreadable
     reaches the sorting as one fact, the holder unread (``unread_holders``), and a text
     that is no reply into the chat is not done before any table is read, never sorted by
     the chat's audience into ``to_household``, whose rows here would let it through. The
     phases' carrying of it, from each cause, is ``test_phases_text_asked``'s."""
-    given = _text(_OTHER, input_place=_LINE, own=False, check_for=_OWNER_AT_NORMAL)
-    as_built = await (await _self_stricter()).authorize(replace(given, say_check=read))
+    given = _text(_OTHER, input_place=_LINE, own=False, **_OWNER_AT_NORMAL)
+    as_built = await (await _self_stricter()).authorize(replace(given, **read))
     unread = await (await _self_stricter()).authorize(
-        replace(given, say_check=read, unread_holders=frozenset({_OTHER}))
+        replace(given, **read, unread_holders=frozenset({_OTHER}))
     )
 
     owners = await (await _self_stricter()).authorize(
-        replace(given, say_check=read, own_places=dict(_OWNERS_PLACES))
+        replace(given, **read, own_places=dict(_OWNERS_PLACES))
     )
 
     # Read as the owner's own, ``to_self``'s stricter rows hold it; read as no person's
@@ -687,14 +649,14 @@ async def test_a_text_no_reply_into_a_chat_whose_holder_is_unread_is_a_broken_ca
 
 @pytest.mark.parametrize("read", _ANYONES_VOICE)
 async def test_a_reply_into_a_chat_whose_holder_is_unread_is_unchanged(
-    read: SayCheckFacts,
+    read: dict[str, Any],
 ) -> None:
     """ADR-0427 §3:4, §4:2: a reply sorts ``reply`` first, as before; the check on the way
     out reads the chat's audience as it did."""
-    given = _text(_CHAT, input_place=_CHAT, own=False, check_for=_OWNER_AT_NORMAL)
-    before = await (await _self_stricter()).authorize(replace(given, say_check=read))
+    given = _text(_CHAT, input_place=_CHAT, own=False, **_OWNER_AT_NORMAL)
+    before = await (await _self_stricter()).authorize(replace(given, **read))
     after = await (await _self_stricter()).authorize(
-        replace(given, say_check=read, unread_holders=frozenset({_CHAT}))
+        replace(given, **read, unread_holders=frozenset({_CHAT}))
     )
 
     assert _outcome(_sent(after)) == _outcome(_sent(before))
@@ -712,12 +674,12 @@ async def test_a_chat_its_person_holds_stays_their_own_whatever_its_audience(
 ) -> None:
     """ADR-0427 §4:1, §4's rows two and three: the record names the owner, so a text that
     is no reply into the owner's chat whose audience is widened sorts ``to_self``, in a work
-    the owner requested; read through its audience it sorted by the audience."""
-    given = _text(
-        _OTHER, input_place=_LINE, own=True, audience=audience, check_for=_OWNER_AT_NORMAL
-    )
-    by_audience = await (await _hub()).authorize(replace(given, say_check=_AT_NONE, own_places={}))
-    by_record = await (await _hub()).authorize(replace(given, say_check=_AT_NONE))
+    the owner requested; read through its audience it sorted by the audience. In a work at
+    none both are now refused before any row is read (ADR-0441 §5:1, §12's row on a
+    requester with no stamp, test-only); on ``main`` the record's sort was sent."""
+    given = _text(_OTHER, input_place=_LINE, own=True, audience=audience, **_OWNER_AT_NORMAL)
+    by_audience = await (await _hub()).authorize(replace(given, **_AT_NONE, own_places={}))
+    by_record = await (await _hub()).authorize(replace(given, **_AT_NONE))
 
-    assert _outcome(_sent(by_audience)) != _SENT
-    assert _outcome(_sent(by_record)) == _SENT
+    assert _outcome(_sent(by_audience)) == _REFUSED_ARGUMENT
+    assert _outcome(_sent(by_record)) == _REFUSED_ARGUMENT

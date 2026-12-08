@@ -1,33 +1,19 @@
-"""The check for everyone in a work's say, worked out beside the built one, and counted.
+"""ADR-0397's mode, and what the offer's weighing still reads of the built check.
 
-ADR-0397's check (§2, §3, §6), as code the authorizer runs beside its own while it only
-counts (§7:1 to §7:3, §7:5), with no Protocol, model or ``core`` change (§11's second item).
-Counting, nothing here changes a built outcome, card, offer, read or message, or what a
-built reader of a work's facts returns (§1:3, §7:2). Where the authorizer's mode decides,
-:func:`worked_out` is what it decides a call by, in place of the built check (§7:6).
+**The check for everyone in a work's say is gone** with lane Q2c (ADR-0418 §10:3, ADR-0441
+§8:1): ADR-0418 §6's check decides every call
+(:mod:`~ai_assistant.orchestration.authority_check`), and the authorizer keeps no counting
+arm. What stays here is read by others until a later lane:
 
-- **What a round reads once** (§2:1, :class:`SayCheckFacts`): the say, the level of context
-  and the sureness its activation's state holds, and whose authority the work would carry
-  (:func:`would_carry`), a forward's and a relayed input's their author's (§2:3, §2:7),
-  worked out beside ``started``, ``joined`` and ``persons_authority``, never in them.
-- **Whom the check would run for** (§2:2, §2:4, §6:5, :func:`runs_for`), each voice at its
-  own strength (ADR-0407 §3:2, §3:3): each person at the level of context, and anyone's
-  voice at none, each read against the call's kind's rows (ADR-0418 §10:2); and **the
-  join** in its order, the first card's bar and the row a ruling names (§2:5, §2:6, §3,
-  :func:`worked_out`). The reply lines each kind of connection declared retired with
-  lane R (ADR-0418 §6:20): a reply, and a text into a requester's own place, are kinds of
-  ``send_text`` with rows of their own (§4:8). A work that carries an unidentified
-  sender's authority and no person's is checked as anyone alone, and a ruling names the
-  row the run for anyone's voice rests on (ADR-0406 §4:1, §4:3).
-- **The mode** (§7:1, :class:`SayCheckMode`), fixed at the authorizer's construction, which
-  refuses to be built deciding; and **the event** (§7:3, §7:5, :func:`counted`), in codes
-  and levels alone, to the hub's log alone. A call under a ticket writes none.
-- **§7:4's second event**, beside it: as a work's first round is briefed, the offer its
-  ceiling would make (§5:1, :func:`ceiling_offer_counted`). It is worked out from what the
-  work already holds and read, reads nothing of its own, and a fault in it is logged under
-  a fixed event name and changes nothing built. §7:4's first event, the sight a stranger in
-  a work's say would have capped, is no longer written: no work's say bounds what it reads
-  (ADR-0407 §7:2, §16:3).
+- **The mode** (ADR-0397 §7:1, :class:`SayCheckMode`), fixed at the authorizer's
+  construction by the composition root, which every reader that keeps it reads: the cut's
+  keeping, the engine's one reading of it for each work, and the offer's ceiling (ADR-0441
+  §8:2, until the last lane). No check reads it.
+- **The offer's ceiling** (ADR-0397 §5:1): whose authority a work would carry
+  (:func:`would_carry`), the subject a work's offer is weighed for (:func:`ceiling_subject`),
+  and §7:4's second event, the offer its ceiling would make while the mode counts
+  (:func:`ceiling_offer_counted`), each read by the offer's weighing as built until PT
+  (ADR-0441 §9:1).
 """
 
 from __future__ import annotations
@@ -39,26 +25,13 @@ from typing import TYPE_CHECKING, Final
 import structlog
 
 from ai_assistant.core.types import (
-    ADDS_NO_ONE,
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     AuthorityKind,
     CheckedFor,
-    CheckedForKind,
-    CheckOutcome,
-    CheckOutcomeKind,
-    CheckRun,
     HolderKind,
-    KindTable,
-    Say,
     Sureness,
 )
-from ai_assistant.orchestration.permission_check import (
-    TAP_LEVEL_NEEDED,
-    CheckSubject,
-    check_call,
-)
-from ai_assistant.orchestration.said import say_kind
+from ai_assistant.orchestration.permission_check import CheckSubject
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -66,10 +39,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         InputSender,
         JoinedInput,
-        LevelField,
         RecordedChannelTrigger,
-        SayField,
-        Sight,
         SupportHolder,
         WorkFacts,
     )
@@ -79,31 +49,16 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CEILING_OFFER_COUNTED",
-    "SAY_CHECK_COUNTED",
-    "AlsoNeeded",
-    "BuiltOutcome",
     "CeilingOffer",
-    "SayCheckFacts",
     "SayCheckMode",
-    "SayRun",
-    "WorkedOut",
-    "WorkedOutcome",
     "WouldCarry",
     "ceiling_offer",
     "ceiling_offer_counted",
     "ceiling_subject",
-    "counted",
-    "runs_for",
-    "say_check_facts",
-    "second_card_settled",
-    "worked_out",
     "would_carry",
 ]
 
 _log = structlog.get_logger(__name__)
-
-#: §7:3's one event, for a call or a round's own message whose worked-out outcome differs.
-SAY_CHECK_COUNTED: Final = "say_check_counted"
 
 #: §7:4's second event: as a work's first round is briefed, where its ceiling would offer
 #: capabilities other than the built set.
@@ -120,92 +75,19 @@ _AUTHORED: Final = frozenset({HolderKind.PERSON, HolderKind.UNKNOWN, HolderKind.
 
 
 class SayCheckMode(StrEnum):
-    """Whether ADR-0397's check decides or only counts (§7:1).
+    """ADR-0397's mode (§7:1), as its remaining readers read it (ADR-0441 §8:2).
 
     A value the authorizer's construction fixes, set by the composition root, and read from
-    no ``Settings`` field and no running act. Closed, **added to and never renamed**.
+    no ``Settings`` field and no running act. Closed, **added to and never renamed**. No
+    check reads it: ADR-0418 §6's check decides every call whatever it is (ADR-0441 §8:1).
     """
 
     COUNT = "count"
-    """Every call, message, read and offer runs as built; each call or round's own message
-    whose worked-out outcome differs from the built one writes an event (§7:2, §7:3)."""
+    """The cut keeps and the offer weighs as built before ADR-0397's switch (ADR-0398 §5:1):
+    a value only the build's tests pass."""
     DECIDE = "decide"
-    """§2 to §6 decide (§7:6), and ADR-0398's switch with them (§6:1): the value the
-    composition root builds the authorizer with from the switch."""
-
-
-class BuiltOutcome(StrEnum):
-    """What the built check makes of a call or a message, as §7:3's event names it.
-
-    For a call, the built check's decision (ADR-0379 §3:3); for a ``send_text`` call, whether
-    it is sent on the check, one needing a yes not being sent; for a round's own message,
-    which the built check does not reach, allowed.
-    """
-
-    ALLOWED = "allowed"
-    NEEDS_A_YES = "needs_a_yes"
-    NOT_DONE = "not_done"
-
-
-class WorkedOutcome(StrEnum):
-    """What §2 and §6 would make of a call or a message (§7:3's worked-out outcome)."""
-
-    ALLOWED = "allowed"
-    """Allowed for everyone the check runs for."""
-    FIRST_CARD_ON_THE_LEVEL = "first_card_on_the_level"
-    """A run for one whose authority the work carries falls short (§2:5, §3)."""
-    FIRST_CARD_ON_ANOTHER = "first_card_on_another"
-    """A run for another in the say is not done or needs a yes (§2:5, §3)."""
-    FIRST_CARD_ON_BOTH = "first_card_on_both"
-    """Both grounds hold: still one first card (ADR-0392 §2:3)."""
-    SECOND_CARD = "second_card"
-    """A grant that asks applies for one whose authority the work carries (§2:5)."""
-    NOT_DONE = "not_done"
-    """A limit or no grant covers it for one whose authority the work carries; or a card
-    a round's own message or ``request_approval`` would need, which is never asked (§3:6)."""
-    NOT_DONE_NO_ONE_TO_ASK = "not_done_no_one_to_ask"
-    """It needs a card, and the work is no person's, carries no person's authority, or
-    needs the yes of someone it is not for (§3:1, §3:7, ADR-0368 §7:4)."""
-
-    @property
-    def built_as(self) -> BuiltOutcome:
-        """The built outcome's word it is compared by: a card needs a yes."""
-        if self is WorkedOutcome.ALLOWED:
-            return BuiltOutcome.ALLOWED
-        if self in _NOT_DONE:
-            return BuiltOutcome.NOT_DONE
-        return BuiltOutcome.NEEDS_A_YES
-
-
-_NOT_DONE: Final = frozenset({WorkedOutcome.NOT_DONE, WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK})
-_FIRST_CARDS: Final = frozenset(
-    {
-        WorkedOutcome.FIRST_CARD_ON_THE_LEVEL,
-        WorkedOutcome.FIRST_CARD_ON_ANOTHER,
-        WorkedOutcome.FIRST_CARD_ON_BOTH,
-    }
-)
-_CARDS: Final = _FIRST_CARDS | {WorkedOutcome.SECOND_CARD}
-
-
-class AlsoNeeded(StrEnum):
-    """Whether the mark's yes or a rule's yes is also needed of it (§7:3's last field)."""
-
-    NEITHER = "neither"
-    MARK = "mark"
-    """The check of a send has it beyond the work's mark (ADR-0396 §4:4)."""
-    RULE = "rule"
-    """A rule needs approval of its every call (ADR-0364 §7:5)."""
-    BOTH = "both"
-
-    @classmethod
-    def of(cls, *, mark: bool, rule: bool) -> AlsoNeeded:
-        """The value for whether the mark's yes and a rule's yes are needed."""
-        if mark and rule:
-            return cls.BOTH
-        if mark:
-            return cls.MARK
-        return cls.RULE if rule else cls.NEITHER
+    """ADR-0398's switch with the check's (§6:1): the value the composition root builds the
+    authorizer with, which production reads."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,340 +169,9 @@ def would_carry(
     return carried
 
 
-@dataclass(frozen=True, slots=True)
-class SayCheckFacts:
-    """What the worked-out check reads once for a round (§2:1).
-
-    Attributes:
-        say: The work's say, as the activation's state holds it (ADR-0395 §5:1).
-        level: The work's level of context, as the state holds it.
-        sureness: The work's sureness when it started, or ``None`` with no facts.
-        carries: Whose authority the work would carry (:func:`would_carry`).
-        tables: The kinds' tables this round's offer was narrowed by, read by planning,
-            which the count reads where the round's own check reads none: it reads no
-            table of its own (§7:2). ``None`` where none were read. A limit of the count
-            (#3872): a row made or removed between planning's read and authorizing is not
-            seen by the count of a round whose own check reads no table.
-    """
-
-    say: SayField
-    level: LevelField
-    sureness: Sureness | None
-    carries: WouldCarry
-    tables: tuple[KindTable, ...] | None = None
-
-    @property
-    def context_level(self) -> Sureness:
-        """The level the check runs each person at: the level of context, a level always.
-
-        The strength of the people in the work's voices (ADR-0407 §3:2, §5:2): the state's
-        fold takes the work's sureness with the texts naming a person, so anyone's voice
-        lowers none of it, and anyone's voice is run at none whatever it is (§3:3). A
-        level that lowers nothing is held only by a work with no facts, which carries no
-        authority, so its sureness or none stands in for it.
-        """
-        if isinstance(self.level, Sureness):
-            return self.level
-        return Sureness.NONE if self.sureness is None else self.sureness
-
-    def detached(self) -> SayCheckFacts:
-        """A copy, revalidated, so nothing a caller still holds is read."""
-        say = self.say
-        return SayCheckFacts(
-            say=ADDS_NO_ONE if say is ADDS_NO_ONE else Say.model_validate(say.model_dump()),
-            level=LOWERS_NOTHING if self.level is LOWERS_NOTHING else Sureness(self.level),
-            sureness=None if self.sureness is None else Sureness(self.sureness),
-            carries=WouldCarry(
-                persons=tuple(str(one) for one in self.carries.persons),
-                unidentified=bool(self.carries.unidentified),
-            ),
-            tables=None
-            if self.tables is None
-            else tuple(KindTable.model_validate(one.model_dump()) for one in self.tables),
-        )
-
-
-def say_check_facts(
-    state: ActivationState, tables: tuple[KindTable, ...] | None = None
-) -> SayCheckFacts:
-    """What a round's worked-out check reads, from the activation's state as it stands.
-
-    Whose authority it would carry is read from the facts the switch would decide by
-    (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.worked_out_facts`):
-    a tap's outcome's work's from its tap's, its tapper's at the level the tap came by,
-    before they decide (ADR-0402 §1:2, §2:2).
-
-    Args:
-        state: The activation's state when authorizing takes the round.
-        tables: The kinds' tables planning read for the round, or ``None``.
-
-    Returns:
-        Its say, level of context and sureness, and whose authority it would carry.
-    """
-    fold = state.said_fold
-    return SayCheckFacts(
-        say=fold.say,
-        level=fold.level,
-        sureness=state.sureness,
-        carries=would_carry(state.worked_out_facts, state.trigger, state.joined),
-        tables=tables,
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class SayRun:
-    """One the worked-out check runs for, and whether the work carries their authority.
-
-    Attributes:
-        checked_for: Whom it runs for, at what level.
-        carried: Whether it is one whose authority the work would carry; ``False`` for
-            another its say names, or the stranger it holds.
-    """
-
-    checked_for: CheckedFor
-    carried: bool
-
-
-def runs_for(facts: SayCheckFacts, *, reply: bool) -> tuple[SayRun, ...]:
-    """Whom the check runs for: once for each of the work's voices, at its own strength.
-
-    ADR-0407 §3:2 and §3:3 over ADR-0397 §2:2, §2:4 and §6:5: each person whose authority
-    the work would carry, and a member of anyone where it would carry an unidentified
-    sender's; then each other person its say names, and a member of anyone where its say
-    holds a stranger and none is run for already. Each person runs at the work's level of
-    context (:attr:`SayCheckFacts.context_level`); anyone's voice runs as a member of
-    anyone at none, whatever else the work holds, so nothing a work reads gives it the
-    strength of the work's person. A run for the stranger the say holds counts as a run
-    for another in the say (§3:4). A work that would carry no one's authority runs for no
-    one, and a reply in it for a member of anyone at none.
-
-    ADR-0406 §4:1: a work that would carry an unidentified sender's authority and no
-    person's runs once, for a member of anyone at none, whatever else its say names, so no
-    person its voices name is run for: anyone's voice is the lowest, and what anyone may do
-    every person may (ADR-0407 §2:3, §2:4). A work carrying a person's authority and an
-    unidentified sender's together (ADR-0368 §7:3) is not that, and runs as above (ADR-0406
-    §11).
-
-    Args:
-        facts: What the round reads.
-        reply: Whether the call or message is a reply.
-
-    Returns:
-        The runs, in that order, no one twice; at least one.
-    """
-    carries = facts.carries
-    if carries.carries_none:
-        return (SayRun(CheckedFor.anyone() if reply else CheckedFor.no_one(), carried=True),)
-    if carries.unidentified and not carries.persons:
-        # ADR-0406 §4:1: no person's work, checked as anyone alone.
-        return (SayRun(CheckedFor.anyone(), carried=True),)
-    level = facts.context_level
-    runs = [SayRun(CheckedFor.for_person(one, level), carried=True) for one in carries.persons]
-    if carries.unidentified:
-        runs.append(SayRun(CheckedFor.anyone(), carried=True))
-    say = facts.say
-    if isinstance(say, Say):
-        runs.extend(
-            SayRun(CheckedFor.for_person(one, level), carried=False)
-            for one in say.people
-            if one not in carries.persons
-        )
-        if say.stranger and not carries.unidentified:
-            runs.append(SayRun(CheckedFor.anyone(), carried=False))
-    return tuple(runs)
-
-
-@dataclass(frozen=True, slots=True)
-class WorkedOut:
-    """What §2 and §6 would make of one call or message.
-
-    Attributes:
-        outcome: The worked-out outcome.
-        runs: Each run's outcome, in :func:`runs_for`'s order.
-        bar: For a first card, the level a tap must reach (§3:2): ``normal``, from lane R
-            (:data:`~ai_assistant.orchestration.permission_check.TAP_LEVEL_NEEDED`);
-            ``None`` otherwise.
-        rests_on: The row a ruling would name, where the call is allowed: the one its run
-            for anyone's voice allowed it resting on, whatever other runs the check made
-            (ADR-0406 §4:3); otherwise the one a check run for one alone allowed it
-            resting on (§2:6); ``None`` otherwise.
-        refused: For a call not done by §2:5's first limb, what refused it for one whose
-            authority the work carries: a limit before no grant (ADR-0367 §4:2), which the
-            authorizer says why by when the check decides; ``None`` otherwise, a card no
-            one can ask about included.
-    """
-
-    outcome: WorkedOutcome
-    runs: tuple[CheckRun, ...]
-    bar: Sureness | None = None
-    rests_on: str | None = None
-    refused: CheckOutcomeKind | None = None
-
-
-#: §2:5's first limb, the outcomes that leave a call not done for one whose authority the
-#: work carries, in the order a refusal names them: a limit, then no grant.
-_REFUSING: Final = (CheckOutcomeKind.NOT_DONE_LIMIT, CheckOutcomeKind.NOT_DONE_NO_GRANT)
-
-
-def _joined(made: Sequence[tuple[SayRun, CheckOutcome]]) -> WorkedOutcome:
-    """§2:5's join of the runs, in its order, the first that applies deciding."""
-    carried = [outcome.kind for run, outcome in made if run.carried]
-    if set(_REFUSING) & set(carried):
-        return WorkedOutcome.NOT_DONE
-    on_the_level = CheckOutcomeKind.NEEDS_YES_SHORTFALL in carried
-    on_another = any(not outcome.allows for run, outcome in made if not run.carried)
-    if on_the_level and on_another:
-        return WorkedOutcome.FIRST_CARD_ON_BOTH
-    if on_the_level:
-        return WorkedOutcome.FIRST_CARD_ON_THE_LEVEL
-    if on_another:
-        return WorkedOutcome.FIRST_CARD_ON_ANOTHER
-    if CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL in carried:
-        return WorkedOutcome.SECOND_CARD
-    return WorkedOutcome.ALLOWED
-
-
-def worked_out(
-    table: KindTable | None,
-    *,
-    facts: SayCheckFacts,
-    reply: bool = False,
-    person: str | None,
-    askable: bool = True,
-) -> WorkedOut:
-    """What §2 and §3 would make of one call or message, from its kind's rows (§10:2).
-
-    Each run reads the row its voice reads on the call's kind (ADR-0418 §10:2). A reply,
-    and a text into a place that is a requester's own, are kinds of ``send_text`` whose
-    rows are read as any kind's (§4:8), so nothing here covers a call beside its rows
-    (§6:20). ``reply`` is still read for whom a work that carries no authority runs for
-    (§6:5).
-
-    Args:
-        table: The call's kind's table, or ``None`` where it has none: a declaration
-            naming no kind, or a kind not held.
-        facts: What the round reads (§2:1).
-        reply: Whether it is a reply (§6:1, §6:6).
-        person: The person whose work it is, or ``None`` (ADR-0368 §9:5).
-        askable: Whether a card can ask about it: never for a round's own message (§3:6) or
-            ``request_approval`` (§5:4).
-
-    Returns:
-        The worked-out outcome, its runs, the first card's bar and the row it rests on.
-    """
-    asked = person if person is not None and facts.carries == WouldCarry((person,)) else None
-    made = [
-        (run, check_call(table, checked_for=run.checked_for))
-        for run in runs_for(facts, reply=reply)
-    ]
-    outcome = _joined(made)
-    carried = {one.kind for run, one in made if run.carried}
-    refused = next((kind for kind in _REFUSING if kind in carried), None)
-    if outcome in _CARDS and asked is None:
-        outcome = WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK
-    elif outcome in _CARDS and not askable:
-        outcome = WorkedOutcome.NOT_DONE
-    # The level a tap must reach to answer a card (ADR-0377 §3:1 as ADR-0413 §4:8 replaces
-    # it), whichever row the card asks about.
-    first_bar = TAP_LEVEL_NEEDED if outcome in _FIRST_CARDS and asked is not None else None
-    runs = tuple(CheckRun(checked_for=run.checked_for, outcome=one) for run, one in made)
-    rests_on = _named_grant(runs) if outcome is WorkedOutcome.ALLOWED else None
-    return WorkedOut(
-        outcome=outcome,
-        runs=runs,
-        bar=first_bar,
-        rests_on=rests_on,
-        refused=refused if outcome is WorkedOutcome.NOT_DONE else None,
-    )
-
-
-def _named_grant(runs: Sequence[CheckRun]) -> str | None:
-    """The row a ruling on an allowed call names, or ``None`` (§2:6, ADR-0406 §4:3).
-
-    The run for anyone's voice's, where it allowed the call resting on a made grant,
-    whatever other runs the check made: that grant applies to anyone at none, so to every
-    voice the work holds (ADR-0407 §2:4). Otherwise, the one run's where the check ran for
-    one alone and it allowed resting on one, as ADR-0397 §2:6 has it.
-    """
-    anyones = next(
-        (one.outcome for one in runs if one.checked_for.kind is CheckedForKind.ANYONE), None
-    )
-    held = anyones if anyones is not None else (runs[0].outcome if len(runs) == 1 else None)
-    if held is None or held.kind is not CheckOutcomeKind.ALLOWED_ON_MADE_GRANT:
-        return None
-    return held.line
-
-
-def second_card_settled(worked: WorkedOut, *, person: str | None, holder: str | None) -> WorkedOut:
-    """A second card, settled by whose yes it needs (§3:7, ADR-0381 §5:2, §6).
-
-    It goes to the person whose work it is where the call's thing is theirs, or the call has
-    no thing; where its thing is no one's or someone else's, it stays not done, no one asked,
-    as the built check has it.
-
-    Args:
-        worked: The worked-out outcome.
-        person: The person whose work it is.
-        holder: Whose the call's thing is, read from its record, or the person for a call
-            with no thing; ``None`` where it is no one's.
-
-    Returns:
-        ``worked``, settled; unchanged unless it is a second card.
-    """
-    if worked.outcome is not WorkedOutcome.SECOND_CARD or (holder is not None and holder == person):
-        return worked
-    return WorkedOut(
-        outcome=WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK,
-        runs=worked.runs,
-        bar=worked.bar,
-        rests_on=worked.rests_on,
-    )
-
-
 def _level_code(level: Sureness | None) -> str:
     """A level's code, ``unset`` for none."""
     return "unset" if level is None else level.value
-
-
-def counted(  # noqa: PLR0913 — §7:3's fields, each its own keyword
-    *,
-    sight: Sight,
-    tool: str | None,
-    into_input_place: bool,
-    facts: SayCheckFacts,
-    built: BuiltOutcome,
-    worked: WorkedOutcome,
-    also: AlsoNeeded,
-) -> None:
-    """Write §7:3's one event, in codes and levels alone (§7:5).
-
-    Whether it is a reply, and its level of context, are under keys the hub log's redaction
-    and its own ``level`` leave alone. No text, no person's words and no identifier, a
-    place's included, and to the hub's log alone: no store, trace, record or surface.
-
-    Args:
-        sight: The work's sight, whose kind and bounds are coded.
-        tool: The call's capability, a declared name, or ``None``.
-        into_input_place: Whether it is a reply (§6:1, §6:6).
-        facts: What the round read.
-        built: The built outcome.
-        worked: The worked-out one, which differs from it.
-        also: Whether the mark's yes or a rule's yes is also needed.
-    """
-    _log.info(
-        SAY_CHECK_COUNTED,
-        stage="authorizing",
-        reader=sight.reader.value,
-        bounds=list(sight.codes),
-        tool=tool,
-        into_input_place=into_input_place,
-        say=say_kind(facts.say),
-        sureness=_level_code(facts.sureness),
-        context_level=facts.context_level.value,
-        built=built.value,
-        worked_out=worked.value,
-        also_needs_yes=also.value,
-    )
 
 
 # --- §7:4: the offer at the ceiling -------------------------------------------------------
@@ -727,7 +278,7 @@ def ceiling_offer_counted(
     try:
         if state is None or weigh is None:
             return
-        carries = would_carry(state.worked_out_facts, state.trigger, state.joined)
+        carries = would_carry(state.work_facts, state.trigger, state.joined)
         offer = ceiling_offer(
             weigh, built=built, subject=ceiling_subject(carries, state.sureness, met=met)
         )

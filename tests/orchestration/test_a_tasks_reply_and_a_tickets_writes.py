@@ -24,9 +24,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from phases_support import open_conversation, phases_harness, until, written
-from sight_support import in_a_work
-from task_support import AT, activation, seams, spawn_effect
-from test_authorizer_say_check import (
+from say_support import (
     _BOOK_KIND,
     _CHAT,
     _OWNER_AT_NORMAL,
@@ -35,7 +33,9 @@ from test_authorizer_say_check import (
     _calls,
     _messages,
 )
-from test_authorizer_say_check_decides import _Hub, _runs, _said
+from sight_support import in_a_work
+from task_support import AT, activation, seams, spawn_effect
+from test_authorizer_say_check_decides import _Hub, _said
 from test_authorizer_ticket_text import _Hub as _TicketHub
 from test_authorizer_ticket_text import _round as _ticket_round
 from test_authorizer_ticket_text import _tap as _ticket_tap
@@ -67,6 +67,7 @@ from test_story_calls import _calls as _story_calls
 from test_story_calls import _notes, _stores, _story
 from test_task_manager import _call as _task_call
 from test_task_manager import _spawned_task, _spawner, _ticket, _under, _World
+from voices_support import outcome_of
 
 from ai_assistant.core.types import (
     HUB_STAMP,
@@ -78,8 +79,6 @@ from ai_assistant.core.types import (
     CallKind,
     ChannelIdentity,
     ChannelInput,
-    CheckedFor,
-    CheckOutcomeKind,
     DueNow,
     MessageAuthor,
     PeopleSet,
@@ -88,6 +87,7 @@ from ai_assistant.core.types import (
     PermissionRuling,
     ProfileField,
     RecordHome,
+    RefusalGround,
     RoundResponse,
     Say,
     Score,
@@ -98,6 +98,7 @@ from ai_assistant.core.types import (
     TicketState,
     ToolCall,
     Viewers,
+    VoiceOutcome,
     converted_score,
     derived_home,
     derived_level,
@@ -181,7 +182,7 @@ async def test_a_tasks_report_after_a_search_into_its_lines_chat_is_sent_with_no
     report into the line's chat, on its list, is a reply, whose row lets anyone, sent with
     no card and no request, the round's own message and a ``send_text``
     alike."""
-    given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    given = _messages(place=_LINE, **_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
 
     decided = await _Hub().authorize(_a_tasks(given))
 
@@ -189,7 +190,7 @@ async def test_a_tasks_report_after_a_search_into_its_lines_chat_is_sent_with_no
     assert (decided.message.allowed, decided.message.reason) == (True, None)
     (text,) = decided.call_messages
     assert (text.allowed, text.reason, text.needs_you) == (True, None, False)
-    assert dict(_runs(text.check))[CheckedFor.anyone()] is CheckOutcomeKind.ALLOWED_ON_NO_LINE
+    assert outcome_of(text.authority, UNKNOWN) is VoiceOutcome.ALLOWED_ON_NO_ROW
 
 
 async def test_the_same_list_in_an_approvals_work_makes_no_reply() -> None:
@@ -198,7 +199,7 @@ async def test_the_same_list_in_an_approvals_work_makes_no_reply() -> None:
     kind's rows (ADR-0418 §4:8). With nobody on the household's rows, the text and the
     round's own message are not done there, while the task's same text, a reply, is sent."""
     household = CallKind(capability="send_text", name="to_household")
-    given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    given = _messages(place=_LINE, **_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
     approvals = _Hub()
     await approvals.no_rows(household)
     tasks = _Hub()
@@ -213,7 +214,9 @@ async def test_the_same_list_in_an_approvals_work_makes_no_reply() -> None:
     assert (decided.message.allowed, decided.message.reason) == (False, authorizer._NOT_GRANTED)
     (text,) = decided.call_messages
     assert (text.allowed, text.reason, text.needs_you) == (False, authorizer._NOT_GRANTED, False)
-    assert set(dict(_runs(text.check)).values()) == {CheckOutcomeKind.NOT_DONE_NO_GRANT}
+    assert {one.outcome for one in (text.authority.voices if text.authority else ())} == {
+        VoiceOutcome.SHORT_BY_SPEAKER
+    }
     assert replied.message is not None
     assert (replied.message.allowed, replied.message.reason) == (True, None)
     (reply,) = replied.call_messages
@@ -223,7 +226,7 @@ async def test_the_same_list_in_an_approvals_work_makes_no_reply() -> None:
 async def test_the_mark_still_checks_a_tasks_reply() -> None:
     """§8:5, ADR-0370 §5:1: the reply's row covers the check alone; with the check of a send
     deciding, a report into a place whose audience is beyond the work's mark is not sent."""
-    given = _messages(place=_LINE, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    given = _messages(place=_LINE, **_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
     wide = replace(
         given,
         message=RoundMessage("On my way.", _LINE, audience=PeopleSet.anyone()),
@@ -236,7 +239,7 @@ async def test_the_mark_still_checks_a_tasks_reply() -> None:
     assert not decided.message.allowed
     (text,) = decided.call_messages
     assert not text.allowed
-    assert dict(_runs(text.check))[CheckedFor.anyone()] is CheckOutcomeKind.ALLOWED_ON_NO_LINE
+    assert outcome_of(text.authority, UNKNOWN) is VoiceOutcome.ALLOWED_ON_NO_ROW
 
 
 async def test_a_tasks_text_into_another_persons_chat_it_suggests_is_a_reply_the_mark_holds() -> (
@@ -245,7 +248,7 @@ async def test_a_tasks_text_into_another_persons_chat_it_suggests_is_a_reply_the
     """§15's row for a suggested place that is another person's chat: a reply, whose row
     lets anyone, so the check allows it for anyone's voice; the mark then meets
     the place's audience, someone the work's mark does not hold, and it is not sent."""
-    given = _messages(place=_THEIRS, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    given = _messages(place=_THEIRS, **_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
     theirs = replace(
         given,
         message=RoundMessage("On my way.", _THEIRS, audience=_SOMEONE_ELSE),
@@ -259,7 +262,7 @@ async def test_a_tasks_text_into_another_persons_chat_it_suggests_is_a_reply_the
 
     (allowed,) = counted.call_messages
     assert (allowed.allowed, allowed.reason) == (True, None), "a reply, the mark only counting"
-    assert dict(_runs(allowed.check))[CheckedFor.anyone()] is (CheckOutcomeKind.ALLOWED_ON_NO_LINE)
+    assert outcome_of(allowed.authority, UNKNOWN) is VoiceOutcome.ALLOWED_ON_NO_ROW
     (held,) = decided.call_messages
     # Beyond the mark, it needs the person's yes (ADR-0396 §4:4), and a card cannot name
     # another of the hub chat's conversations (ADR-0408 §3:7): not sent, saying why.
@@ -276,7 +279,7 @@ async def test_every_other_call_of_a_tasks_work_keeps_its_bar() -> None:
         "lookup",
         "book",
         "send_email",
-        check_for=_OWNER_AT_NORMAL,
+        **_OWNER_AT_NORMAL,
         say_check=_TASK_WITH_A_STRANGER,
     )
 
@@ -291,7 +294,7 @@ async def test_every_other_call_of_a_tasks_work_keeps_its_bar() -> None:
 
 async def test_a_place_off_a_tasks_list_is_still_not_written_into() -> None:
     """ADR-0350 §6:8: the reply admits no place; a message off the list is refused."""
-    given = _messages(place=_CHAT, check_for=_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
+    given = _messages(place=_CHAT, **_OWNER_AT_NORMAL, say_check=_TASK_WITH_A_STRANGER)
 
     decided = await _Hub().authorize(_a_tasks(given, _LINE))
 
@@ -318,17 +321,17 @@ async def test_a_tickets_text_into_a_place_on_a_tasks_list_gains_nothing_from_th
             input_places=(_SCHEDULE,),
             places=(_LINE,),
             task_places=(_LINE,),
-            check_for=_OWNER_AT_NORMAL,
+            **_OWNER_AT_NORMAL,
             say_check=_TASK_WITH_A_STRANGER,
         )
     )
 
     ticketed, plain = decided.call_messages
     assert (ticketed.allowed, ticketed.reason) == (False, authorizer._NOT_GRANTED)
-    assert ticketed.check is not None
-    (run,) = ticketed.check.runs
-    assert run.checked_for == CheckedFor.anyone()
-    assert run.outcome.kind is CheckOutcomeKind.NOT_DONE_NO_GRANT
+    # ADR-0418 §6:9, ADR-0441 §10:3: checked for its confirmer, Unknown, and refused.
+    assert ticketed.authority is not None
+    assert ticketed.authority.confirmer == UNKNOWN
+    assert ticketed.authority.refusal is RefusalGround.SHORT_UNDER_A_TICKET
     assert (plain.allowed, plain.reason) == (True, None)
     (held,) = await hub.plans.approval_requests(["approval:1"])
     assert held.ticket is TicketState.HELD, "nothing spent"

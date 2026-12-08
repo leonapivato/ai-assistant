@@ -484,8 +484,10 @@ async def test_an_unbindable_egress_call_is_not_done() -> None:
 # --- the stand-in -----------------------------------------------------------------------------
 
 
-async def test_after_outside_content_a_call_leaving_the_hub_needs_you_and_one_inside_runs() -> None:
-    """§4:4: no standing permission for a call that leaves the hub; the message is untouched."""
+async def test_after_outside_content_a_call_leaving_the_hub_runs_with_no_stand_in() -> None:
+    """The stand-in's hold is gone with the counting arm (ADR-0398 §2:3, §2:4; ADR-0441
+    §8:1): no rule reads, for a call, whether the activation read outside content. On
+    ``main`` a stage built counting held each call that leaves the hub, needing you."""
     hub = _Hub(episode=_episode(parties=UNIDENTIFIED_WORDS))
 
     decided = await hub.authorize(
@@ -498,15 +500,12 @@ async def test_after_outside_content_a_call_leaving_the_hub_needs_you_and_one_in
 
     looked, booked = decided.verdicts
     assert decided.read_outside_content is True
-    assert looked.verdict is Verdict.NEEDS_YOU
-    assert booked.verdict is Verdict.NEEDS_YOU
-    assert looked.reason is not None
-    assert "outside content" in looked.reason
-    # The policy allowed each: the stand-in is the check after it (§4:1).
+    assert looked.verdict is Verdict.ALLOWED
+    assert booked.verdict is Verdict.ALLOWED
     assert (await _recorded(hub.trail, looked.decision_id)).ruling.outcome is (
         PermissionOutcome.ALLOW
     )
-    assert decided.allowed == ()
+    assert len(decided.allowed) == 2
     assert decided.message is not None
     assert decided.message.allowed is True
 
@@ -625,26 +624,29 @@ async def test_what_the_working_set_holds_counts_where_its_append_failed(
 
 
 async def test_a_failed_digest_append_still_counts_through_the_stage() -> None:
-    """The adversarial round-1 case: evidence read, nothing kept, no notes written."""
+    """The adversarial round-1 case: evidence read, nothing kept, no notes written. The
+    stand-in's hold is gone (ADR-0441 §8:1), so the call runs: ``main``'s counting stage
+    held it."""
     hub = _Hub()
     held = WorkingRecord(digests=(_digest(DigestOutcome.ANSWERED, "the 9:10"),))
 
     decided = await hub.authorize(_round(_call("c1", "book", q="seat"), working=held))
 
     assert decided.read_outside_content is True
-    assert decided.verdicts[0].verdict is Verdict.NEEDS_YOU
+    assert decided.verdicts[0].verdict is Verdict.ALLOWED
 
 
 async def test_a_fetched_record_resting_on_outside_content_counts_through_the_stage() -> None:
     """The architecture round-1 case: understanding read an outside record, before any
-    round was planned or recorded, and a call leaving the hub needs you."""
+    round was planned or recorded. The stand-in's hold is gone (ADR-0441 §8:1), so a call
+    leaving the hub runs: ``main``'s counting stage held it."""
     hub = _Hub()
     held = WorkingRecord(fetched_outside=True)
 
     decided = await hub.authorize(_round(_call("c1", "book", q="seat"), working=held))
 
     assert decided.read_outside_content is True
-    assert decided.verdicts[0].verdict is Verdict.NEEDS_YOU
+    assert decided.verdicts[0].verdict is Verdict.ALLOWED
 
 
 @pytest.mark.parametrize(
@@ -1102,7 +1104,7 @@ async def test_each_call_is_written_with_every_check_it_reached() -> None:
     (entry,) = sink.of(DiagnosticSource.AUTHORIZING, DiagnosticKind.RETURNED)
     body = entry.model_dump(mode="json")["body"]
     calls = {one["call_id"]: one for one in body["calls"]}
-    assert [one["check"] for one in calls["c1"]["checks"]] == ["selection", "policy", "stand_in"]
+    assert [one["check"] for one in calls["c1"]["checks"]] == ["selection", "policy"]
     assert calls["c1"]["verdict"] == "allowed"
     policy = calls["c2"]["checks"][-1]
     assert (policy["check"], policy["verdict"]) == ("policy", "deny")
@@ -1119,8 +1121,9 @@ async def test_each_call_is_written_with_every_check_it_reached() -> None:
     assert body["grounds"] == []
 
 
-async def test_the_stand_in_and_every_ground_that_held_are_written() -> None:
-    """§4: whether the activation had read outside content, each ground and its record."""
+async def test_every_ground_that_held_is_written() -> None:
+    """§4: whether the activation had read outside content, each ground and its record. No
+    stand-in's check is noted: its hold is gone (ADR-0441 §8:1)."""
     sink = FakeDiagnosticSink()
     episode = _episode(
         parties=UNIDENTIFIED_WORDS,
@@ -1141,11 +1144,7 @@ async def test_the_stand_in_and_every_ground_that_held_are_written() -> None:
         {"ground": "notes_marked", "record": "round:0"},
     ]
     (call,) = body["calls"]
-    assert call["checks"][-1] == {
-        "check": "stand_in",
-        "verdict": "needs_you",
-        "reason": decided.verdicts[0].reason,
-    }
+    assert [one["check"] for one in call["checks"]] == ["selection", "policy"]
 
 
 async def test_a_round_whose_checking_fails_is_written_as_far_as_it_got() -> None:

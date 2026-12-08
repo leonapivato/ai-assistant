@@ -63,7 +63,7 @@ from ai_assistant.orchestration.cut import (
     CutMode,
     has_a_sender,
 )
-from ai_assistant.orchestration.say_check import SAY_CHECK_COUNTED, SayCheckMode
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider
 from ai_assistant.testing.memories import memory, said_support
@@ -561,8 +561,8 @@ async def test_the_say_check_and_the_cuts_two_further_grounds_still_only_count(
     assert _viewers(counted.run.episode) == [{Viewers.anyone().model_dump_json()}] * runs
     owners_only = Viewers.named((OWNER_PERSON_ID,)).model_dump_json()
     assert _viewers(deciding.run.episode) == [{owners_only}] * runs
-    assert [one["outcome"] for one in _events(deciding.logs, SAY_CHECK_COUNTED)] == [
-        one["outcome"] for one in _events(counted.logs, SAY_CHECK_COUNTED)
+    assert [one["outcome"] for one in _events(deciding.logs, "say_check_counted")] == [
+        one["outcome"] for one in _events(counted.logs, "say_check_counted")
     ]
 
 

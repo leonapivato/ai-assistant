@@ -2,8 +2,9 @@
 
 Each case folds on the activation's state what a work's later round is shown, a digest's
 findings carrying the voices of what the digest read (§4:4), reads the round's facts from
-that state as authorizing reads them (:func:`~ai_assistant.orchestration.say_check.
-say_check_facts`), and decides the round's calls over the stage with the check deciding
+that state as authorizing is handed them (its requesters and ADR-0441 §4:1's score,
+:meth:`~ai_assistant.orchestration.activation_state.ActivationState.checked_score`), and
+decides the round's calls over the stage with the check deciding
 (§3:2 to §3:4). A memory learnt after a search, and its fate when recalled later, rests on
 what the observer writes (``test_observer_stage``) and on the voices' ground of the re-run
 (§9:1), folded here as the cut takes it.
@@ -15,26 +16,23 @@ from datetime import UTC, datetime
 from typing import Final
 
 import pytest
-from test_authorizer_say_check import _BOOK_KIND, _NO_ONE, _calls
-from test_authorizer_say_check_decides import (
-    _NOT_SURE_ENOUGH,
-    _OWNER_AT_NORMAL_RUN,
-    _Hub,
-    _runs,
-    _said,
-)
+from say_support import _BOOK_KIND, _calls
+from test_authorizer_say_check_decides import _NOT_SURE_ENOUGH, _Hub, _said
+from voices_support import heard
 
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationUnderstanding,
     ChannelInput,
-    CheckedFor,
-    CheckOutcomeKind,
     NewConversation,
     PeopleSet,
     Say,
+    Speaker,
     Sureness,
     TextChannelPayload,
     UnderstandingProducer,
+    VoiceOutcome,
     WholeTextReply,
     reach_score,
 )
@@ -55,7 +53,7 @@ from ai_assistant.orchestration.cut import (
     keeping,
 )
 from ai_assistant.orchestration.said import UNRULED, Recorded, Said
-from ai_assistant.orchestration.say_check import SayCheckMode, say_check_facts
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import OWNERS_SAY
 from ai_assistant.testing.parties import OWNER_READ
 
@@ -107,15 +105,15 @@ async def _decided_after(
     state: ActivationState, *names: str
 ) -> tuple[
     tuple[tuple[str, Verdict, str | None], ...],
-    tuple[list[tuple[CheckedFor, CheckOutcomeKind]], ...],
+    tuple[list[tuple[Speaker, Sureness | None, VoiceOutcome, Sureness | None]], ...],
 ]:
     """The round's calls decided with what the state now holds, the check deciding."""
     hub = _Hub()
     await hub.own_row(_BOOK_KIND, Sureness.NORMAL)
     decided = await hub.authorize(
-        _calls(*names, check_for=_NO_ONE, say_check=say_check_facts(state))
+        _calls(*names, requesters=state.requesters, score=state.checked_score())
     )
-    return tuple(_said(decided)), tuple(_runs(one.check) for one in decided.verdicts)
+    return tuple(_said(decided)), tuple(heard(one.authority) for one in decided.verdicts)
 
 
 async def test_a_request_that_only_looks_up_the_owners_records_asks_nothing() -> None:
@@ -127,7 +125,9 @@ async def test_a_request_that_only_looks_up_the_owners_records_asks_nothing() ->
     assert state.said_now() == (OWNERS_SAY, Sureness.NORMAL)
     said, runs = await _decided_after(state, "lookup", "book")
     assert said == (("c1", Verdict.ALLOWED, None), ("c2", Verdict.ALLOWED, None))
-    assert runs[1] == [(_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_MADE_GRANT)]
+    assert runs[1] == [
+        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW, None)
+    ]
 
 
 async def test_a_request_a_search_then_an_act_looks_up_and_asks_the_first_card_to_write() -> None:
@@ -145,12 +145,12 @@ async def test_a_request_a_search_then_an_act_looks_up_and_asks_the_first_card_t
         ("c3", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH),
     )
     assert runs[0] == [
-        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_NO_LINE),
-        (CheckedFor.anyone(), CheckOutcomeKind.ALLOWED_ON_NO_LINE),
+        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW, None),
+        (UNKNOWN, None, VoiceOutcome.ALLOWED_ON_NO_ROW, None),
     ]
     assert runs[1] == [
-        (_OWNER_AT_NORMAL_RUN, CheckOutcomeKind.ALLOWED_ON_MADE_GRANT),
-        (CheckedFor.anyone(), CheckOutcomeKind.NOT_DONE_NO_GRANT),
+        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW, None),
+        (UNKNOWN, None, VoiceOutcome.SHORT_BY_SPEAKER, None),
     ]
 
 

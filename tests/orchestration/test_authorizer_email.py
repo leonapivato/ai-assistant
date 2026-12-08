@@ -15,17 +15,16 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from test_authorizer import _call, _Hub, _now, _round
+from voices_support import owners
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
-    CheckedFor,
     PermissionOutcome,
     PermissionRuling,
     Sureness,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import Verdict
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import FakePermissionTableStore
 from ai_assistant.tools.send_email import EMAIL, FROM_THE_PERSONS_ACCOUNT
@@ -65,7 +64,7 @@ async def _decided(policy: object | None = None, **arguments: Any) -> Any:
     decided = await hub.authorize(
         replace(
             _round(_call("c1", "send_email", **_email(**arguments))),
-            check_for=CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)),
+            **owners(Sureness.NORMAL),
             person=OWNER_PERSON_ID,
         )
     )

@@ -143,14 +143,12 @@ def _built(
 ) -> tuple[Callable[[CheckSubject], frozenset[str]], frozenset[str]]:
     """The built weighing, for a subject handed it, and the built set, as ``_narrowed``
     weighs them: over the tables, for the check's subject and the work's person."""
-    relayed = any(one.step.kind == "relay" for one in state.placed_said_steps())
     authority = WorkAuthority(
         tables=tables,
         subject=CheckSubject(
             runs=check_runs_for(
                 state.work_facts,
                 own_input=all(one.forwarded_from is None for one in state.trigger.messages),
-                relayed=relayed,
             )
         ),
         person=persons_work(state.work_facts, state.held_senders),
@@ -293,13 +291,15 @@ async def _relayed_turn() -> tuple[list[Any], str, list[MutableMapping[str, Any]
     return requests, record, logs
 
 
-async def test_a_relayed_paste_writes_the_offer_event_and_no_freezing_event() -> None:
-    """ADR-0407 §16:3, §16:4: the offer event is written as built; the freezing event of a
-    sight a stranger would have capped is not, though the relay mark put a stranger in the
-    work's say."""
+async def test_a_relayed_paste_writes_no_offer_event_and_no_freezing_event() -> None:
+    """ADR-0407 §16:3, §16:4: the freezing event of a sight a stranger would have capped is
+    not written, though the relay mark put a stranger in the work's say. Nor is the offer
+    event: the built subject no longer reads a relay mark as taking the authority away (the
+    count mode's reading, which ended with the check's swap, ADR-0441 §8:1's row on
+    ``PhaseWorking``), so it weighs what the ceiling does. On ``main`` it wrote one event
+    adding at least one capability."""
     _, _, logs = await _relayed_turn()
-    (offer,) = _events(logs, CEILING_OFFER_COUNTED)
-    assert offer["would_add"] >= 1
+    assert _events(logs, CEILING_OFFER_COUNTED) == []
     assert _events(logs, _CAPPED_SIGHT_COUNTED) == []
 
 

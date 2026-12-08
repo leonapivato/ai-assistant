@@ -1,4 +1,11 @@
-"""The check: a call's outcome against its kind's rows, for one person at one level.
+"""The built check: a call's outcome against its kind's rows, for one person at one level.
+
+**Read by the offer's weighing alone** from lane Q2c (ADR-0441 §9:1), until PT removes it
+(ADR-0420 §10:5): ADR-0418 §6's check decides every call
+(:mod:`~ai_assistant.orchestration.authority_check`), and no caller that decides a call
+reads :func:`check_call`, :func:`checked` or :func:`check_confirmed` (§10:3). A call's
+thing (:func:`call_thing`) and a kind's table (:func:`table_of`) are read by the authorizer
+too.
 
 ADR-0367 §4:1 has code check every call a work makes, with no model, before it runs, for
 the person whose authority the work carries, at its level, and ADR-0379 §3:1 gives the six
@@ -6,8 +13,7 @@ outcomes. **From ADR-0418's lane R, rows decide inside this check** (§10:2): fo
 the check runs for, it reads the row :func:`~ai_assistant.core.types.read_row` gives on the
 call's kind (ADR-0415 §4:3) and maps what it finds onto those outcomes. This module is that
 check, and **nothing else**: a function of its arguments, with no model, no store and no
-clock of its own, so the authorizer, which joins it to ADR-0306 §4:1's checks first,
-reads the kinds' tables and hands the call's table in.
+clock of its own, so its caller reads the kinds' tables and hands the call's table in.
 
 **Whom it reads a row for** (:func:`check_call`, §10:2): a person at the run's level, a
 person at ``none`` read as Unknown and ``strong`` as ``normal``; Unknown for a member of
@@ -31,8 +37,8 @@ beside it**: the tap arrived at ``normal`` or above, else it falls short at ``no
 (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it), which ADR-0418 §7:3 makes the answer's own
 rule from lane Q. :data:`TAP_LEVEL_NEEDED` is that level, read where a tap lands too.
 
-**Whom it runs for** (:class:`CheckSubject`) is handed to the authorizer, which decides
-none of it (ADR-0368 §7, :func:`~ai_assistant.orchestration.work_facts.check_runs_for`).
+**Whom it runs for** (:class:`CheckSubject`) is the offer's to weigh for (ADR-0368 §7,
+:func:`~ai_assistant.orchestration.work_facts.check_runs_for`).
 
 **A call's thing** (:func:`call_thing`, ADR-0376 §2:3) is no longer read by the check, a
 row having no thing (ADR-0415 §4:11): the check of a send reads it, for whether a call
@@ -96,7 +102,7 @@ TAP_LEVEL_NEEDED: Final = Sureness.NORMAL
 class CheckSubject:
     """Whom the check runs for in a work, at what level.
 
-    The authorizer is handed it and decides none of it (ADR-0367 §4:1, ADR-0368 §7).
+    The offer's weighing reads it (ADR-0367 §4:1, ADR-0368 §7; ADR-0441 §9:1).
 
     Attributes:
         runs: Each one the check runs for, at the level it runs at (ADR-0368 §7's table):
