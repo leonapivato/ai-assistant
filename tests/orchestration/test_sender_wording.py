@@ -61,7 +61,9 @@ from ai_assistant.core.types import (
     forward_party,
     said_score,
 )
+from ai_assistant.core.types import UNKNOWN as UNKNOWN_SPEAKER
 from ai_assistant.orchestration import channel_kinds
+from ai_assistant.orchestration.channel_kinds import SenderReads
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
 from ai_assistant.orchestration.phase_path import place_name
@@ -214,9 +216,8 @@ ROWS: Final = {
         None,
         ("received", "an unknown sender"),
         ("received", "an unknown sender", True),
-        # Q1 C(1): a sender whose link stands at none is Unknown, told as an untied device.
-        "- The sender: the message came by a device the system cannot tie to anyone, so who "
-        "or what sent it is unknown. " + _UNKNOWN_COUNTED,
+        "- The sender: the message came by a device linked to Maren that is marked as not to "
+        "be relied on, so who or what sent it is unknown. " + _UNKNOWN_COUNTED,
     ),
     "no link": Row(
         CHAT,
@@ -298,6 +299,20 @@ ROWS: Final = {
 }
 
 
+def _reads(row: Row) -> SenderReads:
+    """``row``'s senders as their readers read the links, which the line names (ADR-0439
+    §5:4): each message's by its position, or, for an input that records none, each one's."""
+    if row.messages:
+        return SenderReads(
+            trigger={
+                message.position: sender.link
+                for message, sender in zip(row.messages, row.senders, strict=True)
+                if message.position is not None
+            }
+        )
+    return SenderReads(trigger={at: sender.link for at, sender in enumerate(row.senders)})
+
+
 def _trigger(row: Row) -> RecordedChannelTrigger:
     return RecordedChannelTrigger(
         target=row.channel,
@@ -345,6 +360,7 @@ async def _heard(
         received_at=AT,
         person_id=row.person,
         place_name=None if persons else named,
+        sender_reads=_reads(row),
     )
     return Rendered(model.calls[0].messages[1].content)
 
@@ -388,6 +404,7 @@ async def _briefed(
             owner_records=True,
             stories=PlanningStories(),
             place_name=None if persons else named,
+            sender_reads=_reads(row),
         )
     )
     return completer.last_call.exchange.briefing
@@ -587,9 +604,9 @@ async def test_a_work_that_is_no_persons_names_the_person_in_the_three_roles() -
         "- The origin: the system's own chat, Maren's private chat with the system."
         in heard.section("The situation").split("\n")
     )
-    # Q1 C(1): a sender whose link stands at none is Unknown, so its account is told as
-    # one the system cannot tie to anyone, naming no person.
-    assert "a device the system cannot tie to anyone" in heard.section("The situation")
+    assert "a device linked to Maren that is marked as not to be relied on" in heard.section(
+        "The situation"
+    )
     (item,) = heard.tags("Stimulus origin knowledge")
     assert item.attributes["from"] == MAREN
 
@@ -599,8 +616,9 @@ async def test_a_work_that_is_no_persons_names_the_person_in_the_three_roles() -
     assert "a message that arrived in Maren's private chat with the system" in section(
         briefing, "# The stimulus"
     )
-    # Q1 C(1): told as a device the system cannot tie to anyone.
-    assert "a device the system cannot tie to anyone" in section(briefing, "## The situation")
+    assert "a device linked to Maren that is marked as not to be relied on" in section(
+        briefing, "## The situation"
+    )
     written = tags(section(briefing, "## Stimulus origin knowledge"), "message")
     assert [one.get("from") for one in written] == [MAREN, "an unknown sender"]
 
@@ -884,6 +902,65 @@ async def test_a_later_round_names_the_sender_of_an_input_taken_in_since() -> No
         "- The sender of what was taken in: the message came by a device linked to Maren that "
         "is marked as less reliable, which is a weak sign that Maren sent it. The system still "
         "counts it as Maren's."
+    ) in news.split("\n")
+
+
+async def test_an_input_taken_in_by_a_link_lowered_to_none_names_the_link_as_read() -> None:
+    """ADR-0439 §5:2, §5:4: a joined input's sender stored as Unknown, its link lowered to
+    none, is told by the link as its reader read it, carried with the input, as before."""
+    row = ROWS["no link"]
+    completer = FakeToolCallingCompleter.scripted(
+        RoundResponse(calls=(_call("c1", "list_tasks"),)), RoundResponse(), RoundResponse()
+    )
+    ids = iter(("round:1", "round:2"))
+    stage = PlanningStage(
+        prompt=default_prompt(PLANNING_PROMPT),
+        completer=completer,
+        recorder=_Recorder(),
+        excerpt_chars=300,
+        now=lambda: AT,
+        timezone="America/New_York",
+        new_id=lambda: next(ids),
+    )
+    given = PlanningInputs(
+        activation_id="now",
+        place=PlaceWindow(takes_message=True),
+        trigger=_trigger(row),
+        received_at=AT,
+        owner_records=True,
+        stories=PlanningStories(),
+        place_name=MAREN,
+        sender_reads=_reads(row),
+    )
+    planned = await stage.plan(given)
+    lowered = _sender(OWNER_PERSON_ID, Sureness.NONE)
+    message = RecordedInputMessage(
+        text="for four",
+        sent_at=AT,
+        position=9,
+        party=UNKNOWN,
+        sender=lowered.sender,
+        score=_score_of(lowered),
+    )
+    assert message.sender == InputSender(speaker=UNKNOWN_SPEAKER)
+    joined = JoinedInput(joined_at=AT, channel=CHAT, messages=(message,), score=message.score)
+    later = replace(
+        given,
+        work=planned.work,
+        rounds=(planned.round,),
+        labels=planned.labels,
+        outcomes=(CallOutcome(round_id=planned.round.id, call_id="c1", kind=CallOutcomeKind.DONE),),
+        joined=(joined,),
+        sender_reads=SenderReads(
+            joined=SenderReads(trigger={9: lowered.link}).held(CHAT, (message,))
+        ),
+    )
+    await stage.plan(later)
+    news = completer.last_call.exchange.steps[-1].report.news
+    assert (
+        "- The sender of what was taken in: the message came by a device linked to Maren that "
+        "is marked as not to be relied on, so who or what sent it is unknown. The system "
+        "counts it as an unknown sender's, whatever its text says."
     ) in news.split("\n")
 
 

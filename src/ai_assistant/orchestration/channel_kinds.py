@@ -84,13 +84,12 @@ from ai_assistant.core.types import (
     HolderKind,
     InputSender,
     Sureness,
-    canonical_senders,
     message_sureness,
     requester_sureness,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from ai_assistant.core.channel_validation import OriginKind
     from ai_assistant.core.types import (
@@ -108,6 +107,7 @@ __all__ = [
     "CONNECTION_KINDS",
     "EMAIL_ACCOUNT_KIND",
     "FORECAST_ACCOUNT_KIND",
+    "NO_READS",
     "SEARCH_ACCOUNT_KIND",
     "SYSTEMS_OWN_MACHINE",
     "AccountConnection",
@@ -115,13 +115,16 @@ __all__ = [
     "ChannelKind",
     "ConnectionKind",
     "Direction",
+    "LinkRead",
     "Reach",
+    "SenderReads",
     "SentInput",
     "WindowSource",
     "account_kind",
     "account_of",
     "arrival",
     "asked_on_a_card",
+    "canonical_reads",
     "card_name",
     "card_places",
     "confirms_delivery",
@@ -555,30 +558,139 @@ _NO_SENDER: Final = InputSender(speaker=UNKNOWN)
 
 
 @dataclass(frozen=True, slots=True)
-class _Voice:
-    """One sender as the sender line reads it: who, and how sure (ADR-0375 §5:3).
+class LinkRead:
+    """A sender as the sender line reads it: the link its reader read (ADR-0439 §5:4).
 
-    The sureness is read from the score the words came with (ADR-0418 §5:6): a recorded
-    message's own, or, for an input that records none, the input's; ``None`` for Unknown.
+    A live value, never stored and never sent (ADR-0439 §5:4, §5:5): the link the account
+    a message came by holds, as its reader read it when the message was taken in, which is
+    what the line names and how strong a sign it says that is (ADR-0375 §5:3, §5:4). A
+    sender whose link stands at none or lowered to Unknown is stored as Unknown (ADR-0439
+    §5:2), and the line still names the link and says it is marked as not to be relied on;
+    so the person the link names is held here beside the stored sender, and nowhere else.
+
+    Attributes:
+        sender: Who sent it, as stored (ADR-0418 §5:6), whose words ``core`` declares.
+        person: The person or entity the link names, kept where the link stands at none or
+            lowered to Unknown; ``None`` where no link ties the account.
+        level: The link's level as read; none at none, lowered to Unknown, or no link.
     """
 
     sender: InputSender
-    sureness: Sureness | None
+    person: str | None
+    level: Sureness
+
+    @property
+    def links_unread(self) -> bool:
+        """Whether it was set because the links could not be read (ADR-0374 §5:1)."""
+        return self.sender.links_unread
+
+    @property
+    def identified(self) -> bool:
+        """Whether the link establishes it as a person: a link above none (ADR-0368 §9:4)."""
+        return self.person is not None and self.level > Sureness.NONE
+
+    @classmethod
+    def as_stored(cls, sender: InputSender, score: Score | None) -> LinkRead:
+        """A sender read from what is stored alone, where no reader's read is held.
+
+        Its speaker, and its sureness in ``score`` (ADR-0418 §5:6): the lowest of its stamps
+        there, none where it holds none. Unknown names no link.
+        """
+        speaker = sender.speaker
+        person = speaker if isinstance(speaker, str) else None
+        if person is None or score is None:
+            return cls(sender, person, Sureness.NONE)
+        return cls(sender, person, requester_sureness(speaker, (score,)) or Sureness.NONE)
+
+    @classmethod
+    def of_message(cls, message: RecordedInputMessage) -> LinkRead:
+        """A recorded message's sender read from what is stored alone.
+
+        Its speaker, and the sureness its score holds of it (ADR-0418 §5:6); no link where
+        it records no sender.
+        """
+        sender = message.sender
+        if sender is None:
+            return cls(_NO_SENDER, None, Sureness.NONE)
+        speaker = sender.speaker
+        person = speaker if isinstance(speaker, str) else None
+        sureness = message_sureness(message)
+        return cls(sender, person, Sureness.NONE if sureness is None else sureness)
 
 
-def _message_voice(message: RecordedInputMessage, sole: InputSender | None) -> _Voice:
-    """The voice a recorded message came by: its sender's, or its input's one sender's."""
-    sender = message.sender or sole or _NO_SENDER
-    if message.sender is None:
-        return _Voice(sender, None if sole is None else _sureness_in(sender, message.score))
-    return _Voice(sender, message_sureness(message))
+def canonical_reads(reads: Iterable[LinkRead]) -> tuple[LinkRead, ...]:
+    """The distinct senders of ``reads``, each once, at the lowest level it came at.
+
+    As an input records its senders (``canonical_senders``): one per person the link names,
+    and one for no link, each at the lowest level among those naming it and marked
+    ``links_unread`` where any is, people by identifier, then no link.
+    """
+    lowest: dict[str | None, LinkRead] = {}
+    unread: dict[str | None, bool] = {}
+    for one in reads:
+        held = lowest.get(one.person)
+        if held is None or one.level < held.level:
+            lowest[one.person] = one
+        unread[one.person] = unread.get(one.person, False) or one.links_unread
+    order = sorted(lowest, key=_link_order)
+    return tuple(
+        LinkRead(
+            lowest[person].sender.model_copy(update={"links_unread": unread[person]}),
+            person,
+            lowest[person].level,
+        )
+        for person in order
+    )
 
 
-def _sureness_in(sender: InputSender, score: Score | None) -> Sureness | None:
-    """``sender``'s sureness in ``score``: the lowest of its stamps; ``None`` where none."""
-    if score is None:
-        return None
-    return requester_sureness(sender.speaker, (score,))
+def _link_order(person: str | None) -> tuple[bool, str]:
+    """A sender's place in the line: people by identifier, then no link (ADR-0375 §5:2)."""
+    return (person is None, person or "")
+
+
+@dataclass(frozen=True, slots=True)
+class SenderReads:
+    """A work's inputs' senders as their readers read the links (ADR-0439 §5:4, §5:5).
+
+    Live and unstored: kept on the running work from the moment its readers read them, and
+    carried with its inputs into a work that absorbs or takes them, so that the sender
+    line is built from the links as read and from no stored field.
+
+    Attributes:
+        trigger: Its trigger's messages' senders, by each message's position.
+        joined: Each joined input's messages' senders, by the place the input came from
+            and the message's position there.
+    """
+
+    trigger: Mapping[int, LinkRead] = field(default_factory=dict)
+    joined: Mapping[tuple[ChannelIdentity, int], LinkRead] = field(default_factory=dict)
+
+    def of_joined(self, one: JoinedInput) -> Mapping[int, LinkRead]:
+        """``one``'s messages' senders as read, by position; empty where none is held."""
+        return {
+            message.position: self.joined[(one.channel, message.position)]
+            for message in one.messages
+            if message.position is not None and (one.channel, message.position) in self.joined
+        }
+
+    def held(
+        self, place: ChannelIdentity, messages: Sequence[RecordedInputMessage]
+    ) -> dict[tuple[ChannelIdentity, int], LinkRead]:
+        """Every read held, as a work taking these inputs in holds them.
+
+        Its trigger's messages', under ``place``, which its input joins as, then each joined
+        input's as held (:func:`~ai_assistant.orchestration.matters.held_inputs`).
+        """
+        held = {
+            (place, message.position): self.trigger[message.position]
+            for message in messages
+            if message.position is not None and message.position in self.trigger
+        }
+        return {**held, **self.joined}
+
+
+#: No sender read: no live read is held for an input.
+NO_READS: Final = SenderReads()
 
 
 @dataclass(frozen=True, slots=True)
@@ -597,7 +709,10 @@ class SentInput:
         count: How many messages the stimulus section renders of it, for an input that
             records none.
         score: Its score, which an input that records no messages reads its senders'
-            sureness from (ADR-0418 §5:6); ``None`` where none is held.
+            sureness from where no read is held (ADR-0418 §5:6); ``None`` where none is.
+        reads: Its messages' senders as their reader read the links, by position: what
+            the line is built from (ADR-0439 §5:4); ``None`` where none is held, so the
+            line reads what is stored.
     """
 
     channel_type: str | None
@@ -606,6 +721,7 @@ class SentInput:
     parties: tuple[SupportHolder, ...] | None = None
     count: int = 1
     score: Score | None = None
+    reads: Mapping[int, LinkRead] | None = None
 
 
 @dataclass(slots=True)
@@ -680,24 +796,25 @@ def account_of(channel_type: str | None, sender: InputSender | None, person: str
     return f"{_noun(channel_type)} linked to {person}"
 
 
-def _grouped(inputs: Sequence[SentInput]) -> list[tuple[_Voice, _Sent]]:
+def _grouped(inputs: Sequence[SentInput]) -> list[tuple[LinkRead, _Sent]]:
     """Each distinct sender of ``inputs``, in ``canonical_senders``' order, with what it sent.
 
-    A sender is distinct by its speaker, its sureness and whether the links were read, and by the
-    kind it came by, so no part of the line claims of one input what only another's
-    record shows (ADR-0375 §2:1, §5:2): a person's Telegram message and a message
-    written on the system's own machine are two parts. Senders of one person stand in
-    the order they were first taken in.
+    A sender is distinct by the link it came by as read (:class:`LinkRead`): whom the link
+    names, its level and whether the links were read, and by the kind it came by, so no
+    part of the line claims of one input what only another's record shows (ADR-0375 §2:1,
+    §5:2): a person's Telegram message and a message written on the system's own machine
+    are two parts. Senders of one person stand in the order they were first taken in.
 
     A recorded message is its own sender's, or its input's one sender's where it records
     none; an input that records no messages is each of its senders', counted by its
     recorded party where it has one sender, and as ``core`` declares a sender's words
-    otherwise (ADR-0351 §3:2).
+    otherwise (ADR-0351 §3:2). Each is read as its reader read the link where that read is
+    held (ADR-0439 §5:4), and from what is stored only where none is.
     """
-    sent: dict[tuple[_Voice, str | None], _Sent] = {}
+    sent: dict[tuple[LinkRead, str | None], _Sent] = {}
 
     def add(
-        sender: _Voice, channel_type: str | None, party: SupportHolder | None, *, count: int
+        sender: LinkRead, channel_type: str | None, party: SupportHolder | None, *, count: int
     ) -> None:
         held = sent.setdefault((sender, channel_type), _Sent(channel_type=channel_type))
         held.count += count
@@ -708,27 +825,47 @@ def _grouped(inputs: Sequence[SentInput]) -> list[tuple[_Voice, _Sent]]:
             held.own.append(party)
 
     for one in inputs:
-        sole = one.senders[0] if len(one.senders) == 1 else None
+        senders = _senders_read(one)
+        sole = senders[0] if len(senders) == 1 else None
         if one.messages:
             for message in one.messages:
+                read = _message_read(one, message, sole)
                 party = message.party
                 if message.forwarded_from is not None:
                     party = None
                 elif party is None:
-                    party = sender_party(message.sender or sole)
-                add(_message_voice(message, sole), one.channel_type, party, count=1)
+                    party = sender_party(message.sender or (None if sole is None else sole.sender))
+                add(read, one.channel_type, party, count=1)
             continue
         recorded = one.parties if one.parties is not None and len(one.parties) == 1 else None
-        for sender in one.senders:
-            party = recorded[0] if recorded is not None and sole else sender_party(sender)
-            voice = _Voice(sender, _sureness_in(sender, one.score))
-            add(voice, one.channel_type, party, count=one.count if sole else 1)
-    # ADR-0375 §5:2: in ``canonical_senders``' order, which orders by speaker alone.
-    order = {
-        one.speaker: at for at, one in enumerate(canonical_senders(key[0].sender for key in sent))
-    }
-    keys = sorted(sent, key=lambda key: order[key[0].sender.speaker])
+        for read in senders:
+            party = recorded[0] if recorded is not None and sole else sender_party(read.sender)
+            add(read, one.channel_type, party, count=one.count if sole else 1)
+    # ADR-0375 §5:2: in ``canonical_senders``' order, which orders by the person alone.
+    keys = sorted(sent, key=lambda key: _link_order(key[0].person))
     return [(key[0], sent[key]) for key in keys]
+
+
+def _senders_read(one: SentInput) -> tuple[LinkRead, ...]:
+    """``one``'s senders as an input records them, each as its reader read the link.
+
+    From the reads held, as an input records its senders from them (:func:`canonical_reads`),
+    where any is; otherwise from its recorded senders and its score.
+    """
+    if one.reads:
+        return canonical_reads(one.reads.values())
+    return tuple(LinkRead.as_stored(sender, one.score) for sender in one.senders)
+
+
+def _message_read(one: SentInput, message: RecordedInputMessage, sole: LinkRead | None) -> LinkRead:
+    """``message``'s sender as its reader read the link: its own, or its input's one."""
+    if one.reads is not None and message.position is not None:
+        read = one.reads.get(message.position)
+        if read is not None:
+            return read
+    if message.sender is None and sole is not None:
+        return sole
+    return LinkRead.of_message(message)
 
 
 def _whose(
@@ -747,7 +884,7 @@ def _whose(
 
 
 def _counted(
-    sender: InputSender, sent: _Sent, named: Callable[[str], str], them: str, *, still: bool
+    sender: LinkRead, sent: _Sent, named: Callable[[str], str], them: str, *, still: bool
 ) -> str:
     """The sender line's last part for one sender: whom the system counts it as (§5:5)."""
     theirs = "their" if them == "them" else "its"
@@ -768,14 +905,14 @@ def _counted(
 
 
 def _part(
-    voice: _Voice, sent: _Sent, named: Callable[[str], str], *, subject: str, plural: bool
+    sender: LinkRead, sent: _Sent, named: Callable[[str], str], *, subject: str, plural: bool
 ) -> str:
     """One sender's part of the sender line: by what, how strong a sign, whom (§5:2-§5:5).
 
-    A sender whose link stands at none is Unknown (ADR-0417 §2:3, §5:5), so its part is a
-    sender the system cannot tie to anyone's, as for an account no link ties.
+    Read from the link as its reader read it (:class:`LinkRead`), never from the stored
+    sender alone: a link at none or lowered to Unknown is named and said to be marked as
+    not to be relied on, though the sender is stored as Unknown (ADR-0439 §5:2, §5:4).
     """
-    sender = voice.sender
     them = "them" if plural else "it"
     verb = "forwarded" if not sent.own and sent.forwards else "sent"
     noun = _noun(sent.channel_type)
@@ -791,14 +928,13 @@ def _part(
             f"{counted}"
         )
     person = named(sender.person)
-    level = Sureness.NONE if voice.sureness is None else voice.sureness
     most = Sureness.NONE if sent.channel_type is None else most_sureness(sent.channel_type)
-    lowered = level < most
-    if level is Sureness.NONE:
+    lowered = sender.level < most
+    if sender.level is Sureness.NONE:
         marked = " that is marked as not to be relied on" if lowered else ""
         return f"{subject} came by {noun} linked to {person}{marked}, {unknown}. {counted}"
     # §5:3: strong, which no kind reaches, takes normal's words until it has its own.
-    sign = "a weak sign" if level is Sureness.WEAK else "a strong sign"
+    sign = "a weak sign" if sender.level is Sureness.WEAK else "a strong sign"
     marked = " that is marked as less reliable" if lowered else ""
     counted = _counted(sender, sent, named, them, still=lowered)
     return (
@@ -808,7 +944,7 @@ def _part(
 
 
 def _unread(  # noqa: PLR0913 — the sender, what it sent, how people are named, and the three words its sentence takes
-    sender: InputSender,
+    sender: LinkRead,
     sent: _Sent,
     named: Callable[[str], str],
     *,

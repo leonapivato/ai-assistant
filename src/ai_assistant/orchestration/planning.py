@@ -234,7 +234,10 @@ from ai_assistant.orchestration.approvals import (
 )
 from ai_assistant.orchestration.channel_kinds import (
     EMAIL_ACCOUNT_KIND,
+    NO_READS,
     ConnectionKind,
+    LinkRead,
+    SenderReads,
     SentInput,
     account_of,
     arrival,
@@ -1574,6 +1577,9 @@ class PlanningInputs:
             party and sender, where the trigger records none, as the hub chat's does not:
             an input of two parties is shown message by message, each by its own record
             (ADR-0375 §4:1-§4:3).
+        sender_reads: The inputs' senders as their readers read the links, which the
+            sender line names and messages are told apart by (ADR-0439 §5:4); none held,
+            what is stored is read.
         place_profile: For a work that is no person's, the profile ``place_name`` was
             read from, whose score is the people of the block naming them (ADR-0394
             §2:1); ``None`` where no name is read.
@@ -1644,6 +1650,7 @@ class PlanningInputs:
     approvals: bool = False
     place_name: str | None = None
     input_messages: tuple[RecordedInputMessage, ...] = ()
+    sender_reads: SenderReads = NO_READS
     place_profile: Profile | None = None
     matters_now_scores: Mapping[str, Recorded] = field(default_factory=dict)
     handed: Callable[[str, tuple[Block, ...]], None] | None = None
@@ -2802,13 +2809,20 @@ def _position(item: PlaceItem) -> int | None:
     return int(held) if held.isdecimal() else None
 
 
-def _told_apart(messages: Sequence[RecordedInputMessage]) -> bool:
+def _told_apart(messages: Sequence[RecordedInputMessage], reads: Mapping[int, LinkRead]) -> bool:
     """Whether an input's messages differ in party or sender, so each is shown by its own.
 
     ADR-0375 §2:1, §4:1: two messages the system counts as one person's may still have
-    come by different accounts, or one where the links could not be read.
+    come by different accounts, or one where the links could not be read. A sender is
+    told by the link it came by as read (ADR-0439 §5:4), where ``reads`` holds it.
     """
-    return len({(one.party, one.sender) for one in messages}) > 1
+    return len({(one.party, _read_of(one, reads)) for one in messages}) > 1
+
+
+def _read_of(message: RecordedInputMessage, reads: Mapping[int, LinkRead]) -> LinkRead:
+    """``message``'s sender as its reader read the link, or as stored where none is held."""
+    read = None if message.position is None else reads.get(message.position)
+    return LinkRead.of_message(message) if read is None else read
 
 
 def _withheld_tag(tag: str, writer: str) -> str:
@@ -3175,7 +3189,9 @@ class _Request:
         # record holds each message with its own party, each is judged by its own (a
         # forward's sender, ADR-0351 §2:6-§2:7), and the person's own words are shown.
         held = self._held_messages()
-        by_message = trigger is not None and (bool(trigger.messages) or _told_apart(held))
+        by_message = trigger is not None and (
+            bool(trigger.messages) or _told_apart(held, inputs.sender_reads.trigger)
+        )
         # ADR-0375 §2:1: where the pass's messages are held, by those the window still
         # shows, so a message since deleted lends its party to no other.
         shown_parties = _known_parties(held) if held else parties
@@ -3241,7 +3257,7 @@ class _Request:
         ]
         senders = () if trigger is None else trigger.senders
         held = self._held_messages()
-        if _told_apart(held):
+        if _told_apart(held, self._inputs.sender_reads.trigger):
             # ADR-0375 §2:1, §4:1-§4:3: an input of more than one party or sender, each
             # message by its own.
             return [
@@ -3658,6 +3674,7 @@ class _Request:
                 parties=None if trigger is None else trigger.parties,
                 count=self._trigger_count,
                 score=None if trigger is None else trigger.score,
+                reads=inputs.sender_reads.trigger,
             ),
             *(
                 SentInput(
@@ -3666,6 +3683,7 @@ class _Request:
                     messages=one.messages,
                     parties=_known_parties(one.messages),
                     score=one.score,
+                    reads=inputs.sender_reads.of_joined(one),
                 )
                 for one in inputs.joined
             ),
@@ -5421,6 +5439,7 @@ class _Request:
                 messages=one.messages,
                 parties=_known_parties(one.messages),
                 score=one.score,
+                reads=self._inputs.sender_reads.of_joined(one),
             )
             for one in fresh
         ]

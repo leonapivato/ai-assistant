@@ -1281,7 +1281,13 @@ class Matters:
             other.absorbed_by = state.activation_id
             self._absorbed[other_id] = str(state.activation_id)
             # ADR-0402 §3:1: a tap's outcome whose facts decide lowers what takes it in.
-            state.take_inputs(inputs, merged=(*other.merged, other_id), tapped=other.tap_lowers)
+            # ADR-0439 §5:4: its senders as read come with them, for the sender line alone.
+            state.take_inputs(
+                inputs,
+                merged=(*other.merged, other_id),
+                tapped=other.tap_lowers,
+                reads=other.held_reads(),
+            )
             decision.became = Became.ABSORBED
             absorbed.append(other_id)
         return absorbed
@@ -1392,7 +1398,11 @@ class Matters:
         # ADR-0402 §3:1: a tap's outcome whose facts decide lowers the asking work's level
         # to its tap's, and changes no authority it carries.
         older.take_inputs(
-            inputs, merged=(*offering.merged, offering_id), tapped=offering.tap_lowers
+            inputs,
+            merged=(*offering.merged, offering_id),
+            tapped=offering.tap_lowers,
+            # ADR-0439 §5:4: its senders as read come with them, for the sender line alone.
+            reads=offering.held_reads(),
         )
         older.offers_untaken -= 1
         offer.decision.became = Became.TAKEN

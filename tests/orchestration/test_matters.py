@@ -24,6 +24,7 @@ from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationStop,
     ActivationUnderstanding,
     CapabilityEffect,
@@ -32,6 +33,7 @@ from ai_assistant.core.types import (
     DataTier,
     DueNow,
     EpisodicMemory,
+    InputSender,
     JoinedInput,
     MemorySource,
     PeopleSet,
@@ -44,6 +46,7 @@ from ai_assistant.core.types import (
     ScheduledOccurrence,
     ScheduledTask,
     SupportHolder,
+    Sureness,
     TextChannelPayload,
     ToolDefinition,
     UnderstandingOmission,
@@ -60,6 +63,7 @@ from ai_assistant.orchestration.activation_state import (
     EpisodeProgress,
     admit_channel,
 )
+from ai_assistant.orchestration.channel_kinds import SenderReads
 from ai_assistant.orchestration.disclosure import (
     BoundedAudienceSupply,
     UnboundedAudienceSupply,
@@ -86,6 +90,7 @@ from ai_assistant.orchestration.matters import (
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.story_calls import STORY_CALLS
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import FakeMemoryStore, FakePlanStore
 from ai_assistant.testing.parties import (
     ASSISTANTS_WORDS,
@@ -552,6 +557,27 @@ def test_the_newest_absorbs_the_older_and_brings_every_input_it_holds_naming_it(
     assert taker.merged == (_IDS[3], _IDS[0])
     assert matters.forward(_IDS[0]) == _IDS[1]
     assert matters.absorbed_by(_IDS[0]) == _IDS[1]
+
+
+def test_an_absorption_and_a_take_carry_the_senders_as_read() -> None:
+    """ADR-0439 §5:4: each input brought keeps its senders as their readers read the
+    links, live and unstored, under the place it joins as, so the sender line names the
+    link a lowered sender came by in the work that holds it now."""
+    lowered = ReadSender.of(OWNER_PERSON_ID, Sureness.NONE).link
+    other = _running("a", _IDS[0], order=1)
+    other.sender_reads = SenderReads(trigger={1: lowered})
+    taker = _running("b", _IDS[1], order=2, text="for two")
+    _matters([other, taker]).merge(taker, _understood(taker, _IDS[0]), at=_AT)
+    (brought,) = taker.joined
+    assert taker.sender_reads.of_joined(brought) == {1: lowered}
+    assert lowered.person == OWNER_PERSON_ID
+    assert lowered.sender == InputSender(speaker=UNKNOWN)
+
+    matters, older, newer = _offered()
+    newer.sender_reads = SenderReads(trigger={1: lowered})
+    matters.answer(older, _IDS[1], take=True, reason=None)
+    (taken,) = older.joined
+    assert older.sender_reads.of_joined(taken) == {1: lowered}
 
 
 def test_it_follows_forward_and_absorbs_the_absorber() -> None:
