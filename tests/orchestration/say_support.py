@@ -170,7 +170,7 @@ _NO_AUTHORITY: Final = _read(level=Sureness.NONE, carries=WouldCarry(), sureness
 class _Hub:
     """The stage, with a table store, the owner's email account bound, over fakes."""
 
-    def __init__(self, tables: Any = None) -> None:
+    def __init__(self, tables: Any = None, *, identities: Any = None) -> None:
         self.tables: Any = FakePermissionTableStore(now=_now) if tables is None else tables
         binder = FakeEgressBinder()
         binder.register_egress(EMAIL, reference="conn-a", identity="me@example.invalid")
@@ -184,6 +184,7 @@ class _Hub:
             trail=self.trail,
             binder=binder,
             tables=self.tables,
+            identities=identities,
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
