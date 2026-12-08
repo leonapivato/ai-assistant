@@ -7472,6 +7472,25 @@ class Approval(BaseModel):
         return self
 
 
+class RequesterDoubt(StrEnum):
+    """Understanding's doubt that the stimulus really comes from its sender (ADR-0418 §8:1).
+
+    Closed, **added to and never renamed**: a value a stored understanding version names
+    (ADR-0326 §2:3). It is a **lowering** (ADR-0413 §7:1, §7:4): code, never a model, reads
+    it into the activation's score as stamps, and it only ever lowers (§7:2): ``weak`` adds
+    (r, anyone, ``weak``) for each requester r that is a person or an entity, ``unknown``
+    adds (Unknown, anyone), and ``none`` adds nothing (ADR-0418 §8:3). It sets no link's
+    level and no input's (ADR-0413 §7:6), and is kept apart from the relay mark (§7:7).
+    """
+
+    NONE = "none"
+    """Nothing makes understanding doubt the sender: no lowering."""
+    WEAK = "weak"
+    """Something does: each person or entity requester is lowered to ``weak``."""
+    UNKNOWN = "unknown"
+    """Understanding cannot tell who is behind it at all: Unknown is added."""
+
+
 class ProposedActivationUnderstanding(BaseModel):
     """Understanding's reply, field for field, under the reply's own names (ADR-0353 §9:2).
 
@@ -7505,6 +7524,11 @@ class ProposedActivationUnderstanding(BaseModel):
     makes the work re-run once, its second pass put in front of what the work's sight
     admits (``rerun_due``); anywhere else the ask is read and nothing re-runs. It is not
     copied onto :class:`ActivationUnderstanding` and nothing stores it (ADR-0412 §12:1).
+
+    ``unsure_of_requester`` (ADR-0418 §8:1) is the reply's doubt that the stimulus really
+    comes from its sender, a :class:`RequesterDoubt`; ``none``, the default, doubts
+    nothing. It is copied onto :class:`ActivationUnderstanding` (§8:2), and only code reads
+    it into the activation's score (§8:3, §8:4).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7515,6 +7539,7 @@ class ProposedActivationUnderstanding(BaseModel):
     meant_for: tuple[EncodableText, ...] = ()
     relayed: bool = False
     look_narrower: bool = False
+    unsure_of_requester: RequesterDoubt = RequesterDoubt.NONE
 
 
 #: ADR-0276 §2: an excerpt is a bounded prefix of the referent's rendered text.
@@ -7631,6 +7656,12 @@ class ActivationUnderstanding(DerivesShown):
     validates unchanged and marks nothing (§9:6). Once a version records it, every later
     one does, which :class:`EpisodeProcessingRecord` holds (§5:9).
 
+    ``unsure_of_requester`` (ADR-0418 §8:2) is the reply's doubt that the stimulus comes
+    from its sender, as this version records it, defaulting to ``none``, so a version
+    recorded before the field validates unchanged. It is the record of a lowering, not the
+    lowering itself: the activation's score takes it in as stamps (§8:3), and nothing reads
+    the field to decide anything.
+
     ``shown`` (ADR-0394 §3:2) is the meet of the people of every block the run's
     rendering put in front of its model, written by code and never by a model (§3:6).
     It is derived from the version's score (ADR-0417 §9:2, :class:`DerivesShown`), which
@@ -7654,6 +7685,7 @@ class ActivationUnderstanding(DerivesShown):
     story_links: tuple[StoryMember, ...] = ()
     continues: tuple[Identifier, ...] = ()
     relayed: bool = False
+    unsure_of_requester: RequesterDoubt = RequesterDoubt.NONE
 
     @model_validator(mode="after")
     def _continues_each_once(self) -> Self:

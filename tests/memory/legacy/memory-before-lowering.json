@@ -1,0 +1,563 @@
+{
+ "export": [
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
+   "id": "activation:chat-owner-understood",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T21:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "chat-owner-understood",
+    "call_records": [],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "person:owner"
+    ],
+    "rerun": null,
+    "rounds": [],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T21:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [
+      {
+       "claimed": null,
+       "identifier": "person:owner",
+       "kind": "person",
+       "made": null
+      }
+     ],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [
+      {
+       "links_unread": false,
+       "speaker": "person:owner"
+      }
+     ],
+     "target": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     }
+    },
+    "understanding": [
+     {
+      "continues": [],
+      "grounding_dropped": 0,
+      "meaning": "They want to book a table.",
+      "meaning_referents": [],
+      "producer": "interpretation",
+      "recorded_at": "2026-12-08T21:00:00Z",
+      "relayed": false,
+      "score": {
+       "stamps": [
+        {
+         "speaker": "entity:hub",
+         "sureness": "normal",
+         "viewers": {
+          "kind": "anyone",
+          "names": []
+         }
+        }
+       ]
+      },
+      "story_links": [],
+      "unclear": [],
+      "version": 1
+     },
+     {
+      "continues": [],
+      "grounding_dropped": 0,
+      "meaning": "They pass on a friend's message asking to book Riverside again.",
+      "meaning_referents": [
+       {
+        "excerpt": "They booked Riverside last week.",
+        "id": "activation:earlier",
+        "kind": "episode",
+        "score": {
+         "stamps": [
+          {
+           "speaker": "person:owner",
+           "sureness": "normal",
+           "viewers": {
+            "kind": "anyone",
+            "names": []
+           }
+          }
+         ]
+        },
+        "source": "conversation"
+       }
+      ],
+      "producer": "interpretation",
+      "recorded_at": "2026-12-08T21:00:00Z",
+      "relayed": true,
+      "score": {
+       "stamps": [
+        {
+         "speaker": "entity:hub",
+         "sureness": "normal",
+         "viewers": {
+          "kind": "anyone",
+          "names": []
+         }
+        }
+       ]
+      },
+      "story_links": [],
+      "unclear": [
+       {
+        "gap": "Which night.",
+        "readings": [
+         "Friday.",
+         "Saturday."
+        ]
+       }
+      ],
+      "version": 2
+     }
+    ],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T21:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 1,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "entity:hub",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
+   "id": "activation:event-understood",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T21:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "event-understood",
+    "call_records": [],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "unknown"
+    ],
+    "rerun": null,
+    "rounds": [],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T21:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "informational_event",
+      "instance_id": "calendar",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "unknown",
+        "sureness": null,
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [],
+     "target": {
+      "channel_type": "informational_event",
+      "instance_id": "calendar",
+      "kind": "channel"
+     }
+    },
+    "understanding": [
+     {
+      "continues": [],
+      "grounding_dropped": 0,
+      "meaning": "A calendar event starts in an hour.",
+      "meaning_referents": [],
+      "producer": "interpretation",
+      "recorded_at": "2026-12-08T21:00:00Z",
+      "relayed": false,
+      "score": {
+       "stamps": [
+        {
+         "speaker": "entity:hub",
+         "sureness": "normal",
+         "viewers": {
+          "kind": "anyone",
+          "names": []
+         }
+        }
+       ]
+      },
+      "story_links": [],
+      "unclear": [],
+      "version": 1
+     }
+    ],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T21:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 2,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "unknown",
+      "sureness": null,
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "entity:hub",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
+   "id": "activation:chat-not-understood",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T21:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "chat-not-understood",
+    "call_records": [],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "person:owner"
+    ],
+    "rerun": null,
+    "rounds": [],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T21:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [
+      {
+       "claimed": null,
+       "identifier": null,
+       "kind": "assistant_statement",
+       "made": "scheduled_instruction"
+      }
+     ],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [],
+     "target": {
+      "channel_type": "conversation",
+      "instance_id": "c-1",
+      "kind": "channel"
+     }
+    },
+    "understanding": [],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T21:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 3,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "content": "The bins go out on Tuesday.",
+   "expires_at": null,
+   "id": "mem-kept",
+   "involved": null,
+   "kind": "memory",
+   "labels": [],
+   "marks": [],
+   "open_questions": [],
+   "operations": [
+    {
+     "at": "2026-01-01T12:00:00Z",
+     "by": "remember",
+     "cites": {
+      "episode": "activation:held",
+      "message": null,
+      "part": "input"
+     },
+     "kind": "create",
+     "note": "",
+     "question": null,
+     "replaces": [],
+     "stops": null,
+     "successor": null
+    }
+   ],
+   "relevance": null,
+   "revision": 4,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "status": "current",
+   "subjects": null,
+   "supports": [
+    {
+     "about_when": null,
+     "added_at": "2026-01-01T12:00:00Z",
+     "added_by": "remember",
+     "backs_as_worded": true,
+     "carries": null,
+     "direction": "for",
+     "holder": null,
+     "how_sure": null,
+     "note": "",
+     "origin": "user_message",
+     "points_at": {
+      "episode": "activation:held",
+      "message": null,
+      "part": "input"
+     },
+     "source_details": null,
+     "when": "2026-01-01T12:00:00Z"
+    }
+   ],
+   "track_record": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  }
+ ],
+ "written_by": "57a8aa433"
+}
