@@ -22,8 +22,8 @@
   members a lane then changes (§8), so it takes the adversarial and the architecture review.
 - **Partially supersedes** ADR-0420 (§9:1, in *adds to what it writes one stamp, the command's
   own*, for the length of the build: for a later write to a stored story, for the story a split
-  mints, and for the change and the part an accepted field suggestion writes), as §11 records. It
-  amends nothing else.
+  mints, for a suggestion a command decides, and for the change and the part an accepted field
+  suggestion writes), as §11 records. It amends nothing else.
 
 ## Context
 
@@ -87,7 +87,7 @@ reference, such as §3:2, is to this decision.
 We will record, for lane PV, that the thirteen members each take the viewers as a required
 parameter; that a command's own stamp goes into what it mints and into a pin or mark it removes;
 that a later write to a story, the story a split mints and a suggestion's decision only narrow by
-those viewers and add no speaker, an accepted field carrying the suggestion's score; how those
+those viewers and take in none of the command's speakers, an accepted field carrying the suggestion's score; how those
 viewers are read; how the page and the CLI ask, as the owner ruled; and what stays. We will also
 say when each ends and what each changes against `main`.
 
@@ -210,8 +210,10 @@ gives a story the owner creates.
 > **Normative.** A decision on a suggestion by a person's command, by
 > `accept_person_suggestion` or `dismiss_person_suggestion`, or by `set_profile_field` or
 > `pin_memory` where it accepts a pending suggestion in the same write, narrows the suggestion's
-> privacy to the viewers the command names as ADR-0436 §2:1 and §2:2 have it, and adds no speaker,
-> so the suggestion's speakers and their sureness are what they were before the decision.
+> privacy to the viewers the command names as ADR-0436 §2:1 and §2:2 have it, and adds no stamp
+> of the command's: only §2:1's stamps under the suggestion's own speakers and, where those cannot
+> carry that privacy, §2:2's hold of the hub's, so the suggestion's persons, Unknown and their
+> sureness are what they were before the decision.
 
 > **Normative.** The change and the part an accepted field suggestion writes take the suggestion's
 > score narrowed to the viewers the command names (ADR-0436 §2:1, §2:2) and no stamp of the
@@ -221,7 +223,12 @@ gives a story the owner creates.
 > **Normative.** The pin an accepted pin suggestion makes is a pin `pin_memory` makes, scored by
 > §3:1.
 
-**§4:1 is a reading of ADR-0437, not an amendment.** ADR-0437 §1:2 lets a narrowing write take in
+> **Normative.** For the suggestion a decision of §4:1 writes, ADR-0420 §9:1's "adds to what it
+> writes one stamp, the command's own" gives way, for the length of the build.
+
+**§4:1 is a reading of ADR-0437, and amends none of it.** It needs §4:4's record on ADR-0420
+§9:1, under which a command adds its own stamp to every record it writes, a suggestion it decides
+among them; ADR-0437 reads ADR-0436 §2:3 and does not withdraw that stamp. ADR-0437 §1:2 lets a narrowing write take in
 "what its own row of ADR-0417 §6 or ADR-0395 §3 gives it, as built", and §1:3 has a write whose
 rule gives it no other score take "none of the other record's speakers". Its Context says what was
 built of an acceptance: "the suggestion's say and level stay, its state and instant being values
@@ -326,7 +333,8 @@ writes from the page keeps `panel_score`'s stamp until then.
 
 > **Normative.** From the change that builds §4, the documented meaning of each `PersonModelStore`
 > member in the table below changes as §4 has it: a suggestion the member decides narrows to the
-> privacy of the score it is handed and takes in no speaker of it, and, for `accept_suggestion`,
+> privacy of the score it is handed, as ADR-0436 §2:1 and §2:2 have it, and takes in no stamp of
+> that score, and, for `accept_suggestion`,
 > the change and the part a field suggestion writes are as §4:2 gives them; each with its
 > conformance suite and its canonical fake, in one triad change with the store, and no member's
 > signature changes.
@@ -359,7 +367,7 @@ it, is PV's brief's (§12).
 | §3:1, §3:2 | With a build of ADR-0422, for the maker and the sureness (ADR-0422 §1:3), and at the latest the last lane |
 | §3:3, §3:5 for the later writes | With ADR-0433 §2 for the story store (ADR-0433 §1:2), and at the latest the last lane |
 | §3:4, §3:5 for a split's new story | With ADR-0436 §4, at the latest the last lane |
-| §4:1, §4:2 | With ADR-0436 §2, at the latest the last lane |
+| §4:1, §4:2, §4:4 | With ADR-0436 §2, at the latest the last lane |
 | §4:3 | With §3:1 |
 | §5 | With a build of ADR-0422, for the maker, and at the latest the last lane |
 | §6 | When PV merges, for what it builds; the page and the CLI stay as built until a decision changes them, a default given by the owner among them |
@@ -389,7 +397,7 @@ is shown to an owner's work in a default chat or a sensitive one alike (ADR-0442
 | S2 | `pin_memory`: the pin | O | C(me) | C(me and the providers) | C(anyone) | As S1, the pinned memory still shown only where its own privacy covers (ADR-0420 §9's note) | §3:1 | Yes: §9:1 |
 | S3 | `unpin_memory`: each pin removed | Its score and O | Its score and C(me) | Its score and C(me and the providers) | Its score and C(anyone) | Moves nothing shown: a removed pin is shown nowhere (ADR-0338 §4:7) | §3:2 | Yes: §9:1 |
 | S4 | `remove_style_mark`: the mark | Its score and O | Its score and C(me) | Its score and C(me and the providers) | Its score and C(anyone) | Moves nothing shown: a removed mark marks nothing | §3:2 | Yes: §9:1 |
-| S5 | Every decision of §4:1: the suggestion | Its score and the deciding score together: the owner added as a speaker, so a suggestion only a stranger spoke derives `normal` (#4079) | Narrowed to the owner alone, no speaker added | Narrowed to the owner and the providers, no speaker added | Its privacy as it stood, no speaker added | Moves nothing shown: a decided suggestion is read outside the store by the domain export alone; its derived say and level stay the suggestion's | §4:1; §8 | No: ADR-0437's reading |
+| S5 | Every decision of §4:1: the suggestion | Its score and the deciding score together: the owner added as a speaker, so a suggestion only a stranger spoke derives `normal` (#4079) | Narrowed to the owner alone, no stamp of the command's, a hold of the hub's where the suggestion's speakers cannot carry it | Narrowed to the owner and the providers, the same | Its privacy as it stood, nothing added | Moves nothing shown: a decided suggestion is read outside the store by the domain export alone; its derived say and level stay the suggestion's | §4:1, §4:4; §8 | No: §9:1 would add C(v); superseded for it (§4:4) |
 | S6 | `accept_person_suggestion`, a field: the change and the part | The suggestion's score narrowed to the owner alone, no accepter's stamp | The same | The suggestion's score narrowed to the owner and the providers | The suggestion's score, unnarrowed | Only me: moves nothing shown. The others: something is now shown that was not, where the suggestion's privacy is wider than the owner alone | §4:2 | No: §9:1 would add O; superseded for it |
 | S7 | `accept_person_suggestion`, a pin: the pin | O | C(me) | C(me and the providers) | C(anyone) | As S2 | §4:3 | Yes: §9:1 |
 | S8 | `add_story_note`: the note | O | C(me) | C(me and the providers) | C(anyone) | As S1; the story's header is left as it is (ADR-0433 §2:3), so a note wider than its story is reached only through that story where the story is held | §3:1 | Yes: §9:1 |
@@ -427,7 +435,7 @@ The column "After PV, before PI-b" occurs only where PV merges before PI-b.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
-| ADR-0420 §9:1, in *adds to what it writes one stamp, the command's own* | **Partially superseded** for the length of the build: for a later write to a stored story, the story a split mints, and the change and part an accepted field suggestion writes | §3:5, §4:2 |
+| ADR-0420 §9:1, in *adds to what it writes one stamp, the command's own* | **Partially superseded** for the length of the build: for a later write to a stored story, the story a split mints, a suggestion a command decides, and the change and part an accepted field suggestion writes | §3:5, §4:2, §4:4 |
 | ADR-0420 §9:1's other limbs; §9:2 | Applied: the thirteen take the viewers, required, with no default; the maker the owner, at `normal` | §2, §3:1, §3:2, §6 |
 | ADR-0420 §9:3 | Stands | §7:1 |
 | ADR-0420 §15's row and its "Replaces" cell; §17's first item | Read: unmarked; two members beyond the row; the story members' scoring | §2's note |
@@ -445,7 +453,8 @@ The column "After PV, before PI-b" occurs only where PV merges before PI-b.
 | ADR-0414 §2:6 | Read through ADR-0420 §9's note: a command arrives in no place, so it names its viewers | §5 |
 
 ADR-0420 takes the record because a reader holding §9:1 alone would give a later write to a story,
-a split's new story and an accepted field the command's own stamp, which §3:5 and §4:2 withhold.
+a split's new story, a decided suggestion and an accepted field the command's own stamp, which
+§3:5, §4:4 and §4:2 withhold.
 No other sentence becomes false (ADR-0082 §1). ADR-0433 §2, ADR-0436 §2 and §4, ADR-0437 §1 and
 ADR-0395 §3:6 are what §3 and §4 apply, and they gain nothing and lose nothing. ADR-0422 §1:3 cites
 §9:1, and a citation reads a clause with the decisions that replace it (ADR-0070 §4). ADR-0442 §2:4
@@ -502,6 +511,10 @@ every save in that section until changed; the alternative put being to ask on ev
 - On the lane's report: viewers leaving the maker out refused, not added to (§5:1); the members
   beyond the thirteen and the last lane's reading for a notification (§12); and the story members'
   scoring and ADR-0420 §15's inexact cell (§2's note).
+
+**Found by the first review round**, and recorded as what the rulings already require, not a ruling
+of its own: §4:1's wording, which lets ADR-0436 §2:2's hold of the hub's in, and §4:4, the record on
+ADR-0420 §9:1 for a decided suggestion, without which §4:1 and §9:1 would conflict.
 
 **This decision's own:** every wording; the "As built" account; the parameter's spelling and place
 (§2's table); the table of each member against its row (§3); the reading of `create_story`'s header
