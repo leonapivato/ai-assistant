@@ -17,6 +17,7 @@ from itertools import count
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from phases_support import phases_harness
 from story_support import (
     AT,
     WORK_ACTIVATION,
@@ -41,6 +42,7 @@ from ai_assistant.core.types import (
     PermissionRuling,
     ProposedCall,
     RecordHome,
+    Say,
     SightMode,
     StoryActor,
     StoryNoteAuthor,
@@ -49,6 +51,8 @@ from ai_assistant.core.types import (
     ToolCall,
     ToolOutcome,
     converted_score,
+    said_score,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.phase_path import StoryReads
@@ -549,3 +553,77 @@ async def test_the_engines_pass_hands_the_story_stages_its_works_sight() -> None
     assert all(one["reader"] == "work" for one in counts)
     assert all(one["bounds"] == ["person_owner"] for one in counts)
     assert all(one["other_home"] == one["no_home"] == one["sees_nothing"] == 0 for one in counts)
+
+
+async def test_a_link_is_judged_against_the_home_the_works_episode_derives() -> None:
+    """ADR-0383 §4:7, ADR-0431 §2:1 (the review's adversarial 1 on tree ``15fa636afaf0``):
+    an unidentified sender's work is the owner's, but its episode, written at none, holds
+    no person and derives the shared things' home; a link naming that episode is judged
+    against it, so in the counting build a link into the owner's story is refused as of
+    another home, and one into a story of the shared things is written."""
+    world = await _world(SightMode.COUNT)
+    shared = (
+        await world.stories.create(
+            [activation("a-shared")],
+            actor=StoryActor.OWNER,
+            score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
+        )
+    ).story_id
+    assert shared is not None
+    with work_of(_UNIDENTIFIED) as work:
+        assert work.episode_home == work.home == RecordHome.owners()
+        work.episode_score(with_hubs_stamp(said_score(Say.a_stranger(), Sureness.NONE)))
+        assert work.episode_home == RecordHome.shared()
+        decision = await world.links.record(
+            [story(world.trip), story(shared)],
+            sight=_sight(work),
+            activation_id=WORK_ACTIVATION,
+            home=work.episode_home,
+            placement=OWNERS_SCORE,
+            said=work.said_now(),
+        )
+    assert [(one.reason, one.story_id) for one in decision.refused] == [
+        (StoryRefusalReason.ANOTHER_HOME, world.trip)
+    ]
+    assert decision.linked == (shared,)
+
+
+async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> None:
+    """ADR-0431 §2:1: on a chat turn from a sender no link ties, the links stage is handed
+    the home the work's captured episode derives, the shared things', not the work's."""
+    from phases_support import chat_turn  # noqa: PLC0415 — one harness
+    from test_phases_before_planning import (  # noqa: PLC0415 — one harness
+        _TURN,
+        _proposal,
+        _seeded,
+        _stories,
+    )
+    from understanding_support import understanding_stage  # noqa: PLC0415
+
+    from ai_assistant.testing import FakeIdentityStore, FakeModelProvider  # noqa: PLC0415
+
+    handed: list[RecordHome] = []
+
+    class _Handed(StoryLinksStage):
+        async def record(self, *args: Any, **kwargs: Any) -> Any:
+            handed.append(kwargs["home"])
+            return await super().record(*args, **kwargs)
+
+    memory = await _seeded()
+    stories = _stories()
+    model = FakeModelProvider(_proposal(belongs_to=["P1"]))
+    harness = phases_harness(
+        memory=memory,
+        identities=FakeIdentityStore(),
+        understanding=understanding_stage(model=model),
+        stories=stories,
+        story_candidates=StoryCandidates(
+            stores=bound_stores(memory, stories), limit=5, lines=3, notes=2, episodes=2
+        ),
+        story_links=_Handed(stores=bound_stores(memory, stories)),
+    )
+
+    _, captured = await chat_turn(harness, _TURN)
+
+    assert captured.home == RecordHome.shared()
+    assert handed == [RecordHome.shared()]

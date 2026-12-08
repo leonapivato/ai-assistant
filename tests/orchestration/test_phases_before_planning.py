@@ -428,12 +428,16 @@ async def test_a_deployment_without_the_story_pieces_runs_as_before() -> None:
 
 
 async def test_an_event_s_links_are_recorded_before_planning() -> None:
+    """An event's links are recorded before planning. Its episode, which no person's words
+    are in, derives the shared things' home (ADR-0431 §2:1), and a link naming it is judged
+    against that home (ADR-0383 §4:7; the review's adversarial 1 on tree
+    ``15fa636afaf0``), so the story it is linked into is one of the shared things."""
     stories = _stories()
     trip = (
         await stories.create(
             [activation("a-1")],
             actor=StoryActor.OWNER,
-            score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
+            score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
         )
     ).story_id
     assert trip is not None

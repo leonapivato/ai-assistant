@@ -9714,7 +9714,9 @@ class Engine:
                         # ADR-0383 §7:5, §7:7: read and written by the pass's sight.
                         sight=working.sight,
                         activation_id=state.activation_id,
-                        home=state.home,
+                        # ADR-0383 §4:7, ADR-0431 §2:1: a link names the captured episode,
+                        # so it is judged against the home that episode's score derives.
+                        home=state.episode_home,
                         # ADR-0393 §4:3, §4:4: a story the run starts is a record the work writes.
                         placement=state.score_for(state.home),
                         # ADR-0417 §6's row: and carries the work's score when written.
