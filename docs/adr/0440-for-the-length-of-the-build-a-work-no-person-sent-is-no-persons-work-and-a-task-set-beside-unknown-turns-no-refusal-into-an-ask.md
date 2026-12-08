@@ -29,7 +29,7 @@ now run" and "a refusal becomes an ask". Building the rest of lane Q1 showed tha
 is what the tree does, and the coordinator ruled both as built (§6). Ratified text is not
 corrected in place (ADR-0070 §1), so this decision records them.
 
-**As built**, read on lane Q1's branch at `2f4c7e9ea` (#4092) against `main` at `bddf8e4fc`:
+**As built**, read on lane Q1's branch at `e7dc8408d` (#4092) against `main` at `bddf8e4fc`:
 
 - **Which works no person sent.** An informational event's is the one such work in production
   (`_phases_event` in `orchestration/engine.py`), and its requesters are Unknown
@@ -106,28 +106,34 @@ for an informational event's work:
   none of the owner's five fields, kept-in-mind slot or pending suggestions. Of the block it keeps
   the owner's name alone, where it says whose place it is, as every work that is no person's is
   shown it (ADR-0375 §6:3 as ADR-0410 §2:2 chooses it, §6:4; `place_named` in
-  `orchestration/phase_path.py`); its notes say it is not counted as one person's (ADR-0375 §6:2);
-  and every time is rendered in the hub's zone, not the owner's (ADR-0353 §5:2).
-- **Offered.** The person model's calls and `request_approval` come back refused as not here
-  (`_not_here` in `orchestration/phase_path.py`; ADR-0338 §2:3, ADR-0361 §2:5), and what it could
-  use is weighed with no person whose yes a call could have (`_narrowed`). The build offered them,
-  and its check, run for no one, refused each.
-- **Asked.** It asks no one for a yes and makes no approval request (`_asker` in
-  `orchestration/phase_path.py`): a call that would need a yes is not done (ADR-0368 §7:4), and so
-  is a send beyond its mark (`send_outcome` in `orchestration/send_check.py`). The build asked
+  `orchestration/phase_path.py`). No earlier stimulus of the owner's is named to it (`_last` in
+  `orchestration/understanding.py` and `orchestration/planning.py`). Every time is rendered in the
+  hub's zone, not the owner's (ADR-0353 §5:2). Its notes say it is not counted as one person's
+  (ADR-0375 §6:2).
+- **Refused.** The person model's calls, which it is still offered, come back refused as not here
+  for a work that is no person's (`_not_here` in `orchestration/phase_path.py`; ADR-0338 §2:3),
+  where the build's check, run for no one, refused them.
+- **Asked.** It asks no one for a yes: a call that would need one is not done (ADR-0368 §7:4),
+  and so is a send beyond its mark (`send_outcome` in `orchestration/send_check.py`), and no
+  approval request is made for it (`_asker` in `orchestration/phase_path.py`). The build asked
   nothing for it either, its every call being refused.
-- **Read by others.** Its stored episode is not read as the owner's earlier stimulus by
-  understanding (`_last` in `orchestration/understanding.py`), where the build read it so.
+- **Read by others.** Its stored episode is not read as the owner's earlier stimulus by a later
+  work's understanding (`_last` in `orchestration/understanding.py`), where the build read it so.
 
-**What does not change for it.** Its sight, made from whom it is for and its senders
-(`Sight.of_work`), and the home its writes take (`work_home`). The Task Scheduler's calls: the
-build offered them to no informational event's work either, spawn being offered only to a work
-started from a conversation, the line or the Task Scheduler (ADR-0350 §3:4; `SPAWNING_KINDS`), and
-an event's pass given no place list. Whether it counts as the owner's running work: an event's
-work has no author, and `person_of` and `_viewer_person` in `orchestration/matters.py` already
-read it as no person's on `main`. Only an approval's input with no tap, which no production path
-makes, also loses its approval's place list (`_approval_scheduling`) and its count as the owner's
-running work.
+**What does not change for it.** The tools it is offered are the build's
+(`tests/world/test_household_sender_wording.py::test_a_work_no_person_sent_is_given_no_persons_block_and_offered_no_more`
+pins them against `main`). Its sight is made from whom it is for and its senders
+(`Sight.of_work`), and its episode's home is derived from its score as built (ADR-0431 §2:1;
+`ActivationState.episode_home`). What it writes is narrowed, as every write is, by what it was
+shown (ADR-0438 §3:1): no block shown, so no block's viewers narrow it, and nothing of the block is
+in it. The Task Scheduler's calls: the build offered them to no informational event's work either,
+spawn being offered only to a work started from a conversation, the line or the Task Scheduler
+(ADR-0350 §3:4; `SPAWNING_KINDS`), and an event's pass given no place list. Running work: an
+event's work has no author, so `person_of` and `_viewer_person` in `orchestration/matters.py`
+already read it as no person's on `main`, and it was shown no running work and counted as none;
+only its note's wording changes. An approval's input with no tap, which no production path makes,
+also loses its approval's place list (`_approval_scheduling`) and its count as the owner's running
+work.
 
 §2:1 is ADR-0439 §5:1 read through a reader neither Q1 nor ADR-0439 changes. ADR-0418's
 derivations make Unknown an unidentified sender's authority, and `persons_work` reads that as no
@@ -182,7 +188,7 @@ The sentences of ADR-0439 this corrects:
   lowers it.
 
 **A dated note, 2026-12-08, changing nothing.** ADR-0439 §9's note says lane Q1's branch "still
-reads such a tapper as themselves". It no longer describes that branch: read at `2f4c7e9ea`,
+reads such a tapper as themselves". It no longer describes that branch: read at `e7dc8408d`,
 `_ticket_caller` in `orchestration/task_manager.py` reads a tap by anyone but the request's person
 as Unknown, as §9:3 rules, and
 `tests/orchestration/test_q1_outcomes.py::test_row_4_a_tap_by_anyone_but_the_requests_person_sets_the_assistants_task`
