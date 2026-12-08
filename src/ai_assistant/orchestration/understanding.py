@@ -2967,6 +2967,10 @@ def _resolved(  # noqa: PLR0913 — the reply, what each label kind resolves to,
     input (ADR-0351 §5:6, §5:10), and recorded wherever ``relayed`` says an earlier
     version of the activation marked it, whatever the reply says: the mark holds for the
     rest of the activation, and only lowers (§5:8, §5:9).
+
+    ``unsure_of_requester`` is copied from the reply as the version's doubt of its sender
+    (ADR-0418 §8:2), the reply's alone: the activation's state keeps every lowering a
+    version records (§8:3), so no earlier version's is carried here.
     """
     resolution = _Resolution(labels)
     meaning_referents = resolution.referents(proposal.cites)
@@ -2995,6 +2999,7 @@ def _resolved(  # noqa: PLR0913 — the reply, what each label kind resolves to,
         story_links=tuple(links),
         continues=tuple(continues),
         relayed=proposal.relayed or relayed,
+        unsure_of_requester=proposal.unsure_of_requester,
         # ADR-0417 §6's row: the version's score, the work's say and level as they stand
         # now its run has ended; its shown is recorded by the work's state once ADR-0393
         # §4:4 has ended, and none is until then.
