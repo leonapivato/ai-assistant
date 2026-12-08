@@ -301,7 +301,7 @@ BAR_RECORD_FORMAT: Final[int] = 34
 #: build, which serves 12 to 34, refuses a file at 35 (ADR-0326 §5:3).
 FORMATTED_RECORD_FORMAT: Final[int] = 35
 
-#: The memory store's own label, the one this build writes. It advances to 36 for ADR-0418
+#: The memory store's label for ADR-0418 §5's requesters. It advanced to 36 for ADR-0418
 #: §5's requesters (§5:4, §5:6, §5:9): an episode's processing record stores its
 #: ``requesters`` in place of its ``facts``, a joined input stores no facts, and each
 #: stored ``InputSender`` holds its ``speaker`` in place of its person and level. A file at
@@ -309,7 +309,21 @@ FORMATTED_RECORD_FORMAT: Final[int] = 35
 #: :mod:`~ai_assistant.memory._requesters_upgrade`); a file at any earlier label, 12 to 34,
 #: is dropped by the format step as before. An older build, which serves 12 to 35, refuses
 #: a file at 36 (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 36
+REQUESTERS_RECORD_FORMAT: Final[int] = 36
+
+#: The memory store's own label, the one this build writes. It advances to 37 for ADR-0418
+#: §6:16's record, in a schema change of its own (ADR-0417 §8:9): each ``RecordedCall``
+#: gains ``authority``, what ADR-0418 §6's check decided of the call, an ``AuthorityCheck``
+#: holding a ``VoiceCheck`` for each voice, with the closed ``CheckVerdict``,
+#: ``VoiceOutcome``, ``FixedGround`` and ``RefusalGround``: a field of a ``core`` model the
+#: store serialises in every episode with a processing record, and members of closed
+#: enumerations a stored episode names (ADR-0326 §2:3), as ``check`` was added at
+#: :data:`CHECKED_RECORD_FORMAT`. A file at 36 is upgraded in place by the label alone,
+#: since an entry written at 36 validates unchanged as one carrying no such record; a file
+#: at 35 takes the requesters' step and then this one; a file at any earlier label, 12 to
+#: 34, is dropped by the format step as before. An older build, which serves 12 to 36,
+#: refuses a file at 37, whose episodes it would not read (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 37
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -350,6 +364,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         VOICES_RECORD_FORMAT,
         BAR_RECORD_FORMAT,
         FORMATTED_RECORD_FORMAT,
+        REQUESTERS_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

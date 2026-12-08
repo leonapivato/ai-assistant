@@ -2222,6 +2222,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     gains ``create_person`` (§3:4), which a hub at 162 does not serve; no type a frame
     carries changes its shape (§10). **The method set grows to 88.**
 
+    **164 is ADR-0418 §6:16's lane Q2a, on a wire-carried core type** (ADR-0441 §2:2): a
+    recorded call's entry gains ``authority``, the new check's outcome, which a peer at 163
+    refuses as extra. **The method set does not move and stays at 88.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2230,8 +2234,8 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    # PN (ADR-0429 §9:4): ``create_person`` moves the protocol version to 163.
-    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 163), (
+    # Q2a (ADR-0418 §6:16): ``RecordedCall.authority`` moves the protocol version to 164.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 164), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

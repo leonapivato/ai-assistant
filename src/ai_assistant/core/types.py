@@ -8924,6 +8924,10 @@ class RecordedCall(BaseModel):
             ``None`` where it was not checked: an entry recorded before the check was
             built, which validates unchanged, or a call refused before the check
             (:class:`CallCheck`).
+        authority: What ADR-0418 §6's check decided of it, whole (§6:16): an
+            :class:`AuthorityCheck`. Optional and absent by default, so an entry recorded
+            before the field validates unchanged; ``check`` stays beside it, read for every
+            entry recorded before lane Q, until the last lane (§10:6).
 
     Raises:
         ValueError: If it carries a reason without an outcome, a delivery on a call
@@ -8943,6 +8947,7 @@ class RecordedCall(BaseModel):
     marked: bool = False
     showed: CallShowed | None = None
     check: CallCheck | None = None
+    authority: AuthorityCheck | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> Self:
@@ -33052,6 +33057,313 @@ class RowChange(BaseModel):
             msg = "a row a change removed carries its removal"
             raise ValueError(msg)
         return self
+
+
+# --- the check's outcome (ADR-0418 §6:5, §6:11 to §6:13) ---------------------------------
+#
+# From lane Q a call's authority is decided by one pure function, ``check_authority``, and
+# a call under a ticket by another, ``check_confirmed`` (ADR-0418 §6:1, §6:9): both are
+# ``orchestration``'s and no ``core`` symbol (§12's note). Their outcome is one record,
+# :class:`AuthorityCheck`, which a call's episode entry keeps in ``RecordedCall.authority``
+# (§6:16). These are the values alone, each refusing what its clause says cannot hold
+# together; whom a call asks and what a caller does with an outcome are not here.
+
+
+class FixedGround(StrEnum):
+    """A ground on which a call requires ``confirmed`` of every voice it checks (§6:5).
+
+    Closed, added to and never renamed (ADR-0418 §6's note). The check reads the grounds
+    from its caller alone: the caller finds ``deliberate_repeat`` as the authorizer finds
+    an unmatched repeat (ADR-0321 §6:1), and ``privacy_shortfall`` only as the privacy-in-use
+    decision rules (§6:6). A ticket answers both (§6:9).
+    """
+
+    DELIBERATE_REPEAT = "deliberate_repeat"
+    """A deliberate repeat (ADR-0415 §5:5, §7:1)."""
+    PRIVACY_SHORTFALL = "privacy_shortfall"
+    """A shortfall on privacy (ADR-0414 §10a, ADR-0415 §7:1)."""
+
+
+class CheckVerdict(StrEnum):
+    """What the check decided of a call (ADR-0418 §6:7, §6:9, §6:11). Closed."""
+
+    PASSES = "passes"
+    """No voice falls short and no fixed ground was found; under a ticket, the confirmer
+    reads a row."""
+    ASKS = "asks"
+    """It falls short and its addressees are not empty: it asks them (§6:7, §6:8)."""
+    REFUSES = "refuses"
+    """It is refused, for the :class:`RefusalGround` the outcome names."""
+
+
+class RefusalGround(StrEnum):
+    """Why the check refused a call (ADR-0418 §6:13). Closed, added to, never renamed."""
+
+    NO_ONE_TO_ASK = "no_one_to_ask"
+    """It fell short and no person requester reads a row: no one is asked (§6:7, §6:8;
+    ADR-0413 §4:2)."""
+    SHORT_UNDER_A_TICKET = "short_under_a_ticket"
+    """Under a ticket, the confirmer reads no row (§6:9; ADR-0413 §4:4, §4:7), or is
+    Unknown (ADR-0441 §10:3)."""
+
+
+class VoiceOutcome(StrEnum):
+    """What the check made of one voice (ADR-0418 §6:12). Closed, added to, never renamed.
+
+    ADR-0379 §3:1's outcomes read of rows (ADR-0418 §6's note): allowed on no row is
+    "allowed, on no line"; allowed on a speaker's row "allowed, resting on a made grant";
+    short by sureness "needs a yes: a shortfall"; short by speaker "not done: no grant
+    covers it", for that voice.
+    """
+
+    ALLOWED_ON_NO_ROW = "allowed_on_no_row"
+    """It meets the default row or Unknown's row (§2:11)."""
+    ALLOWED_ON_A_SPEAKERS_ROW = "allowed_on_a_speakers_row"
+    """It meets its speaker's own row (§2:10, §2:11)."""
+    SHORT_BY_SURENESS = "short_by_sureness"
+    """It reads a row whose threshold is above its sureness, or the call stands on a fixed
+    ground, whose ``confirmed`` no voice's sureness reaches (§2:11, §6:5; ADR-0441
+    §10:2)."""
+    SHORT_BY_SPEAKER = "short_by_speaker"
+    """It reads no row (§2:11)."""
+    SKIPPED = "skipped"
+    """An entity's, not among the requesters, at ``normal`` and trusted by every requester:
+    recorded and checked against no row (§6:3)."""
+
+
+#: The voice outcomes that fall short (ADR-0418 §2:11).
+_VOICE_SHORT: Final = frozenset({VoiceOutcome.SHORT_BY_SURENESS, VoiceOutcome.SHORT_BY_SPEAKER})
+
+#: The voice outcomes that read a row, and so name the one read (ADR-0418 §6:12).
+_VOICE_READS_A_ROW: Final = frozenset(
+    {
+        VoiceOutcome.ALLOWED_ON_NO_ROW,
+        VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW,
+        VoiceOutcome.SHORT_BY_SURENESS,
+    }
+)
+
+
+class VoiceCheck(BaseModel):
+    """The check of one voice: a speaker at its sureness, against the row read (§6:12).
+
+    The sureness is the speaker's lowest in the score (§6:2): ``weak`` or ``normal``, and
+    absent exactly where the speaker is Unknown, who carries none (ADR-0413 §2:2). The row
+    read is named exactly where one was: a voice allowed, on any row, or short by sureness;
+    never one short by speaker, which reads none, or one skipped, checked against none. The
+    threshold is named exactly where it falls short by sureness, and is then above its
+    sureness (§2:11): a row's own, or ``confirmed`` under a fixed ground (ADR-0441 §10:2),
+    which is the one an Unknown voice can fall short of, since Unknown's row holds none.
+    Unknown never reads a speaker's own row and no row names the hub (§2:4, §2:10), so
+    neither is allowed on one; a voice skipped is an entity's at ``normal`` (§6:3).
+
+    Attributes:
+        speaker: Whose voice it is: a person's or an entity's identifier, or Unknown.
+        sureness: Its lowest sureness in the score; ``None`` for Unknown.
+        outcome: What the check made of it.
+        row: The identifier of the row read, where one was.
+        threshold: The threshold it falls short of, where it falls short by sureness.
+
+    Raises:
+        ValueError: If any of those does not hold.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    speaker: Speaker
+    sureness: Sureness | None = None
+    outcome: VoiceOutcome
+    row: NonBlankEncodableText | None = None
+    threshold: RowThreshold | None = None
+
+    @model_validator(mode="after")
+    def _a_voice_as_section_6_12_states_it(self) -> Self:
+        unknown = isinstance(self.speaker, Unknown)
+        if unknown != (self.sureness is None):
+            msg = "a voice holds a sureness exactly where its speaker is not Unknown (§6:12)"
+            raise ValueError(msg)
+        if self.sureness is not None and self.sureness not in _STAMP_SURENESSES:
+            msg = f"a voice's sureness is weak or normal (ADR-0418 §6:12), not {self.sureness}"
+            raise ValueError(msg)
+        if (self.outcome in _VOICE_READS_A_ROW) != (self.row is not None):
+            msg = "a voice names the row read exactly where one was (ADR-0418 §6:12)"
+            raise ValueError(msg)
+        if (self.outcome is VoiceOutcome.SHORT_BY_SURENESS) != (self.threshold is not None):
+            msg = "a voice names a threshold exactly where it falls short by sureness (§6:12)"
+            raise ValueError(msg)
+        self._a_threshold_it_falls_short_of(unknown=unknown)
+        if self.outcome is VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW and (
+            unknown or self.speaker == HUB_ENTITY_ID
+        ):
+            msg = "neither Unknown nor the hub reads a speaker's own row (ADR-0418 §2:4, §2:10)"
+            raise ValueError(msg)
+        if self.outcome is VoiceOutcome.SKIPPED and (
+            isinstance(self.speaker, Unknown)
+            or identity_kind(self.speaker) is not IdentityKind.ENTITY
+            or self.sureness is not Sureness.NORMAL
+        ):
+            msg = "a voice skipped is an entity's at normal (ADR-0418 §6:3)"
+            raise ValueError(msg)
+        return self
+
+    def _a_threshold_it_falls_short_of(self, *, unknown: bool) -> None:
+        threshold = self.threshold
+        if threshold is None:
+            return
+        if unknown and threshold is not Sureness.CONFIRMED:
+            msg = (
+                "Unknown's row holds no threshold, so Unknown falls short by sureness only "
+                "of a fixed ground's confirmed (ADR-0418 §2:6, §6:5; ADR-0441 §10:2)"
+            )
+            raise ValueError(msg)
+        if self.sureness is not None and threshold <= self.sureness:
+            msg = "a voice falls short of a threshold above its sureness (ADR-0418 §2:11)"
+            raise ValueError(msg)
+
+
+def _in_one_order[T](values: tuple[T, ...], key: Callable[[T], Any], what: str) -> None:
+    """Refuse ``values`` holding one twice or out of the order ``key`` gives.
+
+    Raises:
+        ValueError: If one repeats or they are out of order.
+    """
+    if len({key(one) for one in values}) != len(values) or sorted(values, key=key) != list(values):
+        msg = f"{what} hold each once, in one order (ADR-0418 §6:11)"
+        raise ValueError(msg)
+
+
+#: :class:`FixedGround`'s members in the order declared, the grounds' one order.
+_GROUND_ORDER: Final[tuple[FixedGround, ...]] = tuple(FixedGround)
+
+
+class AuthorityCheck(BaseModel):
+    """What the check decided of one call (ADR-0418 §6:11).
+
+    Of a call checked by ``check_authority`` (§6:1): one :class:`VoiceCheck` for each
+    speaker of the score's stamps (§6:2), each once and in the requesters' one order, by
+    identifier with Unknown last, and no confirmer. It **passes** exactly where no voice
+    falls short and no fixed ground was found (§6:7), resting on the row of a voice allowed
+    on a speaker's row where one is and on none otherwise (§6:14); otherwise it **asks**
+    its addressees where they are not empty, and is **refused** ``no_one_to_ask`` where they
+    are. Its addressees are person requesters who read a row (§6:8), so each is one of its
+    voices', with a row read. Under a fixed ground no voice is allowed, and each voice
+    short by sureness falls short of ``confirmed`` (§6:5; ADR-0441 §10:2).
+
+    Of a call under a ticket, checked by ``check_confirmed`` (§6:9): its ``confirmer``, no
+    voice (§6:10), no addressee and no fixed ground, the ticket answering them and the
+    function given none (§6:9); it passes, or is refused ``short_under_a_ticket``, always so
+    for an Unknown confirmer (ADR-0441 §10:3).
+
+    Its fixed grounds are each held once, in :class:`FixedGround`'s order, and its
+    addressees each once, in the requesters' order, which for persons is by identifier.
+    Which row a passing call rests on among several (§6:14) and whether its table is of its
+    kind are the functions', which hold the rows; a record names an identifier alone.
+
+    Attributes:
+        kind: The kind the call was checked as, of which any table given with it is.
+        verdict: Whether it passes, asks or is refused.
+        voices: One check for each voice of the score; none under a ticket.
+        confirmer: The ticket's confirmer, exactly for a call under a ticket.
+        fixed_grounds: The fixed grounds found for it.
+        addressees: The person requesters it asks; not empty exactly where it asks.
+        refusal: Why it was refused, exactly where it was.
+        rests_on: The identifier of the row a passing call rests on, or ``None``.
+
+    Raises:
+        ValueError: If any of those does not hold.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: CallKind
+    verdict: CheckVerdict
+    voices: tuple[VoiceCheck, ...] = ()
+    confirmer: Speaker | None = None
+    fixed_grounds: tuple[FixedGround, ...] = ()
+    addressees: tuple[PersonIdentifier, ...] = ()
+    refusal: RefusalGround | None = None
+    rests_on: NonBlankEncodableText | None = None
+
+    @model_validator(mode="after")
+    def _an_outcome_as_section_6_11_states_it(self) -> Self:
+        _in_one_order(self.voices, lambda one: _requester_order(one.speaker), "voices")
+        _in_one_order(self.fixed_grounds, _GROUND_ORDER.index, "fixed grounds")
+        _in_one_order(self.addressees, _requester_order, "addressees")
+        if (self.verdict is CheckVerdict.ASKS) != bool(self.addressees):
+            msg = "a call's addressees are not empty exactly where it asks (ADR-0418 §6:11)"
+            raise ValueError(msg)
+        if (self.verdict is CheckVerdict.REFUSES) != (self.refusal is not None):
+            msg = "a call names its refusal exactly where it is refused (ADR-0418 §6:11)"
+            raise ValueError(msg)
+        if self.rests_on is not None and self.verdict is not CheckVerdict.PASSES:
+            msg = "only a call that passes rests on a row (ADR-0418 §6:14)"
+            raise ValueError(msg)
+        if self.confirmer is None:
+            self._as_check_authority_gives_it()
+        else:
+            self._as_check_confirmed_gives_it()
+        return self
+
+    def _as_check_authority_gives_it(self) -> None:
+        if not self.voices:
+            msg = "a call not under a ticket checks a voice for each speaker of a score (§6:2)"
+            raise ValueError(msg)
+        if self.refusal not in {None, RefusalGround.NO_ONE_TO_ASK}:
+            msg = "a call not under a ticket is refused only with no one to ask (§6:7)"
+            raise ValueError(msg)
+        short = any(one.outcome in _VOICE_SHORT for one in self.voices)
+        if (self.verdict is CheckVerdict.PASSES) == (short or bool(self.fixed_grounds)):
+            msg = "a call passes exactly where no voice falls short and no ground was found (§6:7)"
+            raise ValueError(msg)
+        read = {one.speaker for one in self.voices if one.row is not None}
+        if not set(self.addressees) <= read:
+            msg = "each addressee is a voice of the call's that reads a row (ADR-0418 §6:8)"
+            raise ValueError(msg)
+        self._under_its_grounds()
+        own = {
+            one.row for one in self.voices if one.outcome is VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW
+        }
+        passes = self.verdict is CheckVerdict.PASSES
+        if (self.rests_on is not None) != (passes and bool(own)) or (
+            self.rests_on is not None and self.rests_on not in own
+        ):
+            msg = (
+                "a call that passes rests on a row exactly where a voice is allowed on a "
+                "speaker's row, and on one of those rows (ADR-0418 §6:14)"
+            )
+            raise ValueError(msg)
+
+    def _under_its_grounds(self) -> None:
+        for one in self.voices:
+            if self.fixed_grounds and one.outcome not in _VOICE_SHORT | {VoiceOutcome.SKIPPED}:
+                msg = "under a fixed ground no voice is allowed (ADR-0418 §6:5; ADR-0441 §10:2)"
+                raise ValueError(msg)
+            if (
+                self.fixed_grounds
+                and one.threshold is not None
+                and one.threshold is not Sureness.CONFIRMED
+            ):
+                msg = "under a fixed ground a voice falls short of confirmed (ADR-0441 §10:2)"
+                raise ValueError(msg)
+            if (
+                not self.fixed_grounds
+                and isinstance(one.speaker, Unknown)
+                and one.threshold is not None
+            ):
+                msg = "Unknown falls short by sureness only under a fixed ground (ADR-0441 §10:2)"
+                raise ValueError(msg)
+
+    def _as_check_confirmed_gives_it(self) -> None:
+        if self.voices or self.addressees or self.fixed_grounds:
+            msg = (
+                "a call under a ticket records its confirmer and no voice, addressee or "
+                "fixed ground (ADR-0418 §6:9, §6:10)"
+            )
+            raise ValueError(msg)
+        if self.refusal not in {None, RefusalGround.SHORT_UNDER_A_TICKET}:
+            msg = "a call under a ticket is refused only as short under it (ADR-0418 §6:9)"
+            raise ValueError(msg)
+        if isinstance(self.confirmer, Unknown) and self.verdict is not CheckVerdict.REFUSES:
+            msg = "a ticket whose confirmer is Unknown is refused (ADR-0441 §10:3)"
+            raise ValueError(msg)
 
 
 # --- the record types §6 moves, made whole once the stamp types are defined ------------
