@@ -219,6 +219,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     TranscriptPage,
     UserMessage,
+    Viewers,
     secret_value,
 )
 from ai_assistant.interfaces.devices import this_device
@@ -3856,8 +3857,8 @@ class Gateway:
         of the value itself is the store's (§3:2), and its refusal crosses in the edit.
 
         Args:
-            request: The admitted request, carrying ``person_id``, ``field`` and an
-                optional ``value``.
+            request: The admitted request, carrying ``person_id``, ``field``,
+                ``viewers`` and an optional ``value``.
 
         Returns:
             What the write did, or ``off``.
@@ -3869,6 +3870,7 @@ class Gateway:
                 _required_string(payload, "person_id"),
                 field=_member(payload, "field", ProfileField),
                 value=_optional_string(payload, "value"),
+                viewers=_viewers(payload),
             ),
             fault=_person_model_fault,
         )
@@ -3878,7 +3880,8 @@ class Gateway:
         """Pin a memory, which confirms its wording (ADR-0338 §4:2-§4:3, §6:3).
 
         Args:
-            request: The admitted request, carrying ``person_id`` and ``memory_id``.
+            request: The admitted request, carrying ``person_id``, ``memory_id`` and
+                ``viewers``.
 
         Returns:
             What the pin did, a refusal before any write among them, or ``off``.
@@ -3889,6 +3892,7 @@ class Gateway:
                 self._engine.pin_memory,
                 _required_string(payload, "person_id"),
                 memory_id=_required_string(payload, "memory_id"),
+                viewers=_viewers(payload),
             ),
             fault=_person_model_fault,
         )
@@ -3898,7 +3902,8 @@ class Gateway:
         """Unpin a memory, erasing nothing (ADR-0338 §4:7).
 
         Args:
-            request: The admitted request, carrying ``person_id`` and ``memory_id``.
+            request: The admitted request, carrying ``person_id``, ``memory_id`` and
+                ``viewers``.
 
         Returns:
             What the unpin did, or ``off``.
@@ -3909,6 +3914,7 @@ class Gateway:
                 self._engine.unpin_memory,
                 _required_string(payload, "person_id"),
                 memory_id=_required_string(payload, "memory_id"),
+                viewers=_viewers(payload),
             ),
             fault=_person_model_fault,
         )
@@ -3918,7 +3924,8 @@ class Gateway:
         """Remove a style mark, so its memory is not marked again (ADR-0338 §5:3).
 
         Args:
-            request: The admitted request, carrying ``person_id`` and ``mark_id``.
+            request: The admitted request, carrying ``person_id``, ``mark_id`` and
+                ``viewers``.
 
         Returns:
             What the removal did, or ``off``.
@@ -3929,6 +3936,7 @@ class Gateway:
                 self._engine.remove_style_mark,
                 _required_string(payload, "person_id"),
                 mark_id=_required_string(payload, "mark_id"),
+                viewers=_viewers(payload),
             ),
             fault=_person_model_fault,
         )
@@ -3938,7 +3946,8 @@ class Gateway:
         """Accept a pending suggestion (ADR-0338 §8:2, §8:8).
 
         Args:
-            request: The admitted request, carrying ``person_id`` and ``suggestion_id``.
+            request: The admitted request, carrying ``person_id``, ``suggestion_id`` and
+                ``viewers``.
 
         Returns:
             What accepting it did, or ``off``.
@@ -3949,6 +3958,7 @@ class Gateway:
                 self._engine.accept_person_suggestion,
                 _required_string(payload, "person_id"),
                 suggestion_id=_required_string(payload, "suggestion_id"),
+                viewers=_viewers(payload),
             ),
             fault=_person_model_fault,
         )
@@ -3958,7 +3968,8 @@ class Gateway:
         """Dismiss a pending suggestion, so an equal one is not recorded again (§9:2).
 
         Args:
-            request: The admitted request, carrying ``person_id`` and ``suggestion_id``.
+            request: The admitted request, carrying ``person_id``, ``suggestion_id`` and
+                ``viewers``.
 
         Returns:
             What dismissing it did, or ``off``.
@@ -3969,6 +3980,7 @@ class Gateway:
                 self._engine.dismiss_person_suggestion,
                 _required_string(payload, "person_id"),
                 suggestion_id=_required_string(payload, "suggestion_id"),
+                viewers=_viewers(payload),
             ),
             fault=_person_model_fault,
         )
@@ -4871,6 +4883,34 @@ def _string(payload: Mapping[str, Any], name: str) -> str | None:
     """One string member of a payload, or ``None`` where it is absent or not one."""
     value = payload.get(name)
     return value if isinstance(value, str) else None
+
+
+def _viewers(payload: Mapping[str, Any]) -> Viewers:
+    """The viewers a person's command names, as the page sent them (ADR-0443 §6:3).
+
+    **Required, and never filled in** (ADR-0420 §9:2): the page holds each section's pick
+    and sends it with each command, and the hub stores none, so a request without them
+    is refused here rather than given any. They cross as the hub's own shape,
+    ``{"kind": "anyone"}`` or ``{"kind": "named", "names": [...]}``, a group by its
+    identifier: which viewers stand, each group resolved, is the engine's (§5), and this
+    adapter decides none of it.
+
+    Args:
+        payload: The request's JSON object.
+
+    Returns:
+        The viewers.
+
+    Raises:
+        _Refused: If the member is absent or is not viewers.
+    """
+    value = payload.get("viewers")
+    if not isinstance(value, dict):
+        raise _malformed()
+    try:
+        return Viewers.model_validate(value)
+    except ValidationError:
+        raise _malformed() from None
 
 
 def _optional_string(payload: Mapping[str, Any], name: str) -> str | None:

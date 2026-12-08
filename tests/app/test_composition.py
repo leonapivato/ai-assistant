@@ -18,7 +18,7 @@ from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -53,6 +53,7 @@ from ai_assistant.core.protocols import (
 )
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     BeliefBand,
     DataTier,
     EpisodicMemory,
@@ -73,6 +74,7 @@ from ai_assistant.core.types import (
     StoryMemberKind,
     StoryRefusalReason,
     TraceKind,
+    Viewers,
     rule_score,
 )
 from ai_assistant.evaluation import SqliteTraceStore
@@ -106,6 +108,10 @@ from ai_assistant.tools.send_email import EMAIL, SendEmail
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 
 
 class _CloudKind(StrEnum):
@@ -1248,12 +1254,15 @@ async def test_the_story_store_is_wired_into_the_engine(tmp_path: Path) -> None:
     engine = build_engine(Settings(embedder=EmbedderKind.HASHING), data_dir=tmp_path)
     try:
         created = await engine.create_story(
-            [StoryMember(kind=StoryMemberKind.ACTIVATION, id="no-such-activation")]
+            [StoryMember(kind=StoryMemberKind.ACTIVATION, id="no-such-activation")],
+            viewers=ONLY_YOU,
         )
         assert created.refusal is not None
         assert created.refusal.reason is StoryRefusalReason.UNKNOWN_ACTIVATION
         linked = await engine.link_story(
-            "story:nowhere", [StoryMember(kind=StoryMemberKind.STORY, id="story:nowhere")]
+            "story:nowhere",
+            [StoryMember(kind=StoryMemberKind.STORY, id="story:nowhere")],
+            viewers=ONLY_YOU,
         )
         assert linked.refusal is not None
         assert linked.refusal.reason is StoryRefusalReason.UNKNOWN_STORY

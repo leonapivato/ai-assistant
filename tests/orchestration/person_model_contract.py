@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     SuggestionKind,
     SupportOrigin,
     Validity,
+    Viewers,
 )
 from ai_assistant.orchestration.person_panel import PANEL_ACT
 from ai_assistant.testing import FakeMemoryStore, FakePersonModelStore
@@ -57,6 +58,9 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
     from ai_assistant.core.types import Memory, PersonModelView
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 #: The contract limit each subject is built at: room for a person's model with a few
 #: records, and small enough that an argument can be made past it.
 PERSON_LIMIT: Final = 8192
@@ -173,16 +177,22 @@ _MEMBERS: Final[dict[str, Callable[[AssistantEngine], Awaitable[Any]]]] = {
     "person_model": lambda engine: engine.person_model(OWNER_PERSON_ID),
     "profile_changes": lambda engine: engine.profile_changes(OWNER_PERSON_ID),
     "set_profile_field": lambda engine: engine.set_profile_field(
-        OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin"
+        OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
     ),
-    "pin_memory": lambda engine: engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet"),
-    "unpin_memory": lambda engine: engine.unpin_memory(OWNER_PERSON_ID, memory_id="m:diet"),
-    "remove_style_mark": lambda engine: engine.remove_style_mark(OWNER_PERSON_ID, mark_id="mark:1"),
+    "pin_memory": lambda engine: engine.pin_memory(
+        OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU
+    ),
+    "unpin_memory": lambda engine: engine.unpin_memory(
+        OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU
+    ),
+    "remove_style_mark": lambda engine: engine.remove_style_mark(
+        OWNER_PERSON_ID, mark_id="mark:1", viewers=ONLY_YOU
+    ),
     "accept_person_suggestion": lambda engine: engine.accept_person_suggestion(
-        OWNER_PERSON_ID, suggestion_id="suggestion:1"
+        OWNER_PERSON_ID, suggestion_id="suggestion:1", viewers=ONLY_YOU
     ),
     "dismiss_person_suggestion": lambda engine: engine.dismiss_person_suggestion(
-        OWNER_PERSON_ID, suggestion_id="suggestion:1"
+        OWNER_PERSON_ID, suggestion_id="suggestion:1", viewers=ONLY_YOU
     ),
 }
 
@@ -191,16 +201,18 @@ _BLANK: Final[dict[str, Callable[[AssistantEngine], Awaitable[Any]]]] = {
     "person_model": lambda engine: engine.person_model("  "),
     "profile_changes": lambda engine: engine.profile_changes("  "),
     "set_profile_field": lambda engine: engine.set_profile_field(
-        "  ", field=ProfileField.NAME, value="Robin"
+        "  ", field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
     ),
-    "pin_memory": lambda engine: engine.pin_memory("  ", memory_id="m:diet"),
-    "unpin_memory": lambda engine: engine.unpin_memory("  ", memory_id="m:diet"),
-    "remove_style_mark": lambda engine: engine.remove_style_mark("  ", mark_id="mark:1"),
+    "pin_memory": lambda engine: engine.pin_memory("  ", memory_id="m:diet", viewers=ONLY_YOU),
+    "unpin_memory": lambda engine: engine.unpin_memory("  ", memory_id="m:diet", viewers=ONLY_YOU),
+    "remove_style_mark": lambda engine: engine.remove_style_mark(
+        "  ", mark_id="mark:1", viewers=ONLY_YOU
+    ),
     "accept_person_suggestion": lambda engine: engine.accept_person_suggestion(
-        "  ", suggestion_id="suggestion:1"
+        "  ", suggestion_id="suggestion:1", viewers=ONLY_YOU
     ),
     "dismiss_person_suggestion": lambda engine: engine.dismiss_person_suggestion(
-        "  ", suggestion_id="suggestion:1"
+        "  ", suggestion_id="suggestion:1", viewers=ONLY_YOU
     ),
 }
 
@@ -291,7 +303,9 @@ class PersonModelContract:
             fact("m:dry", "Dry jokes."),
         )
         for one in ("m:diet", "m:ada"):
-            assert _write(await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id=one)) == (
+            assert _write(
+                await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id=one, viewers=ONLY_YOU)
+            ) == (
                 _WRITTEN,
                 None,
             )
@@ -324,7 +338,7 @@ class PersonModelContract:
             fact("m:wide", "y" * 20),
             fact("m:tiny", "z"),
         )
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long", viewers=ONLY_YOU)
         for one in ("m:tiny", "m:wide"):
             await subject.people.add_style_mark(OWNER_PERSON_ID, one, score=OWNERS_STAMPS)
 
@@ -351,8 +365,8 @@ class PersonModelContract:
             outside("m:out", "The shop closes at six, its page says."),
             fact("m:diet", "Eats no meat."),
         )
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:out")
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:out", viewers=ONLY_YOU)
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
 
         view = await _read(subject)
 
@@ -428,7 +442,9 @@ class PersonModelContract:
             ("m:old", "Lives in Porto.")
         ]
 
-        unpinned = await subject.engine.unpin_memory(OWNER_PERSON_ID, memory_id="m:old")
+        unpinned = await subject.engine.unpin_memory(
+            OWNER_PERSON_ID, memory_id="m:old", viewers=ONLY_YOU
+        )
 
         assert _write(unpinned) == (_WRITTEN, None)
         assert (await _read(subject)).no_longer_current == ()
@@ -439,7 +455,7 @@ class PersonModelContract:
         """§4:10: not in the slot, not left out, not stale, not among the marks."""
         subject = person_model_subject
         await _held(subject, fact("m:diet", "Eats no meat."), fact("m:brief", "Short answers."))
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
         await subject.people.add_style_mark(OWNER_PERSON_ID, "m:brief", score=OWNERS_STAMPS)
         await subject.memory.delete("m:diet")
         await subject.memory.delete("m:brief")
@@ -504,7 +520,7 @@ class PersonModelContract:
 
         (shown,) = (await _read(subject)).suggestions
         await subject.engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
 
         assert shown.content == "Eats no meat."
@@ -539,7 +555,7 @@ class PersonModelContract:
         assert len(set(seen)) == many
         for one in seen:
             dismissed = await subject.engine.dismiss_person_suggestion(
-                OWNER_PERSON_ID, suggestion_id=one
+                OWNER_PERSON_ID, suggestion_id=one, viewers=ONLY_YOU
             )
             assert _write(dismissed) == (_WRITTEN, None)
         assert (await _read(subject)).suggestions_total == 0
@@ -551,7 +567,7 @@ class PersonModelContract:
     ) -> None:
         subject = person_model_subject
         edit = await subject.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.TIME_ZONE, value="Europe/Lisbon"
+            OWNER_PERSON_ID, field=ProfileField.TIME_ZONE, value="Europe/Lisbon", viewers=ONLY_YOU
         )
 
         assert _write(edit) == (_WRITTEN, None)
@@ -573,6 +589,7 @@ class PersonModelContract:
             OWNER_PERSON_ID,
             field="address",  # type: ignore[arg-type]  # a client's spelling, refused or read
             value="Robin",
+            viewers=ONLY_YOU,
         )
 
         assert _write(edit) == (_WRITTEN, None)
@@ -586,6 +603,7 @@ class PersonModelContract:
                 OWNER_PERSON_ID,
                 field="pronouns",  # type: ignore[arg-type]  # §12: not a field
                 value="they",
+                viewers=ONLY_YOU,
             )
 
     async def test_an_invalid_value_is_refused_with_its_reason_and_nothing_written(
@@ -594,7 +612,7 @@ class PersonModelContract:
         """§3:2: a zone ``zoneinfo`` does not resolve is refused by the store."""
         subject = person_model_subject
         edit = await subject.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.TIME_ZONE, value="Mars/Olympus"
+            OWNER_PERSON_ID, field=ProfileField.TIME_ZONE, value="Mars/Olympus", viewers=ONLY_YOU
         )
 
         assert edit.write is not None
@@ -611,14 +629,14 @@ class PersonModelContract:
         """§3:3: the same value logs nothing; ``None`` clears, logged."""
         subject = person_model_subject
         await subject.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob"
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob", viewers=ONLY_YOU
         )
 
         again = await subject.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob"
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob", viewers=ONLY_YOU
         )
         cleared = await subject.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.NAME, value=None
+            OWNER_PERSON_ID, field=ProfileField.NAME, value=None, viewers=ONLY_YOU
         )
 
         assert _write(again) == (_UNCHANGED, None)
@@ -632,7 +650,7 @@ class PersonModelContract:
         self, person_model_subject: PersonModelSubject
     ) -> None:
         edit = await person_model_subject.engine.set_profile_field(
-            "person:someone", field=ProfileField.NAME, value="Rob"
+            "person:someone", field=ProfileField.NAME, value="Rob", viewers=ONLY_YOU
         )
 
         assert _write(edit) == (_REFUSED, PersonModelRefusal.UNKNOWN_PERSON)
@@ -644,7 +662,7 @@ class PersonModelContract:
         subject = person_model_subject
         for index in range(5):
             await subject.engine.set_profile_field(
-                OWNER_PERSON_ID, field=ProfileField.NAME, value=f"Robin {index}"
+                OWNER_PERSON_ID, field=ProfileField.NAME, value=f"Robin {index}", viewers=ONLY_YOU
             )
 
         first = await subject.engine.profile_changes(OWNER_PERSON_ID, limit=2)
@@ -665,7 +683,7 @@ class PersonModelContract:
         value = "R" * 150
         for index in range(PERSON_LIMIT // len(value) + 5):
             await subject.engine.set_profile_field(
-                OWNER_PERSON_ID, field=ProfileField.NAME, value=f"{value}{index}"
+                OWNER_PERSON_ID, field=ProfileField.NAME, value=f"{value}{index}", viewers=ONLY_YOU
             )
 
         view = await _read(subject)
@@ -697,8 +715,12 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact("m:diet", "Eats no meat."))
 
-        first = await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
-        again = await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+        first = await subject.engine.pin_memory(
+            OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU
+        )
+        again = await subject.engine.pin_memory(
+            OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU
+        )
 
         assert _write(first) == (_WRITTEN, None)
         assert _write(again) == (_UNCHANGED, None)
@@ -718,7 +740,9 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, ended("m:ended", "Lives in Porto.", successor=None))
 
-        edit = await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id=f"m:{which}")
+        edit = await subject.engine.pin_memory(
+            OWNER_PERSON_ID, memory_id=f"m:{which}", viewers=ONLY_YOU
+        )
 
         assert edit == PersonModelEdit(refused=PersonModelEditRefusal.NOT_CURRENT)
         held = await subject.people.read(OWNER_PERSON_ID)
@@ -731,9 +755,11 @@ class PersonModelContract:
         """§6:3: the pins' wordings with the new one's must stay within the budget."""
         subject = person_model_subject
         await _held(subject, fact("m:long", "x" * (PERSON_BUDGET - 5)), fact("m:more", "y" * 10))
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long", viewers=ONLY_YOU)
 
-        edit = await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:more")
+        edit = await subject.engine.pin_memory(
+            OWNER_PERSON_ID, memory_id="m:more", viewers=ONLY_YOU
+        )
 
         assert edit == PersonModelEdit(refused=PersonModelEditRefusal.OVER_BUDGET)
         assert [one.memory_id for one in (await _read(subject)).kept] == ["m:long"]
@@ -744,7 +770,9 @@ class PersonModelContract:
         subject = person_model_subject
         await _held(subject, fact("m:diet", "Eats no meat."))
 
-        edit = await subject.engine.pin_memory("person:someone", memory_id="m:diet")
+        edit = await subject.engine.pin_memory(
+            "person:someone", memory_id="m:diet", viewers=ONLY_YOU
+        )
 
         assert _write(edit) == (_REFUSED, PersonModelRefusal.UNKNOWN_PERSON)
 
@@ -754,10 +782,14 @@ class PersonModelContract:
         """§4:7: the pin is kept, marked removed, and the memory stays."""
         subject = person_model_subject
         await _held(subject, fact("m:diet", "Eats no meat."))
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
 
-        removed = await subject.engine.unpin_memory(OWNER_PERSON_ID, memory_id="m:diet")
-        again = await subject.engine.unpin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+        removed = await subject.engine.unpin_memory(
+            OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU
+        )
+        again = await subject.engine.unpin_memory(
+            OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU
+        )
 
         assert _write(removed) == (_WRITTEN, None)
         assert _write(again) == (_UNCHANGED, None)
@@ -781,7 +813,9 @@ class PersonModelContract:
         # Pinned while current, and ended since: the pin is seeded as it stands then.
         await subject.people.add_pin(OWNER_PERSON_ID, "m:old", act=PANEL_ACT, score=OWNERS_STAMPS)
 
-        edit = await subject.engine.unpin_memory(OWNER_PERSON_ID, memory_id="m:new")
+        edit = await subject.engine.unpin_memory(
+            OWNER_PERSON_ID, memory_id="m:new", viewers=ONLY_YOU
+        )
 
         assert _write(edit) == (_WRITTEN, None)
         assert (await _read(subject)).kept == ()
@@ -793,7 +827,9 @@ class PersonModelContract:
         subject = person_model_subject
 
         with pytest.raises(OversizedValueError):
-            await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m" * PERSON_LIMIT)
+            await subject.engine.pin_memory(
+                OWNER_PERSON_ID, memory_id="m" * PERSON_LIMIT, viewers=ONLY_YOU
+            )
 
         held = await subject.people.read(OWNER_PERSON_ID)
         assert held is not None
@@ -811,9 +847,15 @@ class PersonModelContract:
         )
         assert marked.record_id is not None
 
-        removed = await subject.engine.remove_style_mark(OWNER_PERSON_ID, mark_id=marked.record_id)
-        again = await subject.engine.remove_style_mark(OWNER_PERSON_ID, mark_id=marked.record_id)
-        unknown = await subject.engine.remove_style_mark(OWNER_PERSON_ID, mark_id="mark:none")
+        removed = await subject.engine.remove_style_mark(
+            OWNER_PERSON_ID, mark_id=marked.record_id, viewers=ONLY_YOU
+        )
+        again = await subject.engine.remove_style_mark(
+            OWNER_PERSON_ID, mark_id=marked.record_id, viewers=ONLY_YOU
+        )
+        unknown = await subject.engine.remove_style_mark(
+            OWNER_PERSON_ID, mark_id="mark:none", viewers=ONLY_YOU
+        )
 
         assert _write(removed) == (_WRITTEN, None)
         assert _write(again) == (_UNCHANGED, None)
@@ -834,7 +876,7 @@ class PersonModelContract:
         assert recorded.record_id is not None
 
         edit = await subject.engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
 
         assert _write(edit) == (_WRITTEN, None)
@@ -860,7 +902,7 @@ class PersonModelContract:
         assert recorded.record_id is not None
 
         edit = await subject.engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
 
         assert _write(edit) == (_WRITTEN, None)
@@ -874,14 +916,14 @@ class PersonModelContract:
         """§6:3: accepting pins as the panel pins, checked the same way."""
         subject = person_model_subject
         await _held(subject, fact("m:long", "x" * (PERSON_BUDGET - 5)), fact("m:more", "y" * 10))
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long", viewers=ONLY_YOU)
         recorded = await subject.people.record_suggestion(
             OWNER_PERSON_ID, pin_suggestion("m:more"), score=OWNERS_STAMPS
         )
         assert recorded.record_id is not None
 
         edit = await subject.engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
 
         assert edit == PersonModelEdit(refused=PersonModelEditRefusal.OVER_BUDGET)
@@ -900,13 +942,13 @@ class PersonModelContract:
         engine = subject.engine
 
         dismissed = await engine.dismiss_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
         dismissed_again = await engine.dismiss_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
         accepted = await engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
 
         assert _write(dismissed) == (_WRITTEN, None)
@@ -921,10 +963,10 @@ class PersonModelContract:
         engine = person_model_subject.engine
 
         accepted = await engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id="suggestion:none"
+            OWNER_PERSON_ID, suggestion_id="suggestion:none", viewers=ONLY_YOU
         )
         dismissed = await engine.dismiss_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id="suggestion:none"
+            OWNER_PERSON_ID, suggestion_id="suggestion:none", viewers=ONLY_YOU
         )
 
         assert _write(accepted) == (_REFUSED, PersonModelRefusal.UNKNOWN_RECORD)
@@ -938,10 +980,12 @@ class PersonModelContract:
         many = 120
         await _held(subject, *(fact(f"m:{index:03}", "") for index in range(many)))
         await _held(subject, fact("m:diet", "Eats no meat."))
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
         for index in range(many):
             assert _write(
-                await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id=f"m:{index:03}")
+                await subject.engine.pin_memory(
+                    OWNER_PERSON_ID, memory_id=f"m:{index:03}", viewers=ONLY_YOU
+                )
             ) == (_WRITTEN, None)
 
         seen: list[str] = []
@@ -1030,7 +1074,7 @@ class PersonModelContract:
         """No pin is made but through the checked pin: an unknown or decided id writes nothing."""
         subject = person_model_subject
         await _held(subject, fact("m:long", "x" * (PERSON_BUDGET - 5)), fact("m:more", "y" * 10))
-        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long")
+        await subject.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:long", viewers=ONLY_YOU)
         recorded = await subject.people.record_suggestion(
             OWNER_PERSON_ID, pin_suggestion("m:more"), score=OWNERS_STAMPS
         )
@@ -1039,7 +1083,7 @@ class PersonModelContract:
         before = await subject.people.export()
 
         decided = await subject.engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=recorded.record_id
+            OWNER_PERSON_ID, suggestion_id=recorded.record_id, viewers=ONLY_YOU
         )
 
         assert _write(decided) == (_REFUSED, PersonModelRefusal.ALREADY_DECIDED)
@@ -1055,7 +1099,7 @@ class PersonModelContract:
         )
 
         await subject.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.ADDRESS, value="Robin"
+            OWNER_PERSON_ID, field=ProfileField.ADDRESS, value="Robin", viewers=ONLY_YOU
         )
 
         assert (await _read(subject)).suggestions == ()

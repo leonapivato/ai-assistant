@@ -1288,6 +1288,56 @@ async def _show_episode(episode_id: str, *, as_json: bool) -> int:
     return _EXIT_OK
 
 
+# --- the viewers a command names (ADR-0420 §9:2, ADR-0443 §6:2, §6:4) -------------------
+#
+# One option and one reading, for the place commands and for every command whose write names
+# the viewers of what it writes: sent as typed, a group by its identifier, which the hub
+# resolves to its present members (ADR-0443 §5:2). Nothing here fills a viewer in.
+
+#: The words ``--viewers`` takes beside identifiers (the lane's own names, flagged on
+#: PR #4085): ``me`` for you, ``providers`` for the common providers, and ``anyone``.
+_VIEWER_ME: Final = "me"
+_VIEWER_PROVIDERS: Final = "providers"
+_VIEWER_ANYONE: Final = "anyone"
+
+
+def _viewers_typed(typed: str) -> Viewers:
+    """The viewers ``--viewers`` names: ``me``, ``providers``, ``anyone`` or identifiers.
+
+    Raises:
+        typer.BadParameter: If it names nothing, or ``anyone`` beside anything else.
+    """
+    names = [one.strip() for one in typed.split(",") if one.strip()]
+    if not names:
+        msg = "name at least one viewer: me, providers, anyone, or an identifier"
+        raise typer.BadParameter(msg)
+    if _VIEWER_ANYONE in names:
+        if len(names) != 1:
+            msg = "'anyone' already takes in everyone; name it alone"
+            raise typer.BadParameter(msg)
+        return Viewers.anyone()
+    spelled = {_VIEWER_ME: OWNER_PERSON_ID, _VIEWER_PROVIDERS: COMMON_PROVIDERS_GROUP_ID}
+    try:
+        return Viewers.named(spelled.get(one, one) for one in names)
+    except ValueError as exc:
+        msg = f"not a viewer: {exc}"
+        raise typer.BadParameter(msg) from exc
+
+
+#: ``--viewers``, required with no default: hoisted to module scope for the reason the
+#: ``beliefs`` enum options are (ruff's B008). The place commands take it (#4085), and so
+#: does each command for one of the thirteen ``AssistantEngine`` members that name the
+#: viewers of what they write (ADR-0443 §6:4): the story writes and the About you writes.
+_VIEWERS_OPTION = typer.Option(
+    ...,
+    "--viewers",
+    help=(
+        "Comma-separated: 'me', 'providers' for the common providers, a person's, an "
+        "entity's or a group's identifier, or 'anyone' alone."
+    ),
+)
+
+
 # --- stories (ADR-0289 §5) -------------------------------------------------------
 
 #: The owner's story commands. **For testing**: this group is how the store's rules
@@ -1373,11 +1423,17 @@ async def _write_story(
 def story_create(
     activation: list[str] | None = _STORY_ACTIVATION_OPTION,
     story: list[str] | None = _STORY_STORY_OPTION,
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
-    """Create a story holding the members named."""
+    """Create a story holding the members named, seen by the viewers named."""
     members = _story_members(activation, story)
+    chosen = _viewers_typed(viewers)
     raise typer.Exit(
-        asyncio.run(_write_story("Created story", lambda engine: engine.create_story(members)))
+        asyncio.run(
+            _write_story(
+                "Created story", lambda engine: engine.create_story(members, viewers=chosen)
+            )
+        )
     )
 
 
@@ -1386,12 +1442,20 @@ def story_link(
     story_id: str = _STORY_ID_ARGUMENT,
     activation: list[str] | None = _STORY_ACTIVATION_OPTION,
     story: list[str] | None = _STORY_STORY_OPTION,
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
-    """Add the members named to a story; one already in it is passed over."""
+    """Add the members named to a story; one already in it is passed over.
+
+    The story is narrowed to the viewers named, where they are narrower than it.
+    """
     members = _story_members(activation, story)
+    chosen = _viewers_typed(viewers)
     raise typer.Exit(
         asyncio.run(
-            _write_story("Linked to story", lambda engine: engine.link_story(story_id, members))
+            _write_story(
+                "Linked to story",
+                lambda engine: engine.link_story(story_id, members, viewers=chosen),
+            )
         )
     )
 
@@ -1401,13 +1465,19 @@ def story_unlink(
     story_id: str = _STORY_ID_ARGUMENT,
     activation: list[str] | None = _STORY_ACTIVATION_OPTION,
     story: list[str] | None = _STORY_STORY_OPTION,
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
-    """Remove the members named from a story; one not in it is passed over."""
+    """Remove the members named from a story; one not in it is passed over.
+
+    The story is narrowed to the viewers named, where they are narrower than it.
+    """
     members = _story_members(activation, story)
+    chosen = _viewers_typed(viewers)
     raise typer.Exit(
         asyncio.run(
             _write_story(
-                "Unlinked from story", lambda engine: engine.unlink_story(story_id, members)
+                "Unlinked from story",
+                lambda engine: engine.unlink_story(story_id, members, viewers=chosen),
             )
         )
     )
@@ -1421,11 +1491,19 @@ def story_merge(
     into: str = typer.Option(
         ..., "--into", callback=_present_id, help="The story it is merged into."
     ),
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
-    """Merge one story into another, which takes its members."""
+    """Merge one story into another, which takes its members.
+
+    Both are narrowed to the viewers named, where they are narrower than either.
+    """
+    chosen = _viewers_typed(viewers)
     raise typer.Exit(
         asyncio.run(
-            _write_story("Merged into story", lambda engine: engine.merge_stories(story_id, into))
+            _write_story(
+                "Merged into story",
+                lambda engine: engine.merge_stories(story_id, into, viewers=chosen),
+            )
         )
     )
 
@@ -1436,15 +1514,20 @@ def story_split(
     activation: list[str] | None = _STORY_ACTIVATION_OPTION,
     story: list[str] | None = _STORY_STORY_OPTION,
     note: list[int] | None = _STORY_NOTE_OPTION,
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
-    """Move the members named out of a story into a new story, with the notes named."""
+    """Move the members named out of a story into a new story, with the notes named.
+
+    Both stories are narrowed to the viewers named, where they are narrower than it.
+    """
     members = _story_members(activation, story)
     notes = _story_notes(note)
+    chosen = _viewers_typed(viewers)
     raise typer.Exit(
         asyncio.run(
             _write_story(
                 "Split the members named into new story",
-                lambda engine: engine.split_story(story_id, members, notes=notes),
+                lambda engine: engine.split_story(story_id, members, notes=notes, viewers=chosen),
             )
         )
     )
@@ -1575,19 +1658,24 @@ def story_standing(story_id: str = _STORY_ID_ARGUMENT) -> None:
 def story_note(
     story_id: str = _STORY_ID_ARGUMENT,
     text: str = typer.Argument(..., help="The note, as you would write it."),
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
-    """Add a note of your own to a story; it is pending until the summary is tidied."""
+    """Add a note of your own to a story, seen by the viewers named.
+
+    It is pending until the summary is tidied.
+    """
     try:
         written = story_note_text(text)
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="TEXT") from exc
-    raise typer.Exit(asyncio.run(_note_story(story_id, written)))
+    chosen = _viewers_typed(viewers)
+    raise typer.Exit(asyncio.run(_note_story(story_id, written, chosen)))
 
 
-async def _note_story(story_id: str, text: str) -> int:
+async def _note_story(story_id: str, text: str, viewers: Viewers) -> int:
     try:
         engine = await _open_engine()
-        outcome = await engine.add_story_note(story_id, text)
+        outcome = await engine.add_story_note(story_id, text, viewers=viewers)
     except (AssistantError, TransportError) as exc:
         _render_error(exc)
         return _EXIT_ERROR
@@ -1605,22 +1693,27 @@ def story_move(
     ),
     activation: list[str] | None = _STORY_ACTIVATION_OPTION,
     note: list[int] | None = _STORY_NOTE_OPTION,
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
     """Move the activations and notes named from one story to another.
 
     Name notes and no activation to move only the notes (ADR-0304 §9); the move is
-    refused where the story holds none of them.
+    refused where the story holds none of them. Both stories are narrowed to the
+    viewers named, where they are narrower than either.
     """
     try:
         members = story_move_members(story_id, to, _story_members(activation, None))
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     notes = _story_notes(note)
+    chosen = _viewers_typed(viewers)
     raise typer.Exit(
         asyncio.run(
             _write_story(
                 "Moved to story",
-                lambda engine: engine.move_story_members(story_id, to, members, notes=notes),
+                lambda engine: engine.move_story_members(
+                    story_id, to, members, notes=notes, viewers=chosen
+                ),
             )
         )
     )
@@ -3206,26 +3299,37 @@ def about_set(
     value: str = typer.Argument(
         ..., callback=_present_profile_value, help="Its new value, as you want it kept."
     ),
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
     """Set one of your profile's fields. A time zone is a name such as Europe/Lisbon.
 
     The value is kept exactly as typed, and checked by the hub: a time zone it cannot
-    resolve, or a value past its length, is refused and nothing is changed.
+    resolve, or a value past its length, is refused and nothing is changed. It is seen
+    by the viewers named.
     """
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
-        edit = await engine.set_profile_field(OWNER_PERSON_ID, field=field, value=value)
+        edit = await engine.set_profile_field(
+            OWNER_PERSON_ID, field=field, value=value, viewers=chosen
+        )
         return _about_written("set", edit)
 
     raise typer.Exit(asyncio.run(_about(write, off_is_ok=False)))
 
 
 @about_app.command("clear")
-def about_clear(field: ProfileField = _ABOUT_FIELD_ARGUMENT) -> None:
-    """Clear one of your profile's fields, so it is not set."""
+def about_clear(
+    field: ProfileField = _ABOUT_FIELD_ARGUMENT, viewers: str = _VIEWERS_OPTION
+) -> None:
+    """Clear one of your profile's fields, so it is not set.
+
+    The change is seen by the viewers named.
+    """
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
-        edit = await engine.set_profile_field(OWNER_PERSON_ID, field=field)
+        edit = await engine.set_profile_field(OWNER_PERSON_ID, field=field, viewers=chosen)
         return _about_written("clear", edit)
 
     raise typer.Exit(asyncio.run(_about(write, off_is_ok=False)))
@@ -3238,6 +3342,7 @@ def about_pin(
     yes: bool = typer.Option(
         False, "--yes", "-y", help="Skip the prompt. The wording is still shown first."
     ),
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
     """Pin a memory, so I keep it in mind in every conversation.
 
@@ -3245,6 +3350,7 @@ def about_pin(
     shown first and pinned once you agree; --yes skips the question, not the showing.
     """
     confirm: Callable[[], bool] = (lambda: True) if yes else _confirm_pin
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
         held = await engine.belief(memory_id)
@@ -3259,7 +3365,7 @@ def about_pin(
         if not confirm():
             _print("[dim]Left alone. Nothing was pinned.[/]")
             return _EXIT_OK
-        edit = await engine.pin_memory(OWNER_PERSON_ID, memory_id=memory_id)
+        edit = await engine.pin_memory(OWNER_PERSON_ID, memory_id=memory_id, viewers=chosen)
         return _about_written("pin", edit)
 
     raise typer.Exit(asyncio.run(_about(write, off_is_ok=False)))
@@ -3271,11 +3377,12 @@ def _confirm_pin() -> bool:
 
 
 @about_app.command("unpin")
-def about_unpin(memory_id: str = _ABOUT_MEMORY_ARGUMENT) -> None:
+def about_unpin(memory_id: str = _ABOUT_MEMORY_ARGUMENT, viewers: str = _VIEWERS_OPTION) -> None:
     """Unpin a memory. The memory itself is kept; forgetting it is 'assistant forget'."""
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
-        edit = await engine.unpin_memory(OWNER_PERSON_ID, memory_id=memory_id)
+        edit = await engine.unpin_memory(OWNER_PERSON_ID, memory_id=memory_id, viewers=chosen)
         return _about_written("unpin", edit)
 
     raise typer.Exit(asyncio.run(_about(write, off_is_ok=False)))
@@ -3288,11 +3395,13 @@ def about_remove_style(
         callback=_present_person_record,
         help="The style memory's mark, by the id 'assistant about show' shows.",
     ),
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
     """Stop keeping a memory in mind as how you like me to speak; I will not mark it again."""
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
-        edit = await engine.remove_style_mark(OWNER_PERSON_ID, mark_id=mark_id)
+        edit = await engine.remove_style_mark(OWNER_PERSON_ID, mark_id=mark_id, viewers=chosen)
         return _about_written("unmark", edit)
 
     raise typer.Exit(asyncio.run(_about(write, off_is_ok=False)))
@@ -3306,22 +3415,32 @@ _ABOUT_SUGGESTION_ARGUMENT = typer.Argument(
 
 
 @about_app.command("accept")
-def about_accept(suggestion_id: str = _ABOUT_SUGGESTION_ARGUMENT) -> None:
+def about_accept(
+    suggestion_id: str = _ABOUT_SUGGESTION_ARGUMENT, viewers: str = _VIEWERS_OPTION
+) -> None:
     """Accept one of my suggestions: set its field, or pin its memory, which confirms it."""
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
-        edit = await engine.accept_person_suggestion(OWNER_PERSON_ID, suggestion_id=suggestion_id)
+        edit = await engine.accept_person_suggestion(
+            OWNER_PERSON_ID, suggestion_id=suggestion_id, viewers=chosen
+        )
         return _about_written("accept", edit)
 
     raise typer.Exit(asyncio.run(_about(write, off_is_ok=False)))
 
 
 @about_app.command("dismiss")
-def about_dismiss(suggestion_id: str = _ABOUT_SUGGESTION_ARGUMENT) -> None:
+def about_dismiss(
+    suggestion_id: str = _ABOUT_SUGGESTION_ARGUMENT, viewers: str = _VIEWERS_OPTION
+) -> None:
     """Dismiss one of my suggestions, so I do not suggest it again."""
+    chosen = _viewers_typed(viewers)
 
     async def write(engine: AssistantEngine) -> int:
-        edit = await engine.dismiss_person_suggestion(OWNER_PERSON_ID, suggestion_id=suggestion_id)
+        edit = await engine.dismiss_person_suggestion(
+            OWNER_PERSON_ID, suggestion_id=suggestion_id, viewers=chosen
+        )
         return _about_written("dismiss", edit)
 
     raise typer.Exit(asyncio.run(_about(write, off_is_ok=False)))
@@ -3459,12 +3578,6 @@ _PLACE_HINT: Final = (
     "'assistant place set <place> --viewers me,providers'."
 )
 
-#: The words ``--viewers`` takes beside identifiers (the lane's own names, flagged on
-#: PR #4085): ``me`` for you, ``providers`` for the common providers, and ``anyone``.
-_VIEWER_ME: Final = "me"
-_VIEWER_PROVIDERS: Final = "providers"
-_VIEWER_ANYONE: Final = "anyone"
-
 
 def _people_words(people: PeopleSet) -> str:
     """A people set as the place commands say it (ADR-0393 §2:1)."""
@@ -3497,41 +3610,6 @@ def _carrier_words(carrier: PlaceCarrier) -> str:
     if carrier.entity is not None:
         return _safe(carrier.entity)
     return "a service no entity is linked to yet"
-
-
-def _viewers_typed(typed: str) -> Viewers:
-    """The viewers ``--viewers`` names: ``me``, ``providers``, ``anyone`` or identifiers.
-
-    Raises:
-        typer.BadParameter: If it names nothing, or ``anyone`` beside anything else.
-    """
-    names = [one.strip() for one in typed.split(",") if one.strip()]
-    if not names:
-        msg = "name at least one viewer: me, providers, anyone, or an identifier"
-        raise typer.BadParameter(msg)
-    if _VIEWER_ANYONE in names:
-        if len(names) != 1:
-            msg = "'anyone' already takes in everyone; name it alone"
-            raise typer.BadParameter(msg)
-        return Viewers.anyone()
-    spelled = {_VIEWER_ME: OWNER_PERSON_ID, _VIEWER_PROVIDERS: COMMON_PROVIDERS_GROUP_ID}
-    try:
-        return Viewers.named(spelled.get(one, one) for one in names)
-    except ValueError as exc:
-        msg = f"not a viewer: {exc}"
-        raise typer.BadParameter(msg) from exc
-
-
-#: ``--viewers``, required with no default: hoisted to module scope for the reason the
-#: ``beliefs`` enum options are (ruff's B008).
-_PLACE_VIEWERS_OPTION = typer.Option(
-    ...,
-    "--viewers",
-    help=(
-        "Comma-separated: 'me', 'providers' for the common providers, a person's, an "
-        "entity's or a group's identifier, or 'anyone' alone."
-    ),
-)
 
 
 async def _places(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
@@ -3595,7 +3673,7 @@ def _not_a_place(place: str) -> str | None:
 @place_app.command("set")
 def place_set(
     place: str = typer.Argument(..., help="The place, as 'assistant place list' shows it."),
-    viewers: str = _PLACE_VIEWERS_OPTION,
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
     """Set one place's starting viewers: who may see what is said there from now on.
 
@@ -3626,7 +3704,7 @@ def place_set(
 @place_app.command("audience")
 def place_audience(
     place: str = typer.Argument(..., help="The place, as 'assistant place list' shows it."),
-    viewers: str = _PLACE_VIEWERS_OPTION,
+    viewers: str = _VIEWERS_OPTION,
 ) -> None:
     """Set one place's audience: who can perceive it, besides its carrier.
 

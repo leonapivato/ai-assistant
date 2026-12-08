@@ -64,9 +64,6 @@ pytestmark = pytest.mark.anyio
 NOW: Final = datetime(2026, 10, 21, 9, 0, tzinfo=UTC)
 BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 
-#: The instant each panel act's score is set at (ADR-0393 §4:3).
-_AT = datetime(2026, 1, 1, 12, tzinfo=UTC)
-
 
 def _fact(record_id: str, content: str) -> Memory:
     return memory(record_id, content, said_support())
@@ -265,7 +262,7 @@ async def test_an_unpin_stopped_part_way_raises_rather_than_reporting_done() -> 
         await people.add_pin(OWNER_PERSON_ID, one, act=person_panel.PANEL_ACT, score=OWNERS_STAMPS)
 
     with pytest.raises(PersonModelStoreError, match="1 of 2"):
-        await person_panel.unpin_memory(world.blocks, OWNER_PERSON_ID, "m:new", at=_AT)
+        await person_panel.unpin_memory(world.blocks, OWNER_PERSON_ID, "m:new", score=OWNERS_STAMPS)
 
     held = await people.read(OWNER_PERSON_ID)
     assert held is not None
@@ -313,7 +310,7 @@ async def test_a_pin_suggestion_recorded_after_the_read_is_still_checked() -> No
     await people.add_pin(OWNER_PERSON_ID, "m:long", act=person_panel.PANEL_ACT, score=OWNERS_STAMPS)
 
     edit = await person_panel.accept_suggestion(
-        world.blocks, OWNER_PERSON_ID, "suggestion:next", at=_AT
+        world.blocks, OWNER_PERSON_ID, "suggestion:next", score=OWNERS_STAMPS
     )
 
     assert racing.landed == "suggestion:next"
@@ -326,7 +323,9 @@ async def test_a_pin_suggestion_recorded_after_the_read_is_still_checked() -> No
 async def test_an_unpin_where_nothing_shows_the_memory_changes_nothing() -> None:
     world = _World()
 
-    edit = await person_panel.unpin_memory(world.blocks, OWNER_PERSON_ID, "m:none", at=_AT)
+    edit = await person_panel.unpin_memory(
+        world.blocks, OWNER_PERSON_ID, "m:none", score=OWNERS_STAMPS
+    )
 
     assert edit.write is not None
     assert edit.write.kind is PersonModelWriteKind.UNCHANGED
@@ -366,15 +365,20 @@ async def test_each_panel_act_is_scored_for_the_owner_s_people_at_the_engine_s_i
     (mark,) = model.style_marks
 
     await person_panel.set_profile_field(
-        world.blocks, OWNER_PERSON_ID, ProfileField.NAME, "Robin", at=_AT
+        world.blocks, OWNER_PERSON_ID, ProfileField.NAME, "Robin", score=OWNERS_STAMPS
     )
-    await person_panel.pin_memory(world.blocks, OWNER_PERSON_ID, "m:diet", at=_AT)
-    await person_panel.remove_style_mark(world.blocks, OWNER_PERSON_ID, mark.id, at=_AT)
-    await person_panel.accept_suggestion(world.blocks, OWNER_PERSON_ID, accepted, at=_AT)
-    await person_panel.dismiss_suggestion(world.blocks, OWNER_PERSON_ID, dismissed, at=_AT)
+    await person_panel.pin_memory(world.blocks, OWNER_PERSON_ID, "m:diet", score=OWNERS_STAMPS)
+    await person_panel.remove_style_mark(
+        world.blocks, OWNER_PERSON_ID, mark.id, score=OWNERS_STAMPS
+    )
+    await person_panel.accept_suggestion(
+        world.blocks, OWNER_PERSON_ID, accepted, score=OWNERS_STAMPS
+    )
+    await person_panel.dismiss_suggestion(
+        world.blocks, OWNER_PERSON_ID, dismissed, score=OWNERS_STAMPS
+    )
 
     taken = scores_together(anyones, OWNERS_STAMPS)
-    assert person_panel.panel_score(_AT) == OWNERS_STAMPS
     exported = await people.export()
     narrowed = Score.of(*anyones.stamps, *OWNERS_STAMPS.stamps)
     assert [one.score for one in exported.changes] == [OWNERS_STAMPS, narrowed]
@@ -403,11 +407,10 @@ async def test_a_panel_field_logs_the_owners_say_and_lowers_nothing() -> None:
     )
 
     await person_panel.set_profile_field(
-        world.blocks, OWNER_PERSON_ID, ProfileField.NAME, "Robin", at=_AT
+        world.blocks, OWNER_PERSON_ID, ProfileField.NAME, "Robin", score=OWNERS_STAMPS
     )
 
     model = await world.people.read(OWNER_PERSON_ID)
     assert model is not None
-    assert (Say.owner(), LOWERS_NOTHING) == person_panel.PANEL_SAID
     assert (model.changes[-1].say, model.changes[-1].level) == (Say.owner(), Sureness.NORMAL)
     assert (model.profile.say, model.profile.level) == (Say.owner(), Sureness.NORMAL)

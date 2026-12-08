@@ -11,7 +11,7 @@ import asyncio
 from datetime import UTC, datetime
 from io import StringIO
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from rich.console import Console
@@ -21,6 +21,7 @@ from ai_assistant.core.config import Settings
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
+    OWNER_PERSON_ID,
     STORY_STANDING_RECENT,
     STORY_SUMMARY_CAP_CHARS,
     UNKNOWN,
@@ -66,6 +67,7 @@ from ai_assistant.core.types import (
     StorySummaryView,
     StoryView,
     UnderstandingOmission,
+    Viewers,
     converted_score,
     said_score,
 )
@@ -82,6 +84,9 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
     from ai_assistant.core.types import Identifier
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 _AT = datetime(2026, 10, 4, tzinfo=UTC)
 _CHANNEL = ChannelIdentity(channel_type="informational_event", instance_id="source")
 _FROZEN = "11111111-1111-4111-8111-111111111111"
@@ -211,14 +216,52 @@ def _story(story_id: str) -> StoryMember:
 
 
 def _create(engine: FakeAssistantEngine, *members: StoryMember) -> Identifier:
-    outcome = asyncio.run(engine.create_story(members))
+    outcome = asyncio.run(engine.create_story(members, viewers=ONLY_YOU))
     assert outcome.story_id is not None, outcome
     return outcome.story_id
 
 
-def _invoke(*arguments: str) -> tuple[int, str]:
-    result = CliRunner().invoke(cli.app, list(arguments))
+#: The ``story`` commands that write, each of which names the viewers of what it writes
+#: (ADR-0443 §6:4).
+_WRITES: Final = frozenset({"create", "link", "unlink", "merge", "split", "note", "move"})
+
+
+def _invoke(*arguments: str, viewers: str | None = "me") -> tuple[int, str]:
+    """Run the command line; a story write names ``viewers`` first, unless ``None`` is given."""
+    named = list(arguments)
+    if named[:1] == ["story"] and len(named) > 1 and named[1] in _WRITES and viewers is not None:
+        named[2:2] = ["--viewers", viewers]
+    result = CliRunner().invoke(cli.app, named)
     return result.exit_code, result.output
+
+
+# --- the viewers each write names (ADR-0443 §6:4) -----------------------------------
+
+
+@pytest.mark.parametrize("write", ["create", "link", "unlink", "merge", "split", "note", "move"])
+def test_a_write_without_its_viewers_is_refused_by_the_parser_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, write: str
+) -> None:
+    """A required ``--viewers``, with no default; nothing is filled in."""
+    engine = _engine(_episode(_FROZEN))
+    story = _create(engine, _activation(_FROZEN))
+    other = _create(engine, _activation(_FROZEN))
+    _wire(monkeypatch, engine)
+    engine.calls.clear()
+    arguments = {
+        "create": ("-a", _FROZEN),
+        "link": (story, "-a", _FROZEN),
+        "unlink": (story, "-a", _FROZEN),
+        "merge": (story, "--into", other),
+        "split": (story, "-a", _FROZEN),
+        "note": (story, "A note"),
+        "move": (story, "--to", other, "-a", _FROZEN),
+    }[write]
+
+    code, _ = _invoke("story", write, *arguments, viewers=None)
+
+    assert code == 2
+    assert engine.calls == []
 
 
 # --- the group ------------------------------------------------------------------
@@ -263,6 +306,7 @@ def test_create_names_each_member_with_the_kind_its_option_states(
     assert method == "create_story"
     # Activations first, then stories, each in the order given; ids stripped.
     assert arguments["members"] == (_activation(_FROZEN), _story(inner))
+    assert arguments["viewers"] == ONLY_YOU
     created = asyncio.run(engine.stories()).stories[0].story_id
     assert output.getvalue() == f'Created story "{created}"; 3 change-log lines appended.\n'
 
@@ -292,7 +336,7 @@ def test_link_unlink_split_and_merge_reach_the_engine_and_say_what_they_left(
     assert _invoke("story", "link", first, "-a", _OPEN)[0] == 0
     assert engine.calls[-1] == (
         "link_story",
-        {"story_id": first, "members": (_activation(_OPEN),)},
+        {"story_id": first, "members": (_activation(_OPEN),), "viewers": ONLY_YOU},
     )
     assert output.getvalue().endswith(f'Linked to story "{first}"; 1 change-log line appended.\n')
 
@@ -305,19 +349,27 @@ def test_link_unlink_split_and_merge_reach_the_engine_and_say_what_they_left(
     assert _invoke("story", "unlink", first, "-a", _OPEN)[0] == 0
     assert engine.calls[-1] == (
         "unlink_story",
-        {"story_id": first, "members": (_activation(_OPEN),)},
+        {"story_id": first, "members": (_activation(_OPEN),), "viewers": ONLY_YOU},
     )
 
     assert _invoke("story", "split", second, "-a", _OPEN)[0] == 0
     assert engine.calls[-1] == (
         "split_story",
-        {"story_id": second, "members": (_activation(_OPEN),), "notes": ()},
+        {
+            "story_id": second,
+            "members": (_activation(_OPEN),),
+            "notes": (),
+            "viewers": ONLY_YOU,
+        },
     )
     split_off = asyncio.run(engine.stories()).stories[0].story_id
     assert f'new story "{split_off}"' in output.getvalue()
 
     assert _invoke("story", "merge", split_off, "--into", first)[0] == 0
-    assert engine.calls[-1] == ("merge_stories", {"story_id": split_off, "into": first})
+    assert engine.calls[-1] == (
+        "merge_stories",
+        {"story_id": split_off, "into": first, "viewers": ONLY_YOU},
+    )
     assert output.getvalue().endswith(
         f'Merged into story "{first}"; 4 change-log lines appended.\n'
     )
@@ -526,7 +578,7 @@ def test_a_merged_story_shows_only_the_story_it_went_into(
     engine = _engine(_episode(_FROZEN))
     absorbed = _create(engine, _activation(_FROZEN))
     kept = _create(engine, _activation(_FROZEN))
-    assert asyncio.run(engine.merge_stories(absorbed, kept)).refusal is None
+    assert asyncio.run(engine.merge_stories(absorbed, kept, viewers=ONLY_YOU)).refusal is None
     _wire(monkeypatch, engine)
     before = len(engine.calls)
     assert _invoke("story", "show", absorbed)[0] == 0
@@ -672,7 +724,7 @@ def test_list_pages_newest_first_with_a_continuation(
     engine = _engine(_episode(_FROZEN))
     absorbed = _create(engine, _activation(_FROZEN))
     kept = _create(engine, _activation(_FROZEN))
-    assert asyncio.run(engine.merge_stories(absorbed, kept)).refusal is None
+    assert asyncio.run(engine.merge_stories(absorbed, kept, viewers=ONLY_YOU)).refusal is None
     _wire(monkeypatch, engine)
     assert _invoke("story", "list", "--limit", "1")[0] == 0
     assert engine.calls[-2:] == [
@@ -730,7 +782,7 @@ def test_list_shows_each_summary_first_line_its_mark_or_that_it_was_withheld(
     _tidied(engine, empty)
     never = _create(engine, _activation(_OPEN))
     absorbed = _create(engine, _activation(_OPEN))
-    assert asyncio.run(engine.merge_stories(absorbed, never)).refusal is None
+    assert asyncio.run(engine.merge_stories(absorbed, never, viewers=ONLY_YOU)).refusal is None
     _wire(monkeypatch, engine)
     assert _invoke("story", "list")[0] == 0, output.getvalue()
     lines = output.getvalue().splitlines()
@@ -779,7 +831,9 @@ def test_list_says_a_summary_too_large_to_read_rather_than_failing(
     engine = _engine(_episode(_FROZEN), max_payload_bytes=2048)
     large = _create(engine, _activation(_FROZEN))
     for index in range(3):
-        written = asyncio.run(engine.add_story_note(large, f"{index} " + "n" * 800))
+        written = asyncio.run(
+            engine.add_story_note(large, f"{index} " + "n" * 800, viewers=ONLY_YOU)
+        )
         assert written.note is not None
     small = _create(engine, _activation(_FROZEN))
     _tidied(engine, small, "A short summary")
@@ -799,8 +853,8 @@ def test_split_and_move_carry_the_notes_named(
     engine = _engine(_episode(_FROZEN), _episode(_OPEN, open_=True))
     source = _create(engine, _activation(_FROZEN), _activation(_OPEN))
     target = _create(engine, _activation(_OPEN))
-    first = asyncio.run(engine.add_story_note(source, "No Fridays")).note
-    second = asyncio.run(engine.add_story_note(source, "Riverside")).note
+    first = asyncio.run(engine.add_story_note(source, "No Fridays", viewers=ONLY_YOU)).note
+    second = asyncio.run(engine.add_story_note(source, "Riverside", viewers=ONLY_YOU)).note
     assert first is not None
     assert second is not None
     _wire(monkeypatch, engine)
@@ -810,7 +864,12 @@ def test_split_and_move_carry_the_notes_named(
     assert code == 0, output.getvalue()
     assert engine.calls[-1] == (
         "split_story",
-        {"story_id": source, "members": (_activation(_FROZEN),), "notes": (first.note_id, 999)},
+        {
+            "story_id": source,
+            "members": (_activation(_FROZEN),),
+            "notes": (first.note_id, 999),
+            "viewers": ONLY_YOU,
+        },
     )
     split_off = asyncio.run(engine.stories()).stories[0].story_id
     off = asyncio.run(engine.story_summary(split_off))
@@ -827,6 +886,7 @@ def test_split_and_move_carry_the_notes_named(
             "to": target,
             "members": (_activation(_OPEN),),
             "notes": (second.note_id,),
+            "viewers": ONLY_YOU,
         },
     )
     there = asyncio.run(engine.story_summary(target))
@@ -844,14 +904,22 @@ def test_move_may_name_notes_and_no_member_and_show_logs_them_on_both_stories(
     engine = _engine(_episode(_FROZEN), _episode(_OPEN, open_=True))
     source = _create(engine, _activation(_FROZEN))
     target = _create(engine, _activation(_OPEN))
-    note = asyncio.run(engine.add_story_note(source, "Fishing, not the dentist")).note
+    note = asyncio.run(
+        engine.add_story_note(source, "Fishing, not the dentist", viewers=ONLY_YOU)
+    ).note
     assert note is not None
     _wire(monkeypatch, engine)
     code, _ = _invoke("story", "move", source, "--to", target, "--note", str(note.note_id))
     assert code == 0, output.getvalue()
     assert engine.calls[-1] == (
         "move_story_members",
-        {"story_id": source, "to": target, "members": (), "notes": (note.note_id,)},
+        {
+            "story_id": source,
+            "to": target,
+            "members": (),
+            "notes": (note.note_id,),
+            "viewers": ONLY_YOU,
+        },
     )
     assert output.getvalue() == f'Moved to story "{target}"; 2 change-log lines appended.\n'
     there = asyncio.run(engine.story_summary(target))
@@ -1050,7 +1118,7 @@ def test_note_adds_the_owners_note_and_summary_shows_it_pending(
     assert code == 0, output.getvalue()
     assert engine.calls[-1] == (
         "add_story_note",
-        {"story_id": story, "text": " Leaning against Saturday "},
+        {"story_id": story, "text": " Leaning against Saturday ", "viewers": ONLY_YOU},
     )
     summary = asyncio.run(engine.story_summary(story))
     assert summary is not None
@@ -1077,7 +1145,7 @@ def test_a_refused_note_exits_non_zero_naming_where_the_story_went(
     engine = _engine(_episode(_FROZEN))
     absorbed = _create(engine, _activation(_FROZEN))
     kept = _create(engine, _activation(_FROZEN))
-    assert asyncio.run(engine.merge_stories(absorbed, kept)).refusal is None
+    assert asyncio.run(engine.merge_stories(absorbed, kept, viewers=ONLY_YOU)).refusal is None
     _wire(monkeypatch, engine)
     assert _invoke("story", "note", absorbed, "a note")[0] == 1
     assert output.getvalue() == (
@@ -1251,7 +1319,7 @@ def test_a_merged_story_summary_and_standing_show_only_where_it_went(
     engine = _engine(_episode(_FROZEN))
     absorbed = _create(engine, _activation(_FROZEN))
     kept = _create(engine, _activation(_FROZEN))
-    assert asyncio.run(engine.merge_stories(absorbed, kept)).refusal is None
+    assert asyncio.run(engine.merge_stories(absorbed, kept, viewers=ONLY_YOU)).refusal is None
     _wire(monkeypatch, engine)
     merged = f'Story "{absorbed}" was merged into story "{kept}".\n'
     assert _invoke("story", "summary", absorbed)[0] == 0
@@ -1278,7 +1346,13 @@ def test_move_names_activations_only_and_says_where_they_went(
     assert code == 0, output.getvalue()
     assert engine.calls[-1] == (
         "move_story_members",
-        {"story_id": source, "to": target, "members": (_activation(_FROZEN),), "notes": ()},
+        {
+            "story_id": source,
+            "to": target,
+            "members": (_activation(_FROZEN),),
+            "notes": (),
+            "viewers": ONLY_YOU,
+        },
     )
     assert output.getvalue() == f'Moved to story "{target}"; 2 change-log lines appended.\n'
     _clear(output)

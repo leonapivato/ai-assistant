@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     PersonModelEdit,
     PersonModelList,
     ProfileField,
+    Viewers,
 )
 from ai_assistant.interfaces.gateway.http import Request
 from ai_assistant.interfaces.gateway.records import RequestClass
@@ -35,6 +36,9 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import NonBlankEncodableText, PersonModelView
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 pytestmark = pytest.mark.integration
 
 #: Every path this lane adds, with the member of ADR-0338 §8:1 it reaches.
@@ -50,15 +54,39 @@ _ADDED: Final[dict[str, str]] = {
 }
 
 #: One well-formed body per path, every value the browser's own (ADR-0177 §1).
+#: "Only me", as the page sends it (ADR-0443 §6:2, §6:3).
+_ONLY_YOU_SENT: Final = {"kind": "named", "names": [OWNER_PERSON_ID]}
+
 _WELL_FORMED: Final[dict[str, dict[str, Any]]] = {
     "/person": {"person_id": OWNER_PERSON_ID},
     "/person/changes": {"person_id": OWNER_PERSON_ID},
-    "/person/field/set": {"person_id": OWNER_PERSON_ID, "field": "name", "value": "Robin"},
-    "/person/pin": {"person_id": OWNER_PERSON_ID, "memory_id": "m:diet"},
-    "/person/unpin": {"person_id": OWNER_PERSON_ID, "memory_id": "m:diet"},
-    "/person/style-mark/remove": {"person_id": OWNER_PERSON_ID, "mark_id": "mark:1"},
-    "/person/suggestion/accept": {"person_id": OWNER_PERSON_ID, "suggestion_id": "s:1"},
-    "/person/suggestion/dismiss": {"person_id": OWNER_PERSON_ID, "suggestion_id": "s:1"},
+    "/person/field/set": {
+        "person_id": OWNER_PERSON_ID,
+        "field": "name",
+        "value": "Robin",
+        "viewers": _ONLY_YOU_SENT,
+    },
+    "/person/pin": {"person_id": OWNER_PERSON_ID, "memory_id": "m:diet", "viewers": _ONLY_YOU_SENT},
+    "/person/unpin": {
+        "person_id": OWNER_PERSON_ID,
+        "memory_id": "m:diet",
+        "viewers": _ONLY_YOU_SENT,
+    },
+    "/person/style-mark/remove": {
+        "person_id": OWNER_PERSON_ID,
+        "mark_id": "mark:1",
+        "viewers": _ONLY_YOU_SENT,
+    },
+    "/person/suggestion/accept": {
+        "person_id": OWNER_PERSON_ID,
+        "suggestion_id": "s:1",
+        "viewers": _ONLY_YOU_SENT,
+    },
+    "/person/suggestion/dismiss": {
+        "person_id": OWNER_PERSON_ID,
+        "suggestion_id": "s:1",
+        "viewers": _ONLY_YOU_SENT,
+    },
 }
 
 _PANEL: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
@@ -92,6 +120,42 @@ async def test_each_path_asks_the_assistant_and_is_refused_without_a_session(pat
         assert status == 401
         assert body["fault"] == "no-live-session"
         assert one.engine.calls == []
+
+
+#: The six paths that save by a person's command, each naming its viewers (ADR-0443 §6:3).
+_SAVES: Final = sorted(path for path, payload in _WELL_FORMED.items() if "viewers" in payload)
+
+
+@pytest.mark.parametrize("path", _SAVES)
+@pytest.mark.parametrize(
+    "viewers",
+    [None, "me", ["person:owner"], {"kind": "named", "names": ["nobody"]}, {"kind": "all"}],
+    ids=["absent", "a-word", "a-list", "not-an-identifier", "no-such-kind"],
+)
+async def test_each_save_needs_its_viewers_and_reaches_nothing_without_them(
+    path: str, viewers: object
+) -> None:
+    """ADR-0443 §6:3, ADR-0420 §9:2: the page sends the viewers; the gateway fills none in."""
+    async with _harness() as one:
+        payload = {name: value for name, value in _WELL_FORMED[path].items() if name != "viewers"}
+        if viewers is not None:
+            payload["viewers"] = viewers
+        status, body = await one.whole("POST", path, payload)
+
+        assert (status, body["fault"]) == (400, "malformed-request")
+        assert one.engine.calls == []
+
+
+@pytest.mark.parametrize("path", _SAVES)
+async def test_each_save_relays_the_viewers_as_sent_a_group_by_its_identifier(path: str) -> None:
+    """ADR-0443 §6:2: the gateway carries them and the engine resolves the group (§5:2)."""
+    sent = {"kind": "named", "names": [OWNER_PERSON_ID, "group:common-providers"]}
+    async with _harness() as one:
+        payload = {**_WELL_FORMED[path], "viewers": sent}
+        await one.whole("POST", path, payload)
+
+        ((_, arguments),) = one.engine.calls
+        assert arguments["viewers"] == Viewers.named([OWNER_PERSON_ID, "group:common-providers"])
 
 
 @pytest.mark.parametrize("path", sorted(_ADDED))
@@ -136,8 +200,10 @@ async def test_the_read_carries_every_list_each_entry_worded_beside_its_controls
         outside("m:out", "The shop says Robin likes jazz."),
         ended("m:old", "Lives in Porto.", successor=None),
     )
-    await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin")
-    await engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+    await engine.set_profile_field(
+        OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
+    )
+    await engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
     await people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL, score=OWNERS_STAMPS)
     await people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL, score=OWNERS_STAMPS)
     mark = await people.add_style_mark(OWNER_PERSON_ID, "m:brief", score=OWNERS_STAMPS)
@@ -246,8 +312,12 @@ async def test_the_change_log_is_read_a_page_at_a_time_most_recent_first() -> No
     """§3:5: the field, the old value, the new, when and how."""
     engine = FakeAssistantEngine()
     switch_on(engine)
-    await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob")
-    await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin")
+    await engine.set_profile_field(
+        OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob", viewers=ONLY_YOU
+    )
+    await engine.set_profile_field(
+        OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
+    )
 
     async with _harness(engine) as one:
         _, first = await one.whole(
@@ -304,12 +374,19 @@ async def test_a_field_is_set_and_cleared_by_an_absent_or_null_value() -> None:
         _, set_ = await one.whole("POST", "/person/field/set", _WELL_FORMED["/person/field/set"])
         held = await people.read(OWNER_PERSON_ID)
         _, cleared = await one.whole(
-            "POST", "/person/field/set", {"person_id": OWNER_PERSON_ID, "field": "name"}
+            "POST",
+            "/person/field/set",
+            {"person_id": OWNER_PERSON_ID, "field": "name", "viewers": _ONLY_YOU_SENT},
         )
         _, again = await one.whole(
             "POST",
             "/person/field/set",
-            {"person_id": OWNER_PERSON_ID, "field": "name", "value": None},
+            {
+                "person_id": OWNER_PERSON_ID,
+                "field": "name",
+                "value": None,
+                "viewers": _ONLY_YOU_SENT,
+            },
         )
 
     assert held is not None
@@ -341,7 +418,9 @@ async def test_a_value_that_is_not_text_is_refused_and_never_taken_for_a_clear(
     """A clear is ``None`` alone: a number must not empty a field (§3:2's caller)."""
     engine = FakeAssistantEngine()
     switch_on(engine)
-    await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin")
+    await engine.set_profile_field(
+        OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
+    )
     engine.calls.clear()
 
     async with _harness(engine) as one:
@@ -360,7 +439,12 @@ async def test_a_zone_zoneinfo_does_not_resolve_is_refused_in_the_edit_with_its_
         status, body = await one.whole(
             "POST",
             "/person/field/set",
-            {"person_id": OWNER_PERSON_ID, "field": "time_zone", "value": "Mars/Olympus"},
+            {
+                "person_id": OWNER_PERSON_ID,
+                "field": "time_zone",
+                "value": "Mars/Olympus",
+                "viewers": _ONLY_YOU_SENT,
+            },
         )
 
     assert status == 200
@@ -386,10 +470,14 @@ async def test_a_pin_is_written_and_its_refusals_cross_before_any_write() -> Non
         _, pinned = await one.whole("POST", "/person/pin", _WELL_FORMED["/person/pin"])
         _, again = await one.whole("POST", "/person/pin", _WELL_FORMED["/person/pin"])
         _, over = await one.whole(
-            "POST", "/person/pin", {"person_id": OWNER_PERSON_ID, "memory_id": "m:long"}
+            "POST",
+            "/person/pin",
+            {"person_id": OWNER_PERSON_ID, "memory_id": "m:long", "viewers": _ONLY_YOU_SENT},
         )
         _, stale = await one.whole(
-            "POST", "/person/pin", {"person_id": OWNER_PERSON_ID, "memory_id": "m:old"}
+            "POST",
+            "/person/pin",
+            {"person_id": OWNER_PERSON_ID, "memory_id": "m:old", "viewers": _ONLY_YOU_SENT},
         )
 
     assert pinned["edit"]["write"]["kind"] == "written"
@@ -406,7 +494,7 @@ async def test_an_unpin_erases_nothing_and_says_when_there_was_no_pin() -> None:
     engine = FakeAssistantEngine()
     people, memory = switch_on(engine)
     await hold(engine, memory, fact("m:diet", "Eats no meat."))
-    await engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+    await engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
 
     async with _harness(engine) as one:
         _, unpinned = await one.whole("POST", "/person/unpin", _WELL_FORMED["/person/unpin"])
@@ -431,7 +519,11 @@ async def test_a_style_mark_is_removed_by_the_id_the_read_gave_it() -> None:
         _, removed = await one.whole(
             "POST",
             "/person/style-mark/remove",
-            {"person_id": OWNER_PERSON_ID, "mark_id": mark.record_id},
+            {
+                "person_id": OWNER_PERSON_ID,
+                "mark_id": mark.record_id,
+                "viewers": _ONLY_YOU_SENT,
+            },
         )
 
     assert removed["edit"]["write"]["kind"] == "written"
@@ -455,17 +547,29 @@ async def test_a_suggestion_is_accepted_or_dismissed_by_its_id() -> None:
         _, accepted = await one.whole(
             "POST",
             "/person/suggestion/accept",
-            {"person_id": OWNER_PERSON_ID, "suggestion_id": taken.record_id},
+            {
+                "person_id": OWNER_PERSON_ID,
+                "suggestion_id": taken.record_id,
+                "viewers": _ONLY_YOU_SENT,
+            },
         )
         _, dismissed = await one.whole(
             "POST",
             "/person/suggestion/dismiss",
-            {"person_id": OWNER_PERSON_ID, "suggestion_id": declined.record_id},
+            {
+                "person_id": OWNER_PERSON_ID,
+                "suggestion_id": declined.record_id,
+                "viewers": _ONLY_YOU_SENT,
+            },
         )
         _, twice = await one.whole(
             "POST",
             "/person/suggestion/dismiss",
-            {"person_id": OWNER_PERSON_ID, "suggestion_id": declined.record_id},
+            {
+                "person_id": OWNER_PERSON_ID,
+                "suggestion_id": declined.record_id,
+                "viewers": _ONLY_YOU_SENT,
+            },
         )
 
     assert accepted["edit"]["write"]["kind"] == "written"
@@ -496,7 +600,11 @@ class _RefusingDevice(FakeAssistantEngine):
         raise DeviceRefusedError(msg, reason=DeviceRefusal.NOT_ALLOWED)
 
     async def pin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         msg = "the person model needs the commands role"
         raise DeviceRefusedError(msg, reason=DeviceRefusal.NOT_ALLOWED)

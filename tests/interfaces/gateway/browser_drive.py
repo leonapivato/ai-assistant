@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
@@ -47,7 +48,7 @@ from ai_assistant.interfaces.gateway.server import Gateway, packaged_bundle
 from ai_assistant.testing import FakeAssistantEngine
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping
     from pathlib import Path
 
     from playwright.async_api import Browser, BrowserContext, Page, ViewportSize
@@ -254,13 +255,14 @@ async def press(page: Page, control: str) -> None:
 
 
 @contextlib.asynccontextmanager
-async def driving(
+async def driving(  # noqa: PLR0913 — the browser, the directory, and one keyword per state a case starts in
     browser: Browser,
     tmp_path: Path,
     *,
     admitted: bool = True,
     viewport: ViewportSize | None = None,
     device: str | None = None,
+    stored: Mapping[str, str] | None = None,
 ) -> AsyncIterator[Drive]:
     """Bind a gateway, open a page on it, and exchange a session (ADR-0216 §4).
 
@@ -286,6 +288,10 @@ async def driving(
             rather than the hub's machine: the gateway is told its hub is elsewhere,
             names this browser ``device``, and the engine's change stream is followed
             as that device holding the commands role. ``None`` for the hub's machine.
+        stored: What this browser's ``localStorage`` holds before the page's script first
+            runs, set again on every load, as a device that used the page before would
+            hold it: a section's pick of who can see what it saves among them (ADR-0443
+            §6:3). ``None`` for a browser that holds nothing.
 
     Yields:
         The page, the gateway and the engine behind it.
@@ -323,6 +329,12 @@ async def driving(
     context: BrowserContext | None = None
     try:
         context = await browser.new_context(viewport=viewport if viewport is not None else _DEFAULT)
+        if stored:
+            await context.add_init_script(
+                "for (const [key, value] of Object.entries("
+                + json.dumps(dict(stored))
+                + ")) { window.localStorage.setItem(key, value); }"
+            )
         page = await context.new_page()
         drive = Drive(
             page=page,

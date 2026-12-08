@@ -79,6 +79,7 @@ from chat_surface_contract import (
     ChatSurfaceContract,
     ChatSurfaceSubject,
 )
+from command_viewers_contract import CommandViewersContract
 from domain_export_contract import DomainExportContract
 from episode_inspection_contract import EpisodeInspectionContract
 from linked_accounts_contract import LinkedAccountsContract
@@ -1208,6 +1209,7 @@ class AssistantEngineContract(
     PermissionTablesContract,
     DomainExportContract,
     PlaceActsContract,
+    CommandViewersContract,
     ABC,
 ):
     """What every ``AssistantEngine`` implementation must do."""

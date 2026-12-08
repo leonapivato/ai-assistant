@@ -148,7 +148,6 @@ from ai_assistant.core.types import (
     RecordHome,
     ReplyCapability,
     Say,
-    Score,
     Sight,
     SpokenAudioFormat,
     SpokenRendering,
@@ -265,6 +264,7 @@ from ai_assistant.orchestration.chat import (
     ChatInput,
     ChatReader,
 )
+from ai_assistant.orchestration.command_viewers import command_score, command_viewers
 from ai_assistant.orchestration.controller import (
     ACTIVATION_RULES,
     DEFAULT_STAGE_RECORD_LIMIT,
@@ -350,6 +350,7 @@ from ai_assistant.orchestration.speech import (
 )
 from ai_assistant.orchestration.stories import (
     DEFAULT_STORY_SUMMARY_VIEW_NOTES,
+    created_story_score,
     fitted,
     of_another_home,
     owner_summary,
@@ -3396,33 +3397,43 @@ class Engine:
             raise ConfigurationError(msg)
         return self._stores.stories(sight)
 
-    async def create_story(self, members: Sequence[StoryMember]) -> StoryOutcome:
-        """Create a story holding ``members``, as the owner (ADR-0289 §§3-4)."""
+    async def create_story(
+        self, members: Sequence[StoryMember], *, viewers: Viewers
+    ) -> StoryOutcome:
+        """Create a story holding ``members``, as the owner (ADR-0289 §§3-4, ADR-0443 §3:1)."""
         self._reject_if_closing()
         named = story_members(members)
-        check_arguments("create_story", max_bytes=self._max_payload_bytes, members=named)
+        chosen = command_viewers(viewers)
+        check_arguments(
+            "create_story", max_bytes=self._max_payload_bytes, members=named, viewers=chosen
+        )
         sight = self._owners_sight(None)
         stories = self._story_store(sight)
         return await self._tracked(
-            self._linked_story(stories, self._stores.memory(sight), None, named),
+            self._linked_story(stories, self._stores.memory(sight), None, named, chosen),
             "create_story",
             checked=True,
         )
 
     async def link_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
-        """Add ``members`` to a story, as the owner (ADR-0289 §§3-4)."""
+        """Add ``members`` to a story, as the owner (ADR-0289 §§3-4, ADR-0443 §3:3)."""
         self._reject_if_closing()
         target = identifier(story_id, name="story_id")
         named = story_members(members)
+        chosen = command_viewers(viewers)
         check_arguments(
-            "link_story", max_bytes=self._max_payload_bytes, story_id=target, members=named
+            "link_story",
+            max_bytes=self._max_payload_bytes,
+            story_id=target,
+            members=named,
+            viewers=chosen,
         )
         sight = self._owners_sight(None)
         stories = self._story_store(sight)
         return await self._tracked(
-            self._linked_story(stories, self._stores.memory(sight), target, named),
+            self._linked_story(stories, self._stores.memory(sight), target, named, chosen),
             "link_story",
             checked=True,
         )
@@ -3433,31 +3444,32 @@ class Engine:
         memory: Bound[MemoryStore],
         story_id: str | None,
         members: tuple[StoryMember, ...],
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Check each activation member's record, then create or link (ADR-0289 §4).
 
-        A member whose episode is of another home than the story's is refused
-        ``another_home``, with nothing written (ADR-0383 §4:7): the story and the episode
-        are in two store files, so this is the code that writes the name. The story's
-        home is the owner's domain for a story the owner creates (§4:5), and the stored
-        one for a story linked to; a story not there, or merged, is left to the store's
-        own refusal, which comes before a home is judged.
+        The command's own stamp is fixed first, so viewers that cannot stand are refused
+        before anything is read or written (ADR-0443 §5). A member whose episode is of
+        another home than the story's is refused ``another_home``, with nothing written
+        (ADR-0383 §4:7): the story and the episode are in two store files, so this is the
+        code that writes the name. The story's home is the owner's domain for a story the
+        owner creates (§4:5), and the stored one for a story linked to; a story not there,
+        or merged, is left to the store's own refusal, which comes before a home is judged.
         """
+        stamp = await command_score(self._identities, viewers)
         if members and (refusal := await unknown_activation(memory, members)):
             return StoryOutcome(refusal=refusal)
         if story_id is None:
-            # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5), and a
-            # record brought in outside any work, scored for its home's people under the
-            # owner's say lowering nothing (ADR-0393 §4:3, ADR-0395 §3), by ADR-0417 §9's
-            # conversion, from which the store derives that home.
+            # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5), the
+            # header scored by the command's own stamp taken together with its member
+            # episodes' scores (ADR-0443 §3:1, ADR-0417 §6's ``StoryHeader`` row), from
+            # which the store derives that home, the stamp naming the owner.
             home = RecordHome.owners()
             if members and await of_another_home(memory, members, home) is not None:
                 return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME))
             return await stories.create(
                 members,
-                score=converted_score(
-                    Say.owner(), LOWERS_NOTHING, home_score(home, at=self._now())
-                ),
+                score=await created_story_score(memory, members, stamp),
                 actor=StoryActor.OWNER,
             )
         header = await stories.header(story_id) if members else None
@@ -3469,71 +3481,72 @@ class Engine:
             return StoryOutcome(
                 refusal=StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME, story_id=story_id)
             )
-        # ADR-0417 §4:5: the story the owner's act changes takes its home's people, by
-        # the rule's score, as a record brought in outside any work is scored.
-        return await stories.link(
-            story_id,
-            members,
-            actor=StoryActor.OWNER,
-            score=None if header is None else rule_score(home_score(header.home, at=self._now())),
-        )
+        # ADR-0443 §3:3: a later write to a stored story, handed the command's own stamp
+        # so that the store narrows the story, and each holding it, to its privacy, the
+        # viewers the command names, adding no speaker (ADR-0433 §2:1, §2:2).
+        return await stories.link(story_id, members, actor=StoryActor.OWNER, score=stamp)
 
     async def unlink_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
-        """Remove ``members`` from a story, as the owner (ADR-0289 §§3-4)."""
+        """Remove ``members`` from a story, as the owner (ADR-0289 §§3-4, ADR-0443 §3:3)."""
         self._reject_if_closing()
         target = identifier(story_id, name="story_id")
         named = story_members(members)
+        chosen = command_viewers(viewers)
         check_arguments(
-            "unlink_story", max_bytes=self._max_payload_bytes, story_id=target, members=named
+            "unlink_story",
+            max_bytes=self._max_payload_bytes,
+            story_id=target,
+            members=named,
+            viewers=chosen,
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            self._owners_unlink(stories, target, named), "unlink_story", checked=True
+            self._owners_unlink(stories, target, named, chosen), "unlink_story", checked=True
         )
 
     async def _owners_unlink(
-        self, stories: StoryStore, story_id: str, members: Sequence[StoryMember]
+        self, stories: StoryStore, story_id: str, members: Sequence[StoryMember], viewers: Viewers
     ) -> StoryOutcome:
-        """Unlink as the owner, the story changed met with its home's people (§4:5)."""
+        """Unlink as the owner, the story narrowed to the viewers named (ADR-0443 §3:3)."""
         return await stories.unlink(
             story_id,
             members,
             actor=StoryActor.OWNER,
-            score=await self._owners_score(stories, story_id),
+            score=await command_score(self._identities, viewers),
         )
 
-    async def merge_stories(self, story_id: Identifier, into: Identifier) -> StoryOutcome:
+    async def merge_stories(
+        self, story_id: Identifier, into: Identifier, *, viewers: Viewers
+    ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into``, as the owner (ADR-0289 §§3-4)."""
         self._reject_if_closing()
         absorbed = identifier(story_id, name="story_id")
         target = identifier(into, name="into")
+        chosen = command_viewers(viewers)
         check_arguments(
-            "merge_stories", max_bytes=self._max_payload_bytes, story_id=absorbed, into=target
+            "merge_stories",
+            max_bytes=self._max_payload_bytes,
+            story_id=absorbed,
+            into=target,
+            viewers=chosen,
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            self._owners_merge(stories, absorbed, target), "merge_stories", checked=True
+            self._owners_merge(stories, absorbed, target, chosen), "merge_stories", checked=True
         )
 
-    async def _owners_merge(self, stories: StoryStore, absorbed: str, target: str) -> StoryOutcome:
-        """Merge as the owner, each story changed met with its home's people (ADR-0393 §4:5)."""
+    async def _owners_merge(
+        self, stories: StoryStore, absorbed: str, target: str, viewers: Viewers
+    ) -> StoryOutcome:
+        """Merge as the owner, each story changed narrowed to the viewers named (§3:3)."""
         return await stories.merge(
             absorbed,
             target,
             actor=StoryActor.OWNER,
-            score=await self._owners_score(stories, target),
+            score=await command_score(self._identities, viewers),
         )
-
-    async def _owners_score(self, stories: StoryStore, story_id: str) -> Score | None:
-        """The score an owner's act changing ``story_id`` takes into it (ADR-0417 §4:5).
-
-        Its home's people, by a write's rule (:func:`rule_score`), at this engine's clock:
-        ``None`` where the store holds no such story, which the write's own refusal answers.
-        """
-        header = await stories.header(story_id)
-        return None if header is None else rule_score(home_score(header.home, at=self._now()))
 
     async def split_story(
         self,
@@ -3541,6 +3554,7 @@ class Engine:
         members: Sequence[StoryMember],
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Split ``members`` off a story into a new one, as the owner (ADR-0289 §§3-4).
 
@@ -3550,23 +3564,42 @@ class Engine:
         source = identifier(story_id, name="story_id")
         named = story_members(members)
         going = story_note_ids(notes)
+        chosen = command_viewers(viewers)
         check_arguments(
             "split_story",
             max_bytes=self._max_payload_bytes,
             story_id=source,
             members=named,
             notes=going,
+            viewers=chosen,
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            # ADR-0417 §6's row: the story a split mints is written from the story split,
-            # whose score the store takes in; the owner's act adds nothing narrower to it,
-            # the hub's stamp alone (the rule's score of anyone).
-            stories.split(
-                source, named, score=rule_score(Placement()), actor=StoryActor.OWNER, notes=going
-            ),
+            self._owners_split(stories, source, named, going, chosen),
             "split_story",
             checked=True,
+        )
+
+    async def _owners_split(
+        self,
+        stories: StoryStore,
+        source: str,
+        members: Sequence[StoryMember],
+        notes: Sequence[int],
+        viewers: Viewers,
+    ) -> StoryOutcome:
+        """Split as the owner, handed the command's own stamp (ADR-0443 §3:3, §3:4).
+
+        The store narrows the story split, and each holding it, to the stamp's privacy, the
+        viewers named, and gives the story it mints the story split's score narrowed to the
+        same, taking in none of the stamp's speakers (ADR-0436 §4:1).
+        """
+        return await stories.split(
+            source,
+            members,
+            score=await command_score(self._identities, viewers),
+            actor=StoryActor.OWNER,
+            notes=notes,
         )
 
     async def story(
@@ -3700,36 +3733,41 @@ class Engine:
             checked=True,
         )
 
-    async def add_story_note(self, story_id: Identifier, text: str) -> StoryNoteOutcome:
-        """Add a note to a story, written by the owner (ADR-0300 §8:3)."""
+    async def add_story_note(
+        self, story_id: Identifier, text: str, *, viewers: Viewers
+    ) -> StoryNoteOutcome:
+        """Add a note to a story, written by the owner (ADR-0300 §8:3, ADR-0443 §3:1)."""
         self._reject_if_closing()
         target = identifier(story_id, name="story_id")
         written = story_note_text(text)
+        chosen = command_viewers(viewers)
         check_arguments(
-            "add_story_note", max_bytes=self._max_payload_bytes, story_id=target, text=written
+            "add_story_note",
+            max_bytes=self._max_payload_bytes,
+            story_id=target,
+            text=written,
+            viewers=chosen,
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            self._owners_note(stories, target, written), "add_story_note", checked=True
+            self._owners_note(stories, target, written, chosen), "add_story_note", checked=True
         )
 
-    async def _owners_note(self, stories: StoryStore, story_id: str, text: str) -> StoryNoteOutcome:
-        """Write the owner's note, scored for its story's home's people (ADR-0393 §4:3).
+    async def _owners_note(
+        self, stories: StoryStore, story_id: str, text: str, viewers: Viewers
+    ) -> StoryNoteOutcome:
+        """Write the owner's note, scored by the command's own stamp (ADR-0443 §3:1).
 
-        A note the owner writes directly is a record brought in outside any work, and it
-        takes its story's home (ADR-0383 §3:2), so its score is that home's people; a
-        story the store does not hold is left to the write's own refusal, which an
-        unscored note never reaches past. It is a record the owner's own act writes
-        outside any work, so it carries the owner's say and lowers nothing (ADR-0395 §3,
-        ADR-0385 §3:1).
+        The owner at ``normal`` with the viewers the command names, in the writing
+        activation's score's place (ADR-0420 §9:1, ADR-0417 §6's ``StoryNote`` row); its
+        story's header is left as it is (ADR-0433 §2:3). A story the store does not hold
+        is left to the write's own refusal.
         """
-        header = await stories.header(story_id)
-        home = RecordHome.owners() if header is None else header.home
         return await stories.append_note(
             story_id,
             text,
             author=StoryNoteAuthor.OWNER,
-            score=converted_score(Say.owner(), LOWERS_NOTHING, home_score(home, at=self._now())),
+            score=await command_score(self._identities, viewers),
         )
 
     async def move_story_members(
@@ -3739,6 +3777,7 @@ class Engine:
         members: Sequence[StoryMember] = (),
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Move activation members, notes, or both, as the owner (ADR-0300 §3:14).
 
@@ -3750,6 +3789,7 @@ class Engine:
         target = identifier(to, name="to")
         named = story_move_members(source, target, members)
         going = story_note_ids(notes)
+        chosen = command_viewers(viewers)
         check_arguments(
             "move_story_members",
             max_bytes=self._max_payload_bytes,
@@ -3757,30 +3797,35 @@ class Engine:
             to=target,
             members=named,
             notes=going,
+            viewers=chosen,
         )
         stories = self._story_store(self._owners_sight(None))
         return await self._tracked(
-            self._owners_move(stories, source, target, named, going),
+            self._owners_move(stories, source, target, named, going, chosen),
             "move_story_members",
             checked=True,
         )
 
-    async def _owners_move(
+    async def _owners_move(  # noqa: PLR0913 — the store, the move's four arguments, the viewers
         self,
         stories: StoryStore,
         source: str,
         target: str,
         members: Sequence[StoryMember],
         notes: Sequence[int],
+        viewers: Viewers,
     ) -> StoryOutcome:
-        """Move as the owner, each story changed met with its home's people (ADR-0393 §4:5)."""
+        """Move as the owner, each story changed narrowed to the viewers named (§3:3).
+
+        The notes moved keep their own scores, as the store moves them.
+        """
         return await stories.move(
             source,
             target,
             members,
             actor=StoryActor.OWNER,
             notes=notes,
-            score=await self._owners_score(stories, target),
+            score=await command_score(self._identities, viewers),
         )
 
     async def beliefs(
@@ -4106,134 +4151,194 @@ class Engine:
         *,
         field: ProfileField,
         value: EncodableText | None = None,
+        viewers: Viewers,
     ) -> PersonModelEdit:
-        """Set or clear one of a person's fields, on the panel (ADR-0338 §3, §8:2).
+        """Set or clear one of a person's fields, on the panel (ADR-0338 §3, ADR-0443 §3:1).
 
         Raises:
             RuntimeError: If the engine is shutting down.
             ValueError: If an argument is malformed.
             PersonModelOffError: If no person-model store is wired.
+            StartLevelRefusedError: If the viewers cannot stand (ADR-0443 §5).
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the store cannot be read or written.
         """
         self._reject_if_closing()
         named = non_blank_text(person_id, name="person_id")
         which = profile_field(field)
         held = profile_value(value)
+        chosen = command_viewers(viewers)
         check_arguments(
             "set_profile_field",
             max_bytes=self._max_payload_bytes,
             person_id=named,
             field=which,
             value=held,
+            viewers=chosen,
         )
         blocks = self._panel_blocks()
-        return await self._tracked(
-            person_panel.set_profile_field(blocks, named, which, held, at=self._now()),
-            "set_profile_field",
-            checked=True,
-        )
+
+        async def act() -> PersonModelEdit:
+            score = await command_score(self._identities, chosen)
+            return await person_panel.set_profile_field(blocks, named, which, held, score=score)
+
+        return await self._tracked(act(), "set_profile_field", checked=True)
 
     async def pin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Pin a memory, on the beliefs panel, through the one checked pin (ADR-0338 §4:2).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an id is blank or unwritable.
+            ValueError: If an argument is malformed.
             PersonModelOffError: If no person-model store is wired.
+            StartLevelRefusedError: If the viewers cannot stand (ADR-0443 §5).
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the person-model store cannot be read or written.
             MemoryStoreError: If the memory store cannot be read.
         """
-        named, memory = self._person_ids("pin_memory", person_id, memory_id=memory_id)
+        named, memory, chosen = self._person_ids(
+            "pin_memory", person_id, viewers, memory_id=memory_id
+        )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.pin_memory(blocks, named, memory, at=self._now()),
+            self._panel_write(person_panel.pin_memory, blocks, named, memory, chosen),
             "pin_memory",
             checked=True,
         )
 
     async def unpin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Unpin a memory, erasing nothing, through the one unpin (ADR-0338 §4:7).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an id is blank or unwritable.
+            ValueError: If an argument is malformed.
             PersonModelOffError: If no person-model store is wired.
+            StartLevelRefusedError: If the viewers cannot stand (ADR-0443 §5).
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the person-model store cannot be read or written.
             MemoryStoreError: If the memory store cannot be read.
         """
-        named, memory = self._person_ids("unpin_memory", person_id, memory_id=memory_id)
+        named, memory, chosen = self._person_ids(
+            "unpin_memory", person_id, viewers, memory_id=memory_id
+        )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.unpin_memory(blocks, named, memory, at=self._now()),
+            self._panel_write(person_panel.unpin_memory, blocks, named, memory, chosen),
             "unpin_memory",
             checked=True,
         )
 
     async def remove_style_mark(
-        self, person_id: NonBlankEncodableText, *, mark_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        mark_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Remove a style mark, on the panel (ADR-0338 §5:3).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an id is blank or unwritable.
+            ValueError: If an argument is malformed.
             PersonModelOffError: If no person-model store is wired.
+            StartLevelRefusedError: If the viewers cannot stand (ADR-0443 §5).
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the store cannot be read or written.
         """
-        named, mark = self._person_ids("remove_style_mark", person_id, mark_id=mark_id)
+        named, mark, chosen = self._person_ids(
+            "remove_style_mark", person_id, viewers, mark_id=mark_id
+        )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.remove_style_mark(blocks, named, mark, at=self._now()),
+            self._panel_write(person_panel.remove_style_mark, blocks, named, mark, chosen),
             "remove_style_mark",
             checked=True,
         )
 
     async def accept_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Accept a pending suggestion, on the panel (ADR-0338 §8:8, §9:2, §9:5).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an id is blank or unwritable.
+            ValueError: If an argument is malformed.
             PersonModelOffError: If no person-model store is wired.
+            StartLevelRefusedError: If the viewers cannot stand (ADR-0443 §5).
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the person-model store cannot be read or written.
             MemoryStoreError: If the memory store cannot be read.
         """
-        named, suggestion = self._person_ids(
-            "accept_person_suggestion", person_id, suggestion_id=suggestion_id
+        named, suggestion, chosen = self._person_ids(
+            "accept_person_suggestion", person_id, viewers, suggestion_id=suggestion_id
         )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.accept_suggestion(blocks, named, suggestion, at=self._now()),
+            self._panel_write(person_panel.accept_suggestion, blocks, named, suggestion, chosen),
             "accept_person_suggestion",
             checked=True,
         )
 
     async def dismiss_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Dismiss a pending suggestion, on the panel (ADR-0338 §9:2, §12).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an id is blank or unwritable.
+            ValueError: If an argument is malformed.
             PersonModelOffError: If no person-model store is wired.
+            StartLevelRefusedError: If the viewers cannot stand (ADR-0443 §5).
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the store cannot be read or written.
         """
-        named, suggestion = self._person_ids(
-            "dismiss_person_suggestion", person_id, suggestion_id=suggestion_id
+        named, suggestion, chosen = self._person_ids(
+            "dismiss_person_suggestion", person_id, viewers, suggestion_id=suggestion_id
         )
         blocks = self._panel_blocks()
         return await self._tracked(
-            person_panel.dismiss_suggestion(blocks, named, suggestion, at=self._now()),
+            self._panel_write(person_panel.dismiss_suggestion, blocks, named, suggestion, chosen),
             "dismiss_person_suggestion",
             checked=True,
         )
+
+    async def _panel_write(
+        self,
+        act: Callable[..., Awaitable[PersonModelEdit]],
+        blocks: PersonBlocks,
+        person_id: str,
+        record_id: str,
+        viewers: Viewers,
+    ) -> PersonModelEdit:
+        """Run one panel write, scored by the command's own stamp (ADR-0443 §3, §4).
+
+        The caller has refused a hub with no person model already, before anything is read
+        (ADR-0338 §11:2); the stamp is fixed here from ``viewers``, refusing viewers that
+        cannot stand before anything is written (§5).
+        """
+        score = await command_score(self._identities, viewers)
+        edit: PersonModelEdit = await act(blocks, person_id, record_id, score=score)
+        return edit
 
     def _panel_blocks(self) -> PersonBlocks:
         """The person block's assembly, bound to the owner's sight from none (ADR-0385 §3:1).
@@ -4248,20 +4353,32 @@ class Engine:
         """
         return person_panel.wired(self._person_blocks).bound(self._owners_sight(None))
 
-    def _person_ids(self, method: str, person_id: str, **record: str) -> tuple[str, str]:
-        """A person-model write's two ids, validated verbatim and measured (ADR-0338 §10:4).
+    def _person_ids(
+        self, method: str, person_id: str, viewers: object, **record: str
+    ) -> tuple[str, str, Viewers]:
+        """A person-model write's two ids and its viewers, validated and measured.
+
+        ADR-0338 §10:4; the viewers as :func:`command_viewers` checks them (ADR-0443
+        §2:2).
 
         Raises:
             RuntimeError: If the engine is shutting down.
-            ValueError: If an id is blank or unwritable.
+            ValueError: If an id is blank or unwritable, or the viewers malformed.
             OversizedValueError: If the arguments exceed the limit.
         """
         self._reject_if_closing()
         named = non_blank_text(person_id, name="person_id")
         ((name, value),) = record.items()
         other = non_blank_text(value, name=name)
-        check_arguments(method, max_bytes=self._max_payload_bytes, person_id=named, **{name: other})
-        return named, other
+        chosen = command_viewers(viewers)
+        check_arguments(
+            method,
+            max_bytes=self._max_payload_bytes,
+            person_id=named,
+            viewers=chosen,
+            **{name: other},
+        )
+        return named, other, chosen
 
     async def unguard(self, record_id: Identifier) -> Placement | None:
         """Let the record ``record_id`` names be spoken to anyone again (ADR-0217 §7).

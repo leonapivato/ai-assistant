@@ -33,7 +33,14 @@ deleted (§3:5), so it is a read of its own, a page at a time, the most recent f
 would otherwise take the profile, the slot and every control down with it.
 
 **The writes** are a ``panel`` act by the owner, the person the command role serves
-(§3:4, §8:3). A pin and an unpin go through
+(§3:4, §8:3), each scored by the score its caller hands it: the command's own stamp, the
+owner at ``normal`` with the viewers the command names, which the engine and the canonical
+fake fix from those viewers
+(:func:`~ai_assistant.orchestration.command_viewers.command_score`, ADR-0443 §3, §4). A
+record a write mints, a change and its part, or a pin, takes it; a pin or mark it removes
+takes it together with its own (§3:2); and a suggestion it decides, and the change and
+part an accepted field suggestion writes, narrow to its privacy alone, the person-model
+store taking in none of its stamps (§4:1, §4:2). A pin and an unpin go through
 :meth:`~ai_assistant.orchestration.person_block.PersonBlocks.pin` and
 :meth:`~ai_assistant.orchestration.person_block.PersonBlocks.unpin`, which hold §4:2's
 and §6:3's checks under the one lock per person every pin is made under, so this module
@@ -52,7 +59,6 @@ from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.errors import PersonModelOffError, PersonModelStoreError
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     KeptMemoryView,
     LeftOutMemory,
@@ -68,15 +74,11 @@ from ai_assistant.core.types import (
     PersonModelView,
     PersonModelWrite,
     PersonModelWriteKind,
-    RecordHome,
-    Say,
     StalePinView,
     StyleMarkView,
     SuggestionKind,
     SuggestionState,
     SuggestionView,
-    converted_score,
-    home_score,
 )
 from ai_assistant.orchestration.person_block import PinRefusal
 
@@ -85,14 +87,12 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from ai_assistant.core.types import (
-        LevelField,
         MemoryRecord,
         PersonModel,
         PersonSuggestion,
         Pin,
         ProfileChange,
         ProfileField,
-        SayField,
         Score,
         StyleMark,
     )
@@ -100,10 +100,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PANEL_ACT",
-    "PANEL_SAID",
     "accept_suggestion",
     "dismiss_suggestion",
-    "panel_score",
     "person_model_view",
     "pin_memory",
     "profile_changes",
@@ -117,33 +115,6 @@ __all__ = [
 #: serves (ADR-0338 §3:4, §4:2, §8:3). On today's one-person hub that is the person's
 #: own act on their own model (§2:1).
 PANEL_ACT: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
-
-
-#: The say and level a panel write's rule gives the change it logs (ADR-0395 §3): a record
-#: the owner's own act writes outside any work carries the owner's say and lowers nothing.
-#: The panel's writes run on the owner's own surface, where no level enters (ADR-0385
-#: §3:4).
-PANEL_SAID: Final[tuple[SayField, LevelField]] = (Say.owner(), LOWERS_NOTHING)
-
-
-def panel_score(at: datetime) -> Score:
-    """The score a panel write gives what it writes, at ``at`` (ADR-0417 §6, §9).
-
-    The owner's own act, outside any work, places a record for its home's people (ADR-0393
-    §4:3), under the owner's say lowering nothing (:data:`PANEL_SAID`). Every record the
-    panel can write is the owner's own: the hub holds the owner alone, and the panel reads
-    and writes through stores bound to the owner's sight, so a write naming anyone else is
-    refused ``unknown_person`` (ADR-0338 §2:1, ADR-0385 §3:1). The record takes the three
-    as one score, by ADR-0417 §9's conversion: the owner's stamp, the owner its viewers,
-    at ``normal``. The instant is not converted.
-
-    Args:
-        at: The engine's reading of its clock for the act.
-
-    Returns:
-        The score.
-    """
-    return converted_score(*PANEL_SAID, home_score(RecordHome.owners(), at=at))
 
 
 _OFF: Final = (
@@ -380,11 +351,17 @@ def _suggestions(
 
 
 async def set_profile_field(
-    blocks: PersonBlocks, person_id: str, field: ProfileField, value: str | None, *, at: datetime
+    blocks: PersonBlocks,
+    person_id: str,
+    field: ProfileField,
+    value: str | None,
+    *,
+    score: Score,
 ) -> PersonModelEdit:
     """Set or clear one field on the panel, through the store's one-step write (§3, §8:8).
 
-    Scored as :func:`panel_score` gives, at ``at``.
+    The change and the part take ``score``, the command's own stamp (ADR-0443 §3:1); a
+    pending suggestion of that field and value, decided, narrows to its privacy (§4:1).
 
     Raises:
         PersonModelStoreError: If the store cannot be read or written.
@@ -395,23 +372,24 @@ async def set_profile_field(
             field,
             value,
             act=PANEL_ACT,
-            score=panel_score(at),
+            score=score,
         )
     )
 
 
 async def pin_memory(
-    blocks: PersonBlocks, person_id: str, memory_id: str, *, at: datetime
+    blocks: PersonBlocks, person_id: str, memory_id: str, *, score: Score
 ) -> PersonModelEdit:
     """Pin a memory on the panel, through the person block's one checked pin (§4:2, §6:3).
 
-    Scored as :func:`panel_score` gives, at ``at``.
+    The pin takes ``score``, the command's own stamp (ADR-0443 §3:1); a pending pin
+    suggestion of that memory, decided, narrows to its privacy (§4:1).
 
     Raises:
         PersonModelStoreError: If the person-model store cannot be read or written.
         MemoryStoreError: If the memory store cannot be read.
     """
-    return _edit(await blocks.pin(person_id, memory_id, act=PANEL_ACT, score=panel_score(at)))
+    return _edit(await blocks.pin(person_id, memory_id, act=PANEL_ACT, score=score))
 
 
 def _edit(pinned: Pinned) -> PersonModelEdit:
@@ -430,18 +408,19 @@ def _edit(pinned: Pinned) -> PersonModelEdit:
 
 
 async def unpin_memory(
-    blocks: PersonBlocks, person_id: str, memory_id: str, *, at: datetime
+    blocks: PersonBlocks, person_id: str, memory_id: str, *, score: Score
 ) -> PersonModelEdit:
     """Unpin a memory on the panel, through the person block's one unpin (§4:7).
 
-    Each pin removed takes its score and :func:`panel_score`'s together, at ``at``.
+    Each pin removed takes its stored score and ``score``, the command's own stamp,
+    together (ADR-0443 §3:2).
 
     Raises:
         PersonModelStoreError: If the person-model store cannot be read or written,
             including after a first pin was removed.
         MemoryStoreError: If the memory store cannot be read.
     """
-    unpinned = await blocks.unpin(person_id, memory_id, score=panel_score(at))
+    unpinned = await blocks.unpin(person_id, memory_id, score=score)
     if unpinned.unknown_person:
         return PersonModelEdit(write=_refused(PersonModelRefusal.UNKNOWN_PERSON))
     if unpinned.faulted:
@@ -457,22 +436,23 @@ async def unpin_memory(
 
 
 async def remove_style_mark(
-    blocks: PersonBlocks, person_id: str, mark_id: str, *, at: datetime
+    blocks: PersonBlocks, person_id: str, mark_id: str, *, score: Score
 ) -> PersonModelEdit:
     """Remove a style mark on the panel (§5:3).
 
-    The mark takes its score and :func:`panel_score`'s together, at ``at``.
+    The mark takes its stored score and ``score``, the command's own stamp, together
+    (ADR-0443 §3:2).
 
     Raises:
         PersonModelStoreError: If the store cannot be read or written.
     """
     return PersonModelEdit(
-        write=await blocks.store.remove_style_mark(person_id, mark_id, score=panel_score(at))
+        write=await blocks.store.remove_style_mark(person_id, mark_id, score=score)
     )
 
 
 async def accept_suggestion(
-    blocks: PersonBlocks, person_id: str, suggestion_id: str, *, at: datetime
+    blocks: PersonBlocks, person_id: str, suggestion_id: str, *, score: Score
 ) -> PersonModelEdit:
     """Accept a pending suggestion on the panel (ADR-0338 §8:8, §9:2, §9:5).
 
@@ -484,14 +464,17 @@ async def accept_suggestion(
     the store's own accept, which writes the field as the suggestion's. An id not
     pending when the model is read is looked up in the store's export, which writes
     nothing: unknown, it is refused ``unknown_record``; decided, ``already_decided``;
-    recorded since the read, it is accepted by its kind as above. What it writes is scored
-    as :func:`panel_score` gives, at ``at``.
+    recorded since the read, it is accepted by its kind as above.
+
+    ``score`` is the command's own stamp. The pin a pin suggestion makes is a pin
+    :func:`pin_memory` makes, and takes it (ADR-0443 §4:3); the suggestion, and the change
+    and the part a field suggestion writes, narrow to its privacy alone, the store taking
+    in none of its stamps (§4:1, §4:2).
 
     Raises:
         PersonModelStoreError: If the person-model store cannot be read or written.
         MemoryStoreError: If the memory store cannot be read.
     """
-    score = panel_score(at)
     model = await blocks.store.read(person_id)
     if model is None:
         return PersonModelEdit(write=_refused(PersonModelRefusal.UNKNOWN_PERSON))
@@ -529,17 +512,19 @@ async def accept_suggestion(
 
 
 async def dismiss_suggestion(
-    blocks: PersonBlocks, person_id: str, suggestion_id: str, *, at: datetime
+    blocks: PersonBlocks, person_id: str, suggestion_id: str, *, score: Score
 ) -> PersonModelEdit:
     """Dismiss a pending suggestion on the panel (§9:2, §12).
 
-    The suggestion takes its score and :func:`panel_score`'s together, at ``at``.
+    The suggestion narrows to the privacy of ``score``, the command's own stamp, and takes
+    in none of its stamps, so its persons, Unknown and their sureness stay as they were
+    (ADR-0443 §4:1, ADR-0436 §2:1, §2:2), as the store's dismissal narrows it.
 
     Raises:
         PersonModelStoreError: If the store cannot be read or written.
     """
     return PersonModelEdit(
-        write=await blocks.store.dismiss_suggestion(person_id, suggestion_id, score=panel_score(at))
+        write=await blocks.store.dismiss_suggestion(person_id, suggestion_id, score=score)
     )
 
 

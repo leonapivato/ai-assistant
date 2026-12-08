@@ -760,9 +760,12 @@ def test_the_header_half_is_held_in_origin_scoped_storage_shared_across_tabs() -
     assert set(re.findall(r"window\.sessionStorage\.\w+\((\w+)", script)) == {
         "CHAT_CONVERSATION_KEY",
     }
+    # And each section's pick of who can see what it saves (ADR-0443 §6:3), the device's:
+    # a key per section, holding one of three words and never a session value.
     assert set(re.findall(r"window\.localStorage\.\w+\((\w+)", script)) == {
         "STORAGE_KEY",
         "CHAT_OPEN_KEY",
+        "VIEWERS_KEY",
     }
 
 
@@ -1786,6 +1789,8 @@ def test_the_cadence_is_read_off_the_streams_own_head_and_kept_nowhere() -> None
         "STORAGE_KEY",
         "STORAGE_KEY",
         "STORAGE_KEY",
+        "VIEWERS_KEY",
+        "VIEWERS_KEY",
     ]
     # A figure no deadline can be derived from is `null` rather than a guess.
     assert 'typeof microseconds === "string"' in functions["usableCadence"]

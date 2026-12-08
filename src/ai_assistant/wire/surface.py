@@ -126,6 +126,36 @@ def parameters(method: str) -> tuple[str, ...]:
 
 
 @cache
+def required(method: str) -> frozenset[str]:
+    """The names of one method's arguments that declare no default.
+
+    An argument the client did not send stays absent (ADR-0085 §10), and the engine
+    applies its own declared default; where the Protocol declares none, there is
+    nothing to apply, and a request without the argument is one the surface has no
+    call for. The viewers a person's command names are such an argument (ADR-0443 §2:2,
+    §6:3): the hub fills none in (ADR-0420 §9:2). Read off the signature, as
+    :func:`parameters` is.
+
+    Args:
+        method: The method's name.
+
+    Returns:
+        The names of its parameters with no default, ``self`` excluded.
+
+    Raises:
+        KeyError: If the Protocol declares no such method.
+    """
+    if method not in METHODS:
+        raise KeyError(method)
+    signature = inspect.signature(getattr(AssistantEngine, method))
+    return frozenset(
+        name
+        for name, parameter in signature.parameters.items()
+        if name != "self" and parameter.default is inspect.Parameter.empty
+    )
+
+
+@cache
 def positional_only(method: str) -> tuple[str, ...]:
     """The names of one method's positional-only arguments, in declaration order.
 

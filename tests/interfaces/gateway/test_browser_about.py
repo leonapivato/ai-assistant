@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     PersonModelAct,
     ProfileField,
     QuestionPart,
+    Viewers,
 )
 from ai_assistant.testing.memories import memory, pinned_support
 from ai_assistant.testing.scores import OWNERS_STAMPS
@@ -48,6 +49,14 @@ if TYPE_CHECKING:
     )
 
     from ai_assistant.testing import FakePersonModelStore
+
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
+
+#: What a device that picked "Only me" in both sections holds (ADR-0443 §6:1, §6:3): each
+#: case below but the pick's own drives a page whose saves are already allowed.
+_PICKED: Final = {"assistant.viewers.about": "me", "assistant.viewers.beliefs": "me"}
 
 pytestmark = [
     pytest.mark.integration,
@@ -100,8 +109,10 @@ async def _seed(drive: Drive) -> tuple[FakePersonModelStore, dict[str, str]]:
         ended("m:old", "Lives in Porto.", successor=None),
         fact("m:ada", "Sister Ada lives in Lisbon."),
     )
-    await drive.engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin")
-    await drive.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+    await drive.engine.set_profile_field(
+        OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
+    )
+    await drive.engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
     await people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL, score=OWNERS_STAMPS)
     await people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL, score=OWNERS_STAMPS)
     mark = await people.add_style_mark(OWNER_PERSON_ID, "m:style", score=OWNERS_STAMPS)
@@ -155,6 +166,103 @@ def _lines(text: str) -> list[str]:
     return [one for one in text.splitlines() if one.strip()]
 
 
+# --- who can see what a section saves (ADR-0443 §6) -----------------------------------
+
+
+@_WIDTHS
+async def test_a_section_with_no_pick_saves_nothing_until_one_is_picked_and_keeps_it(
+    gateway_browser: Browser, tmp_path: Path, viewport: ViewportSize
+) -> None:
+    """§6:1 to §6:3: nothing preselected, every save disabled and nothing sent; a pick
+    allows them, is sent as the viewers with each save, and is shown again on a reload."""
+    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+        heard = _complaints(drive.page)
+        people, ids = await _seed(drive)
+        page = drive.page
+        await _open(drive)
+        await expect(page.locator("#about-viewers")).to_be_visible()
+        for choice in ("me", "providers", "anyone"):
+            await expect(page.locator(f"#about-viewers-{choice}")).not_to_be_checked()
+        await expect(page.locator("#about-viewers-unpicked")).to_be_visible()
+        saves = page.locator("#about-body button[data-saves='about']")
+        await expect(saves.first).to_be_disabled()
+        assert await saves.count() >= 7
+        assert all([await saves.nth(one).is_disabled() for one in range(await saves.count())])
+        drive.engine.calls.clear()
+
+        sent: list[str] = []
+        page.on("request", lambda one: sent.append(one.url) if "/person/" in one.url else None)
+        await page.fill("#field-name", "Rob")
+        # The browser submits no form whose Save is disabled; a form submitted anyway, as a
+        # script may, meets the page's own guard, which says so and sends nothing.
+        await page.press("#field-name", "Enter")
+        await page.locator("#field-name").evaluate("(box) => box.form.requestSubmit()")
+        await expect(page.locator("#about-outcome")).to_have_text(
+            "Pick who can see what you save here first; nothing was sent."
+        )
+        assert [url for url in sent if "/person/field" in url] == []
+        assert [name for name, _ in drive.engine.calls] == []
+
+        await page.check("#about-viewers-providers")
+        await expect(page.locator("#about-viewers-unpicked")).to_be_hidden()
+        assert not any([await saves.nth(one).is_disabled() for one in range(await saves.count())])
+        async with page.expect_response("**/person/changes"):
+            await page.press("#field-name", "Enter")
+        await expect(page.locator("#about-outcome")).to_have_text("Saved.")
+        ((name, arguments),) = [one for one in drive.engine.calls if one[0] != "person_model"][:1]
+        assert name == "set_profile_field"
+        assert arguments["viewers"] == Viewers.named([OWNER_PERSON_ID, "group:common-providers"])
+        held = await people.read(OWNER_PERSON_ID)
+        assert held is not None
+        assert held.profile.name == "Rob"
+        assert ids
+        assert await _overflow(page) <= 0
+
+        await page.reload()
+        await _open(drive)
+        await expect(page.locator("#about-viewers-providers")).to_be_checked()
+        await expect(page.locator("#about-viewers-unpicked")).to_be_hidden()
+        await expect(page.locator("#about-body button[data-saves='about']").first).to_be_enabled()
+        assert heard == []
+
+
+@_WIDTHS
+async def test_the_belief_panels_pins_wait_for_its_own_pick(
+    gateway_browser: Browser, tmp_path: Path, viewport: ViewportSize
+) -> None:
+    """§6:1: "What I believe" holds a pick of its own, apart from "About you"'s."""
+    async with driving(
+        gateway_browser,
+        tmp_path,
+        viewport=viewport,
+        stored={"assistant.viewers.about": "me"},
+    ) as drive:
+        heard = _complaints(drive.page)
+        people, memory = switch_on(drive.engine)
+        await hold(drive.engine, memory, fact("m:diet", "Eats no meat."))
+        page = drive.page
+        async with page.expect_response("**/candidates/pending"):
+            await press(page, "#beliefs-button")
+        await expect(page.locator("#beliefs-viewers")).to_be_visible()
+        diet = page.locator("#belief-list > .belief-row", has_text="Eats no meat.")
+        pin = diet.get_by_role("button", name="Pin: confirms this wording")
+        await expect(pin).to_be_disabled()
+        await expect(diet.get_by_role("button", name="Unpin")).to_be_disabled()
+
+        await page.check("#beliefs-viewers-anyone")
+        await expect(pin).to_be_enabled()
+        async with page.expect_response("**/person/pin"):
+            await pin.click()
+        await expect(page.locator("#belief-outcome")).to_have_text(_opening("Pinned."))
+        (sent,) = [arguments for name, arguments in drive.engine.calls if name == "pin_memory"]
+        assert sent["viewers"] == Viewers.anyone()
+        held = await people.read(OWNER_PERSON_ID)
+        assert held is not None
+        assert [pin.memory_id for pin in held.standing_pins] == ["m:diet"]
+        assert await _overflow(page) <= 0
+        assert heard == []
+
+
 # --- the switch ------------------------------------------------------------------
 
 
@@ -163,7 +271,7 @@ async def test_a_hub_with_no_person_model_shows_the_panel_as_not_switched_on(
     gateway_browser: Browser, tmp_path: Path, viewport: ViewportSize
 ) -> None:
     """``PersonModelOffError`` is a state: the panel says so, with no fault and no error."""
-    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=viewport, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         async with drive.page.expect_response("**/person"):
             await press(drive.page, "#about-button")
@@ -183,7 +291,7 @@ async def test_a_hub_with_no_person_model_shows_the_panel_as_not_switched_on(
 async def test_a_belief_panel_on_such_a_hub_offers_no_pin(
     gateway_browser: Browser, tmp_path: Path
 ) -> None:
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         drive.engine.beliefs_held = {}
         _, memory = switch_on(drive.engine)
@@ -211,7 +319,7 @@ async def test_the_panel_shows_every_part_of_the_model_in_words(
 ) -> None:
     """§8:2: the fields, the slot with its fill and what it left out, the pins no longer
     current, the style memories, the suggestions and the change log."""
-    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=viewport, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         await _seed(drive)
 
@@ -254,7 +362,7 @@ async def test_a_yes_on_a_card_is_logged_by_its_request_and_a_yes_to_a_question_
 ) -> None:
     """ADR-0362 §2:1: a change a ticket ran is said as a yes on that request's card; a
     stored act of the question form keeps its words (ADR-0361 §8:5)."""
-    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=viewport, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         # A request id is a uuid's 32 hex digits, unbroken: at a phone's width it wraps.
@@ -300,7 +408,7 @@ async def test_a_field_is_saved_cleared_and_refused_in_words(
     gateway_browser: Browser, tmp_path: Path, viewport: ViewportSize
 ) -> None:
     """§3: a field edited, cleared, and a zone ``zoneinfo`` refuses said as refused."""
-    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=viewport, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         await _open(drive)
@@ -352,7 +460,7 @@ async def test_a_stale_pin_is_unpinned_a_style_memory_removed_and_suggestions_de
     gateway_browser: Browser, tmp_path: Path
 ) -> None:
     """§4:8, §5:3, §8:8 and §9:2: each act from its own row, and the panel read again."""
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, ids = await _seed(drive)
         await _open(drive)
@@ -392,7 +500,7 @@ async def test_a_list_past_a_page_offers_the_rest_and_reads_that_list_alone(
     gateway_browser: Browser, tmp_path: Path
 ) -> None:
     """Each list is a page beside its total (§8:1); the rest is one press away."""
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, memory = switch_on(drive.engine)
         records = [fact(f"m:{index:02}", f"Style {index:02}.") for index in range(27)]
@@ -423,7 +531,7 @@ async def test_a_memory_is_pinned_from_the_belief_panel_whose_control_says_it_co
     gateway_browser: Browser, tmp_path: Path, viewport: ViewportSize
 ) -> None:
     """§8:2 and §4:3: pin and unpin on each current memory; a refusal in words."""
-    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=viewport, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, memory = switch_on(drive.engine, budget_chars=20)
         await hold(
@@ -473,7 +581,7 @@ async def test_a_memory_confirmed_by_a_pin_says_it_was_pinned_not_asked(
 ) -> None:
     """#3333: the row, which carries no supports, names neither way; the single view
     read before a forget says the person pinned it, and never "when I asked you"."""
-    async with driving(gateway_browser, tmp_path, viewport=DESKTOP) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=DESKTOP, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         _, store = switch_on(drive.engine)
         await hold(drive.engine, store, memory("m:sun", "Calls home on Sundays.", pinned_support()))
@@ -514,7 +622,7 @@ async def test_a_pin_is_refused_where_the_id_now_names_another_wording_than_the_
     whose ids differ only by padding list under one id, and a pin from the padded one's
     row would pin, and confirm, the other (adversarial review, round 1).
     """
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, store = switch_on(drive.engine)
         await hold(
@@ -570,7 +678,7 @@ async def test_a_belief_act_while_one_is_out_is_said_and_not_sent(
         await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, store = switch_on(drive.engine)
         await hold(drive.engine, store, fact("m:diet", "Eats no meat."))
@@ -614,7 +722,7 @@ async def test_a_belief_read_stalled_under_an_ended_session_holds_up_no_later_wr
         with contextlib.suppress(PlaywrightError):
             await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=viewport, stored=_PICKED) as drive:
         people, store = switch_on(drive.engine)
         await hold(drive.engine, store, fact("m:diet", "Eats no meat."))
         page = drive.page
@@ -669,7 +777,7 @@ async def test_a_save_keeps_what_was_typed_in_other_fields_and_while_it_was_sent
         await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=DESKTOP) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=DESKTOP, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         await _open(drive)
@@ -715,11 +823,11 @@ async def test_a_box_typed_back_to_its_old_value_while_saving_keeps_what_was_typ
         await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         await drive.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin"
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
         )
         await _open(drive)
         page = drive.page
@@ -754,7 +862,7 @@ async def test_a_second_save_while_one_is_out_is_said_and_not_sent(
         await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         await _open(drive)
@@ -785,7 +893,7 @@ async def test_a_save_that_never_arrived_leaves_its_text_for_sending_again(
     gateway_browser: Browser, tmp_path: Path
 ) -> None:
     """A transport failure says so, and the panel read again keeps the unsent text."""
-    async with driving(gateway_browser, tmp_path, viewport=DESKTOP) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=DESKTOP, stored=_PICKED) as drive:
         switch_on(drive.engine)
         await _open(drive)
         page = drive.page
@@ -805,7 +913,7 @@ async def test_a_belief_panel_that_could_not_read_the_switch_says_so(
 ) -> None:
     """A failed read of the person model is said on the panel's state line, which the
     listing read after it does not clear, and no row offers a pin (round 3)."""
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         _, store = switch_on(drive.engine)
         await hold(drive.engine, store, fact("m:diet", "Eats no meat."))
         page = drive.page
@@ -844,7 +952,7 @@ async def test_a_stalled_read_after_a_write_holds_up_no_later_write(
             await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=DESKTOP) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=DESKTOP, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         await _open(drive)
@@ -882,7 +990,7 @@ async def test_a_read_overtaken_by_a_later_save_leaves_the_focus_where_it_is(
             await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         switch_on(drive.engine)
         await _open(drive)
@@ -925,7 +1033,7 @@ async def test_a_box_typed_in_before_the_panel_has_loaded_keeps_the_keyboard(
         await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         switch_on(drive.engine)
         page = drive.page
@@ -962,11 +1070,11 @@ async def test_a_box_typed_in_while_a_clear_is_out_keeps_what_was_typed(
         await release
         await route.fallback()
 
-    async with driving(gateway_browser, tmp_path, viewport=PHONE) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=PHONE, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         await drive.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin"
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
         )
         await _open(drive)
         page = drive.page
@@ -999,14 +1107,14 @@ async def test_a_value_with_a_line_break_is_saved_back_unchanged(
     """§3 bounds a field by its length alone, so a line break set from the command line
     is a valid value; a Save from its box, untouched, writes nothing over it, and an edit
     keeps the breaks it shows (adversarial review, round 7)."""
-    async with driving(gateway_browser, tmp_path, viewport=viewport) as drive:
+    async with driving(gateway_browser, tmp_path, viewport=viewport, stored=_PICKED) as drive:
         heard = _complaints(drive.page)
         people, _ = switch_on(drive.engine)
         await drive.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin\nSmith"
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin\nSmith", viewers=ONLY_YOU
         )
         await drive.engine.set_profile_field(
-            OWNER_PERSON_ID, field=ProfileField.ADDRESS, value="Rob\r\nby"
+            OWNER_PERSON_ID, field=ProfileField.ADDRESS, value="Rob\r\nby", viewers=ONLY_YOU
         )
         await _open(drive)
         page = drive.page
