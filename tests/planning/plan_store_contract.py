@@ -2225,6 +2225,25 @@ class PlanStoreContract:
         assert [one.id for one in await store.place_messages("c-1", limit=1)] == ["m-elsewhere"]
         assert await store.place_messages("telegram:nowhere", limit=5) == ()
 
+    async def test_a_place_s_messages_are_ordered_by_position_however_large(
+        self, store: PlanStore
+    ) -> None:
+        """§6:12: a position has no upper bound, so a store orders and returns positions
+        past a signed 64-bit integer as it does any other (review of PR #4104)."""
+        positions = (5, 2**63, 10**30, 2**64, 2**63 - 1)
+        for index, position in enumerate(positions):
+            effect_id = f"m-{index}"
+            await store.claim_activation_effect(_line(effect_id), match=None)
+            await store.finish_activation_effect(
+                effect_id, ToolOutcome.SUCCEEDED, position=position
+            )
+
+        every = await store.place_messages("telegram:line", limit=10)
+        newest = await store.place_messages("telegram:line", limit=2)
+
+        assert [one.position for one in every] == sorted(positions)
+        assert [one.position for one in newest] == [2**64, 10**30]
+
     async def test_a_messages_words_are_kept_from_its_claim_through_its_finish(
         self, store: PlanStore
     ) -> None:
