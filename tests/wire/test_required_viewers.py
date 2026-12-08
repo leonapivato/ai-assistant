@@ -74,6 +74,7 @@ def test_a_request_without_its_viewers_is_one_the_hub_cannot_decode() -> None:
     )
 
 
+@pytest.mark.integration
 async def test_another_method_left_without_an_argument_is_answered_as_before(
     tmp_path: Path,
 ) -> None:
@@ -92,6 +93,7 @@ async def test_another_method_left_without_an_argument_is_answered_as_before(
     assert "hub_connection_failed" not in events
 
 
+@pytest.mark.integration
 async def test_a_hub_sent_a_save_without_its_viewers_writes_nothing(tmp_path: Path) -> None:
     """§6:3, ADR-0420 §9:2: the hub hangs up on the frame and fills no viewers in."""
     people, memory = person_model_stores()

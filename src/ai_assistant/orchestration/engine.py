@@ -350,7 +350,7 @@ from ai_assistant.orchestration.speech import (
 )
 from ai_assistant.orchestration.stories import (
     DEFAULT_STORY_SUMMARY_VIEW_NOTES,
-    created_story_score,
+    created_story,
     fitted,
     of_another_home,
     owner_summary,
@@ -3457,21 +3457,18 @@ class Engine:
         or merged, is left to the store's own refusal, which comes before a home is judged.
         """
         stamp = await command_score(self._identities, viewers)
-        if members and (refusal := await unknown_activation(memory, members)):
-            return StoryOutcome(refusal=refusal)
         if story_id is None:
             # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5), the
             # header scored by the command's own stamp taken together with its member
             # episodes' scores (ADR-0443 §3:1, ADR-0417 §6's ``StoryHeader`` row), from
-            # which the store derives that home, the stamp naming the owner.
-            home = RecordHome.owners()
-            if members and await of_another_home(memory, members, home) is not None:
-                return StoryOutcome(refusal=StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME))
-            return await stories.create(
-                members,
-                score=await created_story_score(memory, members, stamp),
-                actor=StoryActor.OWNER,
-            )
+            # which the store derives that home, the stamp naming the owner. The members
+            # are checked and scored from one read of their episodes.
+            created = await created_story(memory, members, stamp, home=RecordHome.owners())
+            if isinstance(created, StoryRefusal):
+                return StoryOutcome(refusal=created)
+            return await stories.create(members, score=created, actor=StoryActor.OWNER)
+        if members and (refusal := await unknown_activation(memory, members)):
+            return StoryOutcome(refusal=refusal)
         header = await stories.header(story_id) if members else None
         if (
             header is not None

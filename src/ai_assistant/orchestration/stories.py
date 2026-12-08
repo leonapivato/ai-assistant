@@ -15,9 +15,9 @@ Six things the engine adds to the story store, and nothing else:
   an activation member whose episode is held and of another home than the story's. An
   episode with no record is passed over, so the rule above still holds for a merge, a
   split or a move.
-* **The created story's score** (:func:`created_story_score`, ADR-0443 §3:1). A story the
-  owner creates is scored by the command's own stamp taken together with the score of
-  each member episode the memory store holds, as ADR-0417 §6's ``StoryHeader`` row gives a
+* **The created story's score** (:func:`created_story`, ADR-0443 §3:1). A story the
+  owner creates is checked and scored from one read of its member episodes: the command's
+  own stamp taken together with the score of each, as ADR-0417 §6's ``StoryHeader`` row gives a
   header "the scores of the records it was made from"; a story member's privacy is the
   story store's to narrow by, in its own file.
 * **The resolved view** (:func:`resolved_view`). Each activation member is resolved
@@ -179,37 +179,54 @@ async def of_another_home(
     return None
 
 
-async def created_story_score(
-    memory: Bound[MemoryStore], members: Sequence[StoryMember], stamp: Score
-) -> Score:
-    """The score of a story the owner's command creates (ADR-0443 §3:1, row S9).
+async def created_story(
+    memory: Bound[MemoryStore],
+    members: Sequence[StoryMember],
+    stamp: Score,
+    *,
+    home: RecordHome | None,
+) -> Score | StoryRefusal:
+    """A create's checks and the score of the story it mints, from one read (ADR-0443 §3:1).
 
-    The command's own stamp taken together with the score of each activation member's
-    episode the memory store holds (ADR-0417 §6's ``StoryHeader`` row, ADR-0420 §9:1's
-    "a story's records'"), read through
-    :meth:`~ai_assistant.core.protocols.MemoryStore.get_many`, so the members are judged
-    against one state of the store. An episode with no record adds nothing: a create
-    naming one is refused before this by :func:`unknown_activation`. A story member adds
-    nothing here; the story store narrows the story it mints to that member's privacy
-    (ADR-0390 §5:5).
+    Every activation member's episode is read once, through
+    :meth:`~ai_assistant.core.protocols.MemoryStore.get_many`, and that one snapshot is
+    what the create is judged and scored by: the first member with no record there is
+    refused ``unknown_activation``, as :func:`unknown_activation` refuses it; where
+    ``home`` is given, a member whose episode is of another home is refused
+    ``another_home`` (ADR-0383 §4:7), as :func:`of_another_home` finds it; and otherwise
+    the story's score is the command's own stamp taken together with the score of each
+    member's episode (ADR-0417 §6's ``StoryHeader`` row, ADR-0420 §9:1's "a story's
+    records'"). **One read, not one per question**: an episode forgotten between a check
+    and a second read would otherwise pass the check and drop its score, minting the
+    story wider than the episode it holds (the review's adversarial 1 on tree
+    ``992f6121c397``). A story member adds nothing here; the story store narrows the story
+    it mints to that member's privacy (ADR-0390 §5:5).
 
     Args:
         memory: The memory store, bound to the owner's sight.
         members: The members the create names.
         stamp: The command's own stamp, as one score.
+        home: The home of the story minted, whose members' episodes must share it; or
+            ``None`` for a caller that leaves the home to the store.
 
     Returns:
-        The score the story is minted with.
+        The score the story is minted with, or the refusal.
     """
     activations = [member for member in members if member.kind is StoryMemberKind.ACTIVATION]
     if not activations:
         return stamp
     found = await memory.get_many([episode_address(member.id) for member in activations])
-    score = stamp
+    episodes: list[EpisodicMemory] = []
     for member in activations:
         record = found.get(episode_address(member.id))
-        if isinstance(record, EpisodicMemory):
-            score = scores_together(score, record.score)
+        if not isinstance(record, EpisodicMemory):
+            return StoryRefusal(reason=StoryRefusalReason.UNKNOWN_ACTIVATION, member=member)
+        episodes.append(record)
+    if home is not None and any(one.home != home for one in episodes):
+        return StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME)
+    score = stamp
+    for one in episodes:
+        score = scores_together(score, one.score)
     return score
 
 
