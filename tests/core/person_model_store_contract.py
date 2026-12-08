@@ -1304,7 +1304,7 @@ class PersonModelStoreContract:
     async def test_the_owner_s_suggestion_accepted_as_no_one_s_comes_back_no_one_s_with_the_hub(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0390 §5:5 and the coordinator's P1 on PR #4021 (issuecomment-7500036163): a
+        """ADR-0390 §5:5 and ADR-0436 §2: a
         suggestion the owner alone speaks in, accepted with a score whose privacy is no
         one, narrows the change and its part exactly to the meet. The owner's stamp under
         the owner keeps the owner among its viewers (§4:3), so one stamp of the hub is

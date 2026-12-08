@@ -271,7 +271,7 @@ async def test_a_work_whose_input_records_no_label_freezes_its_episode_at_its_de
 
 
 async def test_a_work_at_none_from_its_start_freezes_at_its_mark_as_built() -> None:
-    """The coordinator's rulings on PR #4021 (issuecomment-7496784198), reading 94: a work
+    """ADR-0435 §3: a work
     at none from its start (an unidentified sender's, ADR-0368 §3:4) holds no person, so
     each write of its episode is exactly the one it builds. Open, the placeholder ADR-0286
     §1:3 holds, its home's people; frozen, its mark, anyone, set in place of the

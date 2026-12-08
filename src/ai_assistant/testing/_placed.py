@@ -729,8 +729,8 @@ def _narrowed(write: _Write, folds: Sequence[str], proposed: Memory) -> None:
     coordinator's ruling A4: the fold adds to the memory's score and rebuilds no stamp
     wider than it arrived, so the memory takes the proposal's own score in whole
     (:func:`score_taken_in`), with its narrowing to the proposal's privacy
-    (:func:`narrowed_to_the_meet`, the coordinator's P1 on PR #4021,
-    issuecomment-7500036163). The proposal's speakers come in at their own surenesses, as
+    (:func:`narrowed_to_the_meet`, ADR-0436 §2). The proposal's speakers come in at their own
+    surenesses, as
     :func:`_said_into` gives them, so the derived say and level are as it gives them.
     """
     for memory_id in folds:

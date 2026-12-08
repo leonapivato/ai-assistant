@@ -616,7 +616,7 @@ class StoryStoreContract:
     async def test_a_split_by_no_ones_score_mints_no_ones_story_and_narrows_the_source_alone(
         self, store: StoryStore
     ) -> None:
-        """Reading 97 and the coordinator's P1 on PR #4021 (issuecomment-7500036163): the
+        """ADR-0436 §4:1 and §2: the
         new story takes the source's score narrowed exactly to the meet. The owner alone
         speaks in the source, so §4:3 keeps the owner among the narrowing stamp's viewers
         and the hub's stamp is added at the split's privacy: the minted story comes back

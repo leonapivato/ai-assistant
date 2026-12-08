@@ -2053,8 +2053,8 @@ class PlacedWriterContract:
     async def test_a_restating_fold_of_the_owners_alone_takes_the_proposals_stamps_and_the_meet(
         self, make_placed_writer: PlacedWriterFactory
     ) -> None:
-        """Ruling A4, ADR-0417 §4:5, and the coordinator's P1 on PR #4021
-        (issuecomment-7500036163): a fold takes the proposal's own score in whole, no stamp
+        """Ruling A4, ADR-0417 §4:5, and ADR-0436 §2: a fold takes the proposal's own score in
+        whole, no stamp
         rebuilt wider than it arrived, and narrows exactly to the meet. The narrowing stamp
         under the owner names the owner (§4:3), so the hub's stamp is added at the
         proposal's privacy: a proposal no one may view narrows the memory to no one, as the

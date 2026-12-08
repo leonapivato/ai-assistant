@@ -1,6 +1,6 @@
 """A run of recall is taken into a work's episode from the write at which its say takes it in.
 
-The coordinator's ruling on PR #4021 (reading 93 corrected): where a re-run episode does not
+ADR-0435 §2:2: where a re-run episode does not
 leave it out, an episode takes a run of recall into its score from the first write at which
 the work's say, as the build counts it (ADR-0395 §5:1), takes in what that run showed, and
 not before: the moment a run is handed the recall

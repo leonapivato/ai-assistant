@@ -1796,7 +1796,7 @@ async def test_both_runs_outside_records_go_into_one_digest_answering_the_meanin
             outcome=DigestOutcome.ANSWERED,
             evidence=(EvidenceItem(text="The appointment is at three now.", source="M1"),),
             recorded_at=AT,
-            # Ruling A5: the work's say and level when the pass ran (the owner at normal),
+            # ADR-0436 §3:1: the work's say and level when the pass ran (the owner at normal),
             # converted with its shown (anyone).
             score=Score.of(
                 Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)

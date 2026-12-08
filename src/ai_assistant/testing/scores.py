@@ -224,8 +224,8 @@ def recall_as_recorded(processing: EpisodeProcessingRecord) -> RecallTaken:
     understanding's, whose run is handed it), the second where it holds a planning round
     (planning's first round follows recall's second run and is handed it), and the
     re-run's where it is a re-run episode (a version was recorded after it). The writer
-    itself says what was handed (the coordinator's ruling on PR #4021, reading 93
-    corrected); a test of a run handed and no version recorded says so itself.
+    itself says what was handed (ADR-0435 §2:2); a test of a run handed and no version recorded says
+    so itself.
 
     Args:
         processing: The episode's processing record.

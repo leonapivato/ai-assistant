@@ -480,8 +480,8 @@ class ActivationState:
     #: (:attr:`recall`) showed, recall's second run (:attr:`recall_second_run`) and its
     #: re-run's (:attr:`rerun`): each set once a run that counts for the say is handed that
     #: run's records, whether or not the run then records a version, and never unset. Each
-    #: write of its episode takes the run in from then (:meth:`ran`; the coordinator's
-    #: ruling on PR #4021, reading 93 corrected). Never stored.
+    #: write of its episode takes the run in from then (:meth:`ran`; ADR-0435 §2:2).
+    #: Never stored.
     recall_handed: bool = field(default=False, init=False)
     second_recall_handed: bool = field(default=False, init=False)
     rerun_recall_handed: bool = field(default=False, init=False)
@@ -1259,8 +1259,8 @@ class ActivationState:
         ADR-0417 §4:3 forces it). So no write takes a person out of the episode's score or
         moves its home toward the shared things (ADR-0431 §2:4), and the viewers at every
         write are the build's: a work at none from its start holds no person, and its
-        writes are exactly ``built``, its freeze widening to the mark as built (the
-        coordinator's rulings on PR #4021, issuecomment-7496784198, in place of ADR-0434
+        writes are exactly ``built``, its freeze widening to the mark as built (ADR-0435 §3, in
+        place of ADR-0434
         §3:3).
         """
         held = self._episode_score

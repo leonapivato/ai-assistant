@@ -1298,7 +1298,7 @@ class ConversationStoreContract:
     async def test_the_owners_reply_to_a_message_seen_by_no_one_comes_back_no_ones_with_the_hub(
         self, store: ConversationStore
     ) -> None:
-        """ADR-0390 §5:5 and the coordinator's P1 on PR #4021 (issuecomment-7500036163): the
+        """ADR-0390 §5:5 and ADR-0436 §2: the
         owner's reply to a message whose privacy is no one is narrowed exactly to the meet.
         Its one speaker, the owner, is kept among the viewers of its stamp under the owner
         (§4:3), so one stamp of the hub is added at the replied message's privacy: its

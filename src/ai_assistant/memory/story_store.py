@@ -2298,8 +2298,7 @@ class SqliteStoryStore:
             # The story a split mints is written from the story it is split from: it takes
             # that story's score narrowed to the privacy of the score its caller's rule
             # gives, so that story's home, say and level (ADR-0386 §2:3) and the two
-            # privacies met exactly, adding no voice (reading 97, `narrowed_to_the_meet`:
-            # the coordinator's P1 on PR #4021, issuecomment-7500036163).
+            # privacies met exactly, adding no voice (ADR-0436 §4:1, `narrowed_to_the_meet`).
             narrower = privacy_of(score)
             split_off = self._mint(conn, stamp, narrowed_to_the_meet(source.score, narrower))
             # The story split is changed by the write too, so it is narrowed alike.

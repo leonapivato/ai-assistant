@@ -587,8 +587,8 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
             setting_level=spawn.setting_level,
             setting_connection=spawn.setting_connection,
             # ADR-0393 §4:3, §4:5, ADR-0417 §6's plans row: a replace narrows to the
-            # replaced task's privacy exactly (`narrowed_to_the_meet`, the coordinator's P1
-            # on PR #4021), no voice added, so the say and level stay the spawn's alone;
+            # replaced task's privacy exactly (`narrowed_to_the_meet`, ADR-0436 §2), no voice added,
+            # so the say and level stay the spawn's alone;
             # the mark is derived from the score.
             score=(
                 spawn.score

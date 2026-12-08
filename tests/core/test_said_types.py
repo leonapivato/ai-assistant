@@ -86,8 +86,8 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import LevelField, SayField
 
 _AT: Final = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
-#: Every run of recall taken in: the work's say has taken in what each showed (the
-#: coordinator's ruling on PR #4021, reading 93 corrected), as at the freeze of a work
+#: Every run of recall taken in: the work's say has taken in what each showed (ADR-0435 §2:2), as at
+#: the freeze of a work
 #: whose every run was handed its records.
 _EVERY_RUN: Final = RecallTaken(
     recall_taken=True, second_recall_taken=True, rerun_recall_taken=True
@@ -641,7 +641,7 @@ def test_a_record_holding_a_rerun_and_no_later_version_takes_its_first_passs_in(
 
 
 def test_a_rerun_episodes_replaced_version_keeps_its_own_score_in_the_record() -> None:
-    """ADR-0404 §3:3, ruling A5: the version a re-run replaced keeps the score it was
+    """ADR-0404 §3:3, ADR-0436 §3:1: the version a re-run replaced keeps the score it was
     recorded with, and the episode written holds it unchanged, though its own score takes
     in no stamp of it."""
     processing = _rerun_record(later=True)
@@ -734,7 +734,7 @@ def test_a_rerun_episode_counts_its_elided_versions_as_the_engine_does(
 
 # --- a run of recall, from the write at which the work's say takes it in ---
 #
-# The coordinator's ruling on PR #4021 (reading 93 corrected): where a re-run episode does
+# ADR-0435 §2:2: where a re-run episode does
 # not leave it out, an episode takes a run of recall into its score from the first write
 # at which the work's say, as the build counts it (ADR-0395 §5:1), takes in what that run
 # showed, and not before: the moment a run is handed it, whether or not it records a
