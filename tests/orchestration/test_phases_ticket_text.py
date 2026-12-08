@@ -14,7 +14,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from exchange_support import section, tags, text_call
-from phases_support import until
+from phases_support import owners_things, until
 from story_support import owners_work
 from telegram_support import CASE_START_WAIT, CHAT, REFERENCE, YieldingTelegram
 from test_engine import AT
@@ -113,6 +113,10 @@ async def _asking(exchange: PlanningExchange) -> RoundResponse:
 
 
 def _hub(line: _Line, approval: _Approval, **stores: Any) -> Harness:
+    # The line's connection recorded the owner's, as a hub's start records it, so whose own
+    # its chat is reads from its record (ADR-0427 §3:2): from lane Q2c a text is sorted
+    # before it is checked, and one into a place whose holder cannot be read is broken.
+    stores.setdefault("things", owners_things(_LINE))
     harness = _harness(_Planner(_asking, approval), telegram=line.seams, **stores)
     # The harness provisions no account for the line, so whether it is connected is the
     # case's to say, as the hub reads it for a work's connections (ADR-0364 §3:2).

@@ -316,7 +316,11 @@ async def test_a_text_asked_into_a_place_gone_since_the_list_was_built_is_not_as
 
     line = _Line()
     approval = _AsksOnceTheLineGoes(line)
-    harness = _harness(_Planner(booking, approval), telegram=line.seams)
+    # The line's connection recorded the owner's (ADR-0427 §3:2): from lane Q2c a text is
+    # sorted before its place is checked, and one whose holder cannot be read is broken.
+    harness = _harness(
+        _Planner(booking, approval), telegram=line.seams, things=owners_things(_LINE)
+    )
     harness.engine._line_connected = line.is_connected  # type: ignore[method-assign]  # the case's switch
     harness.engine._place_lists = PlaceLists(
         conversations=harness.conversation_store,

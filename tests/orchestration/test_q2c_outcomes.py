@@ -18,11 +18,15 @@ from dataclasses import replace
 from typing import Any, Final
 
 import pytest
-from say_support import _BOOK, _BOOK_KIND, _STARTING, _calls, _Hub
+from say_support import _BOOK, _BOOK_KIND, _CHAT, _LINE, _STARTING, _calls, _Hub, _messages
 from structlog.testing import capture_logs
 from test_authorizer import _ACTIVATION, _AT, _now
+from test_authorizer_check import _BOOK as _ONE_KIND_BOOK
+from test_authorizer_check import _LOOKUP as _ONE_KIND_LOOKUP
+from test_authorizer_check import _Hub as _CheckHub
+from test_authorizer_check import _tables, _two_calls
 from test_authorizer_send_check import _ASK_EMAIL, _asking
-from voices_support import heard, owners, voiced
+from voices_support import NO_VOICES, heard, owners, unknowns, voiced
 
 from ai_assistant.core.types import (
     HUB_ENTITY_ID,
@@ -143,7 +147,14 @@ async def test_row_4_a_requester_of_whom_the_score_holds_no_stamp_is_refused() -
 async def test_row_5_an_events_work_holding_a_persons_stamp_below_their_row_is_refused() -> None:
     """§12 row 5, *only lowers*. ``main``: run for anyone alone (ADR-0406 §4:1) against
     Unknown's row, which stands: allowed. Q2c: the owner's voice short of their own row,
-    no person requester to ask: refused."""
+    no person requester to ask: refused.
+
+    The row is read as covering any work Unknown alone requests whose score holds a
+    person's stamp below a row that person has, not an informational event's alone (the
+    coordinator's ruling on the lane's reading): the same clause, ADR-0418 §6:2, decides
+    it, it only lowers, and only a row made by command reaches it. A stranger's chat work
+    keeping the owner's words is the other case
+    (``test_authorizer_say_check_decides.test_a_strangers_work_is_checked_for_anyone_alone_the_owners_row_binding_not``)."""
     hub = await _hub((OWNER_PERSON_ID, Sureness.NORMAL), (UNKNOWN, None))
     voices = voiced((UNKNOWN, None), (OWNER_PERSON_ID, Sureness.WEAK), requesters=(UNKNOWN,))
     verdict = await _booked(hub, person=None, **voices)
@@ -419,3 +430,62 @@ async def test_a_deliberate_repeat_rests_on_no_row() -> None:
     assert verdict.authority.rests_on is None
     (decision,) = await hub.trail.export()
     assert decision.ruling.authorised_by is None
+
+
+# --- outcomes the coordinator ruled kept as on ``main`` (no §12 row) ------------------------
+
+
+async def test_unmoved_a_work_whose_facts_were_not_decided_sends_its_reply_alone() -> None:
+    """A work whose facts could not be decided (``record_started``), the coordinator's
+    ruling R2: no §12 row, so ``main``'s outcome. ``main``: its deciding check read the
+    work as carrying no one's authority, a reply run for a member of anyone at none and
+    every other call for no one: the reply sent where Unknown's row on ``reply`` stands,
+    every other call and message not done, whatever their tables let anyone do. Q2c: the
+    round is handed no requesters and no score; a reply is checked for Unknown alone, and
+    every other call and message is not done, the check not run."""
+    hub = await _hub(("default", Sureness.WEAK), (UNKNOWN, None))
+    undecided: dict[str, Any] = {**NO_VOICES, "undecided": True, "person": None}
+    decided = await hub.authorize(_calls("book", "lookup", **undecided))
+    assert [(one.verdict, one.reason) for one in decided.verdicts] == [
+        (Verdict.NOT_DONE, authorizer._CHECK_FAILED),
+        (Verdict.NOT_DONE, authorizer._CHECK_FAILED),
+    ]
+    assert [one.authority for one in decided.verdicts] == [None, None]
+    assert decided.allowed == ()
+    replied = await hub.authorize(_messages(place=_CHAT, **undecided))
+    assert replied.message is not None
+    assert replied.message.allowed
+    (text,) = replied.call_messages
+    assert text.allowed
+    assert heard(text.authority) == [(UNKNOWN, None, VoiceOutcome.ALLOWED_ON_NO_ROW, None)]
+    elsewhere = await hub.authorize(_messages(place=_LINE, input_place=_CHAT, **undecided))
+    assert elsewhere.message is not None
+    assert not elsewhere.message.allowed
+    assert [one.allowed for one in elsewhere.call_messages] == [False]
+    # Where its facts were decided, the same round handed no voices is a defect: even the
+    # reply is not done, failing closed (ADR-0441 §4:1).
+    defect = await hub.authorize(_messages(place=_CHAT, **NO_VOICES, person=None))
+    assert defect.message is not None
+    assert (defect.message.allowed, defect.message.reason) == (False, authorizer._CHECK_FAILED)
+
+
+async def test_unmoved_a_call_whose_declaration_names_no_kind_is_not_done() -> None:
+    """A call of a declaration that names no kind, the coordinator's ruling R3: no §12
+    row, so ``main``'s verdict. ``main``: no table (``table_of`` of no kind), so each run
+    its deciding check made read no row: not done, nothing granting it, the runs recorded.
+    Q2c: there is no ``CallKind`` to check it as (ADR-0418 §6:11's ``kind``), so no
+    ``AuthorityCheck`` is recorded; not done, nothing granting it, whoever requests the
+    work, Unknown's row on every held kind standing; nothing it could run that ``main``
+    did not."""
+    bare = _ONE_KIND_BOOK.model_copy(update={"kinds": None})
+    for voices, person in (
+        (owners(Sureness.NORMAL), OWNER_PERSON_ID),
+        (owners(Sureness.WEAK), OWNER_PERSON_ID),
+        (unknowns(), None),
+    ):
+        hub = _CheckHub(_ONE_KIND_LOOKUP, bare, tables=await _tables())
+        decided = await hub.authorize(_two_calls(voices, person))
+        _, book = decided.verdicts
+        assert (book.verdict, book.reason) == (Verdict.NOT_DONE, authorizer._NOT_GRANTED)
+        assert book.authority is None
+        assert [one.call.request.tool.capability for one in decided.allowed] == ["lookup"]

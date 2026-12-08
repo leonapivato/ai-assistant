@@ -23,7 +23,7 @@ import pytest
 from sight_support import SIGHT, holder
 from structlog.testing import capture_logs
 from test_authorizer import _DIAGNOSED, _call, _diagnosed_clock, _episode, _Ids, _now, _round, _tool
-from voices_support import heard, owners, unknowns, voiced
+from voices_support import NO_VOICES, heard, owners, unknowns, voiced
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.types import (
@@ -669,7 +669,7 @@ async def test_a_round_handed_no_requesters_fails_closed() -> None:
     handed nothing it read. On ``main`` a counting stage ran the built check for no one,
     read no row and gave "nothing allows it"; the counting arm is gone (§8:1)."""
     hub = _Hub(tables=await _tables())
-    decided = await hub.authorize(_round(_call("c1", "lookup", q="x")))
+    decided = await hub.authorize(replace(_round(_call("c1", "lookup", q="x")), **NO_VOICES))
 
     (verdict,) = decided.verdicts
     assert verdict.authority is None

@@ -13,7 +13,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
 from exchange_support import reported, section, tags, text_call
-from phases_support import open_conversation, phases_harness, say, settled, written
+from phases_support import open_conversation, owners_things, phases_harness, say, settled, written
 from story_support import owners_work
 
 from ai_assistant.core.errors import ConnectionStoreError
@@ -182,7 +182,14 @@ async def test_a_conversation_search_connections_found_takes_a_text() -> None:
             return RoundResponse(calls=(text_call("Found it.", connection=found[0]),))
         return RoundResponse()
 
-    harness = phases_harness(FakeToolCallingCompleter(response=respond), phases={"look_ups": True})
+    # The system's own chat's connection recorded the owner's (ADR-0427 §3:2): from lane
+    # Q2c a text is sorted before it is checked, and one whose holder cannot be read is
+    # broken.
+    harness = phases_harness(
+        FakeToolCallingCompleter(response=respond),
+        phases={"look_ups": True},
+        things=owners_things(),
+    )
     conversations = [await open_conversation(harness) for _ in range(5)]
     asking = await open_conversation(harness)
     # The search's target is one the section does not show: outside the store's three most

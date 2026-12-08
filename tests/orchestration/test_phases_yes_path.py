@@ -27,6 +27,7 @@ from phases_support import chat_turn, frozen, processing, until, written
 from remember_support import RememberRunner
 from story_support import CONVERSATION
 from structured_support import structured
+from tables_support import open_tables
 from telegram_support import CASE_START_WAIT, CHAT, REFERENCE, YieldingTelegram, text
 from test_engine import AT, Harness
 from test_planning import _recorded_trigger
@@ -36,6 +37,7 @@ from ai_assistant.core.errors import ClassifiedToolError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     AskedCall,
     CapabilityEffect,
     CapabilityResult,
@@ -146,6 +148,8 @@ def _tool(name: str, properties: Mapping[str, FrozenJson]) -> ToolDefinition:
         writes=(DataTier.PERSONAL,),
         discloses=(),
         cost=ToolCost(basis=CostBasis.FREE),
+        # Its one kind (ADR-0423 §3:4): a declaration naming none has no table.
+        kinds=(SOLE_KIND,),
         idempotency=Idempotency.NONE,
         effect=CapabilityEffect.WORLD,
         leaves_hub=True,
@@ -407,7 +411,9 @@ class _Hub:
                 policy=self.policy,
                 trail=harness.trail,
                 stores=holder,
-                tables=self.tables,
+                # Tables open to anyone where a case wires none (``tables_support``): from
+                # lane Q2c a stage with none leaves every call not done.
+                tables=self.tables if self.tables is not None else open_tables(registry=tools),
                 now=lambda: AT,
             ),
             acting=ActingStage(

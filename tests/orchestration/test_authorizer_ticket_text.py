@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from sight_support import SIGHT, holder
-from voices_support import handed, unknowns
+from tables_support import open_tables
+from voices_support import handed, owners, unknowns
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -113,7 +114,9 @@ class _Hub:
             registry=FakeToolRegistry(()),
             policy=self.policy,
             trail=FakeAuditTrail(now=lambda: self.at),
-            tables=tables,
+            # Tables open to anyone where a case names none (``tables_support``): from lane
+            # Q2c a stage with none leaves every call not done.
+            tables=tables if tables is not None else open_tables(),
             now=lambda: self.at,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -188,6 +191,8 @@ def _round(
     held: dict[str, Any] = {
         "input_place": "approvals:approvals",
         "person": OWNER_PERSON_ID,
+        # The owner's work at normal where a case names no voices (ADR-0441 §4:1).
+        **owners(Sureness.NORMAL),
         **handed(given),
     }
     return RoundToAuthorize(
@@ -346,7 +351,9 @@ async def test_its_place_is_admitted_off_the_works_list_for_that_text_alone() ->
     the ticket's text there, and another text of the same round into it stays refused."""
     hub = _Hub()
     await _ticket(hub.plans)
-    other = RoundMessage(_SENT, _LINE, "t-2")
+    # Its audience looked up, so it is sorted into a kind and refused by its place: from
+    # lane Q2c a text whose audience was not looked up is a broken call (ADR-0423 §3:2).
+    other = RoundMessage(_SENT, _LINE, "t-2", audience=PeopleSet.owner())
 
     decided = await hub.run(
         _round(_text(), other, places=("conversation:listed",), input_place=None)

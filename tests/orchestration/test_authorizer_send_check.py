@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 from sight_support import SIGHT, holder
 from structlog.testing import capture_logs
+from tables_support import open_tables
 from test_authorizer import _AT, _call, _episode, _Ids, _now, _round, _tool
 from voices_support import handed as handed_voices
 from voices_support import owners
@@ -140,7 +141,10 @@ class _Hub:
             policy=_Allowing() if policy is None else policy,
             trail=FakeAuditTrail(now=_now),
             binder=self.binder,
-            tables=self.tables if checked else None,
+            # ``checked`` off, tables open to anyone (``tables_support``), so the case tests
+            # the check of a send alone: from lane Q2c a stage with none leaves every call
+            # not done (ADR-0441 §8:1).
+            tables=self.tables if checked else open_tables(EMAIL, _LOOKUP),
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
