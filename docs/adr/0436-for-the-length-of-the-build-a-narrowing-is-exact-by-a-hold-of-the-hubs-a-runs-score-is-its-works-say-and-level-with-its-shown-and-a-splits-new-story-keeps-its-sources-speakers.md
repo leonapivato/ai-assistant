@@ -1,6 +1,6 @@
 # 436. For the length of the build a narrowing is exact by a hold of the hub's, a run's score is its work's say and level with its shown, and a split's new story keeps its source's speakers
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0437 (§2:3, in *adds no stamp but §2:1's and §2:2's* and *Unknown and the other record's speakers among them*, for a write whose own rule also takes a score in, for as long as §2 holds: those words bound the stamps that carry the meet alone, and such a write takes that score in besides, whole)
 - Date: 2026-12-07
 - Scope: three rulings for ADR-0417's format step (#4021), holding for the length of the build
   alone. It states its scope (§1); a narrowing (§2); a run's score (§3); a split's new story (§4);
@@ -22,6 +22,7 @@
   records.
 - Partially supersedes: ADR-0417 (§6's table, the `StoryHeader` row's *What goes into it* cell, for
   a split's new story when minted), as §6 records.
+- Partially superseded: 2026-12-08 by [ADR-0437](0437-a-narrowing-write-still-takes-in-what-its-own-rule-gives.md) — §2:3, in *adds no stamp but §2:1's and §2:2's* and *Unknown and the other record's speakers among them*, for as long as §2 holds: §2:3 limits the stamps a write adds to carry the meet, §2:1's and §2:2's, and no other stamp for that purpose; where the same write, by its own rule, also takes a score in, it takes that score in besides, whole, as a memory a proposal folds into takes the proposal's (ADR-0395 §3:5; ADR-0417 §4:5 and §6's `Memory` row), and any other write §2:1 names takes in what its own row of ADR-0417 §6 or ADR-0395 §3 gives it, as built (ADR-0437 §1). A write whose rule gives it no other score, a reply and the message it replies to, a split's new story and the writing score (§4:1), still takes none of the other record's speakers, and no stored stamp is dropped. §2:1, §2:2 and every other clause stand. This replacement takes effect on ratification of ADR-0437. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
