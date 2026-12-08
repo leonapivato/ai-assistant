@@ -192,10 +192,14 @@ def _framed_at_base(finding: dict[str, Any]) -> dict[str, Any]:
 
     A framed memory's built fields are judged by their base types and set aside, its
     relevance, stored under ``score`` at the base, moved to ``relevance``, and it is given
-    the score read for nothing (ADR-0417 §6's ``Memory`` row, §9:1).
+    the score read for nothing (ADR-0417 §6's ``Memory`` row, §9:1). Each is required, as
+    the base build's ``Memory`` required each with no default (ADR-0326 §5:1, ADR-0417
+    §8:8): its legacy withheld mark never stood in for a framed memory's ``placement``
+    there, since a ``Memory`` refuses the ``provenance`` that mark is carried in.
 
     Raises:
-        ValueError: If a framed memory's built field is no value of its base type.
+        ValueError: If a framed memory's built field is missing or no value of its base
+            type.
     """
     framed = finding.get("framed")
     if not isinstance(framed, list):
@@ -206,7 +210,7 @@ def _framed_at_base(finding: dict[str, Any]) -> dict[str, Any]:
         if isinstance(one, dict) and isinstance(memory, dict):
             relevance = {"relevance": memory["score"]} if "score" in memory else {}
             unscored = {name: value for name, value in memory.items() if name != "score"}
-            kept, _ = _set_aside(unscored, MEMORY_BUILT_FIELDS, required=False)
+            kept, _ = _set_aside(unscored, MEMORY_BUILT_FIELDS, required=True)
             one = {**one, "memory": {**kept, **relevance, "score": _READ_FOR_NOTHING}}  # noqa: PLW2901 — the framed memory as read
         read.append(one)
     return {**finding, "framed": read}
