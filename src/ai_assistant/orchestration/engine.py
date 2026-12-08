@@ -143,6 +143,7 @@ from ai_assistant.core.types import (
     RecallOutcome,
     RecordedInputMessage,
     RecordedMessageDevices,
+    RecordedMessageScore,
     RecordedTextInput,
     RecordHome,
     ReplyCapability,
@@ -5173,8 +5174,13 @@ class Engine:
         )
         held = await intake.fix_labels(taken.update_ids, viewers)
         # The record holds viewers (ADR-0417 §6), which each update's message takes as its
-        # stamps' viewers, whole (the coordinator's ruling A2 on PR #4021).
-        return {one: held[one] for one in taken.update_ids}
+        # stamps' viewers, whole (the coordinator's ruling A2 on PR #4021), each group they
+        # name replaced by its members as the stamp is fixed (§3:7): the record keeps the
+        # group, and only the identity store can name its members.
+        return {
+            one: await place_acts.viewers_resolved(self._identities, held[one])
+            for one in taken.update_ids
+        }
 
     async def composing(self, conversation_id: Identifier) -> None:
         """Take the hub chat page's signal that the person is typing (ADR-0332 §5:9).
@@ -6923,6 +6929,12 @@ class Engine:
                 )
                 for one in taken.messages
                 if one.device_id is not None and one.came_through is not None
+            ),
+            # ADR-0417 §6's row, §6:2, §4:14: each message a part named by its position,
+            # with its score as read; the trigger's score is theirs taken together.
+            message_scores=tuple(
+                RecordedMessageScore(position=one.position, score=one.score)
+                for one in taken.messages
             ),
         )
         marked: list[int] = []

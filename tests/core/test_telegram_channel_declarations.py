@@ -18,6 +18,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_assistant.core.channel_validation import (
+    arrived_message_score,
     declared_input,
     sent_by_a_person,
     snapshot,
@@ -35,6 +36,7 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     Sureness,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     parties_are_outside,
     parties_are_persons_own,
@@ -174,3 +176,15 @@ def test_a_recorded_message_refuses_a_naive_time_and_an_unknown_field() -> None:
         )
     with pytest.raises(ValidationError):
         RecordedInputMessage.model_validate({"text": "hi", "sent_at": AT, "author": "me"})
+
+
+def test_a_message_s_arrival_viewers_naming_a_group_are_refused() -> None:
+    """ADR-0417 §3:7 (the review's architecture 11 on tree ``15fa636afaf0``): a stamp's
+    viewers name no group, and only the identity store can name its members, so the code
+    that fixes the stamp names them first, outside ``core``; viewers still naming one are
+    refused here, never cut."""
+    group = "group:" + "d" * 32
+    with pytest.raises(ValueError, match="name no group"):
+        arrived_message_score(OWNER_SENDER, None, Viewers.named(("person:owner", group)))
+    held = arrived_message_score(OWNER_SENDER, None, Viewers.named(("person:owner",)))
+    assert [one.viewers for one in held.stamps] == [Viewers.named(("person:owner",))]

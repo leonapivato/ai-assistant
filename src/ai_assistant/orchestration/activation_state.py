@@ -109,6 +109,7 @@ if TYPE_CHECKING:
         RecordedCall,
         RecordedInputMessage,
         RecordedMessageDevices,
+        RecordedMessageScore,
         RecordHome,
         ReplyCapability,
         SayField,
@@ -1849,6 +1850,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     carries_outside_mark: bool = False,
     senders: Sequence[InputSender] = (),
     message_devices: Sequence[RecordedMessageDevices] = (),
+    message_scores: Sequence[RecordedMessageScore] = (),
     task: ScheduledTask | None = None,
     tap: ApprovalTap | None = None,
     check_decides: bool = False,
@@ -1906,6 +1908,8 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     **Through which devices** (ADR-0378 §7:1): ``message_devices`` are, for an input whose
     trigger records no messages, as the hub chat's, each message's device it came through
     beside the device it is written from, fixed on the trigger beside its senders.
+    ``message_scores`` are, for such an input, each message's score as read, by position
+    (ADR-0417 §6's row, §6:2, §4:14).
 
     **Its messages' labels** (ADR-0393 §5:1, §5:2): ``labels`` are the audience labels its
     intake fixed for its messages when the hub first took each in, or, for an input no
@@ -1932,8 +1936,11 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     (:func:`~ai_assistant.core.channel_validation.arrived_message_score`); and the
     trigger's score is its messages' scores taken together, every stamp of each kept.
     A task's occurrence, recording none, takes its task's instruction's score as the
-    task holds it, every stamp kept (§6's row). Any other input that records none is
-    scored from its say and level with its ``labels``' meet as the reach, as built.
+    task holds it, every stamp kept (§6's row). The hub chat's input, recording none,
+    takes its ``message_scores`` taken together, every stamp of each kept (§6's row, the
+    review's architecture 8 on tree ``15fa636afaf0``; the PR's reading 99 gives way for
+    it). Any other input that records none is scored from its say and level with its
+    ``labels``' meet as the reach, as built.
 
     **Whether its mark is recorded** (ADR-0393 §4:4, ADR-0394 §3:4): ``records_mark``, the
     engine's one answer, fixed as it was built, which every write the work makes reads
@@ -1977,7 +1984,8 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
                 (*senders, *(one.sender for one in recorded if one.sender is not None))
             ),
             message_devices=tuple(message_devices),
-            score=_arrived_score(recorded, task, arrived, labels),
+            message_scores=tuple(message_scores),
+            score=_arrived_score((*recorded, *message_scores), task, arrived, labels),
         ),
         activation_id=activation_id,
         started_at=started_at,
@@ -2040,17 +2048,18 @@ def arrived_said(
 
 
 def _arrived_score(
-    messages: Sequence[RecordedInputMessage],
+    messages: Sequence[RecordedInputMessage | RecordedMessageScore],
     task: ScheduledTask | None,
     said: tuple[SayField, LevelField],
     labels: Sequence[PeopleSet],
 ) -> Score:
     """An arriving input's score (ADR-0417 §6's ``RecordedChannelTrigger`` row, §9:8).
 
-    Its messages' scores taken together where it records any, every stamp of each kept
-    (§4:13); a task's occurrence's, its task's instruction's score as the task holds it,
-    every stamp kept (§6's row: ADR-0414 §16:3, §10:11); and any other input recording
-    none, ``said`` converted with ``labels``' meet as its reach, as built.
+    Its messages' scores taken together where it records any, or where it holds its
+    messages' scores as read (the hub chat's), every stamp of each kept (§4:13); a task's
+    occurrence's, its task's instruction's score as the task holds it, every stamp kept
+    (§6's row: ADR-0414 §16:3, §10:11); and any other input recording none, ``said``
+    converted with ``labels``' meet as its reach, as built.
     """
     if messages:
         score = messages[0].score

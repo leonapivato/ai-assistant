@@ -372,9 +372,10 @@ def arrived_message_score(
     coordinator's ruling A2 on PR #4021): one stamp of each speaker under ``viewers``, each
     speaker added where they are named (§4:3,
     :func:`~ai_assistant.core.types.speakers_under`). A stamp's viewers name no group
-    (§3:7), and no group's members are resolved here, so a group the label names is left
-    out of them: narrower than who the label denotes, never wider, as a meet by
-    identifier is (§4's closing paragraph).
+    (§3:7): the code that fixes the stamp names a group's members first, outside
+    ``core``, since only the identity store can name them
+    (:func:`~ai_assistant.orchestration.place_acts.viewers_resolved`; the review's
+    architecture 11 on tree ``15fa636afaf0``), so viewers that still name one are refused.
 
     Args:
         sender: Who sent it, as its reader found it, or ``None``.
@@ -383,12 +384,16 @@ def arrived_message_score(
 
     Returns:
         Its score.
+
+    Raises:
+        ValueError: If ``viewers`` name a group, whose members only the identity store can
+            name (§3:7).
     """
-    say, level = message_said(sender, forwarded_from)
-    held = viewers
     if viewers.groups:
-        held = Viewers.named(one for one in viewers.names if one not in viewers.groups)
-    return speakers_under(said_score(say, level), held)
+        msg = "a message's arrival viewers name no group: its members are named first (§3:7)"
+        raise ValueError(msg)
+    say, level = message_said(sender, forwarded_from)
+    return speakers_under(said_score(say, level), viewers)
 
 
 def _stamped(kind: str, one: RecordedInputMessage, viewers: Viewers) -> RecordedInputMessage:

@@ -4037,6 +4037,9 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     for one in inputs:
         held.append(_stored(one, "score"))
         held.extend(_stored(m, "score") for m in one.messages)
+        # §6's row: a hub chat message the trigger records no record of, named by its
+        # position with its score as read.
+        held.extend(_stored(m, "score") for m in getattr(one, "message_scores", ()))
     for version in processing.understanding:
         held.append(_stored(version, "score"))
         held.extend(
@@ -6205,6 +6208,26 @@ class RecordedMessageDevices(BaseModel):
         return self.came_through != self.device_id
 
 
+class RecordedMessageScore(BaseModel):
+    """A hub chat message's score as read, for an input whose trigger records no messages.
+
+    ADR-0417 §6's row for ``RecordedChannelTrigger``: where an input records no messages,
+    as the hub chat's trigger does, its score is the scores of the stored transcript
+    messages its payload joins, taken together, each message a part named by its position
+    with its score as read (§6:2, §4:14). One for each of its messages, by position, beside
+    the devices ADR-0378 §7:1 keeps on the input (:class:`RecordedMessageDevices`).
+
+    Attributes:
+        position: The message's position in its conversation (ADR-0293 §4:4).
+        score: The message's score as the transcript held it when the input was admitted.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    position: int = Field(strict=True, ge=0, lt=_MEDIUM_ID_CEILING)
+    score: Score
+
+
 def _labels_once_each(value: tuple[PeopleSet, ...]) -> tuple[PeopleSet, ...]:
     """Each label once, in one order, so one input's labels have one spelling.
 
@@ -6303,6 +6326,11 @@ class RecordedChannelTrigger(DerivesSaid, DerivesLabels):
     is written from (ADR-0378 §8:2). A trigger that records messages records the two
     devices on each of them instead.
 
+    **Its messages' scores** (ADR-0417 §6's row, §6:2, §4:14): for an input whose trigger
+    records no messages, as the hub chat's does, ``message_scores`` holds each message's
+    score as read, by position, and the trigger's score holds every stamp of each; empty
+    for every other kind. A trigger that records messages holds their scores on them.
+
     **Its messages' labels** (ADR-0393 §5:1, §5:2): each message's audience label, fixed
     once by code when the hub first took it in, the hub chat's transcript write or the
     line's intake, as its place's start level then; for an input no person sent, its
@@ -6349,6 +6377,10 @@ class RecordedChannelTrigger(DerivesSaid, DerivesLabels):
     message_devices: tuple[RecordedMessageDevices, ...] = Field(
         default=(), exclude_if=lambda held: not held
     )
+    # Left out of a dump where empty, as on every trigger but a hub chat input's.
+    message_scores: tuple[RecordedMessageScore, ...] = Field(
+        default=(), exclude_if=lambda held: not held
+    )
 
     @property
     def floor(self) -> PeopleSet | None:
@@ -6361,6 +6393,22 @@ class RecordedChannelTrigger(DerivesSaid, DerivesLabels):
         # CUB of them, its score holding every stamp of theirs.
         if not input_holds_its_messages(self.score, self.messages):
             msg = "an input's score holds every stamp of its messages' (ADR-0417 §4:13)"
+            raise ValueError(msg)
+        if not holds_its_parts(self.score, (one.score for one in self.message_scores)):
+            msg = "an input's score holds every stamp of its messages' as read (ADR-0417 §6:2)"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _the_scores_are_one_per_message(self) -> Self:
+        # ADR-0417 §6's row: one score per message, by position, and only where the
+        # trigger records no messages, whose own records then carry their scores.
+        positions = [one.position for one in self.message_scores]
+        if any(later <= earlier for earlier, later in pairwise(positions)):
+            msg = "an input's messages' scores are one per message, in ascending position"
+            raise ValueError(msg)
+        if self.message_scores and self.messages:
+            msg = "a trigger that records messages records their scores on them (ADR-0417 §6)"
             raise ValueError(msg)
         return self
 

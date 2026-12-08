@@ -15,6 +15,8 @@ import pytest
 
 from ai_assistant.core.errors import MemoryStoreError, OversizedValueError
 from ai_assistant.core.types import (
+    HUB_DEVICE_ID,
+    Account,
     ActivationEnding,
     ChannelIdentity,
     ChannelInput,
@@ -23,10 +25,15 @@ from ai_assistant.core.types import (
     DeviceAccess,
     EpisodicMemory,
     InformationalEventResult,
+    MessageAuthor,
+    RecordedMessageScore,
+    RecordHome,
     TextChannelPayload,
+    TranscriptMessage,
     UserMessage,
+    holds_its_parts,
 )
-from ai_assistant.testing import FakeAssistantEngine, FakeMemoryStore
+from ai_assistant.testing import FakeAssistantEngine, FakeIdentityStore, FakeMemoryStore
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -144,3 +151,35 @@ async def test_a_conversation_colliding_with_a_standalone_episode_cannot_claim_i
     assert digest.recorded_turns == 0
     assert await engine.forget_conversation(conversation) is False, "its place holds nothing"
     assert await engine.episode_memory.get(address) is not None
+
+
+@pytest.mark.parametrize("linked", [True, False], ids=["identified-owner", "unidentified"])
+async def test_a_chat_episode_takes_the_messages_it_took_in(linked: bool) -> None:
+    """ADR-0417 §6's row, §6:2 (the review's adversarial 4 on tree ``15fa636afaf0``): the
+    fake's hub chat activation holds each message it took in by position with its score as
+    read, so its work's say and level, and its episode's home, are its messages', as the
+    engine's are: the owner's for the owner's identified words, the shared things' for an
+    unidentified sender's."""
+    engine = FakeAssistantEngine()
+    if linked:
+        engine.identities = FakeIdentityStore(
+            configured=[
+                Account(kind="conversation", identifier=one) for one in (HUB_DEVICE_ID, "phone")
+            ]
+        )
+    conversation = await _written(engine)
+
+    page = await engine.chat.transcript(conversation)
+    assert page is not None
+    (user,) = [one for one in page.entries if getattr(one, "author", None) is MessageAuthor.USER]
+    assert isinstance(user, TranscriptMessage)
+    (episode,) = [one for one in await engine.episode_memory.export() if one.kind == "episodic"]
+    assert isinstance(episode, EpisodicMemory)
+    record = episode.processing_record
+    assert record is not None
+    assert record.trigger.message_scores == (
+        RecordedMessageScore(position=user.position, score=user.score),
+    )
+    assert (record.trigger.say, record.trigger.level) == (user.say, user.level)
+    assert holds_its_parts(episode.score, [user.score])
+    assert episode.home == (RecordHome.owners() if linked else RecordHome.shared())

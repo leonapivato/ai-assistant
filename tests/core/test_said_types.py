@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     RecallProvenance,
     RecordedChannelTrigger,
     RecordedInputMessage,
+    RecordedMessageScore,
     RecordedTextInput,
     RecordHome,
     Say,
@@ -415,6 +416,52 @@ def test_an_episode_lacking_its_parts_stamps_is_refused_whatever_it_derives() ->
     assert set(held.stamps) == {*public.stamps, *private.score.stamps}
     episode = EpisodicMemory.model_validate(_scored_episode(held, processing))
     assert said_may_be_written(episode)
+
+
+def _hub_chat_trigger(
+    scores: tuple[RecordedMessageScore, ...], score: Score, *, messages: tuple[object, ...] = ()
+) -> RecordedChannelTrigger:
+    """A hub chat trigger, recording no messages, holding ``scores`` by position."""
+    return RecordedChannelTrigger.model_validate(
+        {
+            "target": _LINE,
+            "channel": _LINE,
+            "payload": RecordedTextInput(text="hi"),
+            "context": ChannelContext(),
+            "reply": WholeTextReply(),
+            "parties": None,
+            "messages": messages,
+            "message_scores": scores,
+            "score": score,
+        }
+    )
+
+
+def test_a_hub_chat_trigger_holds_each_message_s_score_by_position() -> None:
+    """ADR-0417 §6's row, §6:2, §4:14 (the review's architecture 8 on tree
+    ``15fa636afaf0``): a trigger recording no messages holds each message's score as read,
+    by position, and its score holds every stamp of each; one missing a stamp, positions
+    out of order, or scores beside recorded messages are refused."""
+    private = _owners_own(_OWNER_ALONE)
+    public = _owners_own(Viewers.anyone())
+    scores = (
+        RecordedMessageScore(position=1, score=private),
+        RecordedMessageScore(position=3, score=public),
+    )
+    together = scores_together(private, public)
+
+    trigger = _hub_chat_trigger(scores, together)
+
+    assert trigger.message_scores == scores
+    assert episode_part_scores(_processing(trigger))[:3] == (together, private, public)
+    with pytest.raises(ValidationError, match="as read"):
+        _hub_chat_trigger(scores, public)
+    with pytest.raises(ValidationError, match="ascending position"):
+        _hub_chat_trigger((scores[1], scores[0]), together)
+    message = RecordedInputMessage(text="hi", sent_at=_AT, score=private)
+    with pytest.raises(ValidationError, match="records their scores on them"):
+        _hub_chat_trigger(scores, together, messages=(message,))
+    assert "message_scores" not in _trigger((), _OWNER, Sureness.NORMAL).model_dump()
 
 
 def test_a_public_trigger_round_a_private_message_is_refused_inside_any_episode() -> None:

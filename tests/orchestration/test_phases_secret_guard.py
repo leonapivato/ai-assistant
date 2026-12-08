@@ -466,7 +466,10 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     ids: identifiers, with no carrier. The devices a hub chat message is written from
     and came through (ADR-0378 §7:1), on a ``RecordedInputMessage`` and, for the hub
     chat's trigger, as ``RecordedMessageDevices``, are a position and two device ids:
-    identifiers, with no carrier.
+    identifiers, with no carrier. Each hub chat message's score as read, for the hub
+    chat's trigger, as ``RecordedMessageScore`` (ADR-0417 §6's row, §6:2), is a position
+    and a score: stamps of identities' ids under viewers and closed surenesses, with no
+    carrier.
     An in-progress entry (ADR-0349 §5:6), ``InProgressEntry``, and its planning-side
     ``RunningShown``, are an identifier, the ``ChannelIdentity`` that caused it, its input
     in brief read through the peer view, a flag and a closed origin, with when it arrived
@@ -661,6 +664,7 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "RecordedChannelTrigger",
         "RecordedInputMessage",
         "RecordedMessageDevices",
+        "RecordedMessageScore",
         "RecordedSpeechInput",
         "RecordedTextInput",
         "RefusedCall",
