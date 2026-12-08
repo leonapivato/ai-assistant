@@ -436,8 +436,16 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
             tmp_path / "count", patched, deciding=False
         )
     assert counted_answered[0] == answered[0]
-    assert verdict(counted, "start").verdict is Verdict.NOT_DONE
-    assert _ELSEWHERE not in counted_other, "as built while the check counts"
+    # Counting, the check decides as deciding does from lane Q2c (ADR-0441 §8:1); on
+    # ``main`` a counting stage refused the spawn for no one.
+    started_counting = {
+        one.verdict for round_ in counted for one in round_.verdicts if one.call_id == "start"
+    }
+    assert started_counting == {Verdict.NEEDS_YOU}
+    # Counting sends the text into the owner's own other conversation as deciding does:
+    # the check reads its ``to_self`` kind whatever the mode (ADR-0441 §8:1); on ``main``
+    # a counting stage did not send it.
+    assert _ELSEWHERE in counted_other
 
 
 # --- one re-run sheds for both scores ----------------------------------------------------------

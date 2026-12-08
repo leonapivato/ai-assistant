@@ -7043,10 +7043,10 @@ class PhasePath:
             person=None if state is None else persons_work(state.work_facts, state.held_senders),
             # ADR-0418 §6:1, §5:1: the work's requesters, whole, and ADR-0441 §4:1's score:
             # its activation's score with its live stamps, read now, handed to the check
-            # alone. A work whose facts could not be decided is handed neither, so the
-            # check fails closed as it did when it read them (``record_started``).
-            requesters=None if state is None or state.work_facts is None else state.requesters,
-            score=None if state is None or state.work_facts is None else state.checked_score(),
+            # alone. The check reads no fact of the work, so a work whose facts could not be
+            # decided (``record_started``) is checked on these as any work is.
+            requesters=None if state is None else state.requesters,
+            score=None if state is None else state.checked_score(),
             tickets=frozenset(one.request_id for one in held_tickets),
             input_places=_input_places(state),
             asked_from=working.asked_from,
