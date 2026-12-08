@@ -179,6 +179,8 @@ def test_a_proposal_is_the_replys_seven_keys_and_no_identity() -> None:
         "meant_for",
         "relayed",
         "look_narrower",
+        # ADR-0418 §8:1: understanding's doubt of its sender.
+        "unsure_of_requester",
     }
     assert proposal.relayed is False
     assert proposal.look_narrower is False
@@ -252,7 +254,9 @@ def test_a_reply_written_without_the_ask_reads_as_before() -> None:
     )
     read = ProposedActivationUnderstanding.model_validate_json(today)
     assert read.look_narrower is False
-    assert read.model_dump(exclude={"look_narrower"}) == json.loads(today) | {
+    assert read.model_dump(exclude={"look_narrower", "unsure_of_requester"}) == json.loads(
+        today
+    ) | {
         "cites": ("H1",),
         "unclear": (),
         "belongs_to": ("S1",),
@@ -331,6 +335,8 @@ def test_a_recorded_understanding_carries_no_label_and_no_retired_field() -> Non
         "continues",
         # ADR-0351 §5:10: the relay mark this version records on the trigger's input.
         "relayed",
+        # ADR-0418 §8:2: the reply's doubt of its sender, as this version records it.
+        "unsure_of_requester",
         # ADR-0394 §3:2's shown, the meet of the people of every block the run was
         # shown, derived from ADR-0417's format step from the score it stores (§9:2).
         "score",

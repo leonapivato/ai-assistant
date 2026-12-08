@@ -91,6 +91,7 @@ from ai_assistant.memory._channel_reads import (
     check_channel_page,
 )
 from ai_assistant.memory._episode_format import (
+    AUTHORITY_RECORD_FORMAT,
     FORMATTED_RECORD_FORMAT,
     MEMORY_RECORD_FORMAT,
     MEMORY_RECORD_FORMATS,
@@ -726,13 +727,18 @@ class SqliteMemoryStore:
                 conn.execute(
                     "INSERT INTO episode_record_format VALUES (?)", (MEMORY_RECORD_FORMAT,)
                 )
-            elif existing_format in {FORMATTED_RECORD_FORMAT, REQUESTERS_RECORD_FORMAT}:
+            elif existing_format in {
+                FORMATTED_RECORD_FORMAT,
+                REQUESTERS_RECORD_FORMAT,
+                AUTHORITY_RECORD_FORMAT,
+            }:
                 if existing_format == FORMATTED_RECORD_FORMAT:
                     # ADR-0418 §5:9: Q's step, each episode's facts to its requesters and
                     # each stored sender to its speaker, every record carried whole.
                     upgrade_requesters(conn)
-                # ADR-0418 §6:16's step, by the label alone: an entry written at 36 reads
-                # unchanged as one carrying no ``authority`` (ADR-0417 §8:9).
+                # ADR-0418 §6:16's step and §8:2's, each by the label alone: an entry
+                # written at 36 reads unchanged as one carrying no ``authority``, and a
+                # version written at 37 as one doubting nothing (ADR-0417 §8:9).
                 conn.execute(
                     "UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,)
                 )

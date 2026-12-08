@@ -2249,6 +2249,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     members each gain ``viewers``, required, which a hub at 166 refuses as undeclared and
     one at 167 requires. **The method set does not move and stays at 88.**
 
+    **168 is ADR-0418 §8's lane M, on a wire-carried core type**: an understanding version
+    gains ``unsure_of_requester``, understanding's doubt of its sender, which a peer at 167
+    refuses as extra. **The method set does not move and stays at 88.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2257,9 +2261,9 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    # PV (ADR-0443 §2:2): thirteen members' required viewers move the protocol version to
-    # 167.
-    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 167), (
+    # M (ADR-0418 §8:2): an understanding version's doubt of its sender moves the protocol
+    # version to 168.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 168), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

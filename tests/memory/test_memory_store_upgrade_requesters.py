@@ -29,8 +29,8 @@ none; and no facts recorded. One trigger's senders hold the owner, a person at n
 sender naming no person, as that release could record them; the last two must become one
 Unknown, marked unread where either was.
 
-Opened by this build, the file is at 37 (36, then ADR-0418 §6:16's step by the label
-alone), and each episode reads back with the requesters
+Opened by this build, the file is at 38 (36, then ADR-0418 §6:16's and §8:2's steps by
+the label alone), and each episode reads back with the requesters
 §5:9 gives (the owner; the owner and Unknown; the in-advance person; Unknown; Unknown)
 and, as stored JSON, exactly what this build first wrote: the senders as speakers in the
 one order, no facts on a joined input, and every other value kept. A damaged episode is
@@ -97,8 +97,8 @@ _NOW: Final = datetime(2026, 12, 8, 9, 0, tzinfo=UTC)
 #: the drift worth failing on.
 _BEFORE: Final = 35
 #: The label the file is at once opened: ADR-0418 §5:9's step takes it to 36, and §6:16's
-#: step, by the label alone, on to 37 (ADR-0326 §4:5's chain).
-_AFTER: Final = 37
+#: and §8:2's steps, each by the label alone, on to 38 (ADR-0326 §4:5's chain).
+_AFTER: Final = 38
 
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:424242")
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")

@@ -311,7 +311,7 @@ FORMATTED_RECORD_FORMAT: Final[int] = 35
 #: a file at 36 (ADR-0326 §5:3).
 REQUESTERS_RECORD_FORMAT: Final[int] = 36
 
-#: The memory store's own label, the one this build writes. It advances to 37 for ADR-0418
+#: The memory store's label for ADR-0418 §6:16's record. It advanced to 37 for ADR-0418
 #: §6:16's record, in a schema change of its own (ADR-0417 §8:9): each ``RecordedCall``
 #: gains ``authority``, what ADR-0418 §6's check decided of the call, an ``AuthorityCheck``
 #: holding a ``VoiceCheck`` for each voice, with the closed ``CheckVerdict``,
@@ -323,7 +323,18 @@ REQUESTERS_RECORD_FORMAT: Final[int] = 36
 #: at 35 takes the requesters' step and then this one; a file at any earlier label, 12 to
 #: 34, is dropped by the format step as before. An older build, which serves 12 to 36,
 #: refuses a file at 37, whose episodes it would not read (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 37
+AUTHORITY_RECORD_FORMAT: Final[int] = 37
+
+#: The memory store's own label, the one this build writes. It advances to 38 for ADR-0418
+#: §8:2's record, in a schema change of its own (ADR-0417 §8:9): each stored
+#: ``ActivationUnderstanding`` gains ``unsure_of_requester``, understanding's doubt of its
+#: sender, a member of the closed ``RequesterDoubt`` (ADR-0326 §2:3), defaulting to
+#: ``none``. A file at 37 is upgraded in place by the label alone, since a version written
+#: at 37 validates unchanged as one doubting nothing; a file at 35 or 36 takes its steps and
+#: then this one; a file at any earlier label, 12 to 34, is dropped by the format step as
+#: before. An older build, which serves 12 to 37, refuses a file at 38, whose episodes it
+#: would not read (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 38
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -365,6 +376,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         BAR_RECORD_FORMAT,
         FORMATTED_RECORD_FORMAT,
         REQUESTERS_RECORD_FORMAT,
+        AUTHORITY_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

@@ -3171,7 +3171,17 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     required with no default (ADR-0443 §2's table). A hub at 166 refuses the argument as
 #:     one its method does not declare, and one at 167 refuses a request that leaves it
 #:     out, so neither serves the other's call. No type a frame carries changes its shape.
-PROTOCOL_VERSION: Final[int] = 167
+#: 168: ADR-0124 §9:2 advances the version, as ADR-0418 §10:7 has each lane of its build do,
+#:     once, in lane M's change (ADR-0418 §8:1, §8:2), on the type limb alone; no member
+#:     changes its signature. Wherever a frame carries an ``EpisodicMemory``'s processing
+#:     record, on every episode answer and ``DomainExport``'s episodes, each
+#:     ``ActivationUnderstanding`` carries ``unsure_of_requester``, a member of the closed
+#:     ``RequesterDoubt``, defaulting to ``none``. The codec sends it at ``none`` too, which a
+#:     peer at 167 refuses as extra, so a frame carrying any understanding version is
+#:     invalid for the older peer; a version recorded before it decodes unchanged as one
+#:     doubting nothing. No export label moves: the memory store's records are exported with
+#:     none.
+PROTOCOL_VERSION: Final[int] = 168
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client
