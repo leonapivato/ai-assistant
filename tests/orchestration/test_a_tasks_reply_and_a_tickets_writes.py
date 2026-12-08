@@ -449,7 +449,12 @@ async def test_a_tickets_claim_records_the_works_stamps_and_the_hubs(level: Sure
     converted with its placement, and the hub's stamp, the owner's and Unknown's both, in
     a work holding anyone's voice. The ticket's treatment of the call (``call_said``), its
     tapper's voice alone, is the check's, and chooses none of the record's stamps: a
-    confirmation clears no voice and removes no stamp."""
+    confirmation clears no voice and removes no stamp.
+
+    ADR-0438 §3:1: taken together with the activation's score as it stands at the claim,
+    and no other stamp. The build's are the owner and Unknown for the owner and the hub's
+    stamp; the activation's are the owner for anyone, its trigger's own score, and Unknown
+    for anyone, the page's findings converted (§2:3). The derived values stay the build's."""
     world = _World()
     request = await _ticket(world, SPAWN, level=level)
     call = _under(request, SPAWN, {"instruction": "check back", "delay_minutes": 30})
@@ -464,9 +469,13 @@ async def test_a_tickets_claim_records_the_works_stamps_and_the_hubs(level: Sure
     assert placement.reach == PeopleSet.owner(), "the work's score at the claim: the owner's"
     owners_only = Viewers.named((OWNER_PERSON_ID,))
     assert claimed == Score.of(
+        # The build's score (ADR-0438 §3:2).
         Stamp(speaker=OWNER_PERSON_ID, viewers=owners_only, sureness=Sureness.NORMAL),
         Stamp(speaker=UNKNOWN, viewers=owners_only),
         HUB_STAMP,
+        # The activation's score (§3:1): its trigger's, and the page's findings'.
+        Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL),
+        Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
     )
     assert (derived_say(claimed), derived_level(claimed)) == (BOTH, Sureness.NORMAL)
     assert derived_home(claimed) == home

@@ -327,3 +327,14 @@ def test_a_held_tap_is_no_step_of_the_score() -> None:
     )
     state.hold_taps((("approval:1", tap),))
     assert state.activation_score == state.trigger.score
+
+
+def test_a_block_converting_to_no_stamp_fails_closed() -> None:
+    """A block whose say and level convert to no stamp (a level no built field holds, which
+    no writer gives a block) contributes anyone's voice seen by no one: it can only narrow a
+    write, never widen it, and it raises nothing into the run."""
+    unconvertible = Said(say=OWNERS_SAY, level=Sureness.CONFIRMED)
+    contribution = converted_contribution(OWNER, unconvertible)
+    assert contribution == Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+    block = Block(kind=BlockKind.MEMORY, people=OWNER, said=unconvertible)
+    assert block.contribution == contribution
