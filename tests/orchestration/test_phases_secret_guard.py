@@ -558,6 +558,12 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     persons, entities and groups, or anyone) and a closed sureness. All set by code from
     who spoke and who may see; no credential and no text a person wrote.
 
+    **The senders as read** (ADR-0439 §5:4). ``SenderReads``, on understanding's
+    ``sender_reads`` and planning's, maps message positions and places to ``LinkRead``s:
+    an ``InputSender`` as stored, the identifier of the person or entity a link names, and
+    a closed sureness. All set by code from the identity store's links when the input was
+    taken in; no credential and no text a person wrote, and never stored.
+
     **Recall is not a seam.** :class:`~ai_assistant.orchestration.recall.RecallStage`
     calls no model (ADR-0281 §3); what it decides reaches a model as
     ``ActivationRecall`` through understanding's ``recall`` and as records through
@@ -613,9 +619,10 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "Memory",
         "MemoryOperation",
         "MemorySupport",
-        "WorkAuthority",
-        "WorkFacts",
-        "WorkFor",
+        # ADR-0439 §5:4: the senders as their readers read the links, judged above. The
+        # three facts are derived, no longer fields (ADR-0418 §5:7), so they are not walked.
+        "LinkRead",
+        "SenderReads",
         # ADR-0345 §2, §7: a support's holder names an identifier the record carries, and
         # a label is a producer's wording, both judged as the memory's other text is.
         "SituationLabel",
