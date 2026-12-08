@@ -1,6 +1,6 @@
 # 405. A text that needs a yes is not sent and asked on no card, until a ticket can carry a message
 
-- Status: Partially superseded by ADR-0408 (§1:2's first sentence, but for *the authorizer asks no card for one*: from ADR-0408's build, `request_approval` may carry a `send_text` call and it is a tool a work could use by a card)
+- Status: Partially superseded by ADR-0408 (§1:2's first sentence, but for *the authorizer asks no card for one*: from ADR-0408's build, `request_approval` may carry a `send_text` call and it is a tool a work could use by a card) and ADR-0444 (§1:2's *and its mark*, from the way out's swap: no `send_text` call is checked against a mark)
 - Date: 2026-12-01
 - Scope: an amending decision of milestone 23 (acceptance #3798, batch #3800), its authority half:
   a `send_text` call that needs a yes at ADR-0397 §7:6's switch; #3907 asks the owner a question.
@@ -13,6 +13,7 @@
 - **Partially supersedes** ADR-0397 (§3:6's first sentence, §5:4's first limb and the clauses §5
   names) and ADR-0391 (§6:5's last limb), each for a `send_text` call alone (§5).
 - Partially superseded: 2026-12-02 by [ADR-0408](0408-a-text-that-needs-a-yes-is-asked-on-a-card-as-any-call-is-its-request-holding-the-place-it-goes-into-and-its-ticket-spent-by-the-texts-own-record.md) — §1:2's first sentence, in *`send_text` stays a capability never asked about*, *planning refuses a `request_approval` whose call is one* and *no work could use it by a card (ADR-0392 §4:2)*: from ADR-0408's build, `request_approval` may carry a `send_text` call and it is a tool a work could use by a card (ADR-0408 §2:2). *The authorizer asks no card for one* stands (ADR-0408 §2:3). §1:1 ends at that build on its own terms, ADR-0408 being the decision §2 names. Every other clause stands. This replacement takes effect on ratification of ADR-0408. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
+- Partially superseded: 2026-12-08 by [ADR-0444](0444-for-the-length-of-the-build-the-way-out-is-cut-in-five-and-reads-what-adr-0420s-way-out-leaves-open.md) — §1:2's *and its mark*: from the way out's swap a `send_text` call is checked on privacy as every call is and against no mark (ADR-0420 §4:1). Every other clause stands, and so does the supersession recorded above. This replacement takes effect on ratification of ADR-0444 and binds from the merge of the way out's swap, its PO-d (ADR-0444 §2:5); until then the clause stands as built. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

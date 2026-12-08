@@ -1,6 +1,6 @@
 # 441. For the length of the build, the check's swap is cut in three and reads what ADR-0418's check leaves open
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0444 (§11's row for §7, for its limb on a `request_approval` naming a call the check passes: that limb holds until the last lane, and only the limb on the send's yes beyond its mark ends with the way out's swap)
 - Date: 2026-12-08
 - Scope: the readings lane Q's second half (ADR-0418 §6, §7 and §10:3's swap, lane Q2) is built
   on, holding for the length of the build alone, each ending where §11 says. It states its status
@@ -27,6 +27,7 @@
   checked for authority on the activation's score*); and ADR-0439 (§2:1; §2:3; §11:1's last limb,
   *Q2's check reading the stored requesters and the activation's score as ADR-0418 §6 has it*). It
   amends nothing else.
+- Partially superseded: 2026-12-08 by [ADR-0444](0444-for-the-length-of-the-build-the-way-out-is-cut-in-five-and-reads-what-adr-0420s-way-out-leaves-open.md) — §11's row for §7, *With the audience decision's lane for the send's yes*, read with §1:2: from the way out's swap only §7:1's limb *the yes the check of a send asks beyond its mark* ends, that yes being a privacy shortfall `check_authority` asks on with ADR-0418 §6:8's addressees; the limb for a `request_approval` naming a call `check_authority` passes, with §7:2 and §7:3 as they reach it, holds until the last lane (ADR-0444 §10). Every other clause stands. This replacement takes effect on ratification of ADR-0444 and binds from the merge of the way out's swap, its PO-d (ADR-0444 §2:5). This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 438. For the length of the build a work's writes carry the activation's score beside the one the build gives them, a confirmed call's among them
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0444 (§3:1's *taken together with the build's score for that write*, and §3:4, for the records a confirmed send's own write mints: they carry the way out's sent score alone, and their derived values are read from it)
 - Date: 2026-12-08
 - Scope: the decision the build's writes lane (ADR-0417 §14's fourth item, "what an activation
   writes") is built from, holding for the length of the build alone. It states its status and
@@ -22,6 +22,7 @@
   `ScheduledTask, TaskSpawn`, `ApprovalRequest` and `ProfileChange, Pin, StyleMark,
   PersonSuggestion`, each for a record a work writes and for the length of the build) and
   ADR-0436 (§1:2, in the limb that ends §3), as §10 records.
+- Partially superseded: 2026-12-08 by [ADR-0444](0444-for-the-length-of-the-build-the-way-out-is-cut-in-five-and-reads-what-adr-0420s-way-out-leaves-open.md) — §3:1's *taken together with the build's score for that write*, and §3:4, for the records a confirmed send's own write mints, the ticket's text's `TranscriptMessage`, the `ActivationEffect` claimed for it and the `ActivationEffect` acting claims for a ticketed call that sends: each carries ADR-0420 §5:4's score alone, an effect record with the hub's stamp, and its derived say, level, home and placement are read from that score (ADR-0444 §11:1, §11:2). §4:2 ends for the ticket's text as it says. A ticketed call that sends nothing keeps §3:1 and §4:1. Every other clause stands. This replacement takes effect on ratification of ADR-0444 and binds from the merge of the sent record's gain, its PO-e (ADR-0444 §2:6). This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
