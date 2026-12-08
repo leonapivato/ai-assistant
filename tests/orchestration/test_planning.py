@@ -708,6 +708,7 @@ async def test_planning_is_shown_a_versions_cited_items_and_unclear_points_and_n
                 id="activation:booking",
                 source="hub",
                 excerpt="book a table at Luigi's",
+                score=reach_score(None),
             ),
         ),
         unclear=(
@@ -737,7 +738,11 @@ async def test_planning_is_shown_a_versions_cited_items_and_unclear_points_and_n
 
 
 _BOOKING: Final = UnderstandingReferent(
-    kind="running", id="activation:booking", source="hub", excerpt="book a table at Luigi's"
+    kind="running",
+    id="activation:booking",
+    source="hub",
+    excerpt="book a table at Luigi's",
+    score=reach_score(None),
 )
 
 

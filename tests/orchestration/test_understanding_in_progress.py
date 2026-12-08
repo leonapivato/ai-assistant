@@ -43,6 +43,7 @@ from ai_assistant.core.types import (
     Sureness,
     UnderstandingReferent,
     parties_are_outside,
+    reach_score,
     said_score,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
@@ -106,6 +107,8 @@ def _entry(
         acted=acted,
         parties=parties,
         outside=parties_are_outside(parties),
+        # ADR-0417 §6:2: the inputs' score a running referent naming it carries.
+        input_score=reach_score(None),
     )
 
 
@@ -345,12 +348,14 @@ async def test_an_r_label_in_cites_records_a_running_referent_and_costs_no_repai
             source="telegram:line:42",
             # As its entry rendered it: withheld, so nothing of it (§10:1).
             excerpt="",
+            score=reach_score(None),
         ),
         UnderstandingReferent(
             kind="running",
             id=f"activation:{_RIVERSIDE}",
             source="telegram:line:42",
             excerpt="book Riverside",
+            score=reach_score(None),
         ),
     )
     assert understood.grounding_dropped == 0

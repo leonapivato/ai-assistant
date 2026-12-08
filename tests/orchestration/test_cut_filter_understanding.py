@@ -176,6 +176,8 @@ def _entry(activation_id: str, label: PeopleSet) -> InProgressEntry:
         parties=None,
         labels=(label,),
         score=ANYONE,
+        # ADR-0417 §6:2: the inputs' score a running referent naming it carries.
+        input_score=reach_score(None),
     )
 
 

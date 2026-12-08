@@ -103,6 +103,7 @@ def _episode() -> EpisodicMemory:
         id="activation:act-booking",
         source="conversation:chat-1",
         excerpt="book a table for 4 on Friday",
+        score=reach_score(None),
     )
     item = RecalledItem(
         kind=MemoryKind.MEMORY,

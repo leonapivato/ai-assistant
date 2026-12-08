@@ -208,11 +208,13 @@ from ai_assistant.core.types import (
     StoryRelation,
     SupportHolder,
     ToolOutcome,
+    converted_score,
     label_prefix,
     parameter_violations,
     parties_are_outside,
     parties_are_persons_own,
     relay_mark_counts,
+    score_of,
     statement_citations,
 )
 from ai_assistant.orchestration.activation_state import running_run_score
@@ -255,6 +257,7 @@ from ai_assistant.orchestration.cut import (
     ResultClass,
     people_of,
     run_decided,
+    said_of,
 )
 from ai_assistant.orchestration.matters import (
     STOP_ACTIVATION_CAPABILITY,
@@ -321,6 +324,7 @@ if TYPE_CHECKING:
         RecordedInputMessage,
         RequestedCall,
         RoundResponse,
+        Score,
         StoryNote,
         StoryStanding,
         StorySummaryLine,
@@ -330,6 +334,7 @@ if TYPE_CHECKING:
     )
     from ai_assistant.orchestration.matters import InProgressEntry
     from ai_assistant.orchestration.person_block import PersonBlock, ShownSuggestion
+    from ai_assistant.orchestration.said import Said
     from ai_assistant.orchestration.story_links import ShortView
     from ai_assistant.orchestration.task_scheduler import (
         ActivationEntry,
@@ -529,6 +534,9 @@ class PlaceItem:
             outcome, with the task's or the request's say and level. ``None`` for an item
             that came with the input, one taken in as it or one it quotes, which is the
             input's.
+        score: The stored message's score as the glue that read it held it, where it
+            read one: an older history's item, whose words an episode's call record keeps
+            with that score (ADR-0417 §6:2, §4:14); ``None`` for every other item.
     """
 
     author: PlaceAuthor
@@ -539,6 +547,7 @@ class PlaceItem:
     referent_id: str | None = None
     task_id: str | None = None
     people: Recorded | None = None
+    score: Score | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1035,13 +1044,14 @@ def _replaced_versions(projection: EpisodeProjection) -> int:
     return sum(1 for one in understood if one.replaced)
 
 
-def call_showed(
+def call_showed(  # noqa: PLR0913 — the outcome, the bound, and what it is read with
     outcome: CallOutcome,
     *,
     bound: int,
     owner_records: bool = True,
     labels: ShowingLabels | None = None,
     started: Sequence[PlanningStory] = (),
+    capability: str | None = None,
 ) -> CallShowed | None:
     """What a done call's result showed planning directly, as its entry keeps it.
 
@@ -1072,6 +1082,10 @@ def call_showed(
             alone, which decides what a full view's page shows (§10:5).
         labels: The labels planning holds as the result is rendered, which the
             rendering adds to; ``None`` for none.
+        capability: The capability the call called, by which the cut reads a result
+            shown raw where acting did not record the one it ran (``outcome.ran``), as
+            planning's rendering reads it; ``None`` where neither is known, which the cut
+            reads as no ruling's.
         started: The stories the call's report shows beside its result, the round's
             first story call done showing the stories it brought the activation into
             (:meth:`_Request._stories_started`); none for every other call.
@@ -1100,14 +1114,18 @@ def call_showed(
     if all(one is None for one in looked):
         if not (outcome.digested or outcome.result is None):
             words = json.dumps(_thawed(outcome.result), ensure_ascii=False, sort_keys=True)
-            parts.append(ShownText(text=words))
+            raw = RawResult(outcome.ran or capability or "")
+            parts.append(ShownText(text=words, score=_score_read(people_of(raw), said_of(raw))))
         if not started:
             return shown_within(parts, bound)
     history = outcome.history
     if history is not None:
         # An older message's words, as planning was shown them: a withheld one's never.
         parts.extend(
-            ShownText(text=json.dumps({"from": item.author.value, "text": item.text}))
+            ShownText(
+                text=json.dumps({"from": item.author.value, "text": item.text}),
+                score=_item_score(item),
+            )
             for item in history.items
             if not history.withheld(item)
         )
@@ -1127,6 +1145,28 @@ def call_showed(
         if one.kind in _SHOWN_KINDS
     )
     return shown_within(parts, bound)
+
+
+def _score_read(people: PeopleSet, said: Said) -> Score:
+    """The score of what the cut read at ``people`` and ``said``, by §9's conversion.
+
+    ADR-0417 §9, as every built value of the format step is carried: the say and level
+    converted with the people as the reach, set by derivation with no instant.
+    """
+    return converted_score(said.say, said.level, score_of(people, at=None))
+
+
+def _item_score(item: PlaceItem) -> Score:
+    """An older message's score as read (ADR-0417 §6:2, §4:14).
+
+    The stored message's score, where the glue that read it kept it; otherwise its people,
+    say and level as that glue recorded them, converted; and an item recording neither,
+    one the cut could not read, as the cut counts it: no one's, unread.
+    """
+    if item.score is not None:
+        return item.score
+    recorded = Recorded.unread() if item.people is None else item.people
+    return _score_read(recorded.people, recorded.said)
 
 
 #: The kinds of label whose thing an entry keeps by reference (ADR-0358 §10:6, §11:2).
@@ -1222,7 +1262,8 @@ def shown_within(parts: Sequence[ShownText | ShownRecord], bound: int) -> CallSh
     ADR-0358 §11:4, the one cut every entry's addition takes.
 
     A text counts its characters and a record its id's, at least one; a text that does
-    not fit whole keeps the prefix that does, where any of it does.
+    not fit whole keeps the prefix that does, where any of it does, with the score of the
+    text it was cut from (ADR-0417 §6:2).
     """
     kept: list[ShownText | ShownRecord] = []
     left = bound
@@ -1233,7 +1274,7 @@ def shown_within(parts: Sequence[ShownText | ShownRecord], bound: int) -> CallSh
             left -= cost
             continue
         if isinstance(part, ShownText) and part.text[:left].strip():
-            kept.append(ShownText(text=part.text[:left]))
+            kept.append(ShownText(text=part.text[:left], score=part.score))
         return CallShowed(parts=tuple(kept), cut=True)
     return CallShowed(parts=tuple(kept))
 

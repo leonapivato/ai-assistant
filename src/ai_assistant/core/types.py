@@ -4019,8 +4019,10 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     Its trigger's and each joined input's, each beside its messages'; each understanding
     version's, beside each of its referents that carries a score: one naming a stored
     record, the score that record had when read, and one holding a text the activation
-    saw, an input or a running work's, that text's; each round's and each digest's; and
-    each item's of every run of recall, the score its record had when read (§4:14). An
+    saw, an input or a running work's, that text's; each round's and each digest's; each
+    text a recorded call's result showed planning, the score of what it was shown from
+    (:class:`ShownText`); and each item's of every run of recall, the score its record had
+    when read (§4:14). An
     episode's score holds every stamp of each (§4:13, :func:`holds_its_parts`). Read off
     the instances' stored fields, so a record built round validation is judged as held.
 
@@ -4049,6 +4051,11 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
             if (score := _stored(referent, "score")) is not None
         )
     held.extend(_stored(one, "score") for one in (*processing.rounds, *processing.digests))
+    for entry in processing.call_records:
+        if entry.showed is not None:
+            held.extend(
+                _stored(part, "score") for part in entry.showed.parts if isinstance(part, ShownText)
+            )
     runs = (
         processing.recall,
         processing.recall_second_run,
@@ -7244,11 +7251,13 @@ class UnderstandingReferent(BaseModel):
     holds as one. An ``input`` and a ``running`` activation name no stored record, and
     each holds a text the activation saw (§6:2): an ``input`` the activation's own input,
     its trigger's score; a ``running`` activation that work's input in brief, the score
-    of the inputs it holds taken together, as the entry that rendered it was read. Each
-    carries it where the referent was made with it, and the episode's score takes it in.
+    of the inputs it holds taken together, as the entry that rendered it was read,
+    required (§6's first paragraph). An ``input`` carries it where the referent was made
+    with it, no production site making one; the episode's score takes each in.
 
     Raises:
-        ValueError: If a referent naming a stored record carries no score.
+        ValueError: If a referent naming a stored record, or a running work, carries no
+            score.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7266,6 +7275,9 @@ class UnderstandingReferent(BaseModel):
         # with; one holding a text the activation saw carries that text's score.
         if self.kind in _REFERENTS_OF_RECORDS and self.score is None:
             msg = "a referent naming a stored record carries its score as read (ADR-0417 §6:2)"
+            raise ValueError(msg)
+        if self.kind == "running" and self.score is None:
+            msg = "a running work's referent carries the score of the inputs it holds (§6:2)"
             raise ValueError(msg)
         return self
 
@@ -8297,13 +8309,23 @@ class ShownText(BaseModel):
     which :class:`ShownRecord` holds by reference, and never outside text held for a
     digest, of which an entry holds nothing (§11:3).
 
+    A text the activation saw, so it carries that text's score, required, with no default
+    (ADR-0417 §6:2, §6's first paragraph): the score of what it was shown from, never one
+    made for the occasion (the coordinator's ruling of 2026-12-08 on PR #4021). A call's
+    own result words carry the say, level and people the cut reads that result at when
+    planning is shown it, by §9's conversion; an older message's words, the stored
+    message's score as read (§4:14); a text cut short, the score of the text it was cut
+    from.
+
     Attributes:
         text: The words.
+        score: The score of what they were shown from.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     shown: Literal["text"] = "text"
     text: NonBlankEncodableText
+    score: Score
 
 
 ShownPart = Annotated[ShownText | ShownRecord, Field(discriminator="shown")]

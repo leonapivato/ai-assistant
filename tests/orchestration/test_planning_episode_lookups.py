@@ -30,7 +30,9 @@ from test_planning_stories import _short, _story
 
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
+    HUB_STAMP,
     LOWERS_NOTHING,
+    UNKNOWN,
     CallShowed,
     EpisodeProcessingRecord,
     EpisodicMemory,
@@ -41,16 +43,20 @@ from ai_assistant.core.types import (
     RecordedCall,
     RecordHome,
     RoundResponse,
+    Score,
     ShownRecord,
     ShownRecordKind,
     ShownText,
+    Stamp,
     StoryHeader,
     StoryNote,
     StoryNoteAuthor,
     StorySummary,
     StorySummaryLine,
     StorySummaryState,
+    Viewers,
     converted_score,
+    reach_score,
 )
 from ai_assistant.orchestration.lookups import LOOK_UP_LABEL_ARGUMENTS, READ_STORY, SEARCH_EPISODES
 from ai_assistant.orchestration.planning import (
@@ -70,7 +76,7 @@ from ai_assistant.orchestration.planning import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.parties import UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 
 
 def _looked(name: str, **arguments: Any) -> tuple[Any, ProposedCall]:
@@ -428,8 +434,36 @@ def test_a_digested_result_keeps_nothing_and_a_raw_one_its_own_words() -> None:
     digested = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", digested=True)
     raw = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", result={"free": ["9:00"]})
 
-    assert call_showed(digested, bound=100) == CallShowed()
-    assert call_showed(raw, bound=100) == CallShowed(parts=(ShownText(text='{"free": ["9:00"]}'),))
+    assert call_showed(digested, bound=100, capability="booking_availability") == CallShowed()
+    assert call_showed(raw, bound=100, capability="booking_availability") == CallShowed(
+        parts=(ShownText(text='{"free": ["9:00"]}', score=reach_score(None)),)
+    )
+
+
+def test_a_results_own_words_carry_the_score_the_cut_reads_the_result_at() -> None:
+    """ADR-0417 §6:2, the coordinator's ruling of 2026-12-08: a call's own result words
+    carry the say, level and people the cut reads that result at (``said_of``,
+    ``people_of``), by §9's conversion: the hub's stamp where the result adds no one, a
+    stranger's where the cut reads it as a source's text, and no one's, unread, where no
+    ruling places it. The capability acting recorded it ran wins over the one called."""
+    raw = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", result={"n": 1})
+    unknown = Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())
+    nobody = Stamp(speaker=UNKNOWN, viewers=Viewers.named(()))
+
+    def score(outcome: CallOutcome, capability: str | None) -> Score:
+        showed = call_showed(outcome, bound=100, capability=capability)
+        assert showed is not None
+        (part,) = showed.parts
+        assert isinstance(part, ShownText)
+        return part.score
+
+    assert score(raw, "report_current_time") == Score.of(HUB_STAMP)
+    assert score(raw, "search_web") == Score.of(unknown)
+    assert score(raw, "search_memories") == Score.of(nobody)
+    assert score(raw, "no_such_tool") == Score.of(nobody)
+    assert score(raw, None) == Score.of(nobody)
+    ran = replace(raw, ran="search_web")
+    assert score(ran, "report_current_time") == Score.of(unknown)
 
 
 def test_a_story_read_keeps_the_story_by_the_summary_version_it_showed() -> None:
@@ -464,9 +498,11 @@ def test_what_a_call_showed_is_cut_to_the_bound_and_the_cut_carried() -> None:
     """§11:4: past the bound the rest is left out, a text cut to what fits."""
     raw = CallOutcome("r", "c1", CallOutcomeKind.DONE, result_id="x", result="a" * 50)
 
-    showed = call_showed(raw, bound=10)
+    showed = call_showed(raw, bound=10, capability="search_web")
 
-    assert showed == CallShowed(parts=(ShownText(text='"aaaaaaaaa'),), cut=True)
+    # ADR-0417 §6:2: a text cut short keeps the score of the text it was cut from.
+    cut_from = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+    assert showed == CallShowed(parts=(ShownText(text='"aaaaaaaaa', score=cut_from),), cut=True)
 
 
 def test_a_call_not_done_keeps_nothing_of_what_it_showed() -> None:
@@ -533,7 +569,12 @@ async def test_an_older_item_of_a_relayed_input_is_withheld_and_kept_by_nothing(
             PlaceItem(
                 author=PlaceAuthor.USER, text="the dentist's own words", episode_id="activation:r"
             ),
-            PlaceItem(author=PlaceAuthor.ASSISTANT, text="noted", episode_id="activation:r"),
+            PlaceItem(
+                author=PlaceAuthor.ASSISTANT,
+                text="noted",
+                episode_id="activation:r",
+                score=OWNERS_STAMPS,
+            ),
         ),
         relayed=frozenset({"activation:r"}),
     )
@@ -546,7 +587,8 @@ async def test_an_older_item_of_a_relayed_input_is_withheld_and_kept_by_nothing(
     assert showed is not None
     assert "the dentist's own words" not in showed.model_dump_json()
     assert showed.parts == (
-        ShownText(text='{"from": "assistant", "text": "noted"}'),
+        # ADR-0417 §6:2, §4:14: an older message's words carry its score as read.
+        ShownText(text='{"from": "assistant", "text": "noted"}', score=OWNERS_STAMPS),
         ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:r"),
     )
 

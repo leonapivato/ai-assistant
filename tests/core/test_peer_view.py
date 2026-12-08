@@ -334,7 +334,11 @@ def test_a_running_referent_s_excerpt_is_never_shown() -> None:
         meaning="move the running booking to Saturday",
         meaning_referents=(
             UnderstandingReferent(
-                kind="running", id="activation:act-booking", source="c-1", excerpt=excerpt
+                kind="running",
+                id="activation:act-booking",
+                source="c-1",
+                excerpt=excerpt,
+                score=reach_score(None),
             ),
         ),
         score=reach_score(None),

@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     WholeTextReply,
     converted_score,
+    reach_score,
     said_score,
 )
 from ai_assistant.orchestration.cut import Block, BlockKind
@@ -194,6 +195,8 @@ def test_each_candidate_and_each_other_work_is_a_block() -> None:
         parties=None,
         labels=(ANYONE,),
         score=ANYONE,
+        # ADR-0417 §6:2: the inputs' score a running referent naming it carries.
+        input_score=reach_score(None),
     )
     assert _blocks(stories=(view,), running=(entry,))[1:] == (
         Block(kind=BlockKind.MATTER, people=OWNER),

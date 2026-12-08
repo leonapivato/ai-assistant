@@ -54,7 +54,7 @@ from ai_assistant.testing.scores import OWNERS_STAMPS
 
 _SHOWED: Final = CallShowed(
     parts=(
-        ShownText(text="Two memories match:"),
+        ShownText(text="Two memories match:", score=reach_score(None)),
         ShownRecord(kind=ShownRecordKind.MEMORY, id=" mem-dentist "),
         ShownRecord(kind=ShownRecordKind.STORY, id="story-teeth", summary_version=3),
         ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:earlier"),
@@ -121,14 +121,17 @@ def test_a_part_of_the_result_is_text_or_a_record_and_text_is_never_blank() -> N
     showed = CallShowed.model_validate(
         {
             "parts": [
-                {"shown": "text", "text": "Done."},
+                {"shown": "text", "text": "Done.", "score": reach_score(None)},
                 {"shown": "record", "kind": "episode", "id": "e"},
             ]
         }
     )
     assert [type(one) for one in showed.parts] == [ShownText, ShownRecord]
     with pytest.raises(ValidationError):
-        ShownText(text="  ")
+        ShownText(text="  ", score=reach_score(None))
+    with pytest.raises(ValidationError):
+        # ADR-0417 §6:2, §6's first paragraph: a shown text's score is required.
+        CallShowed.model_validate({"parts": [{"shown": "text", "text": "Done."}]})
     with pytest.raises(ValidationError):
         CallShowed.model_validate({"parts": [{"shown": "copy", "text": "the memory's words"}]})
 
