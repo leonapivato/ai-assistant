@@ -61,12 +61,20 @@ from pydantic import BaseModel, TypeAdapter
 from ai_assistant.core import types as core_types
 from ai_assistant.core.protocols import AssistantEngine
 
-#: The names ``core/protocols.py`` leaves unresolved at runtime, plus the three
+#: The names ``core/protocols.py`` leaves unresolved at runtime, plus the
 #: standard-library names its signatures use.
+#:
+#: **``Collection`` resolves to ``Sequence``.** ADR-0429 §10 types ``create_person``'s
+#: argument as a ``Collection[Account]``, and pydantic adapts no ``Collection``: on the
+#: wire every collection is a JSON array, which decodes in order to a list, a
+#: ``Sequence`` and so a ``Collection`` too. Resolved so, an argument the Protocol types
+#: as a collection is adapted as the one abstract collection pydantic validates, which
+#: refuses a ``str`` as one; the engine's own check then judges it as any caller's.
 _NAMESPACE: Final[dict[str, Any]] = {
     **vars(core_types),
     "timedelta": timedelta,
     "Sequence": Sequence,
+    "Collection": Sequence,
     "AsyncIterator": AsyncIterator,
 }
 

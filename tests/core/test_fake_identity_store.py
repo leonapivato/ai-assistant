@@ -216,3 +216,48 @@ async def test_a_reopen_that_fails_part_way_changes_nothing() -> None:
 def test_a_malformed_configured_account_is_a_value_error() -> None:
     with pytest.raises(ValueError, match="configured account"):
         FakeIdentityStore(configured=("424242",))  # type: ignore[arg-type]  # the malformed argument under test
+
+
+# --- a person with no access (ADR-0429 §3) ------------------------------------------------
+
+_MAIL = Account(kind="email", identifier="robin@example.invalid")
+
+
+@pytest.mark.parametrize(
+    "minted",
+    ["person:\ud800", "  ", "entity:minted", "person"],
+    ids=["unencodable", "blank", "an-entitys", "not-of-the-scheme"],
+)
+async def test_a_person_minted_that_is_no_persons_id_changes_nothing(minted: str) -> None:
+    """A minted id the store cannot hold is a store fault, raised before anything changes."""
+    store = FakeIdentityStore(now=ticking(), new_id=lambda _kind: minted)
+    before = await store.export()
+
+    with pytest.raises(IdentityStoreError, match="minted"):
+        await store.create_person((_MAIL,), by=OWNER_PERSON_ID)
+
+    assert await store.export() == before
+
+
+async def test_a_person_whose_step_mints_an_id_twice_changes_nothing() -> None:
+    """§3:1's one step: a fault part way, a link's id minted again for its lowering, undoes all."""
+    ids = iter(["person:robin", "link:one", "link:one"])
+    store = FakeIdentityStore(now=ticking(), new_id=lambda _kind: next(ids))
+    before = await store.export()
+
+    with pytest.raises(IdentityStoreError, match="already carries"):
+        await store.create_person((_MAIL,), by=OWNER_PERSON_ID)
+
+    assert await store.export() == before
+    assert await store.find_link(_MAIL) is None
+
+
+async def test_an_arranged_fault_fails_the_making_of_a_person_and_touches_nothing() -> None:
+    store = FakeIdentityStore()
+    before = await store.export()
+    store.fail_next()
+
+    with pytest.raises(IdentityStoreError):
+        await store.create_person((_MAIL,), by=OWNER_PERSON_ID)
+
+    assert await store.export() == before

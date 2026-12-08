@@ -3905,13 +3905,17 @@ def home_people(home: RecordHome) -> PeopleSet:
 def people_set_may_be_written(people: PeopleSet) -> bool:
     """Whether a write may carry ``people`` (ADR-0393 §2:3): the one place that decides it.
 
-    In this milestone the hub admits the owner alone (§1:2), so every writer refuses a set
-    naming a group, or any person but the owner, as ADR-0383 §2:3 refuses a home; the sets
-    written are anyone, the owner (:data:`OWNER_PERSON_ID`) and no one. The value is judged
-    by its stored fields alone, each of exactly the type a valid set holds, so a value
-    built round the type's validation (a field missing, added or of another type, a kind
-    given as bare text or a list for a tuple among them) is refused rather than read or
-    compared equal to one of the three.
+    Every writer refuses a set naming a group, as ADR-0383 §2:3 refuses a home; and from
+    ADR-0429's lane PN it admits a set naming any person, as :func:`stamp_may_be_stored`
+    admits viewers (ADR-0429 §5:2), so the sets written are anyone, no one, and the persons
+    a set names, the owner (:data:`OWNER_PERSON_ID`) among them, each by a person's
+    identifier (:func:`identity_kind`). Whether a person a set names is one the identity
+    store holds is not decided here, from the value alone, but where the set is composed
+    (ADR-0429 §5:3, §5's note). The value is judged by its stored fields alone, each of
+    exactly the type a valid set holds and valid as that set, its persons held once each in
+    code-point order, so a value built round the type's validation (a field missing, added
+    or of another type, a kind given as bare text, a list for a tuple, or persons out of
+    order or named twice among them) is refused rather than read.
 
     Args:
         people: The set a write would carry.
@@ -3922,11 +3926,24 @@ def people_set_may_be_written(people: PeopleSet) -> bool:
     if type(people) is not PeopleSet:
         return False
     held = _people_exactly(people)
-    return held is not None and held in {
-        (PeopleSetKind.ANYONE, (), ()),
-        (PeopleSetKind.NAMED, (OWNER_PERSON_ID,), ()),
-        (PeopleSetKind.NAMED, (), ()),
-    }
+    if held is None:
+        return False
+    kind, named, groups = held
+    if groups:
+        return False
+    try:
+        rebuilt = PeopleSet(kind=kind, people=named, groups=groups)
+    except ValueError:  # pydantic's refusal is one
+        return False
+    return rebuilt.people == named and all(_names_a_person(one) for one in named)
+
+
+def _names_a_person(identifier: str) -> bool:
+    """Whether ``identifier`` is a person's (:func:`identity_kind`), never raising."""
+    try:
+        return identity_kind(identifier) is IdentityKind.PERSON
+    except ValueError:
+        return False
 
 
 def record_people_sets(record: EpisodicMemory | Memory) -> tuple[PeopleSet, ...]:
@@ -4734,9 +4751,10 @@ def place_viewers_arguments(place: object, viewers: object) -> tuple[str, Viewer
     ``ValueError`` and none is more permissive (ADR-0085 §9). The place must be exactly a
     ``str`` that is a place string, held verbatim. The viewers must be viewers a write may
     store (:func:`stamp_may_be_stored`), judged by their stored fields, so a value built
-    round validation is refused: anyone, or the owner, entities and groups, and no other
-    person (ADR-0417 §10:2). Whether the hub has the place, and whether the viewers cover
-    or fall inside what they must, are the engine's.
+    round validation is refused: anyone, or the persons, entities and groups they name
+    (ADR-0417 §10:2, ADR-0429 §5:1). Whether the hub has the place, whether each person
+    they name is one the identity store holds (ADR-0429 §5:3), and whether the viewers
+    cover or fall inside what they must, are the engine's.
 
     Args:
         place: The value the act was handed as its place.
@@ -4758,7 +4776,7 @@ def place_viewers_arguments(place: object, viewers: object) -> tuple[str, Viewer
         raise ValueError(msg) from None
     if not isinstance(viewers, Viewers) or not stamp_may_be_stored(viewers):
         msg = (
-            "a place's viewers are anyone, or the owner, entities and groups "
+            "a place's viewers are anyone, or the persons, entities and groups they name "
             f"(ADR-0417 §10:2), got {describe_untrusted(viewers)}"
         )
         raise ValueError(msg)
@@ -5061,8 +5079,8 @@ def say_may_be_written(say: Say) -> bool:
     """Whether a write may carry ``say`` (ADR-0395 §2:5): the one place that decides it.
 
     In this milestone the hub admits the owner alone (§1:2), so every writer refuses a say
-    naming any person but the owner, as :func:`people_set_may_be_written` refuses a people
-    set (ADR-0393 §2:3); the says written are the owner's, a stranger's, and the owner's
+    naming any person but the owner, as built, a people set naming one being admitted
+    (ADR-0429 §5:2); the says written are the owner's, a stranger's, and the owner's
     with a stranger. The value is judged by its stored fields alone, each of exactly the
     type a valid say holds, so a value built round the type's validation (a field missing,
     added or of another type, an empty say, or a list for a tuple among them) is refused
@@ -29972,8 +29990,10 @@ class Account(BaseModel):
     """An account as the hub knows it: its kind and its account identifier (ADR-0366 §3).
 
     The kind is a channel type, as ADR-0292 uses the word: ``conversation`` for the hub
-    chat, whose accounts are the devices it is written from, and ``telegram`` for the
-    line, whose accounts are Telegram user ids. The identifier is the hard identifier
+    chat, whose accounts are the devices it is written from, ``telegram`` for the line,
+    whose accounts are Telegram user ids, and ``email``, whose accounts are email addresses
+    as the owner gives them, which a link to a person with no access holds (ADR-0429 §3:2)
+    and no channel yet sends by. The identifier is the hard identifier
     the account is known by on that kind, held verbatim, and an account is one kind and
     one identifier together: the same identifier on two kinds is two accounts.
 
@@ -30005,9 +30025,10 @@ class LinkActHow(StrEnum):
     hub, or its registration by a gateway. Ended when that admission is revoked."""
     COMMAND = "command"
     """The owner's command, ``AssistantEngine.link_entity`` tying the account of a
-    connection the hub holds to an entity (ADR-0420 §8:8). It stands until a command ends
-    it: no following of the configuration and no device's admission ends it, and no
-    command of this build ends one."""
+    connection the hub holds to an entity (ADR-0420 §8:8), or
+    ``AssistantEngine.create_person`` tying a person with no access's addresses to them
+    (ADR-0429 §3:1). It stands until a command ends it: no following of the configuration
+    and no device's admission ends it, and no command of this build ends one."""
 
 
 class LinkAct(BaseModel):
@@ -30495,9 +30516,9 @@ class LinkWrite(BaseModel):
 
     Attributes:
         kind: What it did.
-        record_id: The link, the lowering, the entity or the group it wrote or found,
-            where it names one; a trust mark has no id of its own, so a write of one
-            names none.
+        record_id: The link, the lowering, the entity, the person (ADR-0429 §3:3) or the
+            group it wrote or found, where it names one; a trust mark has no id of its own,
+            so a write of one names none.
         refusal: Why it was refused; set exactly where ``kind`` is ``refused``.
     """
 
@@ -32549,13 +32570,17 @@ def score_taken_in[R: BaseModel](record: R, contribution: Score) -> R:
 def stamp_may_be_stored(value: Stamp | Viewers) -> bool:
     """Whether a writer may store ``value``, a stamp or viewers (ADR-0417 §10:1, §10:2).
 
-    The one place that decides it from the format step on. It admits any entity, anyone,
-    and any group in viewers that are not a stamp's (a stamp's name none, §3:7), and
-    refuses a stamp or viewers naming a person other than the owner, as ADR-0393 §2:3
-    refuses a people set and ADR-0395 §2:5 a say, until a later act or build gives a
-    person other than the owner an identity. The value is judged by its stored fields
-    alone, each of exactly the type a valid value holds and valid as that value, so a
-    value built round its type's validation is refused rather than read.
+    The one place that decides it from the format step on. It admits anyone, and any
+    person, entity and group viewers name, a stamp's viewers naming no group (§3:7): from
+    ADR-0429's lane PN viewers may name a person other than the owner, a stamp's among them
+    (ADR-0429 §5:1). It refuses a stamp whose speaker is a person other than the owner,
+    until a later decision gives such a person a voice (§5:1). The two cases are told apart
+    from the value alone: a stamp's speaker and its viewers are two fields of two types
+    (ADR-0417 §3:6). Whether a person viewers name is one the identity store holds is not
+    decided here but where the viewers are composed (ADR-0429 §5:3, §5's note). The value
+    is judged by its stored fields alone, each of exactly the type a valid value holds and
+    valid as that value, so a value built round its type's validation is refused rather
+    than read.
 
     Args:
         value: The stamp or viewers a write would store.
@@ -32564,16 +32589,13 @@ def stamp_may_be_stored(value: Stamp | Viewers) -> bool:
         Whether the write may store it.
     """
     if type(value) is Viewers:
-        viewers = _viewers_exactly(value)
-        return viewers is not None and set(viewers.persons) <= {OWNER_PERSON_ID}
+        return _viewers_exactly(value) is not None
     if type(value) is Stamp:
         stamp = _stamp_exactly(value)
         if stamp is None:
             return False
-        persons = set(stamp.viewers.persons)
-        if not isinstance(stamp.speaker, Unknown) and _is_person(stamp.speaker):
-            persons.add(stamp.speaker)
-        return persons <= {OWNER_PERSON_ID}
+        speaker = stamp.speaker
+        return isinstance(speaker, Unknown) or not _is_person(speaker) or speaker == OWNER_PERSON_ID
     return False
 
 

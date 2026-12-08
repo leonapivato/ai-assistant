@@ -765,3 +765,86 @@ async def test_a_maker_that_is_no_person_is_corrupt(tmp_path: Path, statement: s
                 await store.identity(entity)
     finally:
         store.close()
+
+
+# --- a person with no access (ADR-0429 §3, §8:1) ---------------------------------------
+
+_MAIL: Final = Account(kind="email", identifier="robin@example.invalid")
+
+
+@pytest.mark.parametrize(
+    "minted",
+    ["person:\ud800", "  ", "entity:minted", "person"],
+    ids=["unencodable", "blank", "an-entitys", "not-of-the-scheme"],
+)
+async def test_a_person_minted_that_is_no_persons_id_changes_nothing(
+    tmp_path: Path, minted: str
+) -> None:
+    store = _open(tmp_path / "identities.db", new_id=lambda _kind: minted)
+    try:
+        before = await store.export()
+
+        with pytest.raises(IdentityStoreError, match="minted"):
+            await store.create_person((_MAIL,), by=OWNER_PERSON_ID)
+
+        assert await store.export() == before
+    finally:
+        store.close()
+
+
+async def test_a_person_whose_step_fails_part_way_is_rolled_back_whole(tmp_path: Path) -> None:
+    """§3:1's one step: the identity and the first link are written, then a mint fails."""
+    held = "link:held"
+    store = _open(tmp_path / "identities.db", new_id=_Minting(held))
+    try:
+        written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
+        before = await store.export()
+        store.close()
+        # Every id from here on is the held link's, so the person's lowering never mints.
+        ids = iter(["person:robin", "link:robin"])
+        store = _open(tmp_path / "identities.db", new_id=lambda _kind: next(ids, held))
+
+        with pytest.raises(IdentityStoreError, match="minted"):
+            await store.create_person((_MAIL,), by=OWNER_PERSON_ID)
+
+        assert await store.export() == before
+        assert await store.find_link(_MAIL) is None
+    finally:
+        store.close()
+
+
+async def test_a_person_made_survives_a_reopen_under_the_same_schema(tmp_path: Path) -> None:
+    """§8:1: no schema change; a later opening reads the person, the link and the lowering."""
+    path = tmp_path / "identities.db"
+    store = _open(path)
+    try:
+        person_id = written_id(await store.create_person((_MAIL, LINE), by=OWNER_PERSON_ID))
+        made = await store.identity(person_id)
+    finally:
+        store.close()
+
+    again = _open(path, configured=(PHONE,))
+    try:
+        assert await again.identity(person_id) == made
+    finally:
+        again.close()
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == IDENTITY_SCHEMA_VERSION == 3
+
+
+async def test_a_configured_account_a_person_holds_is_left_with_them(tmp_path: Path) -> None:
+    """#3642: an account no longer free is not linked to the owner at the next opening."""
+    path = tmp_path / "identities.db"
+    store = _open(path)
+    try:
+        person_id = written_id(await store.create_person((LINE,), by=OWNER_PERSON_ID))
+    finally:
+        store.close()
+
+    again = _open(path, configured=(LINE,))
+    try:
+        found = await again.find_link(LINE)
+        assert found is not None
+        assert found.person_id == person_id
+    finally:
+        again.close()

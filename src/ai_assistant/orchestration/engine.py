@@ -409,7 +409,7 @@ from ai_assistant.orchestration.work_facts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping, Sequence
+    from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.protocols import (
@@ -433,6 +433,7 @@ if TYPE_CHECKING:
         TraceSink,
     )
     from ai_assistant.core.types import (
+        Account,
         ActivationUnderstanding,
         ApprovalRequest,
         BeliefBand,
@@ -7670,9 +7671,10 @@ class Engine:
 
     # --- providers and trust marks (ADR-0420 §8:8, §8:12) ------------------
     #
-    # The owner's five commands on the identity store, answered by
-    # :mod:`~ai_assistant.orchestration.place_acts` as the canonical fake answers them, each
-    # reached only through the command row and each made with ``by`` the owner's identity.
+    # The owner's five commands on the identity store, and ``create_person`` (ADR-0429
+    # §3:4), answered by :mod:`~ai_assistant.orchestration.place_acts` as the canonical fake
+    # answers them, each reached only through the command row and each made with ``by`` the
+    # owner's identity.
 
     async def create_entity(self) -> LinkWrite:
         """Mint an entity's identity, by the owner's command (ADR-0420 §8:8).
@@ -7685,6 +7687,28 @@ class Engine:
         self._reject_if_closing()
         return await self._tracked(
             place_acts.create_entity(self._identities), "create_entity", checked=True
+        )
+
+    async def create_person(self, accounts: Collection[Account]) -> LinkWrite:
+        """Make a person with no access to the hub, by the owner's command (ADR-0429 §3:4).
+
+        Gated and recorded as :meth:`create_entity` is: reached only through the command
+        row, its ``by`` the owner's identity. The accounts are checked well-formed before
+        anything else, and measured; what is refused and written is the store's.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``accounts`` is malformed (ADR-0429 §3:2).
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+            OversizedValueError: If the arguments or the result exceed the contract
+                limit.
+        """
+        self._reject_if_closing()
+        held = place_acts.person_accounts(accounts)
+        check_arguments("create_person", max_bytes=self._max_payload_bytes, accounts=held)
+        return await self._tracked(
+            place_acts.create_person(self._identities, held), "create_person", checked=True
         )
 
     async def link_entity(self, entity_id: Identifier, connection: str) -> LinkWrite:

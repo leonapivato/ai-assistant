@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import inspect
 import typing
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from types import UnionType
 from typing import Final, get_args, get_origin, get_type_hints
 
@@ -51,11 +51,13 @@ from ai_assistant.core.protocols import AssistantEngine
 #: ``core/protocols.py`` imports the promoted types under ``TYPE_CHECKING``, so the
 #: names in its annotations are not in its module globals at runtime. Resolving them
 #: needs ``core.types``' namespace handed in explicitly — and, since ADR-0173 §4 put
-#: a method returning an async iterator on the surface, that name too.
+#: a method returning an async iterator on the surface, that name too, and since
+#: ADR-0429 §10 typed ``create_person``'s argument as a collection, ``Collection``.
 _NAMESPACE: Final = {
     **vars(core_types),
     **vars(protocols_module),
     "AsyncIterator": AsyncIterator,
+    "Collection": Collection,
 }
 
 #: What the corpus has promoted, ADR by ADR. **The opening total is deleted rather
@@ -1001,8 +1003,12 @@ def test_the_surface_carries_the_methods_the_adrs_fixed() -> None:
     ``link_entity``, ``set_group_members``, ``mark_trusted`` and ``withdraw_trust`` join
     (§8:1, §8:8, §8:12) — so the count rises to eighty-seven. ADR-0177 §1:1's enumeration
     gains none of them: only the command line calls them.
+
+    **ADR-0429 §3:4 adds one**, ``create_person``, the owner's command that makes a person
+    with no access — so the count rises to eighty-eight. ADR-0177 §1:1's enumeration does
+    not gain it: only the command line calls it.
     """
-    assert len(_method_names()) == 87
+    assert len(_method_names()) == 88
     assert "converse_spoken" not in _method_names()
     for retired in (
         "converse",
@@ -2212,6 +2218,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     record and a scheduled task store their requesters in place of the facts and of who
     set it, which a peer at 161 refuses. **The method set does not move and stays at 87.**
 
+    **163 is ADR-0429's lane PN, on the method set** (ADR-0429 §9:4): ``AssistantEngine``
+    gains ``create_person`` (§3:4), which a hub at 162 does not serve; no type a frame
+    carries changes its shape (§10). **The method set grows to 88.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2220,8 +2230,8 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    # Q1 (ADR-0418 §5): the stored requesters move the protocol version to 162.
-    assert (len(_method_names()), PROTOCOL_VERSION) == (87, 162), (
+    # PN (ADR-0429 §9:4): ``create_person`` moves the protocol version to 163.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 163), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

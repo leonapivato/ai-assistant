@@ -15,12 +15,13 @@ no longer stands (§3:1); finding the standing link an account is tied to, exact
 (§4:1); a lowering, to weak or to Unknown, its repetition, its withdrawal, and the level
 that results (§5:3, §5:5; ADR-0417 §5:5); the hub's entity and the common providers'
 group from the start, an entity minted and linked, a group's members and their changes,
-and trust marks (ADR-0417 §5); the export; and malformed arguments refused before
-anything is read. What only
+and trust marks (ADR-0417 §5); a person with no access made with each account linked and
+lowered to Unknown in one step, and its refusals (ADR-0429 §3); the export; and malformed
+arguments refused before anything is read. What only
 one implementation owes — a persistent store's file, what survives its reopening, its
 upgrade under ADR-0326, a backend fault; the fake's arranged fault — is that
-implementation's own test, and so is every rule naming a second identity (§5:5's
-refusals), since no member adds one.
+implementation's own test, and so is every rule naming a second identity with a link of
+a test's own choosing (§5:5's refusals), since no member adds one bare.
 
 Named ``*_contract`` (not ``test_*``) so pytest collects it only via a ``Test``-prefixed
 subclass.
@@ -850,6 +851,154 @@ class IdentityStoreContract:
             await store.create_entity(by=HUB_ENTITY_ID)
         with pytest.raises(ValueError, match="by"):
             await store.set_group_members(COMMON_PROVIDERS_GROUP_ID, (), by=HUB_ENTITY_ID)
+        with pytest.raises(ValueError, match="by"):
+            await store.create_person((MAIL,), by=HUB_ENTITY_ID)
+        assert await store.export() == before
+
+    # --- a person with no access (ADR-0429 §3, §4:1) ----------------------------------
+
+    async def test_a_person_is_made_with_each_account_linked_and_lowered_in_one_step(
+        self, store: IdentityStore
+    ) -> None:
+        """§3:1: one reading of the clock; a ``command`` link and a lowering to Unknown each."""
+        person_id = written_id(await store.create_person((MAIL, LINE), by=OWNER_PERSON_ID))
+
+        person = await store.identity(person_id)
+
+        assert person is not None
+        assert person_id.startswith("person:")
+        assert person_id != OWNER_PERSON_ID
+        at = START + STEP
+        assert (person.kind, person.created_at, person.created_by) == (
+            IdentityKind.PERSON,
+            at,
+            OWNER_PERSON_ID,
+        )
+        assert [one.account for one in person.links] == [MAIL, LINE]
+        for link in person.links:
+            assert (link.person_id, link.act, link.made_at, link.standing) == (
+                person_id,
+                LinkAct(how=LinkActHow.COMMAND, by=OWNER_PERSON_ID),
+                at,
+                True,
+            )
+            assert [(one.level, one.by, one.made_at, one.standing) for one in link.lowerings] == [
+                (UNKNOWN, OWNER_PERSON_ID, at, True)
+            ]
+            assert link_level(link) is UNKNOWN
+            assert await store.find_link(link.account) == link
+        exported = await store.export()
+        assert [one.id for one in exported.identities][-1] == person_id
+
+    async def test_the_lowering_is_recorded_whatever_the_kind_declares(
+        self, store: IdentityStore
+    ) -> None:
+        """§4's note: a kind declaring no most, where ``lower`` would refuse a lowering."""
+        written_id(await store.create_person((MAIL,), by=OWNER_PERSON_ID))
+        made = await linked(store, MAIL)
+
+        again = await store.lower(made.id, UNKNOWN, by=OWNER_PERSON_ID)
+
+        assert link_level(made) is UNKNOWN
+        assert again == LinkWrite(kind=UNCHANGED, record_id=made.lowerings[0].id)
+
+    async def test_an_account_named_twice_is_linked_once(self, store: IdentityStore) -> None:
+        """§3:2: an account named twice being taken once."""
+        person_id = written_id(await store.create_person((LINE, MAIL, LINE), by=OWNER_PERSON_ID))
+
+        person = await store.identity(person_id)
+
+        assert person is not None
+        assert [one.account for one in person.links] == [LINE, MAIL]
+
+    async def test_each_person_made_has_an_identifier_of_its_own(
+        self, store: IdentityStore
+    ) -> None:
+        first = written_id(await store.create_person((MAIL,), by=OWNER_PERSON_ID))
+        second = written_id(await store.create_person((LINE,), by=OWNER_PERSON_ID))
+
+        assert first != second
+        exported = await store.export()
+        assert [one.id for one in exported.identities][-2:] == [first, second]
+
+    async def test_a_person_by_an_identity_it_does_not_hold_is_refused(
+        self, store: IdentityStore
+    ) -> None:
+        """§3:3: ``unknown_person``, writing nothing, and decided before a link is read."""
+        written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
+        before = await store.export()
+
+        refused = await store.create_person((MAIL, LINE), by=STRANGER)
+
+        assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.UNKNOWN_PERSON)
+        assert await store.export() == before
+
+    @pytest.mark.parametrize("held_by", ["the-owner", "an-entity", "a-person-made-so"])
+    async def test_an_account_a_standing_link_ties_is_refused_writing_nothing(
+        self, store: IdentityStore, held_by: str
+    ) -> None:
+        """§3:3: ``already_linked`` where any account is tied, to whichever identity."""
+        if held_by == "the-owner":
+            written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
+        elif held_by == "an-entity":
+            entity_id = written_id(await store.create_entity(by=OWNER_PERSON_ID))
+            written_id(await store.link(entity_id, LINE, act=BY_THE_OWNER))
+        else:
+            written_id(await store.create_person((LINE,), by=OWNER_PERSON_ID))
+        before = await store.export()
+
+        refused = await store.create_person((MAIL, LINE), by=OWNER_PERSON_ID)
+
+        assert refused == LinkWrite(kind=REFUSED, refusal=LinkRefusal.ALREADY_LINKED)
+        assert await store.export() == before
+        assert await store.find_link(MAIL) is None
+
+    async def test_an_account_whose_link_ended_is_taken(self, store: IdentityStore) -> None:
+        """§3:3: only a *standing* link refuses the account."""
+        link_id = written_id(await store.link(OWNER_PERSON_ID, LINE, act=BY_THE_OWNER))
+        await store.end_link(link_id)
+
+        person_id = written_id(await store.create_person((LINE,), by=OWNER_PERSON_ID))
+
+        assert (await linked(store, LINE)).person_id == person_id
+
+    @pytest.mark.parametrize(
+        "accounts",
+        [
+            pytest.param((), id="empty"),
+            pytest.param([], id="an-empty-list"),
+            pytest.param("robin@example.invalid", id="a-str"),
+            pytest.param(MAIL, id="one-account-bare"),
+            pytest.param(7, id="no-collection"),
+            pytest.param(("robin@example.invalid",), id="text-for-an-account"),
+            pytest.param((PHONE,), id="a-device"),
+            pytest.param((MAIL, Account(kind="connection", identifier="x")), id="a-connection"),
+            pytest.param(
+                (Account.model_construct(kind="email", identifier=" "),), id="built-round"
+            ),
+        ],
+    )
+    async def test_malformed_accounts_are_a_value_error_and_write_nothing(
+        self, store: IdentityStore, accounts: object
+    ) -> None:
+        """§3:2: refused before anything is read."""
+        before = await store.export()
+
+        with pytest.raises(ValueError, match="account"):
+            await store.create_person(accounts, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
+
+        assert await store.export() == before
+
+    @pytest.mark.parametrize("by", ["", "  ", None, "typo", HUB_ENTITY_ID, ANYONE_GROUP_ID])
+    async def test_a_maker_that_is_no_person_is_a_value_error(
+        self, store: IdentityStore, by: object
+    ) -> None:
+        """§3:2: ``by`` is a person's identifier."""
+        before = await store.export()
+
+        with pytest.raises(ValueError, match="by"):
+            await store.create_person((MAIL,), by=by)  # type: ignore[arg-type]  # the malformed argument under test
+
         assert await store.export() == before
 
     # --- groups (ADR-0417 §5:3, §5:4) -------------------------------------------------

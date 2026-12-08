@@ -244,7 +244,7 @@ from ai_assistant.testing.reads import FakeSourceReadTrail
 from ai_assistant.testing.stories import FakeStoryStore
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
+    from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Sequence
 
     from ai_assistant.core.protocols import (
         AuditTrail,
@@ -255,6 +255,7 @@ if TYPE_CHECKING:
         SpendLedger,
     )
     from ai_assistant.core.types import (
+        Account,
         ApprovalChoice,
         ApprovalPanel,
         ApprovalPanelTap,
@@ -1348,6 +1349,13 @@ class FakeAssistantEngine:
         """Mint an entity's identity, by the owner's command (ADR-0420 §8:8)."""
         self.calls.append(("create_entity", {}))
         return self._checked(await place_acts.create_entity(self.identities), "create_entity")
+
+    async def create_person(self, accounts: Collection[Account]) -> LinkWrite:
+        """Make a person with no access, by the owner's command (ADR-0429 §3:4)."""
+        held = place_acts.person_accounts(accounts)
+        check_arguments("create_person", max_bytes=self._max_payload_bytes, accounts=held)
+        self.calls.append(("create_person", {"accounts": held}))
+        return self._checked(await place_acts.create_person(self.identities, held), "create_person")
 
     async def link_entity(self, entity_id: Identifier, connection: str) -> LinkWrite:
         """Tie a held connection's account to an entity, by the owner's command (§8:8)."""

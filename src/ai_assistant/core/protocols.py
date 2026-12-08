@@ -11629,6 +11629,8 @@ class AssistantEngine(Protocol):
     # (:class:`~ai_assistant.core.types.LinkWrite`), its refusals among it. No tool,
     # capability, plan step, work or model calls one. ADR-0422 replaces this gate and this
     # maker in its own build (its §1:3); this surface is ADR-0420's as written.
+    # ``create_person`` (ADR-0429 §3:4) is a sixth, gated and recorded as ``create_entity``
+    # is.
 
     async def create_entity(self) -> LinkWrite:
         """Mint an entity's identity, by the owner's command (ADR-0420 §8:8).
@@ -11643,6 +11645,41 @@ class AssistantEngine(Protocol):
             RuntimeError: If the engine is shutting down.
             IdentityStoreError: If the identity store cannot be written.
             ConfigurationError: If no identity store is wired.
+        """
+        ...
+
+    async def create_person(self, accounts: Collection[Account]) -> LinkWrite:
+        """Make a person with no access to the hub, by the owner's command (ADR-0429 §3:4).
+
+        Calls :meth:`IdentityStore.create_person` with ``by`` the owner's identity, and
+        answers as it does: ``written`` with the new person's identifier, their accounts
+        each linked to them by the owner's ``command`` act and lowered to Unknown in the
+        same step, so input by them establishes no speaker (§4:1); or ``refused`` with
+        ``already_linked`` where a standing link ties any of the accounts, writing
+        nothing. Such a person is outside the household (§3:5): they have no device and no
+        role, no command lowers their links further or withdraws their lowering
+        (:meth:`lower_link` and :meth:`withdraw_lowering` act on the owner's links alone,
+        §4:2), and nothing makes a profile, a memory, a row, a place or a membership for
+        them (§7:1).
+
+        Refused before the store is called, writing nothing, with a ``ValueError``:
+        ``accounts`` empty, a ``str`` or not a collection, or an account not a valid
+        ``Account`` or of a kind other than ``email``, its identifier an email address as
+        the owner gives it, or ``telegram``, its identifier a Telegram user id as the line
+        reads one (§3:2).
+
+        Args:
+            accounts: The person's accounts, one at least; one named twice is taken once.
+
+        Returns:
+            What the store did.
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If ``accounts`` is malformed, before any I/O.
+            IdentityStoreError: If the identity store cannot be read or written.
+            ConfigurationError: If no identity store is wired.
+            OversizedValueError: If the arguments exceed the contract limit.
         """
         ...
 
@@ -14064,9 +14101,11 @@ class AssistantEngine(Protocol):
         ADR-0420 §8:1, in place of ``set_start_level``. **An owner's act**, as
         :meth:`places` is: no tool sets a place's starting viewers.
 
-        **Which viewers**: any a write may store, anyone, or the owner, entities and
-        groups (ADR-0417 §10:2), so long as they cover the place's audience with its
-        carrier, each group resolved to its present members first (§8:4, §2:2). Viewers
+        **Which viewers**: any a write may store, anyone, or the persons, entities and
+        groups they name (ADR-0417 §10:2, ADR-0429 §5:1), each person one the identity
+        store holds an identity for (ADR-0429 §5:3), so long as they cover the place's
+        audience with its carrier, each group resolved to its present members first (§8:4,
+        §2:2). Viewers
         naming ``group:common-providers`` make the place a default chat (§8:6); viewers
         leaving it out, a sensitive chat (ADR-0424 §3:3). Any place the hub has may be
         set: a conversation it holds, seen by the owner's sight, or a connection it holds
@@ -14091,7 +14130,8 @@ class AssistantEngine(Protocol):
             RuntimeError: If the engine is shutting down.
             ValueError: If ``place`` is not a place string, or ``viewers`` are not viewers
                 a write may store (ADR-0417 §10:2), before any I/O.
-            StartLevelRefusedError: If ``viewers`` do not cover the place's audience with
+            StartLevelRefusedError: If ``viewers`` name a person the identity store holds
+                no identity for (ADR-0429 §5:3), or do not cover the place's audience with
                 its carrier, or ``place`` names no place the hub has; nothing is written.
             PlaceSettingsStoreError: If the store of place settings cannot be read or
                 written; the place's settings are then as they stood (§3:5).
@@ -14107,9 +14147,11 @@ class AssistantEngine(Protocol):
 
         **An owner's act**, as :meth:`places` is: no tool sets a place's audience.
 
-        **Which audience**: viewers a write may store (ADR-0417 §10:2) that, with the
-        place's carrier, its starting viewers as :meth:`places` reads them cover, each
-        group resolved to its present members first (§8:4, §2:2, ADR-0414 §7:2). Any place
+        **Which audience**: viewers a write may store (ADR-0417 §10:2, ADR-0429 §5:1),
+        naming no person the identity store holds no identity for (ADR-0429 §5:3), that,
+        with the place's carrier, its starting viewers as :meth:`places` reads them cover,
+        each group resolved to its present members first (§8:4, §2:2, ADR-0414 §7:2). Any
+        place
         the hub has may be set, as :meth:`set_starting_viewers` says.
 
         **It sets the audience and nothing else**: where the place has a record, its
@@ -14130,9 +14172,10 @@ class AssistantEngine(Protocol):
             RuntimeError: If the engine is shutting down.
             ValueError: If ``place`` is not a place string, or ``audience`` is not viewers
                 a write may store, before any I/O.
-            StartLevelRefusedError: If the audience with the carrier falls outside the
-                place's starting viewers, or ``place`` names no place the hub has; nothing
-                is written.
+            StartLevelRefusedError: If ``audience`` names a person the identity store
+                holds no identity for (ADR-0429 §5:3), or with the carrier falls outside
+                the place's starting viewers, or ``place`` names no place the hub has;
+                nothing is written.
             PlaceSettingsStoreError: If the store of place settings cannot be read or
                 written; the place's settings are then as they stood (§3:5).
             ConversationStoreError: If the conversation store cannot be read.
@@ -16409,10 +16452,10 @@ class IdentityStore(Protocol):
     until the owner rules who they are. All three are created at one reading of the
     store's clock, in that order, by no one's act. ``group:anyone`` is never stored:
     anyone is a form of viewers, whose membership cannot change (§5:8). No member adds a
-    person before a later decision provides for one (ADR-0366 §2:4), and no member adds a
-    group. **Who may make each write is not decided here** (ADR-0417 §5's note, §15,
-    §16): every writing member records who made the act, a person's identifier, and
-    refuses only an act its rules below refuse.
+    person but :meth:`create_person`, which makes a person with no access to the hub
+    (ADR-0429 §3:1), and no member adds a group. **Who may make each write is not decided
+    here** (ADR-0417 §5's note, §15, §16): every writing member records who made the act,
+    a person's identifier, and refuses only an act its rules below refuse.
 
     **A link stands only while the act it was recorded from stands.** An ended link is
     kept, with its lowerings, and ties nothing: :meth:`find_link` no longer finds it, and
@@ -16452,9 +16495,9 @@ class IdentityStore(Protocol):
     record it holds (ADR-0004 §6).
 
     **A BREAKING contract change under golden rule 5**, named by ADR-0366 §11 and made
-    under it, and changed by ADR-0417 §5 and §12, each landing with its conformance suite,
-    its canonical fake in :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` →
-    "Adding a Protocol", ADR-0137 §2).
+    under it, and changed by ADR-0417 §5 and §12 and by ADR-0429 §3 and §10, each landing
+    with its conformance suite, its canonical fake in :mod:`ai_assistant.testing` and its
+    store (``CONTRIBUTING.md`` → "Adding a Protocol", ADR-0137 §2).
     """
 
     async def identity(self, identity_id: str) -> Identity | None:
@@ -16619,6 +16662,48 @@ class IdentityStore(Protocol):
         Raises:
             ValueError: If ``by`` is not a person's identifier.
             IdentityStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def create_person(self, accounts: Collection[Account], *, by: str) -> LinkWrite:
+        """Make a person with no access to the hub, with their accounts, by ``by``'s act.
+
+        ADR-0429 §3:1 to §3:3. In one atomic step, at one reading of the store's clock, it
+        mints a person's identity under an identifier ``person:<name>`` no identity the
+        store holds carries, its :attr:`~ai_assistant.core.types.Identity.created_by`
+        ``by``; ties each account of ``accounts`` to it, each once in the order first
+        named, by a link from an act of ``LinkActHow.command`` made by ``by``; and records
+        on each such link a lowering to :data:`~ai_assistant.core.types.UNKNOWN` made by
+        ``by``. So no reading of the store ever finds such a link standing unlowered: it
+        establishes no speaker from its making (§4:1, ADR-0417 §5:5). The lowering is
+        recorded whatever the account's kind declares, a kind that declares none among
+        them, where :meth:`lower` would refuse ``not_a_lowering`` (§4's note); it stands
+        until its maker withdraws it, as every lowering does.
+
+        An account is of the kind ``email``, its identifier an email address as the owner
+        gives it, or ``telegram``, its identifier a Telegram user id as the line reads
+        one; each is held verbatim and matched exactly, an account named twice being taken
+        once (§3:2). The identity holds no name or relation (ADR-0366 §2:2), and nothing
+        here makes a profile, a memory, a row, a place or a membership (§7:1).
+
+        Args:
+            accounts: The person's accounts, one at least.
+            by: The person whose act makes them.
+
+        Returns:
+            ``refused`` with ``unknown_person`` where the store holds no identity ``by``;
+            ``refused`` with ``already_linked`` where a standing link ties any of
+            ``accounts`` to an identity, whichever identity it is; each writing nothing,
+            and decided in that order; and otherwise ``written`` with the new person's
+            identifier.
+
+        Raises:
+            ValueError: If ``accounts`` is empty, a ``str`` or not a collection, an
+                account is not a valid ``Account`` or is of a kind other than ``email``
+                or ``telegram``, or ``by`` is not a person's identifier, before anything
+                is read.
+            IdentityStoreError: If the store cannot be read or written, or mints an id
+                that is not a person's.
         """
         ...
 
@@ -17109,10 +17194,11 @@ class PlaceSettingsStore(Protocol):
     it, never a record holding what its reader reads it at. A stored row that is not a
     place's settings is a store fault, raised rather than skipped.
 
-    **Only viewers a write may store are written** (ADR-0417 §10:1, §10:2): viewers naming
-    a person other than the owner are refused as a malformed argument, through
-    :func:`~ai_assistant.core.types.stamp_may_be_stored`, before anything is read; so is a
-    place string that is not one.
+    **Only viewers a write may store are written** (ADR-0417 §10:1, §10:2): viewers
+    :func:`~ai_assistant.core.types.stamp_may_be_stored` refuses are refused as a malformed
+    argument, before anything is read; so is a place string that is not one. Whether a
+    person viewers name is one the identity store holds is their composer's (ADR-0429
+    §5:3).
 
     **Each write is one atomic step**, observing and writing against every other member,
     across processes as well as coroutines: it writes the place's record where it has none

@@ -51,6 +51,7 @@ store holds a record of it is not one, so nothing of it can be set.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from enum import Enum
 from typing import TYPE_CHECKING, Final
 
@@ -98,7 +99,7 @@ from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_KIND
 from ai_assistant.orchestration.telegram import TELEGRAM
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
 
     from ai_assistant.core.protocols import (
         ConversationStore,
@@ -113,12 +114,14 @@ if TYPE_CHECKING:
 __all__ = [
     "CONNECTION_ACCOUNT_KIND",
     "HOLDER_UNREAD",
+    "PERSON_ACCOUNT_KINDS",
     "HolderUnread",
     "audience_of",
     "carrier_of",
     "connection_account",
     "conversation_places",
     "create_entity",
+    "create_person",
     "declared_audience",
     "held_connections",
     "held_places",
@@ -127,6 +130,7 @@ __all__ = [
     "link_entity",
     "listing",
     "mark_trusted",
+    "person_accounts",
     "set_audience",
     "set_group",
     "set_starting_viewers",
@@ -685,7 +689,8 @@ async def set_starting_viewers(  # noqa: PLR0913 — the act's two arguments and
 
     ``place`` and ``viewers`` are already checked well-formed
     (:func:`~ai_assistant.core.types.place_viewers_arguments`). The place is one the hub
-    has, or it is refused having written nothing; the viewers cover its audience with its
+    has, and each person the viewers name one the identity store holds (ADR-0429 §5:3), or
+    it is refused having written nothing; the viewers cover its audience with its
     carrier, each group resolved to its present members, or they are refused (§8:4, §2:2).
     The store's one step then writes the record, changing no audience; a group and an
     explicit member are kept apart as named. **The caller serializes** this act and
@@ -705,7 +710,8 @@ async def set_starting_viewers(  # noqa: PLR0913 — the act's two arguments and
         The place as now held.
 
     Raises:
-        StartLevelRefusedError: If ``viewers`` do not cover the place's audience with its
+        StartLevelRefusedError: If ``viewers`` name a person the identity store holds no
+            identity for (ADR-0429 §5:3), or do not cover the place's audience with its
             carrier, or ``place`` names no place the hub has.
         PlaceSettingsStoreError: If the store of place settings cannot be read or written.
         ConversationStoreError: If the conversation store cannot be read.
@@ -714,6 +720,7 @@ async def set_starting_viewers(  # noqa: PLR0913 — the act's two arguments and
     settings, carrier = await _settable(
         store, identities, place, held=held, conversations=conversations
     )
+    await _refuse_persons_not_held(identities, viewers)
     audience = _with_carrier(_audience(place, settings), carrier)
     if not await _covers(identities, viewers, audience):
         msg = (
@@ -737,7 +744,8 @@ async def set_audience(  # noqa: PLR0913 — the act's two arguments and what it
     """Set ``place``'s audience to ``audience``, and nothing else (ADR-0420 §8:1).
 
     ``place`` and ``audience`` are already checked well-formed. The place is one the hub
-    has, or it is refused having written nothing; the audience with the carrier falls
+    has, and each person the audience names one the identity store holds (ADR-0429 §5:3),
+    or it is refused having written nothing; the audience with the carrier falls
     inside the place's starting viewers as they are read now, each group resolved to its
     present members, or it is refused (§8:4, §2:2, ADR-0414 §7:2). The store's one step
     then writes it; a place with no record gets one holding the starting viewers it was
@@ -757,7 +765,8 @@ async def set_audience(  # noqa: PLR0913 — the act's two arguments and what it
         The place as now held.
 
     Raises:
-        StartLevelRefusedError: If the audience with the carrier falls outside the place's
+        StartLevelRefusedError: If ``audience`` names a person the identity store holds
+            no identity for (ADR-0429 §5:3), or with the carrier falls outside the place's
             starting viewers, or ``place`` names no place the hub has.
         PlaceSettingsStoreError: If the store of place settings cannot be read or written.
         ConversationStoreError: If the conversation store cannot be read.
@@ -766,6 +775,7 @@ async def set_audience(  # noqa: PLR0913 — the act's two arguments and what it
     settings, carrier = await _settable(
         store, identities, place, held=held, conversations=conversations
     )
+    await _refuse_persons_not_held(identities, audience)
     starting = starting_viewers_of(place, settings, carrier)
     if not await _covers(identities, starting, _with_carrier(audience, carrier)):
         msg = (
@@ -802,6 +812,103 @@ async def create_entity(identities: IdentityStore | None) -> LinkWrite:
         IdentityStoreError: If the identity store cannot be written.
     """
     return await _wired(identities).create_entity(by=OWNER_PERSON_ID)
+
+
+# --- a person with no access (ADR-0429 §3, §5:3) ----------------------------------------
+#
+# The owner's command that makes one, gated and recorded as ``create_entity`` is (§3:4),
+# and §5:3's refusal of a person the identity store holds no identity for, wherever a
+# command takes viewers: the two place commands above.
+
+#: The kinds of account a person with no access is linked by (ADR-0429 §3:2): an email
+#: address as the owner gives it, and a Telegram user id as the line reads one.
+PERSON_ACCOUNT_KINDS: Final = frozenset({"email", "telegram"})
+
+
+def person_accounts(accounts: object) -> tuple[Account, ...]:
+    """``create_person``'s accounts, checked before any I/O (ADR-0429 §3:2, ADR-0085 §9).
+
+    The one check the engine and the canonical fake each make, as the identity store makes
+    it again: a collection, not a ``str``, of one valid ``Account`` at least, each of the
+    kind ``email`` or ``telegram``, held verbatim, each once in the order first named. A
+    model argument is validated again whole, since ``model_copy`` and ``model_construct``
+    skip validation.
+
+    Args:
+        accounts: The value the command was handed.
+
+    Returns:
+        The accounts, each once.
+
+    Raises:
+        ValueError: If it is a ``str``, no collection or empty, or an account in it is no
+            valid ``Account`` or of another kind.
+    """
+    if isinstance(accounts, str | bytes) or not isinstance(accounts, Collection):
+        msg = f"accounts are a collection of accounts, got {describe_untrusted(accounts)}"
+        raise ValueError(msg)
+    held: list[Account] = []
+    for one in accounts:
+        if not isinstance(one, Account):
+            msg = f"an account is an Account, got {describe_untrusted(one)}"
+            raise ValueError(msg)
+        try:
+            account = Account.model_validate(one.model_dump())
+        except ValidationError as exc:
+            msg = "an account is not a valid Account"
+            raise ValueError(msg) from exc
+        if account.kind not in PERSON_ACCOUNT_KINDS:
+            msg = (
+                "a person with no access is linked by an email address or a Telegram "
+                f"account (ADR-0429 §3:2), not by a {describe_untrusted(account.kind)} one"
+            )
+            raise ValueError(msg)
+        if account not in held:
+            held.append(account)
+    if not held:
+        msg = "accounts name one account at least (ADR-0429 §3:2)"
+        raise ValueError(msg)
+    return tuple(held)
+
+
+async def create_person(
+    identities: IdentityStore | None, accounts: tuple[Account, ...]
+) -> LinkWrite:
+    """Make a person with no access, by the owner's command (ADR-0429 §3:4).
+
+    The accounts are already checked (:func:`person_accounts`). By
+    :meth:`~ai_assistant.core.protocols.IdentityStore.create_person`, ``by`` the owner's
+    identity, which links each account and lowers it to Unknown in its one step (§3:1).
+
+    Raises:
+        ConfigurationError: If no identity store is wired.
+        IdentityStoreError: If the identity store cannot be read or written.
+    """
+    return await _wired(identities).create_person(accounts, by=OWNER_PERSON_ID)
+
+
+async def _refuse_persons_not_held(identities: IdentityStore | None, viewers: Viewers) -> None:
+    """Refuse viewers naming a person the identity store holds no identity for (§5:3).
+
+    ADR-0429 §5:3: wherever viewers come from a command, the code that takes them refuses
+    such a person before anything is written. The owner's identity is held by every store
+    from its creation (ADR-0366 §2:5), so it is read for none but the others; where no
+    identity store is wired, none is held.
+
+    Raises:
+        StartLevelRefusedError: If one is named.
+        IdentityStoreError: If the identity store cannot be read.
+    """
+    for person in viewers.persons:
+        if person == OWNER_PERSON_ID:
+            continue
+        held = None if identities is None else await identities.identity(person)
+        if held is None:
+            msg = (
+                f"the assistant holds no person {describe_untrusted(person)}; make one first "
+                "(ADR-0429 §5:3)"
+            )
+            raise StartLevelRefusedError(msg)
 
 
 async def link_entity(

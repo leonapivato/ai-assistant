@@ -54,6 +54,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
@@ -65,6 +66,7 @@ from ai_assistant.core.episode_encoding import check_detail, check_list
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
     DEFAULT_PAGE_SIZE,
+    Account,
     CallKind,
     ChatStreamChunk,
     EpisodeChunk,
@@ -806,6 +808,21 @@ class HubClient:
             What the hub did.
         """
         return await self._call("create_entity")  # type: ignore[no-any-return]
+
+    async def create_person(self, accounts: Collection[Account]) -> LinkWrite:
+        """Relay the owner's making of a person with no access (ADR-0429 §3:4).
+
+        Args:
+            accounts: The person's accounts, each an email address or a Telegram account.
+
+        Returns:
+            What the hub did.
+
+        Raises:
+            ValueError: If ``accounts`` is malformed (ADR-0429 §3:2), refused here.
+        """
+        held = _person_accounts(accounts)
+        return await self._call("create_person", accounts=held)  # type: ignore[no-any-return]
 
     async def link_entity(self, entity_id: Identifier, connection: str) -> LinkWrite:
         """Relay the owner's tying a held connection's account to an entity (§8:8).
@@ -2550,3 +2567,45 @@ def _row_threshold(threshold: object, *, name: str) -> Sureness:
     except ValidationError as exc:
         msg = f"{name} must be weak, normal or confirmed, got {describe_untrusted(threshold)}"
         raise ValueError(msg) from exc
+
+
+#: The kinds of account a person with no access is linked by (ADR-0429 §3:2).
+_PERSON_ACCOUNT_KINDS: Final = frozenset({"email", "telegram"})
+
+
+def _person_accounts(accounts: object) -> tuple[Account, ...]:
+    """``create_person``'s accounts, each once in the order first named (ADR-0429 §3:2).
+
+    The engine's own check, made here before the socket is opened (ADR-0085 §9), since
+    ``wire`` depends on ``core`` alone: a collection, not a ``str``, of one valid
+    ``Account`` at least, each of the kind ``email`` or ``telegram``. The client contract
+    holds it to the engine's refusals.
+
+    Raises:
+        ValueError: If it is malformed.
+    """
+    if isinstance(accounts, str | bytes) or not isinstance(accounts, Collection):
+        msg = f"accounts are a collection of accounts, got {describe_untrusted(accounts)}"
+        raise ValueError(msg)
+    held: list[Account] = []
+    for one in accounts:
+        if not isinstance(one, Account):
+            msg = f"an account is an Account, got {describe_untrusted(one)}"
+            raise ValueError(msg)
+        try:
+            account = Account.model_validate(one.model_dump())
+        except ValidationError as exc:
+            msg = "an account is not a valid Account"
+            raise ValueError(msg) from exc
+        if account.kind not in _PERSON_ACCOUNT_KINDS:
+            msg = (
+                "a person with no access is linked by an email address or a Telegram "
+                f"account (ADR-0429 §3:2), not by a {describe_untrusted(account.kind)} one"
+            )
+            raise ValueError(msg)
+        if account not in held:
+            held.append(account)
+    if not held:
+        msg = "accounts name one account at least (ADR-0429 §3:2)"
+        raise ValueError(msg)
+    return tuple(held)
