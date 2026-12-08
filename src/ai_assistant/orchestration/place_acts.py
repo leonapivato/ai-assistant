@@ -531,30 +531,46 @@ async def viewers_resolved(identities: IdentityStore | None, viewers: Viewers) -
     return Viewers.named(dict.fromkeys(names))
 
 
-async def _resolved_strictly(identities: IdentityStore | None, viewers: Viewers) -> Viewers:
-    """``viewers`` with each group replaced by its present members, a fault raised (§2:2).
+async def _members_strictly(
+    identities: IdentityStore | None, *viewers: Viewers
+) -> dict[str, tuple[str, ...]]:
+    """Each group ``viewers`` name, read once, with its present members (§2:2).
 
     For the refusals of §8:4, which a narrower reading would let through: a group the store
-    holds none of gives no members, and a store not wired holds no group.
+    holds none of gives no members, a store not wired holds no group, and a fault is raised.
+    Each group is read once for one decision, so both sides of a covering see one
+    membership, whatever a concurrent change of it does.
 
     Raises:
         IdentityStoreError: If the identity store cannot be read.
     """
+    members: dict[str, tuple[str, ...]] = {}
+    for one in viewers:
+        for group_id in one.groups:
+            if group_id in members:
+                continue
+            group = None if identities is None else await identities.group(group_id)
+            members[group_id] = () if group is None else tuple(group.members)
+    return members
+
+
+def _resolved_by(members: dict[str, tuple[str, ...]], viewers: Viewers) -> Viewers:
+    """``viewers`` with each group replaced by the members read for it."""
     if viewers.is_anyone or not viewers.groups:
         return viewers
     names = [one for one in viewers.names if one not in viewers.groups]
     for group_id in viewers.groups:
-        group = None if identities is None else await identities.group(group_id)
-        if group is not None:
-            names.extend(group.members)
+        names.extend(members[group_id])
     return Viewers.named(dict.fromkeys(names))
 
 
 async def _covers(identities: IdentityStore | None, outer: Viewers, inner: Viewers) -> bool:
-    """Whether ``outer`` covers ``inner`` once each group is resolved (§2:1, §2:2)."""
-    return viewers_cover(
-        await _resolved_strictly(identities, outer), await _resolved_strictly(identities, inner)
-    )
+    """Whether ``outer`` covers ``inner`` once each group is resolved (§2:1, §2:2).
+
+    Each group either names is read once, and both sides are resolved by that one reading.
+    """
+    members = await _members_strictly(identities, outer, inner)
+    return viewers_cover(_resolved_by(members, outer), _resolved_by(members, inner))
 
 
 async def whose_own(records: ThingRecordStore | None, place: str) -> str | HolderUnread | None:
