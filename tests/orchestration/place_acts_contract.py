@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
     Account,
+    Group,
     LinkAct,
     LinkActHow,
     LinkRefusal,
@@ -450,6 +451,41 @@ class PlaceActsContract:
             await subject.engine.set_place_audience(place, audience=_DEFAULT)
 
         assert await subject.settings.export() == held
+
+    async def test_a_group_changed_mid_judgement_is_read_once_on_both_sides(
+        self, place_acts_subject: PlaceActsSubject, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§8:4, §2:2: viewers and an audience naming one group are judged on one reading of
+        its members, so a member added between two readings refuses neither command (the
+        review's finding on tree ``f65dfa3a551d``)."""
+        subject = place_acts_subject
+        place = await _conversation(subject)
+        first, second = await _entity(subject), await _entity(subject)
+        await subject.engine.set_group_members(COMMON_PROVIDERS_GROUP_ID, [first])
+        await subject.engine.set_place_audience(place, audience=_DEFAULT)
+        read = subject.identities.group
+        reads: list[str] = []
+
+        async def growing(group_id: str) -> Group | None:
+            held = await read(group_id)
+            reads.append(group_id)
+            if len(reads) == 1:  # a member added between this reading and any next
+                await subject.identities.set_group_members(
+                    COMMON_PROVIDERS_GROUP_ID, (first, second), by=OWNER_PERSON_ID
+                )
+            return held
+
+        monkeypatch.setattr(subject.identities, "group", growing)
+        assert (await subject.engine.set_starting_viewers(place, viewers=_DEFAULT)).audience == (
+            _DEFAULT
+        )
+        reads.clear()
+        await subject.identities.set_group_members(
+            COMMON_PROVIDERS_GROUP_ID, (first,), by=OWNER_PERSON_ID
+        )
+        assert (await subject.engine.set_place_audience(place, audience=_DEFAULT)).audience == (
+            _DEFAULT
+        )
 
     async def test_the_two_place_commands_are_judged_and_written_one_at_a_time(
         self, place_acts_subject: PlaceActsSubject, monkeypatch: pytest.MonkeyPatch
