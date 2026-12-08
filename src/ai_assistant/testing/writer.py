@@ -69,12 +69,9 @@ from ai_assistant.core.types import (
     SupportDirection,
     SupportOrigin,
     Validity,
-    Viewers,
     names_not_given,
     part_episode,
     record_band,
-    score_taken_in,
-    speakers_under,
     stamped_support,
 )
 from ai_assistant.testing._home_guard import (
@@ -97,6 +94,7 @@ from ai_assistant.testing._placed import (
     ordered_episodes,
     placed_fault,
     placed_write,
+    taken_with,
 )
 
 if TYPE_CHECKING:
@@ -594,8 +592,9 @@ def _ended(target: MemoryRecord, successor: Memory, now: datetime) -> Memory:
     except ValueError as exc:
         msg = f"cannot retire {target.id!r}: {exc}"
         raise MemoryStoreError(msg) from exc
-    # ADR-0395 §3:5: the write that ends it folds the successor's say and level into its own.
-    return score_taken_in(ended, speakers_under(successor.score, Viewers.anyone()))
+    # ADR-0395 §3:5 and ruling M1: the write that ends it takes the successor's score in,
+    # whose first support it now carries (ADR-0417 §6's `Memory` row), narrowed to the meet.
+    return taken_with(ended, successor.score)
 
 
 def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Memory:
@@ -645,8 +644,10 @@ def _reinforced(target: MemoryRecord, incoming: Memory, *, now: datetime) -> Mem
     if fault is not None:
         msg = f"cannot reinforce {target.id!r}: {fault}"
         raise MemoryStoreError(msg)
-    # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels.
-    return score_taken_in(folded, incoming.score)
+    # ADR-0395 §3:5: a fold takes the says together and the lower of the two levels, and
+    # ADR-0217 §3 the placements' meet: ruling M1, the incoming score taken in with the
+    # target narrowed to its privacy (ADR-0436 §2:1, ADR-0437 §1:2).
+    return taken_with(folded, incoming.score)
 
 
 @dataclass(frozen=True, slots=True)
@@ -673,9 +674,9 @@ class _Retiring:
         except ValueError as exc:
             msg = f"refusing to retire {retired.id!r}: {exc}"
             raise MemoryStoreError(msg) from exc
-        # ADR-0395 §3:5: the write folds the proposal's say and level into the memory's.
+        # ADR-0395 §3:5 and ruling M1: the write takes the proposal's score in.
         return MemoryWrite(
-            record=score_taken_in(record, speakers_under(self.said, Viewers.anyone())),
+            record=taken_with(record, self.said),
             mode=MemoryWriteMode.IF_UNCHANGED,
             expected_revision=retired.revision,
         )

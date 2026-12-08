@@ -59,14 +59,12 @@ from ai_assistant.core.types import (
     RoundMessagePart,
     SupportDirection,
     SupportOrigin,
-    Viewers,
     narrowed_to_the_meet,
     origin_standing,
     part_episode,
     privacy_of,
     score_taken_in,
     scores_together,
-    speakers_under,
     standing_rank,
 )
 from ai_assistant.testing._operations import applied_operation
@@ -80,6 +78,7 @@ if TYPE_CHECKING:
         MemoryUpdateProposal,
         MemoryWriterName,
         PlacedPair,
+        Score,
         SupportHolder,
         SupportPart,
     )
@@ -94,6 +93,7 @@ __all__ = [
     "ordered_episodes",
     "placed_fault",
     "placed_write",
+    "taken_with",
 ]
 
 #: §5:10: the supports a placed proposal never carries.
@@ -721,35 +721,52 @@ def _refuse_assistant_backing(original: Mapping[str, Memory], write: _Write) -> 
             raise ValueError(msg)
 
 
+def taken_with(memory: Memory, other: Score) -> Memory:
+    """``memory`` changed by a proposal or a successor whose score is ``other`` (ruling M1).
+
+    The one shape of every write that changes a stored memory by another record, as the
+    coordinator ruled it on 2026-12-08 (M1): a reinforcement, a placed fold, a
+    supersession's retirement and a change that is not a fold. The memory's score narrowed
+    to the other record's privacy (:func:`narrowed_to_the_meet`, ADR-0436 §2:1, §2:2),
+    taken together with the other record's own score, whole (:func:`scores_together`;
+    ADR-0417 §6's ``Memory`` row, "Everything that went into it", ADR-0414 §5:3), taken in
+    (:func:`score_taken_in`, ADR-0417 §4:5): no stored stamp is dropped, and none is
+    rebuilt wider than it arrived. The other record's speakers come in at their own
+    surenesses, so the derived say and level are ADR-0395 §3:5's, the says together and the
+    lower of the two levels, and the derived home is the memory's; the privacy is the meet
+    of the two (ADR-0217 §3), which narrows and never widens.
+
+    Args:
+        memory: The stored memory the write changes.
+        other: The score of the proposal or the successor that changes it.
+
+    Returns:
+        The memory with that score taken in.
+    """
+    narrowing = narrowed_to_the_meet(memory.score, privacy_of(other))
+    return score_taken_in(memory, scores_together(narrowing, other))
+
+
 def _narrowed(write: _Write, folds: Sequence[str], proposed: Memory) -> None:
     """Each memory the proposal folds into takes the placements' meet (ADR-0217 §3).
 
     ADR-0328 §11:9 keeps the ratchet on every fold, so a proposal narrower than the
-    memory it folds into narrows that memory, and none widens it. ADR-0417 §4:5 and the
-    coordinator's ruling A4: the fold adds to the memory's score and rebuilds no stamp
-    wider than it arrived, so the memory takes the proposal's own score in whole
-    (:func:`score_taken_in`), with its narrowing to the proposal's privacy
-    (:func:`narrowed_to_the_meet`, ADR-0436 §2). The proposal's speakers come in at their own
-    surenesses, as
-    :func:`_said_into` gives them, so the derived say and level are as it gives them.
+    memory it folds into narrows that memory, and none widens it: the memory takes the
+    proposal's score as every change by a proposal does (:func:`taken_with`).
     """
     for memory_id in folds:
-        folded = write.records[memory_id]
-        narrowing = narrowed_to_the_meet(folded.score, privacy_of(proposed.score))
-        write.records[memory_id] = score_taken_in(
-            folded, scores_together(narrowing, proposed.score)
-        )
+        write.records[memory_id] = taken_with(write.records[memory_id], proposed.score)
 
 
 def _said_into(after: Memory, proposed: Memory) -> Memory:
-    """``after`` with the proposal's say and level folded into its own (ADR-0395 §3:5).
+    """``after`` with the proposal's score taken in (ADR-0395 §3:5, ruling M1).
 
-    The proposal's speakers at their own surenesses, at anyone (:func:`speakers_under`),
-    taken into the memory's score (ADR-0417 §4:5): the write adds who spoke and lowers no
-    one, and leaves the privacy as it was. A memory the proposal folds into takes the
-    proposal's own score in instead (:func:`_narrowed`).
+    A change that is not a fold takes the proposal's score as a fold does
+    (:func:`taken_with`): the says together, the lower of the two levels, and the
+    privacies' meet. A memory the proposal folds into has taken it already
+    (:func:`_narrowed`).
     """
-    return score_taken_in(after, speakers_under(proposed.score, Viewers.anyone()))
+    return taken_with(after, proposed.score)
 
 
 def placed_write(
@@ -823,9 +840,9 @@ def placed_write(
     _narrowed(write, narrowed, proposed)
     _resolved(write, placement, backing)
     _refuse_assistant_backing(named, write)
-    # ADR-0395 §3:5: every memory the write changes takes its say together with the
-    # proposal's and the lower of the two levels, so none falls out of it or rises; a
-    # memory folded into holds the proposal's own stamps already (`_narrowed`).
+    # ADR-0395 §3:5 and ruling M1: every memory the write changes takes the proposal's
+    # score in (`taken_with`), so none falls out of its say or rises, and its privacy is
+    # the meet; a memory folded into has taken it in already (`_narrowed`), once.
     changed = {
         memory_id: after if memory_id in narrowed else _said_into(after, proposed)
         for memory_id, after in write.records.items()
