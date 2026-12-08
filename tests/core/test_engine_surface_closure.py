@@ -2245,6 +2245,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     165 refuses as extra. ``PlanStore.place_messages`` is no member a frame reaches. **The
     method set does not move and stays at 88.**
 
+    **167 is ADR-0443's lane PV, on a method's arguments** (ADR-0443 §2:2): thirteen
+    members each gain ``viewers``, required, which a hub at 166 refuses as undeclared and
+    one at 167 requires. **The method set does not move and stays at 88.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2253,9 +2257,9 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    # PI-c (ADR-0420 §6:12): a message's record carrying its words moves the protocol
-    # version to 166.
-    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 166), (
+    # PV (ADR-0443 §2:2): thirteen members' required viewers move the protocol version to
+    # 167.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 167), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

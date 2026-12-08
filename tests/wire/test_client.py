@@ -17,7 +17,7 @@ import os
 import socket
 from base64 import b64encode
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from pydantic import ValidationError
@@ -29,6 +29,7 @@ from ai_assistant.core.errors import (
     UnresolvedEvidenceError,
 )
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
     ChannelIdentity,
     ChannelInput,
     NewConversation,
@@ -37,6 +38,7 @@ from ai_assistant.core.types import (
     SpokenAudioFormat,
     SpokenReply,
     TextChannelPayload,
+    Viewers,
 )
 from ai_assistant.testing import FakeAssistantEngine
 from ai_assistant.wire import ENVELOPE_RESERVE_BYTES, HubEngineClient, serve_connection
@@ -50,6 +52,9 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
     from pathlib import Path
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 _PATIENT = timedelta(seconds=5)
 _FRAME = 1 << 20
 
@@ -331,7 +336,7 @@ async def test_a_hub_running_as_another_user_is_refused_before_anything_is_sent(
     monkeypatch.setattr("ai_assistant.wire.peer.peer_uid", lambda _sock: os.geteuid() + 1)
     async with _listening(tmp_path / "hub.sock", _hub) as client:
         with pytest.raises(ProtocolError, match="another user"):
-            await client.add_story_note("story:1", "something private")
+            await client.add_story_note("story:1", "something private", viewers=ONLY_YOU)
 
 
 # --- the serial connection's two rules (ADR-0084 §3) -----------------------

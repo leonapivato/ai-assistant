@@ -87,6 +87,11 @@ from chat_surface_contract import (
     ChatSurfaceSubject,
     chat_identities,
 )
+from command_viewers_contract import (
+    COMMAND_VIEWERS_LIMIT,
+    CommandViewersSubject,
+    command_viewers_stores,
+)
 from domain_export_contract import (
     EXPORT_LIMIT,
     SMALL_EXPORT_LIMIT,
@@ -380,6 +385,28 @@ class TestHubEngineClientContract(AssistantEngineContract):
         ) as client:
             yield ChatReaderSubject(
                 engine=client, memory=memory, chat=backing.chat, identities=identities
+            )
+
+    @pytest.fixture
+    async def command_viewers_subject(self, tmp_path: Path) -> AsyncIterator[CommandViewersSubject]:
+        """The thirteen members over an authenticated local socket, on a fake's stores."""
+        stores = command_viewers_stores()
+        backing = FakeAssistantEngine(max_payload_bytes=COMMAND_VIEWERS_LIMIT)
+        backing.episode_memory = stores.memory
+        backing.story_store = stores.stories
+        backing.person_blocks = stores.blocks
+        backing.identities = stores.identities
+        async with serving(
+            backing,
+            tmp_path / "hub.sock",
+            max_frame_bytes=COMMAND_VIEWERS_LIMIT + ENVELOPE_RESERVE_BYTES,
+        ) as client:
+            yield CommandViewersSubject(
+                engine=client,
+                people=stores.people,
+                memory=stores.memory,
+                stories=stores.stories,
+                identities=stores.identities,
             )
 
     @pytest.fixture

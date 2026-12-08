@@ -3164,7 +3164,14 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     it as extra, so a frame carrying such a record is invalid for the older peer, while
 #:     one carrying only records claimed before it, or calls, decodes as it did.
 #:     ``PlanExport``'s own label moves from 38 to 39 for it, riding this step.
-PROTOCOL_VERSION: Final[int] = 166
+#: 167: ADR-0124 §9:2 advances the version, as ADR-0443 §2:2 and ADR-0420 §12:5 have lane
+#:     PV do, once, on the limb of a method's arguments; the method set does not move:
+#:     thirteen ``AssistantEngine`` members, the seven story writes and the six
+#:     person-panel writes, each gain ``viewers``, a ``Viewers``, keyword-only and
+#:     required with no default (ADR-0443 §2's table). A hub at 166 refuses the argument as
+#:     one its method does not declare, and one at 167 refuses a request that leaves it
+#:     out, so neither serves the other's call. No type a frame carries changes its shape.
+PROTOCOL_VERSION: Final[int] = 167
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

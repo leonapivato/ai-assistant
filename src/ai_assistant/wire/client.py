@@ -93,6 +93,7 @@ from ai_assistant.core.types import (
     profile_value,
     provider_entity,
     secret_value,
+    stamp_may_be_stored,
     story_members,
     story_move_members,
     story_note_ids,
@@ -487,39 +488,51 @@ class HubClient:
     # Each argument is refused here as the engine would refuse it, before any frame
     # is written: the wire carries only ``AssistantError`` subclasses, so a
     # ``ValueError`` raised on the hub would reach this caller as a closed connection
-    # rather than as the refusal both implementations owe.
+    # rather than as the refusal both implementations owe. Each write sends the viewers
+    # the caller names, and nothing in their place (ADR-0443 §6:3): whether they stand
+    # is the hub's, which refuses with ``StartLevelRefusedError``.
 
-    async def create_story(self, members: Sequence[StoryMember]) -> StoryOutcome:
+    async def create_story(
+        self, members: Sequence[StoryMember], *, viewers: Viewers
+    ) -> StoryOutcome:
         """Create a story holding ``members``, as the owner (ADR-0289 §§3-4)."""
         named = story_members(members)
-        return await self._call("create_story", members=named)  # type: ignore[no-any-return]
+        chosen = _command_viewers(viewers)
+        return await self._call(  # type: ignore[no-any-return]  # Method adapter validates.
+            "create_story", members=named, viewers=chosen
+        )
 
     async def link_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
         """Add ``members`` to a story, as the owner (ADR-0289 §§3-4)."""
         target = identifier(story_id, name="story_id")
         named = story_members(members)
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]  # Method adapter validates.
-            "link_story", story_id=target, members=named
+            "link_story", story_id=target, members=named, viewers=chosen
         )
 
     async def unlink_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
         """Remove ``members`` from a story, as the owner (ADR-0289 §§3-4)."""
         target = identifier(story_id, name="story_id")
         named = story_members(members)
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]  # Method adapter validates.
-            "unlink_story", story_id=target, members=named
+            "unlink_story", story_id=target, members=named, viewers=chosen
         )
 
-    async def merge_stories(self, story_id: Identifier, into: Identifier) -> StoryOutcome:
+    async def merge_stories(
+        self, story_id: Identifier, into: Identifier, *, viewers: Viewers
+    ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into``, as the owner (ADR-0289 §§3-4)."""
         absorbed = identifier(story_id, name="story_id")
         target = identifier(into, name="into")
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]  # Method adapter validates.
-            "merge_stories", story_id=absorbed, into=target
+            "merge_stories", story_id=absorbed, into=target, viewers=chosen
         )
 
     async def split_story(
@@ -528,13 +541,15 @@ class HubClient:
         members: Sequence[StoryMember],
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Split ``members`` off a story into a new one, with the notes named (ADR-0303 §10:1)."""
         source = identifier(story_id, name="story_id")
         named = story_members(members)
         going = story_note_ids(notes)
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]  # Method adapter validates.
-            "split_story", story_id=source, members=named, notes=going
+            "split_story", story_id=source, members=named, notes=going, viewers=chosen
         )
 
     async def story(
@@ -598,12 +613,15 @@ class HubClient:
             "story_standing", story_id=target
         )
 
-    async def add_story_note(self, story_id: Identifier, text: str) -> StoryNoteOutcome:
+    async def add_story_note(
+        self, story_id: Identifier, text: str, *, viewers: Viewers
+    ) -> StoryNoteOutcome:
         """Add a note to a story, written by the owner (ADR-0300 §8:3)."""
         target = identifier(story_id, name="story_id")
         written = story_note_text(text)
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]  # Method adapter validates.
-            "add_story_note", story_id=target, text=written
+            "add_story_note", story_id=target, text=written, viewers=chosen
         )
 
     async def move_story_members(
@@ -613,14 +631,21 @@ class HubClient:
         members: Sequence[StoryMember] = (),
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Move activation members, notes, or both, between stories (ADR-0304 §9)."""
         source = identifier(story_id, name="story_id")
         target = identifier(to, name="to")
         named = story_move_members(source, target, members)
         going = story_note_ids(notes)
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]  # Method adapter validates.
-            "move_story_members", story_id=source, to=target, members=named, notes=going
+            "move_story_members",
+            story_id=source,
+            to=target,
+            members=named,
+            notes=going,
+            viewers=chosen,
         )
 
     async def beliefs(
@@ -1033,6 +1058,7 @@ class HubClient:
         *,
         field: ProfileField,
         value: EncodableText | None = None,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Set or clear one of a person's fields, on the panel (ADR-0338 §3).
 
@@ -1040,6 +1066,7 @@ class HubClient:
             person_id: Whose field.
             field: Which field.
             value: Its new value, or ``None`` to clear it.
+            viewers: The viewers the command names (ADR-0443 §5), required.
 
         Returns:
             The hub's store's write.
@@ -1047,87 +1074,124 @@ class HubClient:
         named = non_blank_text(person_id, name="person_id")
         which = profile_field(field)
         held = profile_value(value)
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]
-            "set_profile_field", person_id=named, field=which, value=held
+            "set_profile_field", person_id=named, field=which, value=held, viewers=chosen
         )
 
     async def pin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Pin a memory, through the hub's one checked pin (ADR-0338 §4:2, §6:3).
 
         Args:
             person_id: Whose pin.
             memory_id: The memory, by id.
+            viewers: The viewers the command names (ADR-0443 §5), required.
 
         Returns:
             The refusal before any write, or the store's write.
         """
         named, other = _person_ids(person_id, memory_id, name="memory_id")
-        return await self._call("pin_memory", person_id=named, memory_id=other)  # type: ignore[no-any-return]
+        chosen = _command_viewers(viewers)
+        return await self._call(  # type: ignore[no-any-return]
+            "pin_memory", person_id=named, memory_id=other, viewers=chosen
+        )
 
     async def unpin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Unpin a memory, erasing nothing (ADR-0338 §4:7).
 
         Args:
             person_id: Whose pins.
             memory_id: The memory, by id.
+            viewers: The viewers the command names (ADR-0443 §5), required.
 
         Returns:
             The store's write.
         """
         named, other = _person_ids(person_id, memory_id, name="memory_id")
-        return await self._call("unpin_memory", person_id=named, memory_id=other)  # type: ignore[no-any-return]
+        chosen = _command_viewers(viewers)
+        return await self._call(  # type: ignore[no-any-return]
+            "unpin_memory", person_id=named, memory_id=other, viewers=chosen
+        )
 
     async def remove_style_mark(
-        self, person_id: NonBlankEncodableText, *, mark_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        mark_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Remove a style mark (ADR-0338 §5:3).
 
         Args:
             person_id: Whose mark.
             mark_id: The mark, by id.
+            viewers: The viewers the command names (ADR-0443 §5), required.
 
         Returns:
             The store's write.
         """
         named, other = _person_ids(person_id, mark_id, name="mark_id")
-        return await self._call("remove_style_mark", person_id=named, mark_id=other)  # type: ignore[no-any-return]
+        chosen = _command_viewers(viewers)
+        return await self._call(  # type: ignore[no-any-return]
+            "remove_style_mark", person_id=named, mark_id=other, viewers=chosen
+        )
 
     async def accept_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Accept a pending suggestion (ADR-0338 §8:8, §9:2, §9:5).
 
         Args:
             person_id: Whose.
             suggestion_id: The suggestion, by id.
+            viewers: The viewers the command names (ADR-0443 §5), required.
 
         Returns:
             The store's write, or a pin suggestion's refusal before any write.
         """
         named, other = _person_ids(person_id, suggestion_id, name="suggestion_id")
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]
-            "accept_person_suggestion", person_id=named, suggestion_id=other
+            "accept_person_suggestion", person_id=named, suggestion_id=other, viewers=chosen
         )
 
     async def dismiss_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Dismiss a pending suggestion (ADR-0338 §9:2, §12).
 
         Args:
             person_id: Whose.
             suggestion_id: The suggestion, by id.
+            viewers: The viewers the command names (ADR-0443 §5), required.
 
         Returns:
             The store's write.
         """
         named, other = _person_ids(person_id, suggestion_id, name="suggestion_id")
+        chosen = _command_viewers(viewers)
         return await self._call(  # type: ignore[no-any-return]
-            "dismiss_person_suggestion", person_id=named, suggestion_id=other
+            "dismiss_person_suggestion", person_id=named, suggestion_id=other, viewers=chosen
         )
 
     async def unguard(self, record_id: Identifier) -> Placement | None:
@@ -2531,6 +2595,27 @@ async def hang_up(writer: asyncio.StreamWriter) -> None:
 def _person_ids(person_id: str, record_id: str, *, name: str) -> tuple[str, str]:
     """A person-model write's two ids, refused blank or unwritable and kept verbatim."""
     return non_blank_text(person_id, name="person_id"), non_blank_text(record_id, name=name)
+
+
+def _command_viewers(viewers: object) -> Viewers:
+    """A command's viewers, refused here as the engine refuses them (ADR-0443 §2:2).
+
+    The engine's and the canonical fake's check
+    (:func:`~ai_assistant.orchestration.command_viewers.command_viewers`), over ``core``
+    alone, which is all the wire depends on (ADR-0084 §6): viewers a write may store,
+    judged by their stored fields (ADR-0417 §10:2), so none of the three is more
+    permissive (ADR-0085 §9). Whether they stand is the hub's.
+
+    Raises:
+        ValueError: If they are not viewers a write may store, before anything is sent.
+    """
+    if not isinstance(viewers, Viewers) or not stamp_may_be_stored(viewers):
+        msg = (
+            "a command's viewers are anyone, or the persons, entities and groups they name "
+            f"(ADR-0417 §10:2), got {describe_untrusted(viewers)}"
+        )
+        raise ValueError(msg)
+    return Viewers(kind=viewers.kind, names=viewers.names)
 
 
 #: A row's threshold, as a row command takes it (ADR-0418 §2:6).

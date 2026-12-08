@@ -131,6 +131,8 @@ __all__ = [
     "listing",
     "mark_trusted",
     "person_accounts",
+    "refuse_persons_not_held",
+    "resolved_strictly",
     "set_audience",
     "set_group",
     "set_starting_viewers",
@@ -568,6 +570,28 @@ def _resolved_by(members: dict[str, tuple[str, ...]], viewers: Viewers) -> Viewe
     return Viewers.named(dict.fromkeys(names))
 
 
+async def resolved_strictly(identities: IdentityStore | None, viewers: Viewers) -> Viewers:
+    """``viewers`` with each group replaced by its present members, read strictly (§2:2).
+
+    The reading the refusals of a command's viewers take (ADR-0443 §5:1, §5:2), as
+    :func:`_covers` takes it for §8:4's: a group the store holds none of gives no members,
+    a store not wired holds no group, and a fault is raised rather than read as no
+    members, so a fault never narrows the viewers a person named into a refusal of them,
+    or into a stamp narrower than they named.
+
+    Args:
+        identities: The identity store, or ``None`` where none is wired.
+        viewers: Viewers that may name groups.
+
+    Returns:
+        Viewers naming no group.
+
+    Raises:
+        IdentityStoreError: If the identity store cannot be read.
+    """
+    return _resolved_by(await _members_strictly(identities, viewers), viewers)
+
+
 async def _covers(identities: IdentityStore | None, outer: Viewers, inner: Viewers) -> bool:
     """Whether ``outer`` covers ``inner`` once each group is resolved (§2:1, §2:2).
 
@@ -720,7 +744,7 @@ async def set_starting_viewers(  # noqa: PLR0913 — the act's two arguments and
     settings, carrier = await _settable(
         store, identities, place, held=held, conversations=conversations
     )
-    await _refuse_persons_not_held(identities, viewers)
+    await refuse_persons_not_held(identities, viewers)
     audience = _with_carrier(_audience(place, settings), carrier)
     if not await _covers(identities, viewers, audience):
         msg = (
@@ -775,7 +799,7 @@ async def set_audience(  # noqa: PLR0913 — the act's two arguments and what it
     settings, carrier = await _settable(
         store, identities, place, held=held, conversations=conversations
     )
-    await _refuse_persons_not_held(identities, audience)
+    await refuse_persons_not_held(identities, audience)
     starting = starting_viewers_of(place, settings, carrier)
     if not await _covers(identities, starting, _with_carrier(audience, carrier)):
         msg = (
@@ -887,7 +911,7 @@ async def create_person(
     return await _wired(identities).create_person(accounts, by=OWNER_PERSON_ID)
 
 
-async def _refuse_persons_not_held(identities: IdentityStore | None, viewers: Viewers) -> None:
+async def refuse_persons_not_held(identities: IdentityStore | None, viewers: Viewers) -> None:
     """Refuse viewers naming a person the identity store holds no identity for (§5:3).
 
     ADR-0429 §5:3: wherever viewers come from a command, the code that takes them refuses

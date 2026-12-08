@@ -72,6 +72,7 @@ from ai_assistant.wire.surface import (
     call_shape,
     chunk_type,
     parameters,
+    required,
 )
 
 if TYPE_CHECKING:
@@ -1562,10 +1563,11 @@ def _decode_arguments(method: str, payload: object) -> dict[str, Any]:
 
     Raises:
         UndecodableFrameError: If the payload is not an object, names an argument
-            the method does not declare, or carries a value its declared type
-            refuses. The last of those is a client that failed to refuse locally
-            what ADR-0085 §9 obliges it to refuse locally, which is a bug on that
-            side rather than a request to answer.
+            the method does not declare, leaves out one it declares no default for,
+            or carries a value its declared type refuses. The last of those is a
+            client that failed to refuse locally what ADR-0085 §9 obliges it to
+            refuse locally, which is a bug on that side rather than a request to
+            answer.
     """
     if not isinstance(payload, dict):
         msg = f"a request payload must be an object, got {type(payload).__name__}"
@@ -1574,6 +1576,10 @@ def _decode_arguments(method: str, payload: object) -> dict[str, Any]:
     unknown = sorted(set(payload) - declared)
     if unknown:
         msg = f"a request to {method}() names arguments it does not declare: {unknown}"
+        raise UndecodableFrameError(msg)
+    missing = sorted(required(method) - set(payload))
+    if missing:
+        msg = f"a request to {method}() leaves out arguments it requires: {missing}"
         raise UndecodableFrameError(msg)
     arguments = {name: _decoded_argument(method, name, value) for name, value in payload.items()}
     if method == "receive":

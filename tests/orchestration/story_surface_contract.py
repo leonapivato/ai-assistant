@@ -19,13 +19,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 
 from ai_assistant.core.errors import OversizedValueError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     UNKNOWN,
     ChannelContext,
     ChannelIdentity,
@@ -56,6 +57,7 @@ from ai_assistant.core.types import (
     StorySummaryViewNote,
     Sureness,
     UnderstandingOmission,
+    Viewers,
     converted_score,
     said_score,
 )
@@ -71,6 +73,9 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine, StoryStore
     from ai_assistant.testing import FakeMemoryStore
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 #: The payload limit every subject is built at: small enough that a page of a few
 #: resolved members does not fit, so the fit is exercised rather than assumed.
 STORY_LIMIT = 2048
@@ -150,7 +155,7 @@ async def _seeded(subject: StorySurfaceSubject, *activation_ids: str) -> None:
 
 
 async def _created(subject: StorySurfaceSubject, *members: StoryMember) -> str:
-    outcome = await subject.engine.create_story(members)
+    outcome = await subject.engine.create_story(members, viewers=ONLY_YOU)
     assert outcome.refusal is None, outcome
     assert outcome.story_id is not None
     return outcome.story_id
@@ -172,7 +177,7 @@ class StorySurfaceContract:
         subject = story_surface
         await _seeded(subject, "a1", "a2")
         story_id = await _created(subject, act("a1"), act("a2"))
-        split = await subject.engine.split_story(story_id, [act("a2")])
+        split = await subject.engine.split_story(story_id, [act("a2")], viewers=ONLY_YOU)
         assert split.story_id is not None
         made = await subject.engine.story(story_id)
         split_off = await subject.engine.story(split.story_id)
@@ -216,14 +221,14 @@ class StorySurfaceContract:
     ) -> None:
         subject = story_surface
         await _seeded(subject, "a1")
-        outcome = await subject.engine.create_story([act("a1"), act("ghost")])
+        outcome = await subject.engine.create_story([act("a1"), act("ghost")], viewers=ONLY_YOU)
         assert outcome.story_id is None
         assert outcome.refusal is not None
         assert outcome.refusal.reason is StoryRefusalReason.UNKNOWN_ACTIVATION
         assert outcome.refusal.member == act("ghost")
         assert (await subject.engine.stories()).stories == ()
         story_id = await _created(subject, act("a1"))
-        linked = await subject.engine.link_story(story_id, [act("ghost")])
+        linked = await subject.engine.link_story(story_id, [act("ghost")], viewers=ONLY_YOU)
         assert linked.refusal is not None
         assert linked.refusal.reason is StoryRefusalReason.UNKNOWN_ACTIVATION
         log = await subject.engine.story_log(story_id)
@@ -239,10 +244,10 @@ class StorySurfaceContract:
         source = await _created(subject, act("a1"), act("a2"))
         target = await _created(subject, act("a2"))
         assert await subject.memory.delete("activation:a1")
-        split = await subject.engine.split_story(source, [act("a1")])
+        split = await subject.engine.split_story(source, [act("a1")], viewers=ONLY_YOU)
         assert split.refusal is None
         assert split.story_id is not None
-        merged = await subject.engine.merge_stories(split.story_id, target)
+        merged = await subject.engine.merge_stories(split.story_id, target, viewers=ONLY_YOU)
         assert merged.refusal is None
         assert merged.story_id == target
         view = await subject.engine.story(target)
@@ -252,7 +257,7 @@ class StorySurfaceContract:
         assert forgotten.forgotten
         assert forgotten.episode is None
         assert forgotten.member_count is None
-        unlinked = await subject.engine.unlink_story(target, [act("a1")])
+        unlinked = await subject.engine.unlink_story(target, [act("a1")], viewers=ONLY_YOU)
         assert unlinked.logged == 1
 
     async def test_a_story_member_resolves_to_its_count_one_level_deep(
@@ -262,7 +267,7 @@ class StorySurfaceContract:
         await _seeded(subject, "a1", "a2", "a3")
         inner = await _created(subject, act("a1"), act("a2"))
         outer = await _created(subject, act("a3"))
-        assert (await subject.engine.link_story(outer, [sub(inner)])).logged == 1
+        assert (await subject.engine.link_story(outer, [sub(inner)], viewers=ONLY_YOU)).logged == 1
         view = await subject.engine.story(outer)
         assert view is not None
         nested = view.members[1]
@@ -270,7 +275,7 @@ class StorySurfaceContract:
         assert nested.member_count == 2
         assert nested.episode is None
         assert not nested.forgotten
-        loop = await subject.engine.link_story(inner, [sub(outer)])
+        loop = await subject.engine.link_story(inner, [sub(outer)], viewers=ONLY_YOU)
         assert loop.refusal is not None
         assert loop.refusal.reason is StoryRefusalReason.LOOP
         assert loop.refusal.loop == (inner, outer)
@@ -282,12 +287,12 @@ class StorySurfaceContract:
         await _seeded(subject, "a1", "a2")
         absorbed = await _created(subject, act("a1"))
         target = await _created(subject, act("a2"))
-        await subject.engine.merge_stories(absorbed, target)
+        await subject.engine.merge_stories(absorbed, target, viewers=ONLY_YOU)
         view = await subject.engine.story(absorbed)
         assert view is not None
         assert view.story.merged_into == target
         assert view.members == ()
-        refused = await subject.engine.link_story(absorbed, [act("a2")])
+        refused = await subject.engine.link_story(absorbed, [act("a2")], viewers=ONLY_YOU)
         assert refused.refusal is not None
         assert refused.refusal.reason is StoryRefusalReason.MERGED_STORY
         assert refused.refusal.merged_into == target
@@ -359,9 +364,9 @@ class StorySurfaceContract:
         story_id = await _created(subject, act("a1"))
         long_id = "x" * (STORY_LIMIT - 100)
         call = (
-            subject.engine.create_story([act(long_id)])
+            subject.engine.create_story([act(long_id)], viewers=ONLY_YOU)
             if operation == "create_story"
-            else subject.engine.link_story(story_id, [act(long_id)])
+            else subject.engine.link_story(story_id, [act(long_id)], viewers=ONLY_YOU)
         )
         with pytest.raises(OversizedValueError):
             await call
@@ -373,9 +378,9 @@ class StorySurfaceContract:
         subject = story_surface
         await _seeded(subject, "a1")
         with pytest.raises(ValueError, match="member"):
-            await subject.engine.create_story(["a1"])  # type: ignore[list-item]
+            await subject.engine.create_story(["a1"], viewers=ONLY_YOU)  # type: ignore[list-item]
         with pytest.raises(ValueError, match="story_id"):
-            await subject.engine.link_story("  ", [act("a1")])
+            await subject.engine.link_story("  ", [act("a1")], viewers=ONLY_YOU)
         with pytest.raises(ValueError, match="limit"):
             await subject.engine.stories(limit=0)
         with pytest.raises(ValueError, match="cursor"):
@@ -397,7 +402,9 @@ class StorySurfaceContract:
         subject = story_surface
         await _seeded(subject, "a1")
         story_id = await _created(subject, act("a1"))
-        outcome = await subject.engine.add_story_note(story_id, "Leaning against Saturday")
+        outcome = await subject.engine.add_story_note(
+            story_id, "Leaning against Saturday", viewers=ONLY_YOU
+        )
         assert outcome.refusal is None
         note = outcome.note
         assert note is not None
@@ -426,12 +433,12 @@ class StorySurfaceContract:
         await _seeded(subject, "a1", "a2")
         absorbed = await _created(subject, act("a1"))
         kept = await _created(subject, act("a2"))
-        await subject.engine.merge_stories(absorbed, kept)
-        missing = await subject.engine.add_story_note("story:nowhere", "a note")
+        await subject.engine.merge_stories(absorbed, kept, viewers=ONLY_YOU)
+        missing = await subject.engine.add_story_note("story:nowhere", "a note", viewers=ONLY_YOU)
         assert missing.refusal is not None
         assert missing.refusal.reason is StorySummaryRefusalReason.UNKNOWN_STORY
         assert missing.refusal.story_id == "story:nowhere"
-        merged = await subject.engine.add_story_note(absorbed, "a note")
+        merged = await subject.engine.add_story_note(absorbed, "a note", viewers=ONLY_YOU)
         assert merged.refusal is not None
         assert merged.refusal.reason is StorySummaryRefusalReason.MERGED_STORY
         assert merged.refusal.merged_into == kept
@@ -448,13 +455,15 @@ class StorySurfaceContract:
         other = await _created(subject, act("a1"))
         for text in ("", "   ", "x" * 2001):
             with pytest.raises(ValueError, match="note's text"):
-                await subject.engine.add_story_note(story_id, text)
+                await subject.engine.add_story_note(story_id, text, viewers=ONLY_YOU)
         with pytest.raises(ValueError, match="story_id"):
-            await subject.engine.add_story_note(" ", "a note")
+            await subject.engine.add_story_note(" ", "a note", viewers=ONLY_YOU)
         with pytest.raises(ValueError, match="from one story to another"):
-            await subject.engine.move_story_members(story_id, story_id, [act("a1")])
+            await subject.engine.move_story_members(
+                story_id, story_id, [act("a1")], viewers=ONLY_YOU
+            )
         with pytest.raises(ValueError, match="activation members only"):
-            await subject.engine.move_story_members(story_id, other, [sub(other)])
+            await subject.engine.move_story_members(story_id, other, [sub(other)], viewers=ONLY_YOU)
         with pytest.raises(ValueError, match="story_id"):
             await subject.engine.story_summary("")
         with pytest.raises(ValueError, match="story_id"):
@@ -482,7 +491,7 @@ class StorySurfaceContract:
             outside=True,
             score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
-        own = await subject.engine.add_story_note(story_id, "No Fridays")
+        own = await subject.engine.add_story_note(story_id, "No Fridays", viewers=ONLY_YOU)
         assert from_email.note is not None
         assert own.note is not None
         state = await stories.current_summary(story_id)
@@ -538,7 +547,7 @@ class StorySurfaceContract:
         subject = story_surface
         await _seeded(subject, "a1", "a2")
         story_id = await _created(subject, act("a1"), act("a2"))
-        own = await subject.engine.add_story_note(story_id, "No Fridays")
+        own = await subject.engine.add_story_note(story_id, "No Fridays", viewers=ONLY_YOU)
         assert own.note is not None
         stories = subject.stories
         state = await stories.current_summary(story_id)
@@ -572,8 +581,8 @@ class StorySurfaceContract:
         await _seeded(subject, "a1", "a2")
         absorbed = await _created(subject, act("a1"))
         kept = await _created(subject, act("a2"))
-        await subject.engine.add_story_note(absorbed, "Goes with the merge")
-        await subject.engine.merge_stories(absorbed, kept)
+        await subject.engine.add_story_note(absorbed, "Goes with the merge", viewers=ONLY_YOU)
+        await subject.engine.merge_stories(absorbed, kept, viewers=ONLY_YOU)
         summary = await subject.engine.story_summary(absorbed)
         assert summary is not None
         assert summary.story.merged_into == kept
@@ -628,7 +637,9 @@ class StorySurfaceContract:
         )
         assert during.note is not None
         assert await subject.memory.delete("activation:a1")
-        moved = await subject.engine.move_story_members(source, target, [act("a1")])
+        moved = await subject.engine.move_story_members(
+            source, target, [act("a1")], viewers=ONLY_YOU
+        )
         assert moved.refusal is None
         assert moved.story_id == target
         assert moved.logged == 2
@@ -646,14 +657,18 @@ class StorySurfaceContract:
         stayed = await subject.engine.story_summary(source)
         assert stayed is not None
         assert [shown.note for shown in stayed.notes] == [during.note]
-        refused = await subject.engine.move_story_members(source, target, [act("a3")])
+        refused = await subject.engine.move_story_members(
+            source, target, [act("a3")], viewers=ONLY_YOU
+        )
         assert refused.refusal is not None
         assert refused.refusal.reason is StoryRefusalReason.NOT_A_MEMBER
         assert refused.refusal.member == act("a3")
-        unknown = await subject.engine.move_story_members("story:nowhere", target, [act("a2")])
+        unknown = await subject.engine.move_story_members(
+            "story:nowhere", target, [act("a2")], viewers=ONLY_YOU
+        )
         assert unknown.refusal is not None
         assert unknown.refusal.reason is StoryRefusalReason.UNKNOWN_STORY
-        empty = await subject.engine.move_story_members(source, target, [])
+        empty = await subject.engine.move_story_members(source, target, [], viewers=ONLY_YOU)
         assert empty.refusal is not None
         assert empty.refusal.reason is StoryRefusalReason.NO_MEMBERS
 
@@ -677,14 +692,14 @@ class StorySurfaceContract:
             written_during="a1",
             score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
         )
-        own = await subject.engine.add_story_note(source, "No Fridays")
-        elsewhere = await subject.engine.add_story_note(target, "Canoe booked")
+        own = await subject.engine.add_story_note(source, "No Fridays", viewers=ONLY_YOU)
+        elsewhere = await subject.engine.add_story_note(target, "Canoe booked", viewers=ONLY_YOU)
         assert during.note is not None
         assert own.note is not None
         assert elsewhere.note is not None
 
         split = await subject.engine.split_story(
-            source, [act("a1")], notes=[own.note.note_id, elsewhere.note.note_id]
+            source, [act("a1")], notes=[own.note.note_id, elsewhere.note.note_id], viewers=ONLY_YOU
         )
         assert split.refusal is None
         assert split.story_id is not None
@@ -699,7 +714,11 @@ class StorySurfaceContract:
         assert [shown.note for shown in there.notes] == [elsewhere.note]
 
         moved = await subject.engine.move_story_members(
-            source, target, [act("a2")], notes=(during.note.note_id, own.note.note_id)
+            source,
+            target,
+            [act("a2")],
+            notes=(during.note.note_id, own.note.note_id),
+            viewers=ONLY_YOU,
         )
         assert moved.refusal is None
         assert moved.story_id == target
@@ -724,10 +743,14 @@ class StorySurfaceContract:
         await _seeded(subject, "a1", "a2")
         source = await _created(subject, act("a1"))
         target = await _created(subject, act("a2"))
-        note = await subject.engine.add_story_note(source, "Fishing, not the dentist")
+        note = await subject.engine.add_story_note(
+            source, "Fishing, not the dentist", viewers=ONLY_YOU
+        )
         assert note.note is not None
         note_id = note.note.note_id
-        moved = await subject.engine.move_story_members(source, target, notes=[note_id])
+        moved = await subject.engine.move_story_members(
+            source, target, notes=[note_id], viewers=ONLY_YOU
+        )
         assert moved.refusal is None
         assert (moved.story_id, moved.logged) == (target, 2)
         for story_id, change, other in (
@@ -745,11 +768,13 @@ class StorySurfaceContract:
         arrived = await subject.engine.story_summary(target)
         assert arrived is not None
         assert arrived.notes == (StorySummaryViewNote(note=note.note, pending=True),)
-        again = await subject.engine.move_story_members(source, target, notes=[note_id])
+        again = await subject.engine.move_story_members(
+            source, target, notes=[note_id], viewers=ONLY_YOU
+        )
         assert again.refusal is not None
         assert again.refusal.reason is StoryRefusalReason.NO_NOTES
         assert again.refusal.story_id == source
-        none_named = await subject.engine.move_story_members(source, target)
+        none_named = await subject.engine.move_story_members(source, target, viewers=ONLY_YOU)
         assert none_named.refusal is not None
         assert none_named.refusal.reason is StoryRefusalReason.NO_MEMBERS
 
@@ -762,9 +787,20 @@ class StorySurfaceContract:
         target = await _created(subject, act("a2"))
         for notes in ([0], [-1], [2**63], ["1"], [True], "1"):
             with pytest.raises(ValueError, match="note"):
-                await subject.engine.split_story(source, [act("a1")], notes=notes)  # type: ignore[arg-type]
+                await subject.engine.split_story(
+                    source,
+                    [act("a1")],
+                    notes=notes,  # type: ignore[arg-type]
+                    viewers=ONLY_YOU,
+                )
             with pytest.raises(ValueError, match="note"):
-                await subject.engine.move_story_members(source, target, [act("a1")], notes=notes)  # type: ignore[arg-type]
+                await subject.engine.move_story_members(
+                    source,
+                    target,
+                    [act("a1")],
+                    notes=notes,  # type: ignore[arg-type]
+                    viewers=ONLY_YOU,
+                )
         view = await subject.engine.story(source)
         assert view is not None
         assert [m.member for m in view.members] == [act("a1"), act("a2")]
@@ -778,7 +814,9 @@ class StorySurfaceContract:
         await _seeded(subject, "a1")
         story_id = await _created(subject, act("a1"))
         for index in range(3):
-            written = await subject.engine.add_story_note(story_id, f"{index} " + "n" * 800)
+            written = await subject.engine.add_story_note(
+                story_id, f"{index} " + "n" * 800, viewers=ONLY_YOU
+            )
             assert written.note is not None
         with pytest.raises(OversizedValueError):
             await subject.engine.story_summary(story_id)

@@ -88,6 +88,9 @@ if TYPE_CHECKING:
         Identifier,
     )
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 _PATIENT: Final = timedelta(seconds=5)
 _FRAME: Final = 1 << 20
 _LIMITS: Final = ConnectionLimits(max_frame_bytes=_FRAME, read_timeout=_PATIENT, build="test")
@@ -385,7 +388,7 @@ async def test_a_persons_model_is_refused_to_a_device_without_the_command_role(
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as read:
             await client.person_model(OWNER_PERSON_ID)
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as pinned:
-            await client.pin_memory(OWNER_PERSON_ID, memory_id="m:diet")
+            await client.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU)
         with acting_for("phone"):
             view = await client.person_model(OWNER_PERSON_ID)
     assert read.value.reason is DeviceRefusal.NOT_ALLOWED

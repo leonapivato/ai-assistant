@@ -63,6 +63,11 @@ from chat_surface_contract import (
     ChatSurfaceSubject,
     chat_identities,
 )
+from command_viewers_contract import (
+    COMMAND_VIEWERS_LIMIT,
+    CommandViewersSubject,
+    command_viewers_stores,
+)
 from domain_export_contract import (
     EXPORT_LIMIT,
     SMALL_EXPORT_LIMIT,
@@ -267,6 +272,23 @@ class TestFakeAssistantEngineContract(AssistantEngineContract):
         built.identities = identities
         return ChatReaderSubject(
             engine=built, memory=memory, chat=built.chat, identities=identities
+        )
+
+    @pytest.fixture
+    def command_viewers_subject(self) -> CommandViewersSubject:
+        """The canonical fake with a person model, stories and identities injected."""
+        stores = command_viewers_stores()
+        built = FakeAssistantEngine(max_payload_bytes=COMMAND_VIEWERS_LIMIT)
+        built.episode_memory = stores.memory
+        built.story_store = stores.stories
+        built.person_blocks = stores.blocks
+        built.identities = stores.identities
+        return CommandViewersSubject(
+            engine=built,
+            people=stores.people,
+            memory=stores.memory,
+            stories=stores.stories,
+            identities=stores.identities,
         )
 
     @pytest.fixture

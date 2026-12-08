@@ -105,7 +105,6 @@ from ai_assistant.core.types import (
     RecordHome,
     RememberCallPart,
     Say,
-    Score,
     SendOutcome,
     Sight,
     SourceGrant,
@@ -179,6 +178,7 @@ from ai_assistant.orchestration.chat import (
     ChatReader,
     couldnt_finish,
 )
+from ai_assistant.orchestration.command_viewers import command_score, command_viewers
 from ai_assistant.orchestration.conversations import (
     check_devices_fit,
     check_message_fits,
@@ -220,6 +220,7 @@ from ai_assistant.orchestration.payloads import (
     positive_page_argument,
 )
 from ai_assistant.orchestration.stories import (
+    created_story_score,
     fitted,
     owner_summary,
     resolved_view,
@@ -914,75 +915,99 @@ class FakeAssistantEngine:
     # (`orchestration/stories.py`), named rather than copied, so the fake cannot
     # certify a consumer against a hub that answers one of these calls differently.
 
-    async def create_story(self, members: Sequence[StoryMember]) -> StoryOutcome:
-        """Create a story holding ``members``, as the owner (ADR-0289 §§3-4)."""
+    # Each write names its viewers, and the command's own stamp is fixed from them as the
+    # engine fixes it (:mod:`~ai_assistant.orchestration.command_viewers`, ADR-0443 §5),
+    # over :attr:`identities`: a create mints with it and its members' episodes' scores
+    # (§3:1), and every later write hands it to the store to narrow by (§3:3, §3:4).
+
+    async def create_story(
+        self, members: Sequence[StoryMember], *, viewers: Viewers
+    ) -> StoryOutcome:
+        """Create a story holding ``members``, as the owner (ADR-0289 §§3-4, ADR-0443 §3:1)."""
         named = story_members(members)
-        check_arguments("create_story", max_bytes=self._max_payload_bytes, members=named)
-        self.calls.append(("create_story", {"members": named}))
+        chosen = command_viewers(viewers)
+        check_arguments(
+            "create_story", max_bytes=self._max_payload_bytes, members=named, viewers=chosen
+        )
+        self.calls.append(("create_story", {"members": named, "viewers": chosen}))
+        stamp = await command_score(self.identities, chosen)
         if refusal := await unknown_activation(self.episode_memory, named):
             return self._checked(StoryOutcome(refusal=refusal), "create_story")
-        # The owner's own act outside a work: the owner's domain (ADR-0383 §4:5), scored
-        # for its people, as a record brought in outside any work (ADR-0393 §4:3).
         outcome = await self.story_store.create(
             named,
-            score=converted_score(
-                Say.owner(), LOWERS_NOTHING, home_score(RecordHome.owners(), at=_AT)
-            ),
+            score=await created_story_score(self.episode_memory, named, stamp),
             actor=StoryActor.OWNER,
         )
         return self._checked(outcome, "create_story")
 
     async def link_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
-        """Add ``members`` to a story, as the owner (ADR-0289 §§3-4)."""
+        """Add ``members`` to a story, as the owner (ADR-0289 §§3-4, ADR-0443 §3:3)."""
         target = identifier(story_id, name="story_id")
         named = story_members(members)
+        chosen = command_viewers(viewers)
         check_arguments(
-            "link_story", max_bytes=self._max_payload_bytes, story_id=target, members=named
+            "link_story",
+            max_bytes=self._max_payload_bytes,
+            story_id=target,
+            members=named,
+            viewers=chosen,
         )
-        self.calls.append(("link_story", {"story_id": target, "members": named}))
+        self.calls.append(("link_story", {"story_id": target, "members": named, "viewers": chosen}))
+        stamp = await command_score(self.identities, chosen)
         if named and (refusal := await unknown_activation(self.episode_memory, named)):
             return self._checked(StoryOutcome(refusal=refusal), "link_story")
-        outcome = await self.story_store.link(
-            target, named, actor=StoryActor.OWNER, score=await self._owners_score(target)
-        )
+        outcome = await self.story_store.link(target, named, actor=StoryActor.OWNER, score=stamp)
         return self._checked(outcome, "link_story")
 
-    async def _owners_score(self, story_id: str) -> Score | None:
-        """The score an owner's act changing ``story_id`` takes into it, as the engine's.
-
-        Its home's people, by the rule's score (ADR-0417 §4:5); ``None`` where no such
-        story is held.
-        """
-        header = await self.story_store.header(story_id)
-        return None if header is None else rule_score(home_score(header.home, at=_AT))
-
     async def unlink_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
-        """Remove ``members`` from a story, as the owner (ADR-0289 §§3-4)."""
+        """Remove ``members`` from a story, as the owner (ADR-0289 §§3-4, ADR-0443 §3:3)."""
         target = identifier(story_id, name="story_id")
         named = story_members(members)
+        chosen = command_viewers(viewers)
         check_arguments(
-            "unlink_story", max_bytes=self._max_payload_bytes, story_id=target, members=named
+            "unlink_story",
+            max_bytes=self._max_payload_bytes,
+            story_id=target,
+            members=named,
+            viewers=chosen,
         )
-        self.calls.append(("unlink_story", {"story_id": target, "members": named}))
+        self.calls.append(
+            ("unlink_story", {"story_id": target, "members": named, "viewers": chosen})
+        )
         outcome = await self.story_store.unlink(
-            target, named, actor=StoryActor.OWNER, score=await self._owners_score(target)
+            target,
+            named,
+            actor=StoryActor.OWNER,
+            score=await command_score(self.identities, chosen),
         )
         return self._checked(outcome, "unlink_story")
 
-    async def merge_stories(self, story_id: Identifier, into: Identifier) -> StoryOutcome:
+    async def merge_stories(
+        self, story_id: Identifier, into: Identifier, *, viewers: Viewers
+    ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into``, as the owner (ADR-0289 §§3-4)."""
         absorbed = identifier(story_id, name="story_id")
         target = identifier(into, name="into")
+        chosen = command_viewers(viewers)
         check_arguments(
-            "merge_stories", max_bytes=self._max_payload_bytes, story_id=absorbed, into=target
+            "merge_stories",
+            max_bytes=self._max_payload_bytes,
+            story_id=absorbed,
+            into=target,
+            viewers=chosen,
         )
-        self.calls.append(("merge_stories", {"story_id": absorbed, "into": target}))
+        self.calls.append(
+            ("merge_stories", {"story_id": absorbed, "into": target, "viewers": chosen})
+        )
         outcome = await self.story_store.merge(
-            absorbed, target, actor=StoryActor.OWNER, score=await self._owners_score(target)
+            absorbed,
+            target,
+            actor=StoryActor.OWNER,
+            score=await command_score(self.identities, chosen),
         )
         return self._checked(outcome, "merge_stories")
 
@@ -992,23 +1017,35 @@ class FakeAssistantEngine:
         members: Sequence[StoryMember],
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Split ``members`` off a story into a new one, with the notes named (ADR-0303 §10:1)."""
         source = identifier(story_id, name="story_id")
         named = story_members(members)
         going = story_note_ids(notes)
+        chosen = command_viewers(viewers)
         check_arguments(
             "split_story",
             max_bytes=self._max_payload_bytes,
             story_id=source,
             members=named,
             notes=going,
+            viewers=chosen,
         )
-        self.calls.append(("split_story", {"story_id": source, "members": named, "notes": going}))
-        # ADR-0393 §4:3: the new story is written from the story split, whose score the
-        # store meets in, as the engine hands it.
+        self.calls.append(
+            (
+                "split_story",
+                {"story_id": source, "members": named, "notes": going, "viewers": chosen},
+            )
+        )
+        # ADR-0443 §3:3, §3:4: the store narrows the story split to the stamp's privacy and
+        # gives the story it mints the story split's score narrowed the same way.
         outcome = await self.story_store.split(
-            source, named, score=rule_score(Placement()), actor=StoryActor.OWNER, notes=going
+            source,
+            named,
+            score=await command_score(self.identities, chosen),
+            actor=StoryActor.OWNER,
+            notes=going,
         )
         return self._checked(outcome, "split_story")
 
@@ -1115,25 +1152,28 @@ class FakeAssistantEngine:
         )
         return self._checked(standing, "story_standing")
 
-    async def add_story_note(self, story_id: Identifier, text: str) -> StoryNoteOutcome:
-        """Add a note to a story, written by the owner (ADR-0300 §8:3)."""
+    async def add_story_note(
+        self, story_id: Identifier, text: str, *, viewers: Viewers
+    ) -> StoryNoteOutcome:
+        """Add a note to a story, written by the owner (ADR-0300 §8:3, ADR-0443 §3:1)."""
         target = identifier(story_id, name="story_id")
         written = story_note_text(text)
+        chosen = command_viewers(viewers)
         check_arguments(
-            "add_story_note", max_bytes=self._max_payload_bytes, story_id=target, text=written
+            "add_story_note",
+            max_bytes=self._max_payload_bytes,
+            story_id=target,
+            text=written,
+            viewers=chosen,
         )
-        self.calls.append(("add_story_note", {"story_id": target, "text": written}))
-        # The owner's note takes its story's home, and that home's people as its score
-        # (ADR-0393 §4:3), as the engine reads them.
-        header = await self.story_store.header(target)
-        home = RecordHome.owners() if header is None else header.home
+        self.calls.append(
+            ("add_story_note", {"story_id": target, "text": written, "viewers": chosen})
+        )
         outcome = await self.story_store.append_note(
             target,
             written,
             author=StoryNoteAuthor.OWNER,
-            # The owner's own act: the owner's say, lowering nothing (ADR-0395 §3), as one
-            # score by ADR-0417 §9's conversion.
-            score=converted_score(Say.owner(), LOWERS_NOTHING, home_score(home, at=_AT)),
+            score=await command_score(self.identities, chosen),
         )
         return self._checked(outcome, "add_story_note")
 
@@ -1144,12 +1184,14 @@ class FakeAssistantEngine:
         members: Sequence[StoryMember] = (),
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Move activation members, notes, or both, between stories (ADR-0304 §9)."""
         source = identifier(story_id, name="story_id")
         target = identifier(to, name="to")
         named = story_move_members(source, target, members)
         going = story_note_ids(notes)
+        chosen = command_viewers(viewers)
         check_arguments(
             "move_story_members",
             max_bytes=self._max_payload_bytes,
@@ -1157,11 +1199,18 @@ class FakeAssistantEngine:
             to=target,
             members=named,
             notes=going,
+            viewers=chosen,
         )
         self.calls.append(
             (
                 "move_story_members",
-                {"story_id": source, "to": target, "members": named, "notes": going},
+                {
+                    "story_id": source,
+                    "to": target,
+                    "members": named,
+                    "notes": going,
+                    "viewers": chosen,
+                },
             )
         )
         outcome = await self.story_store.move(
@@ -1170,7 +1219,7 @@ class FakeAssistantEngine:
             named,
             actor=StoryActor.OWNER,
             notes=going,
-            score=await self._owners_score(target),
+            score=await command_score(self.identities, chosen),
         )
         return self._checked(outcome, "move_story_members")
 
@@ -1570,91 +1619,139 @@ class FakeAssistantEngine:
         *,
         field: ProfileField,
         value: EncodableText | None = None,
+        viewers: Viewers,
     ) -> PersonModelEdit:
-        """Set or clear one of a person's fields, on the panel (ADR-0338 §3)."""
+        """Set or clear one of a person's fields, on the panel (ADR-0338 §3, ADR-0443 §3:1)."""
         named = non_blank_text(person_id, name="person_id")
         which = profile_field(field)
         held = profile_value(value)
+        chosen = command_viewers(viewers)
         check_arguments(
             "set_profile_field",
             max_bytes=self._max_payload_bytes,
             person_id=named,
             field=which,
             value=held,
+            viewers=chosen,
         )
         self.calls.append(
-            ("set_profile_field", {"person_id": named, "field": which, "value": held})
+            (
+                "set_profile_field",
+                {"person_id": named, "field": which, "value": held, "viewers": chosen},
+            )
         )
         blocks = person_panel.wired(self.person_blocks)
+        score = await command_score(self.identities, chosen)
         return self._checked(
-            await person_panel.set_profile_field(blocks, named, which, held, at=_AT),
+            await person_panel.set_profile_field(blocks, named, which, held, score=score),
             "set_profile_field",
         )
 
     async def pin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Pin a memory, through the one checked pin (ADR-0338 §4:2, §6:3)."""
-        named, memory = self._person_ids("pin_memory", person_id, memory_id=memory_id)
+        named, other, chosen = self._person_ids(
+            "pin_memory", person_id, viewers, memory_id=memory_id
+        )
         blocks = person_panel.wired(self.person_blocks)
+        score = await command_score(self.identities, chosen)
         return self._checked(
-            await person_panel.pin_memory(blocks, named, memory, at=_AT), "pin_memory"
+            await person_panel.pin_memory(blocks, named, other, score=score), "pin_memory"
         )
 
     async def unpin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Unpin a memory, erasing nothing, through the one unpin (ADR-0338 §4:7)."""
-        named, memory = self._person_ids("unpin_memory", person_id, memory_id=memory_id)
+        named, other, chosen = self._person_ids(
+            "unpin_memory", person_id, viewers, memory_id=memory_id
+        )
         blocks = person_panel.wired(self.person_blocks)
+        score = await command_score(self.identities, chosen)
         return self._checked(
-            await person_panel.unpin_memory(blocks, named, memory, at=_AT), "unpin_memory"
+            await person_panel.unpin_memory(blocks, named, other, score=score), "unpin_memory"
         )
 
     async def remove_style_mark(
-        self, person_id: NonBlankEncodableText, *, mark_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        mark_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Remove a style mark (ADR-0338 §5:3)."""
-        named, mark = self._person_ids("remove_style_mark", person_id, mark_id=mark_id)
+        named, other, chosen = self._person_ids(
+            "remove_style_mark", person_id, viewers, mark_id=mark_id
+        )
         blocks = person_panel.wired(self.person_blocks)
+        score = await command_score(self.identities, chosen)
         return self._checked(
-            await person_panel.remove_style_mark(blocks, named, mark, at=_AT), "remove_style_mark"
+            await person_panel.remove_style_mark(blocks, named, other, score=score),
+            "remove_style_mark",
         )
 
     async def accept_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Accept a pending suggestion (ADR-0338 §8:8, §9:2, §9:5)."""
-        named, suggestion = self._person_ids(
-            "accept_person_suggestion", person_id, suggestion_id=suggestion_id
+        named, other, chosen = self._person_ids(
+            "accept_person_suggestion", person_id, viewers, suggestion_id=suggestion_id
         )
         blocks = person_panel.wired(self.person_blocks)
+        score = await command_score(self.identities, chosen)
         return self._checked(
-            await person_panel.accept_suggestion(blocks, named, suggestion, at=_AT),
+            await person_panel.accept_suggestion(blocks, named, other, score=score),
             "accept_person_suggestion",
         )
 
     async def dismiss_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Dismiss a pending suggestion (ADR-0338 §9:2, §12)."""
-        named, suggestion = self._person_ids(
-            "dismiss_person_suggestion", person_id, suggestion_id=suggestion_id
+        named, other, chosen = self._person_ids(
+            "dismiss_person_suggestion", person_id, viewers, suggestion_id=suggestion_id
         )
         blocks = person_panel.wired(self.person_blocks)
+        score = await command_score(self.identities, chosen)
         return self._checked(
-            await person_panel.dismiss_suggestion(blocks, named, suggestion, at=_AT),
+            await person_panel.dismiss_suggestion(blocks, named, other, score=score),
             "dismiss_person_suggestion",
         )
 
-    def _person_ids(self, method: str, person_id: str, **record: str) -> tuple[str, str]:
-        """A person-model write's two ids, validated verbatim, measured and recorded."""
+    def _person_ids(
+        self, method: str, person_id: str, viewers: object, **record: str
+    ) -> tuple[str, str, Viewers]:
+        """A person-model write's two ids and its viewers, validated, measured and recorded."""
         named = non_blank_text(person_id, name="person_id")
         ((name, value),) = record.items()
         other = non_blank_text(value, name=name)
-        check_arguments(method, max_bytes=self._max_payload_bytes, person_id=named, **{name: other})
-        self.calls.append((method, {"person_id": named, name: other}))
-        return named, other
+        chosen = command_viewers(viewers)
+        check_arguments(
+            method,
+            max_bytes=self._max_payload_bytes,
+            person_id=named,
+            viewers=chosen,
+            **{name: other},
+        )
+        self.calls.append((method, {"person_id": named, name: other, "viewers": chosen}))
+        return named, other, chosen
 
     # --- the owner's placement act (ADR-0217 §7, ADR-0414 §17:2) ----------
     # ``guard`` retired with ADR-0414 §5:7; ``unguard`` stands as built.

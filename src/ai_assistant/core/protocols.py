@@ -10867,46 +10867,112 @@ class AssistantEngine(Protocol):
     # ``MemoryStore.get`` for each and refuses the write with ``unknown_activation``
     # where no record is there; an open episode is a record there (ADR-0286 §6), so a
     # running activation can be linked. A merge or a split checks no activation. A
-    # refusal is a ``StoryOutcome``, never an exception.
+    # refusal is a ``StoryOutcome``, never an exception, save the refusal of viewers
+    # that cannot stand.
+    #
+    # **Each write names its viewers** (ADR-0443 §2, ADR-0420 §9:2), required with no
+    # default, and the command's own stamp is fixed from them: the owner, at ``normal``,
+    # with those viewers, each group resolved to its present members when the stamp is
+    # fixed (ADR-0443 §5:2). A create mints its story with that stamp taken together with
+    # each member episode's score (§3:1); a link, an unlink, a merge, a move and a split
+    # are later writes to a stored story, narrowing it, and each story holding it, to
+    # those viewers and adding no speaker, and the story a split mints takes the score of
+    # the story it is split from narrowed the same way (§3:3, §3:4).
 
-    async def create_story(self, members: Sequence[StoryMember]) -> StoryOutcome:
+    async def create_story(
+        self, members: Sequence[StoryMember], *, viewers: Viewers
+    ) -> StoryOutcome:
         """Create a story holding ``members``, as the owner (ADR-0289 §§3-4).
 
+        The story is scored by the command's own stamp taken together with the score of
+        each activation member's episode (ADR-0443 §3:1).
+
+        Args:
+            members: The story's first members.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
+
         Raises:
-            ValueError: If ``members`` is malformed.
+            ValueError: If an argument is malformed.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             StoryStoreError: If the story store cannot be read or written.
             MemoryStoreError: If an activation's record cannot be read.
         """
         ...
 
     async def link_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
         """Add ``members`` to a story, as the owner (ADR-0289 §§3-4).
 
+        The story, and each holding it, narrows to ``viewers`` (ADR-0443 §3:3).
+
+        Args:
+            story_id: The story linked to.
+            members: The members it gains.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
+
         Raises:
             ValueError: If an argument is malformed.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             StoryStoreError: If the story store cannot be read or written.
             MemoryStoreError: If an activation's record cannot be read.
         """
         ...
 
     async def unlink_story(
-        self, story_id: Identifier, members: Sequence[StoryMember]
+        self, story_id: Identifier, members: Sequence[StoryMember], *, viewers: Viewers
     ) -> StoryOutcome:
         """Remove ``members`` from a story, as the owner (ADR-0289 §§3-4).
 
+        The story, and each holding it, narrows to ``viewers`` (ADR-0443 §3:3).
+
+        Args:
+            story_id: The story unlinked from.
+            members: The members it loses.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
+
         Raises:
             ValueError: If an argument is malformed.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             StoryStoreError: If the story store cannot be read or written.
         """
         ...
 
-    async def merge_stories(self, story_id: Identifier, into: Identifier) -> StoryOutcome:
+    async def merge_stories(
+        self, story_id: Identifier, into: Identifier, *, viewers: Viewers
+    ) -> StoryOutcome:
         """Merge story ``story_id`` into story ``into``, as the owner (ADR-0289 §§3-4).
+
+        Both stories, and each holding them, narrow to ``viewers`` (ADR-0443 §3:3).
+
+        Args:
+            story_id: The story merged.
+            into: The story it is merged into.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Raises:
             ValueError: If an argument is malformed.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             StoryStoreError: If the story store cannot be read or written.
         """
         ...
@@ -10917,18 +10983,25 @@ class AssistantEngine(Protocol):
         members: Sequence[StoryMember],
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Split ``members`` off a story into a new one, as the owner (ADR-0289 §§3-4).
 
         Exactly the notes named in ``notes`` that the story holds go to the new
         story, in the split's transaction, and are pending there; a note named that
         it does not hold is passed over, and no note goes by the activation it was
-        written during (ADR-0303 §6:1-§6:2, §10:1). Every other note stays.
+        written during (ADR-0303 §6:1-§6:2, §10:1). Every other note stays. The story
+        split, and each holding it, narrows to ``viewers``; the new story takes the score
+        of the story split, narrowed the same way, and none of the command's speakers
+        (ADR-0443 §3:3, §3:4).
 
         Args:
             story_id: The story split.
             members: The members that leave it, every one a current member.
             notes: The notes that go with them; none by default.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             The new story's id, or a refusal: ``no_members``, ``unknown_story``,
@@ -10938,6 +11011,10 @@ class AssistantEngine(Protocol):
         Raises:
             ValueError: If an argument is malformed: a note id that is not an
                 integer in ``[1, 2**63)`` among them.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             StoryStoreError: If the story store cannot be read or written.
         """
         ...
@@ -11055,13 +11132,21 @@ class AssistantEngine(Protocol):
         ...
 
     async def add_story_note(
-        self, story_id: Identifier, text: NonBlankEncodableText
+        self, story_id: Identifier, text: NonBlankEncodableText, *, viewers: Viewers
     ) -> StoryNoteOutcome:
         """Add a note to a story, written by the owner (ADR-0300 §8:3).
 
         The note rests on nothing and is never marked as fed by outside content
         (§3:3-§3:4); it is pending on the story until a version of its summary takes
-        it in.
+        it in. It is scored by the command's own stamp, and its story is left as it is
+        (ADR-0443 §3:1, ADR-0433 §2:3).
+
+        Args:
+            story_id: The story.
+            text: The note.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             The note as written, or a refusal: ``unknown_story``, or
@@ -11070,6 +11155,10 @@ class AssistantEngine(Protocol):
         Raises:
             ValueError: If an argument is malformed: a blank text, or one longer
                 than ``STORY_NOTE_MAX_CHARS``.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             StoryStoreError: If the story store cannot be read or written.
         """
         ...
@@ -11081,6 +11170,7 @@ class AssistantEngine(Protocol):
         members: Sequence[StoryMember] = (),
         *,
         notes: Sequence[StoryNoteId] = (),
+        viewers: Viewers,
     ) -> StoryOutcome:
         """Move activation members, notes, or both, from one story to another, as the owner.
 
@@ -11090,7 +11180,8 @@ class AssistantEngine(Protocol):
         stories; no note goes by the activation it was written during, and every
         other note stays. A **note move** names no member and one or more notes;
         where members are named as well, a named note the first story does not hold
-        is passed over.
+        is passed over. Both stories, and each holding them, narrow to ``viewers``; the
+        notes moved keep their own scores (ADR-0443 §3:3).
 
         Args:
             story_id: The story moved from.
@@ -11098,6 +11189,9 @@ class AssistantEngine(Protocol):
             members: The activation members to move, every one a current member of
                 the first story; none by default.
             notes: The notes that go; none by default.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             The second story's id with the count of lines appended, or a refusal:
@@ -11111,6 +11205,10 @@ class AssistantEngine(Protocol):
             ValueError: If an argument is malformed: a story member named, the two
                 stories the same, or a note id that is not an integer in
                 ``[1, 2**63)``.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             StoryStoreError: If the story store cannot be read or written.
         """
         ...
@@ -11338,13 +11436,16 @@ class AssistantEngine(Protocol):
         *,
         field: ProfileField,
         value: EncodableText | None = None,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Set one of a person's five fields, or clear it with ``None`` (ADR-0338 §3, §8:2).
 
         On the panel: validated and written by the store in one step with its
         change-log entry, and every pending suggestion of that field and value accepted
         in the same step (§3:2-§3:5, §8:8). A value equal to the one held changes and
-        logs nothing (§3:3).
+        logs nothing (§3:3). The change and the part take the command's own stamp, the
+        owner at ``normal`` with ``viewers`` (ADR-0443 §3:1); a suggestion it accepts
+        narrows to ``viewers`` and takes in no stamp of the command's (§4:1).
 
         Args:
             person_id: Whose field.
@@ -11352,21 +11453,32 @@ class AssistantEngine(Protocol):
             value: Its new value, or ``None`` to clear it. ``None`` is the default
                 because the wire carries an absent argument, never a ``null`` one
                 (ADR-0085 §10): a clear sent from a client arrives with no value.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             The store's write: ``written``; ``unchanged``; or ``refused`` with
             ``unknown_person``, or ``invalid_value`` and its reason.
 
         Raises:
-            ValueError: If ``person_id`` is blank, ``field`` is not one of the five, or
-                an argument is unwritable. Refused locally.
+            ValueError: If ``person_id`` is blank, ``field`` is not one of the five, an
+                argument is unwritable, or the viewers are malformed. Refused locally.
             PersonModelOffError: If the hub keeps no person model.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
     async def pin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Pin a memory for a person, on the beliefs panel (ADR-0338 §4:1-§4:3, §8:2).
 
@@ -11375,10 +11487,16 @@ class AssistantEngine(Protocol):
         (§4:2, §6:3); the check and the write are made under the one lock per person
         every pin is made under. A memory already pinned changes nothing, and a pin
         accepts every pending pin suggestion of its memory in the same write (§8:8).
+        The pin takes the command's own stamp, the owner at ``normal`` with ``viewers``
+        (ADR-0443 §3:1); a suggestion it accepts narrows to ``viewers`` and takes in no
+        stamp of the command's (§4:1).
 
         Args:
             person_id: Whose pin.
             memory_id: The memory, by id.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             ``refused`` ``not_current`` or ``over_budget``, with nothing written; or the
@@ -11386,25 +11504,39 @@ class AssistantEngine(Protocol):
             standing pin's, or ``refused`` ``unknown_person``.
 
         Raises:
-            ValueError: If an id is blank or unwritable. Refused locally.
+            ValueError: If an id is blank or unwritable, or the viewers are malformed.
+                Refused locally.
             PersonModelOffError: If the hub keeps no person model.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the person-model store cannot be read or written.
             MemoryStoreError: If the memory store cannot be read.
         """
         ...
 
     async def unpin_memory(
-        self, person_id: NonBlankEncodableText, *, memory_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        memory_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Unpin a memory for a person, erasing nothing (ADR-0338 §4:7, §8:2).
 
         Every standing pin that shows the memory — made on it, or whose chain's current
         end it is (§4:8) — is marked removed; so is a pin no longer current, named by
-        the memory it was made on. The memory and its ``pinned`` support stay.
+        the memory it was made on. The memory and its ``pinned`` support stay. Each pin
+        removed takes its stored score and the command's own stamp, the owner at
+        ``normal`` with ``viewers``, together (ADR-0443 §3:2).
 
         Args:
             person_id: Whose pins.
             memory_id: The memory, by id.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             The store's write: ``written`` where a pin was removed, ``unchanged`` where
@@ -11412,8 +11544,13 @@ class AssistantEngine(Protocol):
             removal.
 
         Raises:
-            ValueError: If an id is blank or unwritable. Refused locally.
+            ValueError: If an id is blank or unwritable, or the viewers are malformed.
+                Refused locally.
             PersonModelOffError: If the hub keeps no person model.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the person-model store cannot be read or written,
                 including after a first pin was removed: read :meth:`person_model`.
             MemoryStoreError: If the memory store cannot be read.
@@ -11421,38 +11558,64 @@ class AssistantEngine(Protocol):
         ...
 
     async def remove_style_mark(
-        self, person_id: NonBlankEncodableText, *, mark_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        mark_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Remove a style mark, so its memory is not marked again (ADR-0338 §5:3, §8:2).
+
+        The mark takes its stored score and the command's own stamp, the owner at
+        ``normal`` with ``viewers``, together (ADR-0443 §3:2).
 
         Args:
             person_id: Whose mark.
             mark_id: The mark, by the id :meth:`person_model` reads.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             The store's write: ``written``; ``unchanged`` where it was already removed;
             or ``refused`` with ``unknown_person`` or ``unknown_record``.
 
         Raises:
-            ValueError: If an id is blank or unwritable. Refused locally.
+            ValueError: If an id is blank or unwritable, or the viewers are malformed.
+                Refused locally.
             PersonModelOffError: If the hub keeps no person model.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...
 
     async def accept_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Accept a pending suggestion on the panel (ADR-0338 §8:2, §8:8, §9:2, §9:5).
 
         A field suggestion takes its field to its value as an accepted suggestion, its
         change logged naming the episode it rests on (§3:5). A pin suggestion pins its
         memory as :meth:`pin_memory` does, checked the same way, and the pin accepts
-        the suggestion in the same write (§8:8).
+        the suggestion in the same write (§8:8). The suggestion decided narrows to
+        ``viewers`` and takes in no stamp of the command's; a field suggestion's change
+        and part take the suggestion's score so narrowed, accepting being no review; and
+        the pin a pin suggestion makes takes the command's own stamp, as a pin
+        :meth:`pin_memory` makes does (ADR-0443 §4:1 to §4:3).
 
         Args:
             person_id: Whose.
             suggestion_id: The suggestion, by the id :meth:`person_model` reads.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             For a field suggestion, the store's write: ``written`` with the
@@ -11462,29 +11625,49 @@ class AssistantEngine(Protocol):
             :meth:`pin_memory`'s outcome for its memory.
 
         Raises:
-            ValueError: If an id is blank or unwritable. Refused locally.
+            ValueError: If an id is blank or unwritable, or the viewers are malformed.
+                Refused locally.
             PersonModelOffError: If the hub keeps no person model.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the person-model store cannot be read or written.
             MemoryStoreError: If the memory store cannot be read.
         """
         ...
 
     async def dismiss_person_suggestion(
-        self, person_id: NonBlankEncodableText, *, suggestion_id: NonBlankEncodableText
+        self,
+        person_id: NonBlankEncodableText,
+        *,
+        suggestion_id: NonBlankEncodableText,
+        viewers: Viewers,
     ) -> PersonModelEdit:
         """Dismiss a pending suggestion, so an equal one is never recorded again (§9:2, §12).
+
+        The suggestion narrows to ``viewers`` and takes in no stamp of the command's, so
+        its persons, Unknown and their sureness stay as they were (ADR-0443 §4:1).
 
         Args:
             person_id: Whose.
             suggestion_id: The suggestion, by the id :meth:`person_model` reads.
+            viewers: The viewers the command names (ADR-0443 §5): anyone, or named
+                viewers that name the owner once each group is resolved to its present
+                members. Required, with no default (ADR-0420 §9:2).
 
         Returns:
             The store's write: ``written``; or ``refused`` with ``unknown_person``,
             ``unknown_record`` or ``already_decided``.
 
         Raises:
-            ValueError: If an id is blank or unwritable. Refused locally.
+            ValueError: If an id is blank or unwritable, or the viewers are malformed.
+                Refused locally.
             PersonModelOffError: If the hub keeps no person model.
+            StartLevelRefusedError: If the viewers name a person the identity store
+                holds no identity for, or, named, leave the owner out once each group is
+                resolved (ADR-0443 §5); nothing is written.
+            IdentityStoreError: If the identity store cannot be read.
             PersonModelStoreError: If the store cannot be read or written.
         """
         ...

@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from itertools import count
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import pytest
 from approvals_panel_contract import APPROVALS_AT, APPROVALS_LIMIT, ApprovalsPanelSubject
@@ -68,6 +68,11 @@ from chat_surface_contract import (
     ChatSurfaceSubject,
     chat_identities,
 )
+from command_viewers_contract import (
+    COMMAND_VIEWERS_LIMIT,
+    CommandViewersSubject,
+    command_viewers_stores,
+)
 from domain_export_contract import (
     EXPORT_AT,
     EXPORT_LIMIT,
@@ -110,6 +115,7 @@ from ai_assistant.core.protocols import (
     StoryStore,
 )
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
     SOLE_KIND,
     CapabilityEffect,
     CapabilityResult,
@@ -135,6 +141,7 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
     Validity,
+    Viewers,
 )
 from ai_assistant.orchestration import (
     DEFAULT_MAX_PAYLOAD_BYTES,
@@ -192,6 +199,9 @@ if TYPE_CHECKING:
     )
     from ai_assistant.tools.invocation import BoundImplementation
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 AT = datetime(2026, 7, 23, 9, 0, tzinfo=UTC)
 RETENTION = timedelta(days=30)
 
@@ -723,6 +733,29 @@ class TestEngineContract(AssistantEngineContract):
             await built.aclose()
 
     @pytest.fixture
+    async def command_viewers_subject(self) -> AsyncIterator[CommandViewersSubject]:
+        """The production engine with a person model, stories and identities injected."""
+        stores = command_viewers_stores()
+        built = _wire(
+            memory=stores.memory,
+            max_payload_bytes=COMMAND_VIEWERS_LIMIT,
+            stories=stores.stories,
+            person_blocks=stores.blocks,
+            identities=stores.identities,
+        )
+        await built.start()
+        try:
+            yield CommandViewersSubject(
+                engine=built,
+                people=stores.people,
+                memory=stores.memory,
+                stories=stores.stories,
+                identities=stores.identities,
+            )
+        finally:
+            await built.aclose()
+
+    @pytest.fixture
     async def story_surface(self) -> AsyncIterator[StorySurfaceSubject]:
         """The production engine over an injected memory store and story store."""
         memory = FakeMemoryStore(now=lambda: STORY_SURFACE_AT)
@@ -1240,11 +1273,13 @@ async def test_an_engine_with_no_story_store_refuses_the_story_surface(call: str
     """
     member = StoryMember(kind=StoryMemberKind.ACTIVATION, id="a1")
     calls = {
-        "create_story": lambda engine: engine.create_story([member]),
-        "link_story": lambda engine: engine.link_story("story:s", [member]),
-        "unlink_story": lambda engine: engine.unlink_story("story:s", [member]),
-        "merge_stories": lambda engine: engine.merge_stories("story:a", "story:b"),
-        "split_story": lambda engine: engine.split_story("story:s", [member]),
+        "create_story": lambda engine: engine.create_story([member], viewers=ONLY_YOU),
+        "link_story": lambda engine: engine.link_story("story:s", [member], viewers=ONLY_YOU),
+        "unlink_story": lambda engine: engine.unlink_story("story:s", [member], viewers=ONLY_YOU),
+        "merge_stories": lambda engine: engine.merge_stories(
+            "story:a", "story:b", viewers=ONLY_YOU
+        ),
+        "split_story": lambda engine: engine.split_story("story:s", [member], viewers=ONLY_YOU),
         "story": lambda engine: engine.story("story:s"),
         "story_log": lambda engine: engine.story_log("story:s"),
         "stories": lambda engine: engine.stories(),
@@ -1307,7 +1342,7 @@ async def test_the_owner_creating_a_story_of_an_episode_of_another_home_creates_
     built = _wire(memory=memory, max_payload_bytes=STORY_LIMIT, stories=stories)
     await built.start()
     try:
-        outcome = await built.create_story([act("a1")])
+        outcome = await built.create_story([act("a1")], viewers=ONLY_YOU)
     finally:
         await built.aclose()
 
@@ -1332,8 +1367,8 @@ async def test_the_owner_linking_an_episode_into_a_story_of_another_home_links_n
     built = _wire(memory=memory, max_payload_bytes=STORY_LIMIT, stories=stories)
     await built.start()
     try:
-        outcome = await built.link_story(shared.story_id, [act("a1")])
-        same_home = await built.create_story([act("a1")])
+        outcome = await built.link_story(shared.story_id, [act("a1")], viewers=ONLY_YOU)
+        same_home = await built.create_story([act("a1")], viewers=ONLY_YOU)
     finally:
         await built.aclose()
 

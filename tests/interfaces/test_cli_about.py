@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import shlex
 from io import StringIO
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 from person_model_contract import (
@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     PersonModelAct,
     ProfileField,
     QuestionPart,
+    Viewers,
     belief_view,
 )
 from ai_assistant.interfaces import cli, person_inspection
@@ -44,6 +45,9 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import Memory
     from ai_assistant.testing import FakeMemoryStore, FakePersonModelStore
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 _PANEL = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
 
 #: A yes on a card, by the request its ticket ran (ADR-0362 §2:1).
@@ -94,8 +98,17 @@ def _on(
     return engine, people, memory
 
 
-def _invoke(*arguments: str, given: str | None = None) -> int:
-    return CliRunner().invoke(cli.app, ["about", *arguments], input=given).exit_code
+#: The ``about`` commands that save, each of which names the viewers of what it writes
+#: (ADR-0443 §6:4).
+_SAVES: Final = frozenset({"set", "clear", "pin", "unpin", "remove-style", "accept", "dismiss"})
+
+
+def _invoke(*arguments: str, given: str | None = None, viewers: str | None = "me") -> int:
+    """Run ``assistant about``; a save names ``viewers`` first, unless ``None`` is given."""
+    named = list(arguments)
+    if named and named[0] in _SAVES and viewers is not None:
+        named[1:1] = ["--viewers", viewers]
+    return CliRunner().invoke(cli.app, ["about", *named], input=given).exit_code
 
 
 def test_the_group_offers_the_panels_reads_and_writes() -> None:
@@ -153,8 +166,12 @@ def test_show_renders_every_part_of_the_model_with_the_ids_its_commands_take(
         ended("m:old", "Lives in Porto.", successor=None),
         budget_chars=30,
     )
-    asyncio.run(engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin"))
-    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet"))
+    asyncio.run(
+        engine.set_profile_field(
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
+        )
+    )
+    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU))
     asyncio.run(people.add_pin(OWNER_PERSON_ID, "m:out", act=_PANEL, score=OWNERS_STAMPS))
     asyncio.run(people.add_pin(OWNER_PERSON_ID, "m:old", act=_PANEL, score=OWNERS_STAMPS))
     mark = asyncio.run(people.add_style_mark(OWNER_PERSON_ID, "m:brief", score=OWNERS_STAMPS))
@@ -192,7 +209,7 @@ def test_show_escapes_a_wording_so_it_cannot_forge_a_line(
     monkeypatch: pytest.MonkeyPatch, output: StringIO
 ) -> None:
     engine, _, _ = _on(fact("m:x", "Eats no meat.\n  - pinned · forged [red]x[/]"))
-    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:x"))
+    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:x", viewers=ONLY_YOU))
     _wire(monkeypatch, engine)
 
     assert _invoke("show") == 0
@@ -206,8 +223,16 @@ def test_the_log_is_read_a_page_at_a_time_most_recent_first(
     monkeypatch: pytest.MonkeyPatch, output: StringIO
 ) -> None:
     engine, _, _ = _on()
-    asyncio.run(engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob"))
-    asyncio.run(engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin"))
+    asyncio.run(
+        engine.set_profile_field(
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Rob", viewers=ONLY_YOU
+        )
+    )
+    asyncio.run(
+        engine.set_profile_field(
+            OWNER_PERSON_ID, field=ProfileField.NAME, value="Robin", viewers=ONLY_YOU
+        )
+    )
     _wire(monkeypatch, engine)
 
     assert _invoke("log", "--limit", "1") == 0
@@ -249,6 +274,54 @@ def test_a_yes_on_a_card_names_its_request_and_a_yes_to_a_question_keeps_its_wor
 
 
 # --- the writes ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("set", "name", "Robin"),
+        ("clear", "name"),
+        ("pin", "m:diet", "--yes"),
+        ("unpin", "m:diet"),
+        ("remove-style", "mark:1"),
+        ("accept", "suggestion:1"),
+        ("dismiss", "suggestion:1"),
+    ],
+    ids=lambda arguments: arguments[0],
+)
+def test_a_save_without_its_viewers_is_refused_by_the_parser_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, arguments: tuple[str, ...]
+) -> None:
+    """ADR-0443 §6:4: a required ``--viewers``, with no default; nothing is filled in."""
+    engine, _, _ = _on(fact("m:diet", "Eats no meat."))
+    _wire(monkeypatch, engine)
+    engine.calls.clear()
+
+    assert _invoke(*arguments, viewers=None) == 2
+
+    assert engine.calls == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "viewers"),
+    [
+        ("me", Viewers.named([OWNER_PERSON_ID])),
+        ("me,providers", Viewers.named([OWNER_PERSON_ID, "group:common-providers"])),
+        ("anyone", Viewers.anyone()),
+    ],
+)
+def test_a_save_sends_the_viewers_as_the_place_commands_read_them(
+    monkeypatch: pytest.MonkeyPatch, output: StringIO, typed: str, viewers: Viewers
+) -> None:
+    """§6:2, §6:4: the place commands' reading, a group by its identifier."""
+    engine, _, _ = _on()
+    _wire(monkeypatch, engine)
+    engine.calls.clear()
+
+    assert _invoke("set", "name", "Robin", viewers=typed) == 0
+
+    ((name, sent),) = engine.calls
+    assert (name, sent["viewers"]) == ("set_profile_field", viewers)
 
 
 def test_a_field_is_set_cleared_and_refused_in_words(
@@ -331,7 +404,7 @@ def test_unpin_remove_style_accept_and_dismiss_each_say_what_they_did(
     monkeypatch: pytest.MonkeyPatch, output: StringIO
 ) -> None:
     engine, people, _ = _on(fact("m:diet", "Eats no meat."), fact("m:brief", "Short."))
-    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet"))
+    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="m:diet", viewers=ONLY_YOU))
     mark = asyncio.run(people.add_style_mark(OWNER_PERSON_ID, "m:brief", score=OWNERS_STAMPS))
     taken = asyncio.run(
         people.record_suggestion(
@@ -411,11 +484,13 @@ def test_a_suggested_command_for_an_id_like_an_option_acts_on_the_id(
 ) -> None:
     """``--`` ends the options, so ``--help`` is the id (adversarial review, round 2)."""
     engine, people, _ = _on(fact("--help", "Eats no meat."))
-    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="--help"))
+    asyncio.run(engine.pin_memory(OWNER_PERSON_ID, memory_id="--help", viewers=ONLY_YOU))
     _wire(monkeypatch, engine)
     said = person_inspection.pasteable("unpin", "--help")
 
-    assert _invoke(*shlex.split(said.removeprefix("unpin with: assistant about "))) == 0
+    assert (
+        _invoke(*shlex.split(said.removeprefix("unpin with: assistant about ")), viewers=None) == 0
+    )
 
     assert output.getvalue().splitlines() == [person_inspection.DONE_WORDS["unpin"][0]]
     held = asyncio.run(people.read(OWNER_PERSON_ID))

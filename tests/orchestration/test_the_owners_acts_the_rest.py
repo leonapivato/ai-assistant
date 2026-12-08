@@ -69,6 +69,7 @@ from ai_assistant.core.types import (
     SightMode,
     SuggestionKind,
     ToolOutcome,
+    Viewers,
     rule_score,
 )
 from ai_assistant.memory.notification_store import SqliteNotificationStore
@@ -107,6 +108,9 @@ if TYPE_CHECKING:
         PlanStore,
     )
     from ai_assistant.core.types import Sight
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 
 #: The instant every store and the engine are clocked at.
 NOW: Final = APPROVALS_AT
@@ -479,17 +483,19 @@ async def _writes(world: _World) -> list[object]:
     (mark,) = view.style_marks
     (suggestion,) = view.suggestions
     return [
-        await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.LANGUAGE, value="en"),
-        await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME),
-        await engine.pin_memory(OWNER_PERSON_ID, memory_id="m-shared"),
-        await engine.pin_memory(OWNER_PERSON_ID, memory_id="m-own"),
-        await engine.unpin_memory(OWNER_PERSON_ID, memory_id="m-pinned"),
-        await engine.remove_style_mark(OWNER_PERSON_ID, mark_id=mark.mark.id),
+        await engine.set_profile_field(
+            OWNER_PERSON_ID, field=ProfileField.LANGUAGE, value="en", viewers=ONLY_YOU
+        ),
+        await engine.set_profile_field(OWNER_PERSON_ID, field=ProfileField.NAME, viewers=ONLY_YOU),
+        await engine.pin_memory(OWNER_PERSON_ID, memory_id="m-shared", viewers=ONLY_YOU),
+        await engine.pin_memory(OWNER_PERSON_ID, memory_id="m-own", viewers=ONLY_YOU),
+        await engine.unpin_memory(OWNER_PERSON_ID, memory_id="m-pinned", viewers=ONLY_YOU),
+        await engine.remove_style_mark(OWNER_PERSON_ID, mark_id=mark.mark.id, viewers=ONLY_YOU),
         await engine.accept_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=suggestion.suggestion.id
+            OWNER_PERSON_ID, suggestion_id=suggestion.suggestion.id, viewers=ONLY_YOU
         ),
         await engine.dismiss_person_suggestion(
-            OWNER_PERSON_ID, suggestion_id=suggestion.suggestion.id
+            OWNER_PERSON_ID, suggestion_id=suggestion.suggestion.id, viewers=ONLY_YOU
         ),
         await engine.dismiss_notification(world.named["k-own"]),
         await engine.forget_notification(world.named["k-shared"]),
@@ -543,17 +549,17 @@ async def test_a_write_naming_a_record_of_another_home_changes_nothing_and_answe
     with capture_logs() as logs:
         for person in (_SAM,):
             assert await engine.set_profile_field(
-                person, field=ProfileField.NAME, value="Sammy"
+                person, field=ProfileField.NAME, value="Sammy", viewers=ONLY_YOU
             ) == await engine.set_profile_field(
-                "person:never", field=ProfileField.NAME, value="Sammy"
+                "person:never", field=ProfileField.NAME, value="Sammy", viewers=ONLY_YOU
             )
-            assert await engine.pin_memory(person, memory_id="m-own") == await engine.pin_memory(
-                "person:never", memory_id="m-own"
-            )
+            assert await engine.pin_memory(
+                person, memory_id="m-own", viewers=ONLY_YOU
+            ) == await engine.pin_memory("person:never", memory_id="m-own", viewers=ONLY_YOU)
         for unseen in ("m-sam", "m-nobody"):
             assert await engine.pin_memory(
-                OWNER_PERSON_ID, memory_id=unseen
-            ) == await engine.pin_memory(OWNER_PERSON_ID, memory_id="m-never")
+                OWNER_PERSON_ID, memory_id=unseen, viewers=ONLY_YOU
+            ) == await engine.pin_memory(OWNER_PERSON_ID, memory_id="m-never", viewers=ONLY_YOU)
         for key in ("k-sam", "k-nobody"):
             assert await engine.dismiss_notification(world.named[key]) is False
             assert await engine.forget_notification(world.named[key]) is False
@@ -583,8 +589,12 @@ async def test_unpinning_a_memory_the_sight_does_not_see_removes_the_owners_pin_
     records = world.rows()["records"]
 
     with capture_logs() as logs:
-        unseen = await world.engine.unpin_memory(OWNER_PERSON_ID, memory_id="m-sam")
-        gone = await forgotten.engine.unpin_memory(OWNER_PERSON_ID, memory_id="m-own")
+        unseen = await world.engine.unpin_memory(
+            OWNER_PERSON_ID, memory_id="m-sam", viewers=ONLY_YOU
+        )
+        gone = await forgotten.engine.unpin_memory(
+            OWNER_PERSON_ID, memory_id="m-own", viewers=ONLY_YOU
+        )
 
     assert unseen == gone
     assert world.rows()["records"] == records

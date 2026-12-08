@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     SupportDirection,
     SupportOrigin,
     ToolOutcome,
+    Viewers,
     converted_score,
     reach_score,
 )
@@ -79,6 +80,9 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import FrozenJson, Sight
     from ai_assistant.orchestration.engine import Engine
 
+
+#: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
+ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
 #: The instant every store and the engine are clocked at.
 NOW: Final = PENDING_AT
 
@@ -631,16 +635,16 @@ async def _writes(world: _World) -> list[object]:
     engine = world.engine
     trip, hall, around = (world.named[name] for name in ("trip", "hall", "around"))
     answers: list[object] = [
-        await engine.create_story([activation(_OWN)]),
-        await engine.create_story([activation(_NEVER)]),
-        await engine.create_story([activation(_SHARED)]),
-        await engine.link_story(trip, [activation("a-candidate")]),
-        await engine.link_story(hall, [activation(_OWN)]),
-        await engine.unlink_story(trip, [activation("a-candidate")]),
-        await engine.add_story_note(trip, "Pack the stove."),
-        await engine.split_story(trip, [activation(_OPEN)]),
-        await engine.move_story_members(trip, around, [activation(_OWN)]),
-        await engine.merge_stories(around, trip),
+        await engine.create_story([activation(_OWN)], viewers=ONLY_YOU),
+        await engine.create_story([activation(_NEVER)], viewers=ONLY_YOU),
+        await engine.create_story([activation(_SHARED)], viewers=ONLY_YOU),
+        await engine.link_story(trip, [activation("a-candidate")], viewers=ONLY_YOU),
+        await engine.link_story(hall, [activation(_OWN)], viewers=ONLY_YOU),
+        await engine.unlink_story(trip, [activation("a-candidate")], viewers=ONLY_YOU),
+        await engine.add_story_note(trip, "Pack the stove.", viewers=ONLY_YOU),
+        await engine.split_story(trip, [activation(_OPEN)], viewers=ONLY_YOU),
+        await engine.move_story_members(trip, around, [activation(_OWN)], viewers=ONLY_YOU),
+        await engine.merge_stories(around, trip, viewers=ONLY_YOU),
         await engine.unguard("m-shared"),
         await engine.forget("m-placed"),
         await engine.forget(_NEVER_MEMORY),
@@ -703,27 +707,35 @@ async def test_a_write_naming_a_record_of_another_home_changes_nothing_and_answe
             assert await engine.unguard(_address(one)) is None
             assert await engine.stop_activation(one) is ActivationStop.NO_SUCH_ACTIVATION
             for act in (
-                lambda story_id: engine.link_story(story_id, [activation(_OPEN)]),
-                lambda story_id: engine.unlink_story(story_id, [activation(_OWN)]),
-                lambda story_id: engine.add_story_note(story_id, "Pack the stove."),
-                lambda story_id: engine.split_story(story_id, [activation(_OWN)]),
-                lambda story_id: engine.move_story_members(story_id, trip, [activation(_OWN)]),
-                lambda story_id: engine.move_story_members(trip, story_id, [activation(_OWN)]),
-                lambda story_id: engine.merge_stories(story_id, trip),
-                lambda story_id: engine.merge_stories(trip, story_id),
+                lambda story_id: engine.link_story(story_id, [activation(_OPEN)], viewers=ONLY_YOU),
+                lambda story_id: engine.unlink_story(
+                    story_id, [activation(_OWN)], viewers=ONLY_YOU
+                ),
+                lambda story_id: engine.add_story_note(
+                    story_id, "Pack the stove.", viewers=ONLY_YOU
+                ),
+                lambda story_id: engine.split_story(story_id, [activation(_OWN)], viewers=ONLY_YOU),
+                lambda story_id: engine.move_story_members(
+                    story_id, trip, [activation(_OWN)], viewers=ONLY_YOU
+                ),
+                lambda story_id: engine.move_story_members(
+                    trip, story_id, [activation(_OWN)], viewers=ONLY_YOU
+                ),
+                lambda story_id: engine.merge_stories(story_id, trip, viewers=ONLY_YOU),
+                lambda story_id: engine.merge_stories(trip, story_id, viewers=ONLY_YOU),
             ):
                 assert _as_never(await act(unseen), unseen) == _as_never(
                     await act(_NEVER_STORY), _NEVER_STORY
                 )
             for members in ([activation(one)], [activation(_OWN), activation(one)]):
-                created = await engine.create_story(members)
-                linked = await engine.link_story(trip, members)
+                created = await engine.create_story(members, viewers=ONLY_YOU)
+                linked = await engine.link_story(trip, members, viewers=ONLY_YOU)
                 never = [activation(_NEVER) if m == activation(one) else m for m in members]
                 assert _as_never(created, one) == _as_never(
-                    await engine.create_story(never), _NEVER
+                    await engine.create_story(never, viewers=ONLY_YOU), _NEVER
                 )
                 assert _as_never(linked, one) == _as_never(
-                    await engine.link_story(trip, never), _NEVER
+                    await engine.link_story(trip, never, viewers=ONLY_YOU), _NEVER
                 )
 
     assert world.rows() == before

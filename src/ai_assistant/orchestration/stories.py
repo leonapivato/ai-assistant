@@ -1,6 +1,6 @@
 """The engine's side of the story surface (ADR-0289 §4).
 
-Five things the engine adds to the story store, and nothing else:
+Six things the engine adds to the story store, and nothing else:
 
 * **The existence check** (:func:`unknown_activation`). Before a create or a link
   naming an activation member, each activation's record is read at
@@ -15,6 +15,11 @@ Five things the engine adds to the story store, and nothing else:
   an activation member whose episode is held and of another home than the story's. An
   episode with no record is passed over, so the rule above still holds for a merge, a
   split or a move.
+* **The created story's score** (:func:`created_story_score`, ADR-0443 §3:1). A story the
+  owner creates is scored by the command's own stamp taken together with the score of
+  each member episode the memory store holds, as ADR-0417 §6's ``StoryHeader`` row gives a
+  header "the scores of the records it was made from"; a story member's privacy is the
+  story store's to narrow by, in its own file.
 * **The resolved view** (:func:`resolved_view`). Each activation member is resolved
   to its episode's ``EpisodeSummary``, or marked forgotten where no record is there
   any more; each story member to its id and its current member count, one level deep.
@@ -51,6 +56,7 @@ from ai_assistant.core.types import (
     StorySummaryView,
     StorySummaryViewNote,
     StoryView,
+    scores_together,
 )
 from ai_assistant.orchestration.payloads import canonical_payload, check_payload
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
@@ -61,6 +67,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
         RecordHome,
+        Score,
         StoryNote,
         StorySummaryState,
     )
@@ -170,6 +177,40 @@ async def of_another_home(
         if isinstance(record, EpisodicMemory) and record.home != home:
             return member
     return None
+
+
+async def created_story_score(
+    memory: Bound[MemoryStore], members: Sequence[StoryMember], stamp: Score
+) -> Score:
+    """The score of a story the owner's command creates (ADR-0443 §3:1, row S9).
+
+    The command's own stamp taken together with the score of each activation member's
+    episode the memory store holds (ADR-0417 §6's ``StoryHeader`` row, ADR-0420 §9:1's
+    "a story's records'"), read through
+    :meth:`~ai_assistant.core.protocols.MemoryStore.get_many`, so the members are judged
+    against one state of the store. An episode with no record adds nothing: a create
+    naming one is refused before this by :func:`unknown_activation`. A story member adds
+    nothing here; the story store narrows the story it mints to that member's privacy
+    (ADR-0390 §5:5).
+
+    Args:
+        memory: The memory store, bound to the owner's sight.
+        members: The members the create names.
+        stamp: The command's own stamp, as one score.
+
+    Returns:
+        The score the story is minted with.
+    """
+    activations = [member for member in members if member.kind is StoryMemberKind.ACTIVATION]
+    if not activations:
+        return stamp
+    found = await memory.get_many([episode_address(member.id) for member in activations])
+    score = stamp
+    for member in activations:
+        record = found.get(episode_address(member.id))
+        if isinstance(record, EpisodicMemory):
+            score = scores_together(score, record.score)
+    return score
 
 
 async def resolved_view(
