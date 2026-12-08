@@ -179,18 +179,24 @@ def test_the_earlier_outbox_step_writes_what_the_base_build_wrote(
     ],
     ids=["another-person-s", "the-owner-s"],
 )
+@pytest.mark.parametrize("damaged", ["first", "last"])
 @pytest.mark.parametrize("name", sorted(_OUTBOXES_BEFORE))
 def test_an_unlabelled_entry_already_carrying_a_say_and_a_level_is_refused_untouched(
-    name: str, say: dict[str, Any], level: str, tmp_path: Path
+    name: str, say: dict[str, Any], level: str, damaged: str, tmp_path: Path
 ) -> None:
     """ADR-0326 §5:1: an unlabelled outbox whose entry already reads as a said candidate is
     no file an earlier build wrote, so the open is refused and the file left as it was,
-    schema, rows and label: never emptied by the format step that follows."""
+    schema, rows and label: never emptied by the format step that follows.
+
+    The damaged entry is the first the step reads, refused before any rewrite, or the last,
+    refused after every entry before it was rewritten: ADR-0326 §4:3 has the whole step
+    roll back, so no earlier entry is left rewritten in a file still at its old label."""
     path = _copy(tmp_path, _LEGACY / f"outbox-{name}.db")
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        (key, stored) = conn.execute(
-            "SELECT candidate_key, candidate FROM outbox ORDER BY sequence LIMIT 1"
-        ).fetchone()
+        # The order the step reads its entries in: the same statement over the same file.
+        entries = conn.execute("SELECT candidate_key, candidate FROM outbox").fetchall()
+        assert len(entries) >= 2, "an earlier entry to rewrite before the damaged one"
+        (key, stored) = entries[0] if damaged == "first" else entries[-1]
         planted = json.dumps({**json.loads(stored), "say": say, "level": level})
         conn.execute("UPDATE outbox SET candidate = ? WHERE candidate_key = ?", (planted, key))
         conn.commit()
