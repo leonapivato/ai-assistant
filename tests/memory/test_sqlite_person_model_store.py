@@ -48,8 +48,11 @@ from ai_assistant.core.types import (
     PersonRole,
     ProfileField,
     Say,
+    Score,
     SightMode,
+    Stamp,
     Sureness,
+    Viewers,
     converted_score,
 )
 from ai_assistant.memory.person_model_store import (
@@ -522,6 +525,93 @@ async def test_a_corrupt_row_is_the_seams_error(tmp_path: Path, statement: str) 
             await store.export()
     finally:
         store.close()
+
+
+#: A person other than the owner, whom ADR-0417 §10:1 and §10:2 keep out of a stored stamp.
+_SAM: Final = "person:sam"
+
+#: Scores that read as scores but hold a stamp §10 refuses: Sam speaking, and Sam among
+#: the viewers of the owner's stamp. Each is written as JSON text, round the write path.
+_FORBIDDEN_SCORES: Final = {
+    "a-forbidden-speaker": Score.of(
+        Stamp(speaker=_SAM, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+    ),
+    "a-forbidden-viewer": Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID, _SAM)),
+            sureness=Sureness.NORMAL,
+        )
+    ),
+}
+
+_FORBIDDEN_PIN: Final = (
+    "INSERT INTO pins(id, person_id, memory_id, pinned_at, act, score) "
+    "VALUES ('pin:x', 'person:owner', 'm', '2026-10-21T09:00:00+00:00', "
+    '\'{"how": "panel", "by": "person:owner"}\', :score)'
+)
+
+
+def _forbidden_pin(path: Path, score: Score) -> None:
+    """Write a pin whose score holds a stamp §10 refuses, straight into the file."""
+    _open(path).close()
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.execute(_FORBIDDEN_PIN, {"score": score.model_dump_json()})
+        conn.commit()
+
+
+def _pin_row(path: Path) -> tuple[object, ...]:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        row = conn.execute("SELECT removed_at, score FROM pins WHERE id = 'pin:x'").fetchone()
+    assert row is not None
+    return tuple(row)
+
+
+@pytest.mark.parametrize("score", _FORBIDDEN_SCORES.values(), ids=_FORBIDDEN_SCORES.keys())
+async def test_a_stored_score_holding_a_forbidden_stamp_is_a_corrupt_row(
+    tmp_path: Path, score: Score
+) -> None:
+    """ADR-0417 §10:1, §10:2: a stored score is judged on read as a write judges it.
+
+    A score that reads as one but names a person other than the owner, as its speaker or
+    among a stamp's viewers, is refused as a corrupt row, never read as anyone's.
+    """
+    path = tmp_path / "person_model.db"
+    _forbidden_pin(path, score)
+
+    store = _open(path)
+    try:
+        with pytest.raises(PersonModelStoreError, match="corrupt"):
+            await store.export()
+        with pytest.raises(PersonModelStoreError, match="corrupt"):
+            await store.read(OWNER_PERSON_ID)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("score", _FORBIDDEN_SCORES.values(), ids=_FORBIDDEN_SCORES.keys())
+async def test_a_mutation_over_a_forbidden_stored_score_rolls_back(
+    tmp_path: Path, score: Score
+) -> None:
+    """§10:2: removing such a pin with the owner's score is refused, nothing written.
+
+    The removal takes the pin's score together with its own (ADR-0417 §4:5), so the row's
+    score is read first and refused there; the transaction rolls back, and neither the
+    removal nor the forbidden score is committed again.
+    """
+    path = tmp_path / "person_model.db"
+    _forbidden_pin(path, score)
+    before = _pin_row(path)
+
+    store = _open(path)
+    try:
+        with pytest.raises(PersonModelStoreError, match="corrupt"):
+            await store.remove_pin(OWNER_PERSON_ID, "pin:x", score=OWNERS_STAMPS)
+    finally:
+        store.close()
+
+    assert before == (None, score.model_dump_json())
+    assert _pin_row(path) == before
 
 
 async def test_a_zone_lookup_that_raises_oserror_is_an_invalid_value(
