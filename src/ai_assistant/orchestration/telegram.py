@@ -147,7 +147,6 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     ClaimedAuthor,
     DeliveryStatus,
-    EpisodeProcessingRecord,
     EpisodicMemory,
     MessageAuthor,
     ProcessingReason,
@@ -161,6 +160,8 @@ from ai_assistant.core.types import (
     TicketState,
     ToolOutcome,
     Viewers,
+    derived_level,
+    derived_say,
     labels_floor,
     telegram_length,
 )
@@ -180,7 +181,7 @@ from ai_assistant.orchestration.channel_kinds import (
     WindowSource,
     place_of,
 )
-from ai_assistant.orchestration.chat import CHAT_WINDOW_SIZE, COULDNT_FINISH
+from ai_assistant.orchestration.chat import CHAT_WINDOW_SIZE
 from ai_assistant.orchestration.defects import is_defect, log_defect
 from ai_assistant.orchestration.permission_check import TAP_LEVEL_NEEDED
 from ai_assistant.orchestration.phase_path import Delivery, Fitted
@@ -205,6 +206,7 @@ if TYPE_CHECKING:
         TelegramIntakeRecord,
     )
     from ai_assistant.core.types import (
+        ActivationEffect,
         ApprovalRequest,
         ChannelEpisodePage,
         Sight,
@@ -1762,7 +1764,7 @@ class TelegramReader:
         identities: IdentityStore | None = None,
         stores: BoundStores | None = None,
         written: Callable[
-            [str, Sequence[str], Sequence[int] | None, Bound[PlanStore]],
+            [str, Sequence[str], Sequence[int], Bound[PlanStore]],
             Awaitable[Mapping[int, WrittenBy]],
         ]
         | None = None,
@@ -1793,12 +1795,15 @@ class TelegramReader:
                 that cannot be read (ADR-0374 §2:1): no stop command is then carried out.
             stores: The holder every read made for a work's window goes through, each
                 store bound to the work's sight (ADR-0383 §7:7, §7:9, §9:1): the line's
-                episodes, the effect records and the cards' requests and episodes.
-                ``None`` reads no window: :meth:`windowed` refuses.
-            written: Reads which activation wrote each message in a place, by its
-                effect record (ADR-0303 §7:1), through the plan store it is handed bound
-                to the work's sight: the phases' ``written_in``. ``None`` links no
-                assistant message, and the window then holds only the user's.
+                episodes, the hub's own lines in it (ADR-0420 §6:12), the effect records
+                and the cards' requests and episodes. ``None`` reads no window:
+                :meth:`windowed` refuses.
+            written: Reads which activation wrote each message at named positions in a
+                place, by its effect record (ADR-0303 §7:1), through the plan store it is
+                handed bound to the work's sight: the phases' ``written_in``. It links a
+                message the bot wrote that the input quotes from outside the window
+                (§4:13); ``None`` links none such. The window's own lines are read from
+                their records whatever it is (ADR-0420 §6:12).
             elsewhere: The recent episodes of activations started from another place that
                 may have written into the line's chat, the Task Scheduler's (ADR-0350
                 §9:1), read through the memory store it is handed bound to the work's
@@ -2302,7 +2307,7 @@ class TelegramReader:
             raise ConfigurationError(msg)
         memory = self._stores.memory(sight)
         page = await memory.channel_episodes(self._channel, limit=_WINDOW_EPISODES)
-        plans = None if self._written is None and self._cards is None else self._stores.plans(sight)
+        plans = self._stores.plans(sight)
         window = await self._window(taken.messages, page, memory=memory, plans=plans)
         return replace(taken, window=window)
 
@@ -2312,9 +2317,15 @@ class TelegramReader:
         page: ChannelEpisodePage,
         *,
         memory: Bound[MemoryStore],
-        plans: Bound[PlanStore] | None,
+        plans: Bound[PlanStore],
     ) -> TranscriptWindow:
-        """The line's episode window, with what the input replies to (§10, §4:12).
+        """The line's window, with what the input replies to (§10, §4:12).
+
+        A person's messages are shown from the episodes the sight returns, as built; the
+        hub's own lines from their records of what was sent, each read on its own score
+        and in the words it holds, and linked to its activation only where the sight
+        returns that activation's episode (ADR-0420 §6:12, ADR-0414 §10:15); and each
+        card as its asking activation's message (ADR-0442 §12:1).
 
         Args:
             messages: The input's messages.
@@ -2322,8 +2333,8 @@ class TelegramReader:
                 through ``memory``.
             memory: The memory store bound to the work's sight, the Task Scheduler's
                 episodes and the cards' are read through.
-            plans: The plan store bound to the work's sight, the effect records and the
-                cards' requests are read through; ``None`` where neither is read.
+            plans: The plan store bound to the work's sight, the hub's lines, the effect
+                records and the cards' requests are read through.
 
         Raises:
             MemoryStoreError: If the episodes cannot be read.
@@ -2344,22 +2355,15 @@ class TelegramReader:
                 and one.processing_record is not None
                 and one.processing_record.trigger.channel != self._channel
             )
-        activations = [
-            one.processing_record.activation_id
+        returned = {
+            one.processing_record.activation_id: one
             for one in episodes
             if one.processing_record is not None
-        ]
-        writes: Mapping[int, WrittenBy] = (
-            {}
-            if self._written is None or plans is None or not activations
-            else await self._written(self._place, activations, None, plans)
-        )
+        }
         # ADR-0361 §4:3: an approval request's card is its asking activation's message,
         # whatever place asked (§4:2), linked by the card's own record.
         carded = (
-            {}
-            if self._cards is None or plans is None
-            else await self._cards.on_line(plans=plans, memory=memory)
+            {} if self._cards is None else await self._cards.on_line(plans=plans, memory=memory)
         )
         inputs = tuple(self._input_message(one) for one in messages)
         taken = {one.position for one in inputs}
@@ -2367,14 +2371,18 @@ class TelegramReader:
         links: dict[int, str] = {}
         forwarded: dict[int, ClaimedAuthor] = {}
         for episode in episodes:
-            self._episode_items(episode, writes, shown, links, forwarded)
+            self._episode_items(episode, shown, links, forwarded)
+        for line in await self._lines(plans):
+            self._line_item(line, returned, shown, links)
         for position, (card, asked_by) in carded.items():
             shown[position] = card
             links[position] = asked_by
         recent = tuple(one for position, one in sorted(shown.items()) if position not in taken)[
             -CHAT_WINDOW_SIZE:
         ]
-        replied, claimed = self._replied(messages, inputs, recent, writes, links)
+        replied, claimed = await self._replied(
+            messages, inputs, recent, list(returned), plans=plans, links=links
+        )
         for one in messages:
             if one.forward_origin is not None:
                 forwarded[one.message_id] = ClaimedAuthor(
@@ -2394,17 +2402,17 @@ class TelegramReader:
     def _episode_items(
         self,
         episode: EpisodicMemory,
-        writes: Mapping[int, WrittenBy],
         shown: dict[int, LineMessage],
         links: dict[int, str],
         forwarded: dict[int, ClaimedAuthor],
     ) -> None:
-        """One episode's messages: the user's from its input, the assistant's by record.
+        """One episode's messages: the person's, from its input.
 
         Its input is its trigger's messages and each joined on the line's chat
         (ADR-0332 §3:16): a joined message is the activation's input as its trigger's
         are, so the window shows it, linked to that activation. One a takeover brought
-        from another place is not the line's, and is not shown here.
+        from another place is not the line's, and is not shown here. What the activation
+        wrote into the line is shown from its own records (:meth:`_line_item`).
         """
         processing = episode.processing_record
         if processing is None:
@@ -2438,17 +2446,59 @@ class TelegramReader:
             links[one.position] = activation_id
             if one.forwarded_from is not None:
                 forwarded[one.position] = one.forwarded_from
-        at = processing.ended_at or episode.occurred_at
-        for position, text in _assistant_words(processing, writes, self._place).items():
-            shown[position] = LineMessage(
-                position=position,
-                written_at=at,
-                author=MessageAuthor.ASSISTANT,
-                text=text,
-                # ADR-0395 §4:2: a part of an episode is read at the episode's say and level.
-                people=Recorded(people=score, said=Said.of(episode)),
-            )
-            links[position] = activation_id
+
+    async def _lines(self, plans: Bound[PlanStore]) -> tuple[ActivationEffect, ...]:
+        """The hub's newest lines in the line's chat, from their records (ADR-0420 §6:12).
+
+        As many as a window shows, read through the plan store bound to the work's sight,
+        so a record the sight does not see is not among them (ADR-0383 §7:7, §8:2). A
+        store that cannot be read shows none, the conservative direction, and the window
+        is still brought in.
+        """
+        try:
+            return await plans.place_messages(self._place, limit=CHAT_WINDOW_SIZE)
+        except PlanningError:
+            _log.warning("telegram_lines_unread", stage="reader", reason="store_failed")
+            return ()
+
+    @staticmethod
+    def _line_item(
+        line: ActivationEffect,
+        returned: Mapping[str, EpisodicMemory],
+        shown: dict[int, LineMessage],
+        links: dict[int, str],
+    ) -> None:
+        """One of the hub's lines, shown from its record of what was sent (ADR-0420 §6:12).
+
+        In the words its record holds, and read on its own score, not on its episode's:
+        who may see it, and its say and level, are its record's. A record holding no words,
+        one claimed before they were recorded, is not shown. It is linked to its activation,
+        and dated by its activation's end as the window dated it from the episode, only
+        where the sight returns that activation's episode (ADR-0414 §10:15); otherwise it is
+        linked to nothing and dated by its claim.
+        """
+        position = line.position
+        if position is None or position < 1 or line.text is None or not line.text.strip():
+            return
+        episode = returned.get(line.activation_id)
+        processing = None if episode is None else episode.processing_record
+        shown[position] = LineMessage(
+            position=position,
+            written_at=(
+                line.claimed_at
+                if episode is None or processing is None
+                else processing.ended_at or episode.occurred_at
+            ),
+            author=MessageAuthor.ASSISTANT,
+            text=line.text,
+            # ADR-0394 §2:1, ADR-0395 §5:3: a stored record, by its own score, say and level.
+            people=Recorded(
+                people=line.placement.reach,
+                said=Said(say=derived_say(line.score), level=derived_level(line.score)),
+            ),
+        )
+        if episode is not None:
+            links[position] = line.activation_id
 
     def _input_message(self, message: TelegramMessage) -> LineMessage:
         """One message of the input, at its Telegram id and time (§5:4)."""
@@ -2466,12 +2516,14 @@ class TelegramReader:
             replies_to=replies_to,
         )
 
-    def _replied(
+    async def _replied(  # noqa: PLR0913 — the input, the window, its activations and the store they are read by
         self,
         messages: Sequence[TelegramMessage],
         inputs: Sequence[LineMessage],
         recent: Sequence[LineMessage],
-        writes: Mapping[int, WrittenBy],
+        activations: Sequence[str],
+        *,
+        plans: Bound[PlanStore],
         links: dict[int, str],
     ) -> tuple[tuple[LineMessage, ...], set[int]]:
         """Each message the input replies to that the window does not show (§4:12-§4:13).
@@ -2482,8 +2534,8 @@ class TelegramReader:
         forward Telegram quotes without its origin — so planning is never shown its
         raw text (ADR-0307 §9:2). Telegram gives no time with it, so it is dated by the
         reply that quotes it. One the bot wrote links to the activation that wrote it by
-        that message's effect record, where the window's activations include the
-        writer.
+        that message's effect record, where the window's activations, those of the
+        episodes the sight returns, include the writer (ADR-0414 §10:15).
 
         Returns:
             The messages, ascending, and the positions of those whose author is claimed.
@@ -2511,70 +2563,16 @@ class TelegramReader:
             )
             if not bot:
                 claimed.add(quoted.message_id)
-            writer = writes.get(quoted.message_id) if bot else None
-            if writer is not None:
-                links[quoted.message_id] = writer.activation_id
-        return tuple(one for _, one in sorted(replied.items())), claimed
-
-
-#: How a message call's delivery reads where the line's chat took its message: the
-#: statuses under which its effect record is done, at a position (ADR-0356 §8:4).
-_TAKEN: Final = frozenset({DeliveryStatus.SENT, DeliveryStatus.DELIVERED, DeliveryStatus.READ})
-
-
-def _assistant_words(
-    processing: EpisodeProcessingRecord, writes: Mapping[int, WrittenBy], place: str
-) -> dict[int, str]:
-    """The words of each message the activation wrote into ``place``, by its position.
-
-    Each message is one of ``writes``, the effect records done in the place at a position,
-    that names this activation (ADR-0306 §5:3). The *couldn't finish* message names no
-    round and is its fixed text (ADR-0307 §10). A round recorded before ADR-0356 carries
-    its message as its ``text``, which every message it wrote shows, as before (§8:1).
-
-    A round recorded under ADR-0356 carries no text: what each of its ``text`` calls sent
-    is its call entry's delivery (§8:4). An entry names no position and an effect record
-    no call, so they are paired by the order they share. The round's ``text`` calls are
-    sent one after another, in the round's order (ADR-0356 §7:7-§7:8), and the medium's
-    positions rise with each, so the round's messages, by position, are its entries
-    delivered into the place, by their calls' order in the round. A message done in the
-    place is always such an entry, but an entry may have no such message, where its
-    record's finish did not hold. So they are paired only where their counts match, and
-    where they do not, nothing of the round is shown, since which entry has no message is
-    not known: the window never shows a message's position with another message's words.
-
-    A ``request_approval`` call's entry is delivered into the line too, as its card
-    (ADR-0361 §4:3), but its card has no message effect record: it is no message of this
-    pairing, and the window shows it from its request (:meth:`TelegramCards.on_line`).
-    """
-    activation_id = processing.activation_id
-    by_round: dict[str | None, list[int]] = {}
-    for position, writer in sorted(writes.items()):
-        if writer.activation_id == activation_id and position >= 1:
-            by_round.setdefault(writer.round, []).append(position)
-    words = dict.fromkeys(by_round.pop(None, ()), COULDNT_FINISH)
-    for one in processing.rounds:
-        positions = by_round.get(one.id)
-        if not positions:
-            continue
-        if one.text.strip():
-            words.update(dict.fromkeys(positions, one.text))
-            continue
-        order = {call.call_id: at for at, call in enumerate(one.calls)}
-        sent = sorted(
-            (
-                (order[entry.call_id], entry.delivered.words)
-                for entry in processing.call_records
-                if entry.round == one.id
-                and entry.delivered is not None
-                and entry.delivered.status in _TAKEN
-                and place_of(entry.delivered.went) == place
-                and entry.capability != REQUEST_APPROVAL_CAPABILITY
-            ),
+        bots = [one.position for one in replied.values() if one.author is MessageAuthor.ASSISTANT]
+        writes: Mapping[int, WrittenBy] = (
+            {}
+            if self._written is None or not activations or not bots
+            else await self._written(self._place, activations, bots, plans)
         )
-        if len(sent) == len(positions):
-            words.update(zip(positions, (said for _, said in sent), strict=True))
-    return words
+        for position, writer in writes.items():
+            if position in replied:
+                links[position] = writer.activation_id
+        return tuple(one for _, one in sorted(replied.items())), claimed
 
 
 def _cut_off(record: EpisodicMemory) -> bool:

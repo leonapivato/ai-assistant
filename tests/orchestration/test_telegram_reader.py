@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -65,6 +65,7 @@ from ai_assistant.core.types import (
     RecordHome,
     RequestedCall,
     Say,
+    Score,
     SupportHolder,
     Sureness,
     TelegramCallKind,
@@ -77,15 +78,21 @@ from ai_assistant.core.types import (
     TelegramMessage,
     TelegramQuotedMessage,
     TelegramUpdate,
+    ToolOutcome,
     Unknown,
     converted_score,
+    derived_level,
+    derived_say,
     reach_score,
     said_score,
 )
 from ai_assistant.orchestration.approval_calls import OUTSIDE_LINE, CardFacts
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.channel_kinds import place_of
+from ai_assistant.orchestration.chat import CHAT_WINDOW_SIZE, COULDNT_FINISH, couldnt_finish_text
 from ai_assistant.orchestration.matters import HeldInput
+from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.telegram import (
     DEFAULT_TELEGRAM_START_WAIT,
     INTERRUPTED_LINE,
@@ -186,6 +193,9 @@ class _Line:
         sight: Sight | None = None,
     ) -> None:
         self.fake = client or FakeTelegramBotClient(chat_id=CHAT, first_message_id=900)
+        # ADR-0420 §6:12: the hub's own lines are read from this store's records, the
+        # cards' requests among its others, where a case hands it one.
+        self.plans = plans if plans is not None else FakePlanStore(now=lambda: AT)
         self.intake = intake or FakeTelegramIntakeRecord()
         self.memory = memory or FakeMemoryStore(now=lambda: AT)
         self.telegram = YieldingTelegram(self.fake)
@@ -258,7 +268,7 @@ class _Line:
             stores=BoundStores(
                 memory=self.memory,
                 stories=FakeStoryStore(now=lambda: AT),
-                plans=plans if plans is not None else FakePlanStore(now=lambda: AT),
+                plans=self.plans,
             ),
             written=written_bound
             if written_bound is not None
@@ -677,6 +687,43 @@ def _line_episode(
     )
 
 
+#: The line's place, as the records of its messages name it.
+_LINE_PLACE: Final = place_of(line_channel(REFERENCE, CHAT))
+
+
+async def _said(  # noqa: PLR0913 — one knob per field a case varies
+    plans: FakePlanStore,
+    activation_id: str,
+    position: int,
+    words: str | None,
+    *,
+    round_id: str | None = "round:1",
+    place: str = _LINE_PLACE,
+    at: datetime = AT,
+    score: Score | None = None,
+    outcome: ToolOutcome = ToolOutcome.SUCCEEDED,
+) -> ActivationEffect:
+    """One line the hub sent: its message's record, claimed with the words it was to send
+    (ADR-0420 §6:12), ``None`` for one claimed before they were recorded, and done at
+    ``position``; or, with another ``outcome``, finished not done or unknown and at none."""
+    effect = ActivationEffect(
+        id=f"effect:{activation_id}:{position}",
+        activation_id=activation_id,
+        round=round_id,
+        place=place,
+        claimed_at=at,
+        score=score if score is not None else placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
+        text=words,
+    )
+    await plans.claim_activation_effect(effect, match=None)
+    if outcome is ToolOutcome.SUCCEEDED:
+        await plans.finish_activation_effect(effect.id, outcome, position=position)
+    else:
+        reason = "not sent" if outcome is ToolOutcome.FAILED else None
+        await plans.finish_activation_effect(effect.id, outcome, reason=reason)
+    return effect
+
+
 async def test_the_window_is_the_lines_recent_episodes_and_a_reply_brings_its_quote_in() -> None:
     memory = FakeMemoryStore(now=lambda: AT)
     channel = line_channel(REFERENCE, CHAT)
@@ -691,10 +738,12 @@ async def test_the_window_is_the_lines_recent_episodes_and_a_reply_brings_its_qu
                     score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
-            rounds=(("round:1", "Shall I book Friday?"),),
             channel=channel,
         )
     )
+    # ADR-0420 §6:12: the hub's line is read from its record of what was sent.
+    plans = FakePlanStore(now=lambda: AT)
+    await _said(plans, "act-a", 21, "Shall I book Friday?")
     # An episode on another bot's channel, or of another account, is not this window's.
     for elsewhere in (line_channel("conn-x", CHAT), line_channel(REFERENCE, CHAT + 1)):
         await memory.add(
@@ -712,15 +761,7 @@ async def test_the_window_is_the_lines_recent_episodes_and_a_reply_brings_its_qu
             )
         )
 
-    async def written(
-        place: str, activations: Sequence[str], positions: Sequence[int] | None
-    ) -> Mapping[int, WrittenBy]:
-        assert place == f"telegram:{channel.instance_id}"
-        assert positions is None
-        assert list(activations) == ["act-a"]
-        return {21: WrittenBy(activation_id="act-a", round="round:1")}
-
-    line = _Line(memory=memory, written=written)
+    line = _Line(memory=memory, plans=plans)
     quoted = TelegramQuotedMessage(
         message_id=21, sender_id=1, sender_is_bot=True, text="Shall I book Friday?"
     )
@@ -863,17 +904,13 @@ async def test_a_reply_to_the_last_part_of_a_long_message_finds_its_question_who
                     score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
-            rounds=(("round:1", long_text),),
             channel=channel,
         )
     )
+    plans = FakePlanStore(now=lambda: AT)
+    await _said(plans, "act-long", 26, long_text)
 
-    async def written(
-        place: str, activations: Sequence[str], positions: Sequence[int] | None
-    ) -> Mapping[int, WrittenBy]:
-        return {26: WrittenBy(activation_id="act-long", round="round:1")}
-
-    line = _Line(memory=memory, written=written)
+    line = _Line(memory=memory, plans=plans)
     quoted = TelegramQuotedMessage(
         message_id=26, sender_id=1, sender_is_bot=True, text="Would you prefer Tuesday?"
     )
@@ -889,7 +926,7 @@ async def test_a_reply_to_the_last_part_of_a_long_message_finds_its_question_who
     assert window.input_messages[0].replies_to == 26
 
 
-# --- the window under ADR-0356: a message call's words, from its entry (§8:1, §8:4) ------
+# --- the hub's lines, from their records of what was sent (ADR-0420 §6:12) ----------------
 
 #: A hub conversation, where a message call of a line's activation may also go.
 _CONVERSATION = ChannelIdentity(channel_type="conversation", instance_id="c-1")
@@ -963,28 +1000,69 @@ def _calling_episode(
     )
 
 
-async def _window_of(
-    memory: FakeMemoryStore, writes: Mapping[int, WrittenBy], *, at: int = 40
-) -> tuple[tuple[int, MessageAuthor, str], ...]:
-    """The window the line builds over ``memory`` and ``writes``, for an input at ``at``."""
-
-    async def written(
-        place: str, activations: Sequence[str], positions: Sequence[int] | None
-    ) -> Mapping[int, WrittenBy]:
-        return writes
-
-    line = _Line(memory=memory, written=written)
-    line.fake.hold(text(at, "and then?", message_id=at))
+async def _taken_window(
+    memory: FakeMemoryStore,
+    plans: FakePlanStore,
+    *,
+    at: int = 40,
+    written: Callable[
+        [str, Sequence[str], Sequence[int] | None], Awaitable[Mapping[int, WrittenBy]]
+    ]
+    | None = None,
+    quoted: TelegramQuotedMessage | None = None,
+) -> TranscriptWindow:
+    """The window the line builds over ``memory`` and ``plans``, for an input at ``at``."""
+    line = _Line(memory=memory, plans=plans, written=written)
+    line.fake.hold(text(at, "and then?", message_id=at, reply_to=quoted))
     line.start()
     await line.until(lambda: bool(line.inputs), what="the input was taken in")
     await line.stop()
-    return tuple((one.position, one.author, one.text) for one in line.windows[0].messages)
+    return line.windows[0]
 
 
-async def test_the_window_shows_what_a_text_call_sent_and_an_older_rounds_text() -> None:
-    """ADR-0356 §8:1, §8:4: a round with no text shows its ``text`` call's delivered words.
+async def _window_of(
+    memory: FakeMemoryStore, plans: FakePlanStore, *, at: int = 40
+) -> tuple[tuple[int, MessageAuthor, str], ...]:
+    """The window's messages, each its position, author and words."""
+    window = await _taken_window(memory, plans, at=at)
+    return tuple((one.position, one.author, one.text) for one in window.messages)
 
-    An episode recorded before the decision keeps its round's text as its message (#3569).
+
+def _plan_saturday(
+    activation_id: str = "act-a",
+    *,
+    rounds: tuple[tuple[str, tuple[str, ...]], ...] = (("round:1", ("call-1",)),),
+    entries: tuple[RecordedCall, ...] = (),
+) -> EpisodicMemory:
+    """The line's episode of an activation the person's ``Plan Saturday`` at 20 started."""
+    return _calling_episode(
+        activation_id,
+        (
+            RecordedInputMessage(
+                text="Plan Saturday",
+                sent_at=AT,
+                position=20,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+            ),
+        ),
+        channel=line_channel(REFERENCE, CHAT),
+        rounds=rounds,
+        entries=entries,
+    )
+
+
+async def test_row_c2_a_line_whose_record_holds_no_words_is_not_shown() -> None:
+    """ADR-0442 §14's row C2, ADR-0420 §6:12: "an effect holding no words is not shown".
+
+    A line whose record was claimed before the words were recorded, as the base's code
+    claimed every record, is not shown; the person's message of its episode still is,
+    from the episode, and a line holding its words is.
+
+    **The expectation changed under row C2.** This was
+    ``test_the_window_shows_what_a_text_call_sent_and_an_older_rounds_text``: ``main``
+    showed ``(11, ASSISTANT, "Shall I book Friday?")``, its words read from the older
+    round's text; from PI-c its record holds no words, and it is not shown. Test-only
+    before the fresh deploy (ADR-0428, ADR-0417 §9:5).
     """
     memory = FakeMemoryStore(now=lambda: AT)
     channel = line_channel(REFERENCE, CHAT)
@@ -1019,43 +1097,30 @@ async def test_the_window_shows_what_a_text_call_sent_and_an_older_rounds_text()
             entries=(_sent("round:1", "call-1", "Saturday is free too.", went=channel),),
         )
     )
+    plans = FakePlanStore(now=lambda: AT)
+    await _said(plans, "act-old", 11, None)
+    await _said(plans, "act-new", 21, "Saturday is free too.")
 
-    window = await _window_of(
-        memory,
-        {
-            11: WrittenBy(activation_id="act-old", round="round:1"),
-            21: WrittenBy(activation_id="act-new", round="round:1"),
-        },
-    )
+    window = await _window_of(memory, plans)
 
     assert window == (
         (10, MessageAuthor.USER, "Book Friday?"),
-        (11, MessageAuthor.ASSISTANT, "Shall I book Friday?"),
         (20, MessageAuthor.USER, "And Saturday?"),
         (21, MessageAuthor.ASSISTANT, "Saturday is free too."),
     )
 
 
 async def test_a_rounds_messages_are_its_calls_sent_into_the_line_in_the_rounds_order() -> None:
-    """Several ``text`` calls in one round: by position, the round's calls in its order.
+    """Several ``text`` calls in one round: each line at its position, in its own words.
 
     A call whose message went into another place, or failed, wrote nothing into the
-    line's chat, so it is no message there; the entries' own order is not the calls'.
+    line's chat, so it is no message there; each line's words are its own record's
+    (ADR-0420 §6:12), whatever order the episode's entries were appended in.
     """
     memory = FakeMemoryStore(now=lambda: AT)
     channel = line_channel(REFERENCE, CHAT)
     await memory.add(
-        _calling_episode(
-            "act-a",
-            (
-                RecordedInputMessage(
-                    text="Plan Saturday",
-                    sent_at=AT,
-                    position=20,
-                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
-                ),
-            ),
-            channel=channel,
+        _plan_saturday(
             rounds=(("round:1", ("call-1", "call-2", "call-3", "call-4")),),
             entries=(
                 _sent("round:1", "call-4", "Then dinner at eight.", went=channel),
@@ -1067,14 +1132,13 @@ async def test_a_rounds_messages_are_its_calls_sent_into_the_line_in_the_rounds_
             ),
         )
     )
+    plans = FakePlanStore(now=lambda: AT)
+    await _said(plans, "act-a", 21, "Lunch at noon first.")
+    await _said(plans, "act-a", 22, "Noted in the hub.", place=place_of(_CONVERSATION))
+    await _said(plans, "act-a", 99, "never went", outcome=ToolOutcome.FAILED)
+    await _said(plans, "act-a", 23, "Then dinner at eight.")
 
-    window = await _window_of(
-        memory,
-        {
-            21: WrittenBy(activation_id="act-a", round="round:1"),
-            23: WrittenBy(activation_id="act-a", round="round:1"),
-        },
-    )
+    window = await _window_of(memory, plans)
 
     assert window == (
         (20, MessageAuthor.USER, "Plan Saturday"),
@@ -1083,26 +1147,24 @@ async def test_a_rounds_messages_are_its_calls_sent_into_the_line_in_the_rounds_
     )
 
 
-async def test_a_round_whose_messages_and_entries_do_not_pair_shows_none_of_them() -> None:
-    """Two entries sent and one message done: which entry it is is not known (#3569).
+async def test_d2_a_round_whose_entries_and_done_records_do_not_pair_shows_each_in_its_words() -> (
+    None
+):
+    """D2, ruled ADR-0420 §6:12's own by the coordinator (2026-12-08): something is now shown
+    that was not.
 
-    So nothing of that round is shown, never one message's words at another's position,
-    while the next round, whose one message pairs with its one entry, is shown.
+    Two entries sent and one record done in a round: ``main`` paired a round's records with
+    its entries by their counts, and where they did not pair it showed none of that round,
+    since which entry had no message could not be told. ``main``'s window was
+    ``((20, USER, "Plan Saturday"), (23, ASSISTANT, "All booked."))``; this was
+    ``test_a_round_whose_messages_and_entries_do_not_pair_shows_none_of_them``. From PI-c
+    each line done is read from its own record, in the words it holds, so the one done at
+    22 is shown too, never with another line's words.
     """
     memory = FakeMemoryStore(now=lambda: AT)
     channel = line_channel(REFERENCE, CHAT)
     await memory.add(
-        _calling_episode(
-            "act-a",
-            (
-                RecordedInputMessage(
-                    text="Plan Saturday",
-                    sent_at=AT,
-                    position=20,
-                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
-                ),
-            ),
-            channel=channel,
+        _plan_saturday(
             rounds=(("round:1", ("call-1", "call-2")), ("round:2", ("call-3",))),
             entries=(
                 _sent("round:1", "call-1", "Lunch at noon first.", went=channel),
@@ -1111,19 +1173,148 @@ async def test_a_round_whose_messages_and_entries_do_not_pair_shows_none_of_them
             ),
         )
     )
+    plans = FakePlanStore(now=lambda: AT)
+    await _said(plans, "act-a", 22, "Then dinner at eight.")
+    await _said(plans, "act-a", 23, "All booked.", round_id="round:2")
 
-    window = await _window_of(
-        memory,
-        {
-            22: WrittenBy(activation_id="act-a", round="round:1"),
-            23: WrittenBy(activation_id="act-a", round="round:2"),
-        },
-    )
+    window = await _window_of(memory, plans)
 
     assert window == (
         (20, MessageAuthor.USER, "Plan Saturday"),
+        (22, MessageAuthor.ASSISTANT, "Then dinner at eight."),
         (23, MessageAuthor.ASSISTANT, "All booked."),
     )
+
+
+async def test_d1_the_couldnt_finish_line_is_shown_in_the_words_that_were_sent() -> None:
+    """D1, ruled ADR-0420 §6:12's own by the coordinator (2026-12-08): the same line shown
+    with the words that were sent.
+
+    The *couldn't finish* message names no round (ADR-0307 §10). ``main`` showed it as the
+    fixed text alone, ``"I couldn't finish this."`` (``COULDNT_FINISH``), whatever was
+    sent; what is sent lists the effects that happened before it stopped
+    (``couldnt_finish_text``). From PI-c the window shows the words its record holds.
+    """
+    memory = FakeMemoryStore(now=lambda: AT)
+    await memory.add(_plan_saturday())
+    sent = couldnt_finish_text(("book_stay: done",))
+    plans = FakePlanStore(now=lambda: AT)
+    await _said(plans, "act-a", 21, sent, round_id=None)
+
+    window = await _window_of(memory, plans)
+
+    assert window == (
+        (20, MessageAuthor.USER, "Plan Saturday"),
+        (21, MessageAuthor.ASSISTANT, sent),
+    )
+    assert sent != COULDNT_FINISH
+    assert sent.startswith(COULDNT_FINISH)
+
+
+async def test_row_c1_a_line_whose_episode_is_not_returned_is_shown_from_its_record() -> None:
+    """ADR-0442 §14's row C1, ADR-0420 §6:12 and §5's note: something is now shown that was not.
+
+    A line sent by a work whose episode the window does not return, here a ticket's text
+    sent by the approval's own work, whose episode is no episode of the line's, was never
+    shown on ``main``, which found the hub's lines through the episodes the window returns.
+    From PI-c it is shown from its record, which the work's sight holds; it is linked to
+    nothing, since the sight returns no episode of its activation (ADR-0414 §10:15), and
+    dated by its record's claim. A line whose episode is returned is linked to it and dated
+    by its activation's end, as ``main`` dated it.
+    """
+    memory = FakeMemoryStore(now=lambda: AT)
+    asking = _plan_saturday()
+    await memory.add(asking)
+    assert asking.processing_record is not None
+    plans = FakePlanStore(now=lambda: AT)
+    await _said(plans, "act-a", 21, "Shall I tell them?", at=AT - timedelta(hours=2))
+    await _said(plans, "act-yes", 22, "Running late.", at=AT - timedelta(hours=1))
+
+    window = await _taken_window(memory, plans)
+
+    shown = {one.position: one for one in window.messages}
+    assert [(one.position, one.text) for one in window.messages] == [
+        (20, "Plan Saturday"),
+        (21, "Shall I tell them?"),
+        (22, "Running late."),
+    ]
+    assert dict(window.links) == {20: "act-a", 21: "act-a"}
+    assert shown[21].written_at == asking.processing_record.ended_at, "its activation's end"
+    assert shown[22].written_at == AT - timedelta(hours=1), "its record's claim"
+
+
+async def test_row_c1_a_line_now_shown_can_push_an_older_line_out_of_the_window() -> None:
+    """ADR-0442 §14's row C1: the window shows the newest it can, so a line now shown from
+    its record takes the place of the oldest line ``main`` showed in a full window."""
+    memory = FakeMemoryStore(now=lambda: AT)
+    await memory.add(_plan_saturday())
+    plans = FakePlanStore(now=lambda: AT)
+    for position in range(21, 21 + CHAT_WINDOW_SIZE - 1):
+        await _said(plans, "act-a", position, f"line {position}")
+    newest = 21 + CHAT_WINDOW_SIZE - 1
+    without = await _window_of(memory, plans, at=200)
+    await _said(plans, "act-yes", newest, "Running late.")
+
+    window = await _window_of(memory, plans, at=200)
+
+    assert len(without) == len(window) == CHAT_WINDOW_SIZE
+    assert without[0] == (20, MessageAuthor.USER, "Plan Saturday")
+    assert window[0] == (21, MessageAuthor.ASSISTANT, "line 21")
+    assert window[-1] == (newest, MessageAuthor.ASSISTANT, "Running late.")
+
+
+async def test_a_line_is_read_on_its_own_score_not_its_episodes() -> None:
+    """ADR-0420 §6:12: "each read as a record of its own under §6:3 on its own score, not on
+    its episode's": who may see the line, and its say and level, are its record's."""
+    memory = FakeMemoryStore(now=lambda: AT)
+    episode_ = _plan_saturday()
+    await memory.add(episode_)
+    plans = FakePlanStore(now=lambda: AT)
+    effect = await _said(
+        plans,
+        "act-a",
+        21,
+        "Saturday is free.",
+        score=converted_score(OWNERS_SAY, Sureness.WEAK, OWNERS_SCORE),
+    )
+
+    window = await _taken_window(memory, plans)
+
+    (line,) = [one for one in window.messages if one.position == 21]
+    assert isinstance(line, LineMessage)
+    own = Recorded(
+        people=effect.placement.reach,
+        said=Said(say=derived_say(effect.score), level=derived_level(effect.score)),
+    )
+    assert line.people == own
+    assert line.people != Recorded(people=episode_.placement.reach, said=Said.of(episode_))
+
+
+async def test_a_quoted_line_outside_the_window_links_to_its_writer_by_its_position() -> None:
+    """§4:13: a line the bot wrote that the input quotes from outside the window is linked
+    to the activation that wrote it, read by its position from the window's activations,
+    those of the episodes the sight returns (ADR-0414 §10:15)."""
+    memory = FakeMemoryStore(now=lambda: AT)
+    await memory.add(_plan_saturday())
+    plans = FakePlanStore(now=lambda: AT)
+    asked: list[tuple[str, list[str], list[int] | None]] = []
+
+    async def written(
+        place: str, activations: Sequence[str], positions: Sequence[int] | None
+    ) -> Mapping[int, WrittenBy]:
+        asked.append((place, list(activations), None if positions is None else list(positions)))
+        return {5: WrittenBy(activation_id="act-a", round="round:1")}
+
+    quoted = TelegramQuotedMessage(
+        message_id=5, sender_id=1, sender_is_bot=True, text="Which day suits?"
+    )
+    window = await _taken_window(memory, plans, written=written, quoted=quoted)
+
+    (replied,) = window.replied_to
+    assert isinstance(replied, LineMessage)
+    assert (replied.position, replied.author) == (5, MessageAuthor.ASSISTANT)
+    assert window.links[5] == "act-a"
+    assert asked == [(_LINE_PLACE, ["act-a"], [5])]
 
 
 # --- holding while one runs (ADR-0332 §2:4, until ADR-0349 §1:4's step 3) ----------------
@@ -1688,18 +1879,12 @@ async def test_the_lines_window_shows_a_card_as_its_asking_activations_message()
     """ADR-0361 §4:3, ADR-0323 §10: a card posted, then the next activation's window.
 
     The card is at its Telegram position, in the words its call's entry holds, linked to
-    the activation that asked; a ``text`` call in the same round still pairs with its own
-    message, so the card never takes its place in the count.
+    the activation that asked (ADR-0442 §12:1: as built); a ``text`` call in the same round
+    is shown from its own record (ADR-0420 §6:12), and the card never takes its place.
     """
     memory = FakeMemoryStore(now=lambda: AT)
     plans = FakePlanStore(now=lambda: AT)
-
-    async def written(
-        place: str, activations: Sequence[str], positions: Sequence[int] | None
-    ) -> Mapping[int, WrittenBy]:
-        return {21: WrittenBy(activation_id="act-ask", round="round:1")}
-
-    line = _Line(memory=memory, plans=plans, written=written)
+    line = _Line(memory=memory, plans=plans)
     request = await _card_on_the_line(line, plans)
     (card,) = request.cards
     card_words = dict(line.fake.messages)[card.position or 0]
@@ -1732,6 +1917,7 @@ async def test_the_lines_window_shows_a_card_as_its_asking_activations_message()
         ),
     )
     await memory.add(asking)
+    await _said(plans, "act-ask", 21, "I'll ask you first.")
     line.fake.hold(text(40, "and then?", message_id=990))
     line.start()
     await line.until(lambda: bool(line.inputs), what="the input was taken in")

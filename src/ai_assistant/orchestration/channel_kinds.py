@@ -175,7 +175,9 @@ class WindowSource(StrEnum):
 
     EPISODES = "episodes"
     """The recent episodes on the channel and place, each linked to the activation it
-    records: a kind whose sensor cannot read its medium's history (ADR-0323 §10:1)."""
+    records: a kind whose sensor cannot read its medium's history (ADR-0323 §10:1). A
+    person's messages are read from them; the hub's own lines from their records of what
+    was sent (ADR-0420 §6:12)."""
 
     NONE = "none"
     """The kind's places have no window."""

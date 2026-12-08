@@ -122,8 +122,11 @@ async def _by_effects(
     }
 
 
-async def _wrote(plans: FakePlanStore, activation_id: str, place: str, position: int) -> None:
-    """``activation_id``'s message at ``position`` in ``place``, by its effect record."""
+async def _wrote(
+    plans: FakePlanStore, activation_id: str, place: str, position: int, words: str
+) -> None:
+    """``activation_id``'s message at ``position`` in ``place``, by its effect record, which
+    holds the words it sent (ADR-0420 §6:12)."""
     effect = ActivationEffect(
         id=f"effect:{activation_id}:{position}",
         activation_id=activation_id,
@@ -131,6 +134,7 @@ async def _wrote(plans: FakePlanStore, activation_id: str, place: str, position:
         place=place,
         claimed_at=AT,
         score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
+        text=words,
     )
     await plans.claim_activation_effect(effect, match=None)
     await plans.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED, position=position)
@@ -170,7 +174,9 @@ async def _chat(store: FakeConversationStore, plans: FakePlanStore) -> str:
     for position, activation_id in ((1, _A), (3, _B)):
         await store.take_in(conversation, positions=[position], activation_id=activation_id)
     for position, activation_id in ((2, _A), (4, _B)):
-        await _wrote(plans, activation_id, f"conversation:{conversation}", position)
+        await _wrote(
+            plans, activation_id, f"conversation:{conversation}", position, f"message {position}"
+        )
     return conversation
 
 
@@ -263,7 +269,7 @@ async def _line_window(mode: SightMode, sight: Sight) -> tuple[TranscriptWindow,
     assert card.position is not None
     words = dict(line.fake.messages)[card.position]
     channel = line.seams.channel
-    await _wrote(plans, "act-ask", place_of(channel), 21)
+    await _wrote(plans, "act-ask", place_of(channel), 21, "I'll ask you first.")
     await memory.add(
         _calling_episode(
             "act-ask",
@@ -343,6 +349,7 @@ async def test_in_the_counting_build_the_windows_are_as_today_and_each_read_is_c
         ("conversations", "transcript", "work"),
         ("conversations", "taken_in", "work"),
         ("plans", "activation_effects", "work"),
+        ("plans", "place_messages", "work"),
         ("memory", "channel_episodes", "work"),
         ("plans", "person_approval_requests", "work"),
     } <= counted
