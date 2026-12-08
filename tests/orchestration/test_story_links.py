@@ -1012,10 +1012,11 @@ async def test_a_start_judges_its_episodes_against_the_home_its_minting_score_de
 ) -> None:
     """ADR-0383 §4:7: a story's members are of the story's home, not of the work's.
 
-    A work of the owner's domain whose say is a stranger's alone mints a story whose
-    score derives the shared things (ADR-0417 §9:2): an earlier episode of the shared
-    things starts it, one of the owner's domain is refused ``another_home`` before
-    anything is written.
+    A work whose say is a stranger's alone, at none from its start, mints a story whose
+    score derives the shared things (ADR-0417 §9:2), as its own episode does: an earlier
+    episode of the shared things starts it, one of the owner's domain is refused
+    ``another_home`` before anything is written. (Its own episode of the owner's domain
+    is :func:`test_a_start_judges_the_activation_s_own_episode_against_the_story_s_home`.)
     """
     stories = _stories()
     memory = await memory_of(rescored(episode("a-1"), home=earlier_home))
@@ -1023,7 +1024,7 @@ async def test_a_start_judges_its_episodes_against_the_home_its_minting_score_de
     decision = await _stage(stories, memory).record(
         [activation("a-1")],
         sight=OWNERS_SIGHT,
-        home=RecordHome.owners(),
+        home=RecordHome.shared(),
         activation_id="now",
         placement=OWNERS_SCORE,
         said=(Say.a_stranger(), Sureness.NONE),
@@ -1042,6 +1043,33 @@ async def test_a_start_judges_its_episodes_against_the_home_its_minting_score_de
             (StoryRefusalReason.ANOTHER_HOME, None)
         ]
         assert (await stories.stories()).stories == ()
+
+
+async def test_a_start_judges_the_activation_s_own_episode_against_the_story_s_home() -> None:
+    """ADR-0383 §4:7, ADR-0431 §2:4 (the final round's architecture 4 and adversarial 3 on
+    tree ``d8db10566bc8``): an owner's episode written before a join lowered its work to
+    none keeps the owner's stamp and its home (ADR-0435 §3:2), while the story its work
+    would now mint, a stranger's at none, derives the shared things. An earlier episode of
+    the shared things passes, and the start is still refused ``another_home``: the story
+    would name the activation's own episode, of another home. No story is written."""
+    stories = _stories()
+    memory = await memory_of(episode("now"), rescored(episode("s-1"), home=RecordHome.shared()))
+
+    decision = await _stage(stories, memory).record(
+        [activation("s-1")],
+        sight=OWNERS_SIGHT,
+        home=RecordHome.owners(),
+        activation_id="now",
+        placement=OWNERS_SCORE,
+        said=(Say.a_stranger(), Sureness.NONE),
+    )
+
+    assert decision.outcome is StageOutcome.DONE
+    assert decision.started is None
+    assert [(one.reason, one.story_id) for one in decision.refused] == [
+        (StoryRefusalReason.ANOTHER_HOME, None)
+    ]
+    assert (await stories.stories()).stories == ()
 
 
 async def test_a_start_of_earlier_episodes_of_its_own_home_starts_as_before() -> None:
