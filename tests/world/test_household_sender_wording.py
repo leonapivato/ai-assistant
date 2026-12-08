@@ -380,3 +380,40 @@ async def test_a_lowered_link_beside_an_unlinked_device_is_told_apart_from_it() 
         ("received", "an unknown sender"),
         ("received", "an unknown sender"),
     ]
+
+
+#: What ``main`` offered an informational event's work in this household, as read from
+#: the base build (``bddf8e4fc``): a work no person sent is offered no more now.
+_EVENTS_TOOLS_ON_MAIN: Final = (
+    "answer_offer",
+    "book",
+    "pin_memory",
+    "remember_fact",
+    "send_text",
+    "set_profile_field",
+    "stop_work",
+    "unpin_memory",
+)
+
+
+async def test_a_work_no_person_sent_is_given_no_persons_block_and_offered_no_more() -> None:
+    """ADR-0418 §5:1 and its derivation, the coordinator's ruling recorded by ADR-0440: a
+    work no person sent is no person's work. Both models are given no person block,
+    profile or pinned memory, no zone of the person's, no last stimulus of theirs and no
+    running work, where ``main`` gave the owner's; it is offered exactly the tools ``main``
+    offered it, and its episode's home is the shared things, as built."""
+    async with Household(people=await _people()) as home:
+        work = await home.report("The thermostat entered eco mode at 18:00.")
+
+    assert work.reads == (None, None)
+    assert tuple(sorted(one.name for one in work.rounds[0].tools)) == _EVENTS_TOOLS_ON_MAIN
+    assert work.episode.home == RecordHome.shared()
+    for text in (work.understood[0], work.briefing):
+        for value in ("Captain Fluff", "Esperanto", "Juniper", "Asia/Tokyo"):
+            assert value not in text
+        assert "in the system's time zone (UTC)" in text
+        assert (
+            "Last stimulus: the system does not count this stimulus as one person's, so no "
+            "earlier one is named."
+        ) in text
+        assert "concurrent stimuli are shown only for a stimulus that is a person's" in text
