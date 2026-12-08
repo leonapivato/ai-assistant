@@ -76,7 +76,7 @@ async def _two_turns(
     try:
         conversation = await built.start_conversation()
         if level is not None:
-            await built.engine.set_start_level(
+            await built.engine.set_starting_viewers(
                 f"conversation:{conversation}", viewers=converted_viewers(level)
             )
         with capture_logs() as logs:
@@ -154,7 +154,7 @@ async def test_understanding_meets_the_mark_as_its_model_is_handed_its_rendering
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(
+        await built.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
         )
         first = await built.say("Is the camping trip still on?", conversation)
@@ -209,7 +209,7 @@ async def test_a_round_s_own_briefing_narrows_the_mark_its_calls_are_checked_at(
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(
+        await built.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
         )
         with capture_logs() as logs:

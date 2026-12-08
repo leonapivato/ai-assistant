@@ -1,14 +1,18 @@
 """A persistent :class:`~ai_assistant.core.protocols.PlaceSettingsStore` on SQLite.
 
 ADR-0393 §3:1: each place's settings, one record per place, keyed by its place string and
-holding its start level alone, on a file of its own.
+holding its starting viewers and, where one is set, its audience (ADR-0417 §6), on a file
+of its own.
 
-**It stores; it does not decide.** Nothing here holds or derives a place's audience, which
-its kind declares (§3:2), writes a lapse (§3:5), says which places the hub has, or judges
-whether a level takes in the place's audience. It holds one rule of its own, the one a
-writer owes (§2:3): it refuses a level naming a group, or any person but the owner, and a
-place string that is not one, before anything is read. A write sets the level and nothing
-else; nothing here removes a record.
+**It stores; it does not decide.** Nothing here derives a place's declared audience (§3:2),
+its carrier or its starting viewers where it has no record, writes a lapse (§3:5), says
+which places the hub has, or judges whether viewers cover a place's audience with its
+carrier once groups are resolved (ADR-0420 §8:4). It holds the rules a writer owes: it
+refuses viewers naming a person other than the owner (ADR-0417 §10:2) and a place string
+that is not one, before anything is read, and an audience outside the starting viewers by
+identifier (ADR-0414 §7:2). Each write sets one value and nothing else
+(:meth:`SqlitePlaceSettingsStore.set_starting_viewers`,
+:meth:`SqlitePlaceSettingsStore.set_audience`); nothing here removes a record.
 
 **The house style** of the stores beside this one: one owned connection, an
 :class:`asyncio.Lock` around SQL run in a worker thread that the lock outlives (ADR-0054),
@@ -394,7 +398,7 @@ class SqlitePlaceSettingsStore:
 
     # --- writes --------------------------------------------------------------------
 
-    async def set_start_level(self, place: str, viewers: Viewers) -> PlaceSettings:
+    async def set_starting_viewers(self, place: str, viewers: Viewers) -> PlaceSettings:
         """Set the starting viewers of ``place``, and nothing else, in one step.
 
         Raises:
@@ -407,27 +411,79 @@ class SqlitePlaceSettingsStore:
         """
         held = _place(place)
         starting = _viewers(viewers)
-        settings = await self._run(self._set_sync, held, starting)
-        _log.info("place_start_level_set")
+        settings = await self._run(self._set_starting_sync, held, starting)
+        _log.info("place_starting_viewers_set")
         return settings
 
-    def _set_sync(self, place: str, starting: Viewers) -> PlaceSettings:
-        with self._transaction("set a place's start level") as conn:
+    def _set_starting_sync(self, place: str, starting: Viewers) -> PlaceSettings:
+        with self._transaction("set a place's starting viewers") as conn:
             # A standing row that is not a place's settings is a fault, and no fault
             # changes a place's settings (ADR-0393 §3:5): it is raised, never overwritten.
             # Its audience stands as it was (ADR-0414 §7:2).
-            standing: Sequence[Any] | None = conn.execute(
-                f"SELECT {_COLUMNS} FROM settings WHERE place = ?",  # noqa: S608 — a fixed column list
-                (place,),
-            ).fetchone()
-            audience = None if standing is None else _settings_from(standing).audience
+            standing = self._standing(conn, place)
+            audience = None if standing is None else standing.audience
+            return self._write(conn, place, starting, audience)
+
+    async def set_audience(
+        self, place: str, audience: Viewers, *, starting_viewers: Viewers
+    ) -> PlaceSettings:
+        """Set the audience of ``place``, and nothing else, in one step (ADR-0420 §8:1).
+
+        Where the place has no record, the one written holds ``starting_viewers``.
+
+        Raises:
+            ValueError: If ``place`` is not a place string, either viewers are not ones a
+                write may store (ADR-0417 §10:1), or the audience would fall outside the
+                starting viewers the record holds (ADR-0414 §7:2); nothing is written.
+            PlaceSettingsStoreError: If the store cannot be read or written, or the
+                record that stands is corrupt; the place's settings are then as they
+                stood (§3:5).
+        """
+        held = _place(place)
+        set_to = _viewers(audience)
+        unset_starting = _viewers(starting_viewers)
+        settings = await self._run(self._set_audience_sync, held, set_to, unset_starting)
+        _log.info("place_audience_set")
+        return settings
+
+    def _set_audience_sync(
+        self, place: str, audience: Viewers, unset_starting: Viewers
+    ) -> PlaceSettings:
+        with self._transaction("set a place's audience") as conn:
+            standing = self._standing(conn, place)
+            starting = unset_starting if standing is None else standing.starting_viewers
+            return self._write(conn, place, starting, audience)
+
+    @staticmethod
+    def _standing(conn: sqlite3.Connection, place: str) -> PlaceSettings | None:
+        """The place's standing record, or ``None``; a corrupt one is raised (§3:5)."""
+        row: Sequence[Any] | None = conn.execute(
+            f"SELECT {_COLUMNS} FROM settings WHERE place = ?",  # noqa: S608 — a fixed column list
+            (place,),
+        ).fetchone()
+        return None if row is None else _settings_from(row)
+
+    @staticmethod
+    def _write(
+        conn: sqlite3.Connection, place: str, starting: Viewers, audience: Viewers | None
+    ) -> PlaceSettings:
+        """Write the place's record, refusing an audience outside its starting viewers.
+
+        Raises:
+            ValueError: If the audience falls outside the starting viewers (ADR-0414 §7:2);
+                nothing is written.
+        """
+        try:
             settings = PlaceSettings(place=place, starting_viewers=starting, audience=audience)
-            conn.execute(
-                _UPSERT,
-                (
-                    settings.place,
-                    settings.starting_viewers.model_dump_json(),
-                    None if audience is None else audience.model_dump_json(),
-                ),
-            )
-            return settings
+        except ValidationError as exc:
+            msg = "a place's audience is inside its starting viewers (ADR-0414 §7:2)"
+            raise ValueError(msg) from exc
+        conn.execute(
+            _UPSERT,
+            (
+                settings.place,
+                settings.starting_viewers.model_dump_json(),
+                None if audience is None else audience.model_dump_json(),
+            ),
+        )
+        return settings

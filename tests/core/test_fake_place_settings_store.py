@@ -51,12 +51,12 @@ class TestFakePlaceSettingsStoreContract(PlaceSettingsStoreContract):
 
 async def test_an_arranged_fault_fails_the_next_member_and_changes_nothing() -> None:
     store = FakePlaceSettingsStore()
-    standing = await store.set_start_level(CHAT, converted_viewers(PeopleSet.anyone()))
+    standing = await store.set_starting_viewers(CHAT, converted_viewers(PeopleSet.anyone()))
 
     for call in (
         lambda: store.settings(CHAT),
-        lambda: store.set_start_level(CHAT, converted_viewers(PeopleSet.owner())),
-        lambda: store.set_start_level(LINE, converted_viewers(PeopleSet.owner())),
+        lambda: store.set_starting_viewers(CHAT, converted_viewers(PeopleSet.owner())),
+        lambda: store.set_starting_viewers(LINE, converted_viewers(PeopleSet.owner())),
         store.export,
     ):
         store.fail_next()
@@ -85,9 +85,9 @@ async def test_a_standing_audience_stands_and_bounds_every_later_write() -> None
     owner = Viewers.named((OWNER_PERSON_ID,))
     store._settings[CHAT] = PlaceSettings(place=CHAT, starting_viewers=owner, audience=owner)
 
-    widened = await store.set_start_level(CHAT, Viewers.anyone())
+    widened = await store.set_starting_viewers(CHAT, Viewers.anyone())
     with pytest.raises(ValueError, match="audience"):
-        await store.set_start_level(CHAT, Viewers.no_one())
+        await store.set_starting_viewers(CHAT, Viewers.no_one())
 
     assert widened.audience == owner
     assert await store.settings(CHAT) == widened

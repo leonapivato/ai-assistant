@@ -385,7 +385,7 @@ def test_a_write_names_its_refusal_exactly_when_it_was_refused() -> None:
 
 
 def test_the_closed_enumerations_name_what_they_name() -> None:
-    assert [one.value for one in LinkActHow] == ["configured", "device"]
+    assert [one.value for one in LinkActHow] == ["configured", "device", "command"]
     assert [one.value for one in LinkWriteKind] == ["written", "unchanged", "refused"]
     assert [one.value for one in LinkRefusal] == [
         "unknown_person",

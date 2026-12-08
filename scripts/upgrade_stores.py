@@ -3361,7 +3361,7 @@ async def _write_place_settings(directory: Path, moment: Moment) -> None:
     store = SqlitePlaceSettingsStore(path=directory / PLACE_SETTINGS_FILENAME)
     try:
         for place, level in _WRITTEN_LEVELS:
-            await store.set_start_level(place, level)
+            await store.set_starting_viewers(place, level)
     finally:
         store.close()
 

@@ -57,6 +57,7 @@ from ai_assistant.core.types import (
     Sureness,
     ThingKey,
     ThingKind,
+    Viewers,
     WithdrawLoweringOutcome,
     converted_viewers,
 )
@@ -694,16 +695,16 @@ async def test_the_acts_on_a_place_are_refused_to_a_device_without_the_command_r
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as listing:
             await client.places()
         with acting_for("bare"), pytest.raises(DeviceRefusedError) as setting:
-            await client.set_start_level(
+            await client.set_starting_viewers(
                 "telegram:gate-line", viewers=converted_viewers(PeopleSet.anyone())
             )
         with acting_for("phone"):
             listed = await client.places()
-            answered = await client.set_start_level(
+            answered = await client.set_starting_viewers(
                 "telegram:gate-line", viewers=converted_viewers(PeopleSet.anyone())
             )
     assert listing.value.reason is DeviceRefusal.NOT_ALLOWED
     assert setting.value.reason is DeviceRefusal.NOT_ALLOWED
     assert [one.place for one in listed] == ["telegram:gate-line"]
-    assert answered.start_level == PeopleSet.anyone()
-    assert [name for name, _ in engine.calls] == ["places", "set_start_level"]
+    assert answered.starting_viewers == Viewers.anyone()
+    assert [name for name, _ in engine.calls] == ["places", "set_starting_viewers"]

@@ -137,6 +137,14 @@ class Route(StrEnum):
 #:
 #: ADR-0393 §3:7 places ``places`` and ``set_start_level``, the owner's two acts on a place,
 #: in the command-or-query row, as §10 records against ADR-0298 §5:1's table.
+#:
+#: ADR-0420 §8:1, §8:8 and §8:12 gate ``set_starting_viewers``, which replaces
+#: ``set_start_level``, ``set_place_audience``, ``create_entity``, ``link_entity``,
+#: ``set_group_members``, ``mark_trusted`` and ``withdraw_trust``, the owner's commands on
+#: places, providers and trust marks, as ``set_start_level`` was gated: in the
+#: command-or-query row, so a request from a device without the command role is refused
+#: before dispatch (ADR-0376 §6:2, §6:5). ADR-0422 replaces this gate in its own build (its
+#: §1:3).
 ROWS: Final[Mapping[Route, frozenset[str]]] = {
     Route.COMMAND: frozenset(
         {
@@ -150,6 +158,7 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "connected_accounts",
             "accept_person_suggestion",
             "add_row",
+            "create_entity",
             "create_story",
             "dismiss_person_suggestion",
             "disconnect_account",
@@ -165,8 +174,10 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "grant",
             "grantable_sources",
             "link_story",
+            "link_entity",
             "linked_accounts",
             "lower_link",
+            "mark_trusted",
             "merge_stories",
             "move_story_members",
             "my_devices",
@@ -189,9 +200,11 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "revoke",
             "set_notification_preferences",
             "set_default_rows",
+            "set_group_members",
+            "set_place_audience",
             "set_profile_field",
             "set_row_threshold",
-            "set_start_level",
+            "set_starting_viewers",
             "spend_totals",
             "split_story",
             "standing_grants",
@@ -206,6 +219,7 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "unlink_story",
             "unpin_memory",
             "withdraw_lowering",
+            "withdraw_trust",
         }
     ),
     Route.SETTING_DEVICES: frozenset({"set_my_devices", "set_conversation_devices"}),

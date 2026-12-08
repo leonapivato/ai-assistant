@@ -764,3 +764,33 @@ async def test_tied_admissions_one_revoked_do_not_stop_the_start(
 
     (held,) = await _links_of(identities, _PHONE)
     assert (held.id, held.standing) == (linked.record_id, True)
+
+
+async def test_a_link_from_the_owners_command_stands_across_admissions_and_starts(
+    store: EnrolmentStore, registry: DeviceRegistry, identities: FakeIdentityStore
+) -> None:
+    """ADR-0420 §8:8: a ``command`` link stands until a command ends it; no device's
+    admission, its revocation or the following at start ends it, nor does it link one."""
+    entity = await identities.create_entity(by=OWNER_PERSON_ID)
+    assert entity.record_id is not None
+    connection = Account(kind="connection", identifier="telegram:line-bot/424242")
+    made = await identities.link(
+        entity.record_id,
+        connection,
+        act=LinkAct(how=LinkActHow.COMMAND, by=OWNER_PERSON_ID),
+    )
+    following = DeviceLinks(identities, registry)
+    try:
+        registry.enrol(_LAPTOP, now=_MOMENT)
+        await following.settled()
+        registry.revoke(_LAPTOP, now=_LATER)
+        await following.settled()
+        await following.follow()
+    finally:
+        await following.aclose()
+
+    held = await identities.find_link(connection)
+    assert held is not None
+    assert (held.id, held.person_id) == (made.record_id, entity.record_id)
+    assert held.act.how is LinkActHow.COMMAND
+    assert held.standing

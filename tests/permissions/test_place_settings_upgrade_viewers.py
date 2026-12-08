@@ -131,7 +131,7 @@ async def test_the_upgraded_file_takes_a_write_and_a_read_after_a_reopen(legacy:
     SqlitePlaceSettingsStore(path=legacy).close()
     store = SqlitePlaceSettingsStore(path=legacy)
     try:
-        written = await store.set_start_level("conversation:chat-1", _OWNER)
+        written = await store.set_starting_viewers("conversation:chat-1", _OWNER)
         assert await store.settings("conversation:chat-1") == written
         assert written.start_level == PeopleSet.owner()
     finally:

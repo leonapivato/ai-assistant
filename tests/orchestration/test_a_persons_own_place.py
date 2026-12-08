@@ -66,7 +66,9 @@ from ai_assistant.core.types import (
     ProposedCall,
     Say,
     Sureness,
-    converted_viewers,
+    ThingKey,
+    ThingKind,
+    Viewers,
     reach_score,
 )
 from ai_assistant.orchestration import authorizer, place_acts
@@ -77,12 +79,18 @@ from ai_assistant.orchestration.authorizer import (
     RoundToAuthorize,
     WorkingRecord,
 )
+from ai_assistant.orchestration.call_kinds import BROKEN_CALL
 from ai_assistant.orchestration.channel_kinds import CONNECTION_KINDS
 from ai_assistant.orchestration.message_tools import TEXT_CALL
+from ai_assistant.orchestration.permission_check import place_connection
 from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.permissions.starting_tables import starting_tables
-from ai_assistant.testing import FakePermissionTableStore, FakePlaceSettingsStore
+from ai_assistant.testing import (
+    FakePermissionTableStore,
+    FakePlaceSettingsStore,
+    FakeThingRecordStore,
+)
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.activation_state import ActivationState
@@ -169,51 +177,75 @@ _NOT_ASKED_THERE: Final = (False, False, authorizer._TEXT_NOT_ASKED_THERE)
 _NOT_LET: Final = (False, False, authorizer._NOT_GRANTED)
 
 
-# --- the reader (§2:2) ----------------------------------------------------------------------
+# --- the reader (§2:2, as ADR-0427 §3 reads it) ------------------------------------------
+
+
+def _records(*places: str) -> FakeThingRecordStore:
+    """The hub's records of whose each connection is, the owner's, for ``places``."""
+    held = []
+    for place in places:
+        connection = place_connection(place)
+        assert connection is not None
+        held.append(ThingKey(kind=ThingKind.CONNECTION, identifier=connection))
+    return FakeThingRecordStore(held=held)
+
+
+@pytest.mark.parametrize("place", [_CHAT, _OTHER, _LINE])
+async def test_a_place_whose_connection_is_recorded_as_the_owners_is_the_owners_own(
+    place: str,
+) -> None:
+    """ADR-0427 §3:2: read from the record of the place's connection, every conversation
+    of the system's own chat by its one connection."""
+    assert await place_acts.whose_own(_records(_CHAT, _LINE), place) == OWNER_PERSON_ID
 
 
 @pytest.mark.parametrize("place", [_CHAT, _LINE])
-async def test_a_place_whose_audience_is_the_owner_alone_is_the_owners_own(place: str) -> None:
-    """§2:2: the system's own chat's conversations and the line's chat have the owner alone
-    as their audience; with no record, or a record at that audience, the start level is it."""
+async def test_whose_own_reads_no_audience_and_no_starting_viewers(place: str) -> None:
+    """ADR-0427 §2:2, §3:2: the place's settings are not read, whatever they hold."""
     store = FakePlaceSettingsStore()
-    assert await place_acts.whose_own(store, place) == OWNER_PERSON_ID
-    await store.set_start_level(place, converted_viewers(_OWNER))
-    assert await place_acts.whose_own(store, place) == OWNER_PERSON_ID
-
-
-@pytest.mark.parametrize("place", [_CHAT, _LINE])
-async def test_a_place_with_no_store_of_settings_is_held_at_its_audience(place: str) -> None:
-    """§2:2, ADR-0372 §2:2: a hub with no store of place settings."""
-    assert await place_acts.whose_own(None, place) == OWNER_PERSON_ID
-
-
-@pytest.mark.parametrize("place", [_CHAT, _LINE])
-async def test_a_place_set_to_anyone_is_no_persons_own(place: str) -> None:
-    """§2:2, §3:2: a chat whose start level the owner set to anyone is not their own."""
-    store = FakePlaceSettingsStore()
-    await store.set_start_level(place, converted_viewers(PeopleSet.anyone()))
-    assert await place_acts.whose_own(store, place) is None
-
-
-async def test_a_start_level_that_cannot_be_read_is_no_persons_own() -> None:
-    """§2:2: a fault reading the start level fails closed, logged under a fixed name, where
-    a label reads the place's audience (:func:`place_acts.start_level_now`)."""
-    store = FakePlaceSettingsStore()
+    await store.set_starting_viewers(place, Viewers.anyone())
+    await store.set_audience(place, Viewers.anyone(), starting_viewers=Viewers.anyone())
     store.fail_next()
-    with capture_logs() as logs:
-        assert await place_acts.whose_own(store, _CHAT) is None
-    assert [one["event"] for one in logs] == ["start_level_unread"]
-
-
-async def test_a_place_whose_audience_is_anyone_is_no_persons_own() -> None:
-    """§2:2: an event's place, whose kind declares no audience, names no one person; its
-    store is not read."""
-    store = FakePlaceSettingsStore()
-    store.fail_next()
-    assert await place_acts.whose_own(store, _EVENT) is None
+    assert await place_acts.whose_own(_records(_CHAT, _LINE), place) == OWNER_PERSON_ID
     with pytest.raises(PlaceSettingsStoreError):
-        await store.settings(_EVENT)  # the fault it was told of is still to come
+        await store.settings(place)  # the fault it was told of is still to come
+
+
+async def test_a_record_naming_no_one_person_is_no_persons_own() -> None:
+    """ADR-0427 §3:3: a record that names a group is no fault, and no person's own."""
+    records = SimpleNamespace(
+        whose=lambda key: _record(key, "group:" + "d" * 32),
+    )
+    assert await place_acts.whose_own(cast("Any", records), _LINE) is None
+
+
+async def _record(key: ThingKey, person: str) -> SimpleNamespace:
+    return SimpleNamespace(key=key, person=person)
+
+
+@pytest.mark.parametrize(
+    ("records", "place"),
+    [
+        pytest.param("missing", _LINE, id="no-record"),
+        pytest.param("unwired", _CHAT, id="no-store"),
+        pytest.param("events", _EVENT, id="no-connection"),
+        pytest.param("schedule", _SCHEDULE, id="the-schedule-names-none"),
+    ],
+)
+async def test_a_holder_that_cannot_be_read_is_told_apart(records: str, place: str) -> None:
+    """ADR-0427 §3:3, §6:1: a connection with no record, no store wired, a place that
+    names no connection: neither a person nor no one."""
+    store = None if records == "unwired" else _records(_CHAT)
+    assert await place_acts.whose_own(store, place) is place_acts.HOLDER_UNREAD
+
+
+async def test_a_record_that_cannot_be_read_is_told_apart_and_logged() -> None:
+    """ADR-0427 §3:3, §3:4: a fault reading the record, logged under a fixed name."""
+    records = _records(_CHAT)
+    records.fail_next()
+    with capture_logs() as logs:
+        assert await place_acts.whose_own(records, _CHAT) is place_acts.HOLDER_UNREAD
+    assert [one["event"] for one in logs] == ["holder_unread"]
 
 
 # --- what changes (§4's table) --------------------------------------------------------------
@@ -594,17 +626,100 @@ async def test_the_offer_of_a_work_that_is_no_persons_gains_nothing() -> None:
     assert with_reader == await _shown(state, working, reader=False) == (_LINE, _OTHER)
 
 
-async def test_the_phases_read_whose_own_each_messages_place_is_failing_closed() -> None:
-    """§2:2 as the phases read it for a round: each place once; one set to anyone, or whose
-    level cannot be read, is no one's own."""
-    places = FakePlaceSettingsStore()
-    await places.set_start_level(_OTHER, converted_viewers(PeopleSet.anyone()))
-    harness = phases_harness(place_settings=places)
+async def test_the_phases_read_whose_own_each_messages_place_holder_unread_apart() -> None:
+    """ADR-0427 §3 as the phases read it for a round: each place once; one whose record is
+    missing or cannot be read, or which names no connection, is told apart from no one."""
+    records = _records(_CHAT, _LINE)
+    harness = phases_harness(things=records)
     path = cast("PhasePath", harness.engine._phases)
 
-    assert await path._places_owned([_CHAT, _LINE, _OTHER, _EVENT, None, _CHAT]) == {
-        _CHAT: OWNER_PERSON_ID,
-        _LINE: OWNER_PERSON_ID,
-    }
-    places.fail_next()
-    assert await path._places_owned([_CHAT]) == {}
+    read = await path._places_owned([_CHAT, _LINE, _OTHER, _EVENT, None, _CHAT])
+    assert read.owned == {_CHAT: OWNER_PERSON_ID, _LINE: OWNER_PERSON_ID, _OTHER: OWNER_PERSON_ID}
+    assert read.unread == frozenset({_EVENT})
+    records.fail_next()
+    read = await path._places_owned([_CHAT])
+    assert read.owned == {}
+    assert read.unread == frozenset({_CHAT})
+
+
+# --- ADR-0427 §4's table and §3:4: whose own, read from the record ---------------------------
+
+_TO_SELF: Final = CallKind(capability="send_text", name="to_self")
+
+
+async def _self_stricter() -> _Hub:
+    """``to_self``'s rows set stricter than ``to_household``'s (ADR-0427 §6's note): the
+    person's own place needs the owner at normal and lets no Unknown in, while the
+    household's keeps its starting row that lets anyone."""
+    hub = _Hub()
+    await hub.no_rows(_TO_SELF)
+    await hub.tables.set_default_rows(
+        _TO_SELF, Sureness.NORMAL, unknown_may=False, by=OWNER_PERSON_ID
+    )
+    return hub
+
+
+@pytest.mark.parametrize("read", _ANYONES_VOICE)
+@pytest.mark.parametrize(
+    "why", [pytest.param("missing", id="no-record"), pytest.param("unread", id="unreadable")]
+)
+async def test_a_text_no_reply_into_a_chat_whose_holder_is_unread_is_a_broken_call(
+    why: str, read: SayCheckFacts
+) -> None:
+    """ADR-0427 §3:4, §4's last row: the record missing or unreadable, a text that is no
+    reply into the chat is not done before any table is read, never sorted by the chat's
+    audience into ``to_household``, whose rows here would let it through."""
+    del why  # both reach the sorting as one fact: the holder could not be read (§3:4)
+    given = _text(_OTHER, input_place=_LINE, own=False, check_for=_OWNER_AT_NORMAL)
+    as_built = await (await _self_stricter()).authorize(replace(given, say_check=read))
+    unread = await (await _self_stricter()).authorize(
+        replace(given, say_check=read, unread_holders=frozenset({_OTHER}))
+    )
+
+    owners = await (await _self_stricter()).authorize(
+        replace(given, say_check=read, own_places=dict(_OWNERS_PLACES))
+    )
+
+    # Read as the owner's own, ``to_self``'s stricter rows hold it; read as no person's
+    # own, the household's would let it through (§3:4's note); unread, it is broken.
+    assert _outcome(_sent(owners)) != _SENT
+    assert _outcome(_sent(as_built)) == _SENT
+    assert _outcome(_sent(unread)) == (False, False, BROKEN_CALL)
+
+
+@pytest.mark.parametrize("read", _ANYONES_VOICE)
+async def test_a_reply_into_a_chat_whose_holder_is_unread_is_unchanged(
+    read: SayCheckFacts,
+) -> None:
+    """ADR-0427 §3:4, §4:2: a reply sorts ``reply`` first, as before; the check on the way
+    out reads the chat's audience as it did."""
+    given = _text(_CHAT, input_place=_CHAT, own=False, check_for=_OWNER_AT_NORMAL)
+    before = await (await _self_stricter()).authorize(replace(given, say_check=read))
+    after = await (await _self_stricter()).authorize(
+        replace(given, say_check=read, unread_holders=frozenset({_CHAT}))
+    )
+
+    assert _outcome(_sent(after)) == _outcome(_sent(before))
+
+
+@pytest.mark.parametrize(
+    "audience",
+    [
+        pytest.param(PeopleSet.named(people=(OWNER_PERSON_ID,), groups=("g",)), id="a-group"),
+        pytest.param(PeopleSet.anyone(), id="anyone"),
+    ],
+)
+async def test_a_chat_its_person_holds_stays_their_own_whatever_its_audience(
+    audience: PeopleSet,
+) -> None:
+    """ADR-0427 §4:1, §4's rows two and three: the record names the owner, so a text that
+    is no reply into the owner's chat whose audience is widened sorts ``to_self``, in a work
+    the owner requested; read through its audience it sorted by the audience."""
+    given = _text(
+        _OTHER, input_place=_LINE, own=True, audience=audience, check_for=_OWNER_AT_NORMAL
+    )
+    by_audience = await (await _hub()).authorize(replace(given, say_check=_AT_NONE, own_places={}))
+    by_record = await (await _hub()).authorize(replace(given, say_check=_AT_NONE))
+
+    assert _outcome(_sent(by_audience)) != _SENT
+    assert _outcome(_sent(by_record)) == _SENT

@@ -181,7 +181,7 @@ async def test_in_the_owners_own_chat_nothing_is_held_and_no_line_is_shown(*, wi
     harness = _hub(completer)
     conversation = await open_conversation(harness)
     if wider:
-        await harness.engine.set_start_level(
+        await harness.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
         )
 
@@ -209,7 +209,7 @@ async def test_in_the_owners_own_chat_couldnt_finish_is_written_as_before(*, wid
     harness = _hub(completer)
     conversation = await open_conversation(harness)
     if wider:
-        await harness.engine.set_start_level(
+        await harness.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
         )
 
@@ -324,7 +324,7 @@ async def test_let_me_check_goes_and_the_line_comes_only_once_the_work_narrows(
     )
     harness = _hub(completer, allowing=True)
     conversation = await open_conversation(harness)
-    await harness.engine.set_start_level(
+    await harness.engine.set_starting_viewers(
         f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
     )
     _audiences(harness, conversation, ANYONE)

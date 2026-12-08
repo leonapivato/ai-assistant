@@ -591,6 +591,7 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.lookups import EpisodeLookedUp, LookUps
     from ai_assistant.orchestration.matters import InProgressEntry, Matters
     from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
+    from ai_assistant.orchestration.place_acts import HolderUnread
     from ai_assistant.orchestration.planning import FullViewPart, PlannedCall
     from ai_assistant.orchestration.recall import RecallStage
     from ai_assistant.orchestration.story_calls import StoryCalls
@@ -689,6 +690,20 @@ _NOT_ALLOWED_THERE: Final = "the message may not go there"
 #: ADR-0408 §3:2: what a ``request_approval``'s ``send_text`` call that cannot be read is
 #: refused under, as planning says of any nested call it refuses.
 _THE_CALL_ASKED: Final = "the call to approve: "
+
+
+@dataclass(frozen=True, slots=True)
+class _Holders:
+    """Whose own the places a round reads are (ADR-0427 §3).
+
+    Attributes:
+        owned: Each place a person's own, with that person.
+        unread: Each place whose holder could not be read (§3:4): no person's own, and a
+            text into it that is no reply a broken call.
+    """
+
+    owned: dict[str, str] = field(default_factory=dict)
+    unread: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -4893,7 +4908,7 @@ class PhasePath:
         self._audience: Callable[[str], PeopleSet] | None = None
         self._card_line: PeopleSet | None = None
         # ADR-0411 §2:2: whose own place a place is, read now, attached with the audiences.
-        self._whose_own: Callable[[str], Awaitable[str | None]] | None = None
+        self._whose_own: Callable[[str], Awaitable[str | HolderUnread | None]] | None = None
         self._append: Callable[[], Awaitable[None]] | None = None
         self._spawn: Callable[[Coroutine[None, None, None]], None] = self._spawn_held
         self._closing: Callable[[], bool] = _never
@@ -5121,7 +5136,7 @@ class PhasePath:
         audience: Callable[[str], PeopleSet],
         *,
         card_line: PeopleSet,
-        whose_own: Callable[[str], Awaitable[str | None]] | None = None,
+        whose_own: Callable[[str], Awaitable[str | HolderUnread | None]] | None = None,
     ) -> None:
         """Read each send's audience through ``audience`` (ADR-0396 §3, ADR-0393 §3:2).
 
@@ -5131,10 +5146,13 @@ class PhasePath:
         and handed in with it; a path none is attached to hands in none, which the check of
         a send reads as anyone.
 
-        ``whose_own`` reads whose own place a place is (ADR-0411 §2:2), its start level
-        read now and a fault read as no person's own: for each message's place when its
-        round is authorized, and for each connection a work could write into as its offer
-        is weighed. A path none is attached to holds no place a person's own, as built.
+        ``whose_own`` reads whose own place a place is (ADR-0427 §3), from the record of
+        its connection, now: a person, no one, or a holder it cannot read
+        (:data:`~ai_assistant.orchestration.place_acts.HOLDER_UNREAD`). It is read for each
+        message's place when its round is authorized, where a holder it cannot read makes a
+        text that is no reply into it a broken call (§3:4), and for each connection a work
+        could write into as its offer is weighed, where such a place is no person's own
+        (§3:3). A path none is attached to holds no place a person's own, as built.
 
         Raises:
             ValueError: If they are attached already.
@@ -5151,11 +5169,13 @@ class PhasePath:
         given: PhasePass,
         message: RoundMessage | None,
         texts: Iterable[RoundMessage | CallToAuthorize],
-    ) -> dict[str, str]:
+    ) -> _Holders:
         """Whose own place each message of a round goes into is, read as it is authorized.
 
         The round's own message's, each ``text`` call's and each text a request asks about
-        (ADR-0408 §3:2), read within the phase's deadline as the round's other reads are.
+        (ADR-0408 §3:2), read within the phase's deadline as the round's other reads are:
+        each place a person's own, with that person, and each place whose holder could
+        not be read (ADR-0427 §3:4).
         """
         places = [None if message is None else message.place]
         for one in texts:
@@ -5169,21 +5189,31 @@ class PhasePath:
         except TimeoutError:
             raise ModelTimeoutError(_AUTHORIZING_EXPIRED) from None
 
-    async def _places_owned(self, places: Iterable[str | None]) -> dict[str, str]:
-        """Each of ``places`` that is a person's own, with that person (ADR-0411 §2:2).
+    async def _places_owned(self, places: Iterable[str | None]) -> _Holders:
+        """Each of ``places`` that is a person's own, and each whose holder is unread.
 
-        Read now, each once, through what the engine attached; none where nothing is
-        attached, so no place is a person's own and every text is checked as built.
+        ADR-0427 §3: read now, each once, through what the engine attached; none where
+        nothing is attached, so no place is a person's own and every text is checked as
+        built.
         """
         whose = self._whose_own
         if whose is None:
-            return {}
+            return _Holders()
         held: dict[str, str] = {}
+        unread: set[str] = set()
         for place in dict.fromkeys(one for one in places if one is not None):
             person = await whose(place)
-            if person is not None:
+            if isinstance(person, str):
                 held[place] = person
-        return held
+            elif person is not None:  # a holder it could not read
+                unread.add(place)
+        return _Holders(owned=held, unread=frozenset(unread))
+
+    async def _owner_of(self, place: str) -> str | None:
+        """Whose own place ``place`` is for an offer: a holder unread is no one's (§3:3)."""
+        whose = self._whose_own
+        person = None if whose is None else await whose(place)
+        return person if isinstance(person, str) else None
 
     async def declared(self) -> tuple[ToolDefinition, ...]:
         """Every tool the running hub declares for its works to call (ADR-0376's Words).
@@ -6505,7 +6535,7 @@ class PhasePath:
             requesters = working.ceiling[2]
             try:
                 async with asyncio.timeout_at(given.deadline):
-                    owned = await self._places_owned(_writable(working))
+                    owned = (await self._places_owned(_writable(working))).owned
             except TimeoutError:
                 raise ModelTimeoutError(_PLANNING_EXPIRED) from None
             persons_own = tuple(place for place, one in owned.items() if one in requesters)
@@ -6545,7 +6575,7 @@ class PhasePath:
             asked=asked,
             # ADR-0418 §4:8: a place a search reaches is weighed as a requester's own
             # where it is one, read through the one reader of it.
-            owner_of=self._whose_own if requesters else None,
+            owner_of=self._owner_of if requesters and self._whose_own is not None else None,
             requesters=requesters,
             # ADR-0368 §8:1: whether ``send_text`` is offered is fixed at the first round.
             texts=working.texts_offered,
@@ -6998,7 +7028,7 @@ class PhasePath:
             call_messages = tuple(self._heard(one) for one in call_messages)
         # ADR-0411 §2:2: whose own place each message's is, read as it is authorized, the
         # text a request asks about included (ADR-0408 §3:2).
-        own_places = await self._messages_owned(given, message, (*call_messages, *calls))
+        holders = await self._messages_owned(given, message, (*call_messages, *calls))
         rounds = working.planning_rounds()
         given_round = RoundToAuthorize(
             activation_id=working.activation_id,
@@ -7054,7 +7084,8 @@ class PhasePath:
             # of every connection the hub holds, as the Connections section was built.
             card_places=card_places(one.place for one in working.connections),
             task_places=_task_places(working),
-            own_places=own_places,
+            own_places=holders.owned,
+            unread_holders=holders.unread,
         )
         try:
             async with asyncio.timeout_at(given.deadline):

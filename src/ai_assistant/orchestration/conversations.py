@@ -78,6 +78,8 @@ from ai_assistant.core.types import (
     converted_score,
     home_say,
     home_score,
+    said_score,
+    speakers_under,
 )
 from ai_assistant.orchestration.activation_writer import ActivationWriter, OpenEpisodes
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -1145,7 +1147,7 @@ class ConversationLifecycle:
         conversation_id: str,
         message: UserMessage,
         *,
-        placement: Placement,
+        viewers: Viewers,
         say: SayField,
         level: LevelField,
         came_through: str,
@@ -1157,22 +1159,32 @@ class ConversationLifecycle:
         writing and a reply to nothing; it starts no activation, which is the
         reader's (§6). ``came_through`` is the device the message came through, the
         request's connecting device, which the engine alone supplies (ADR-0378 §4:2),
-        ``placement`` its audience label as the engine fixed it at this write (ADR-0393
-        §5:1), and ``say`` and ``level`` its sender's, as the engine found the sender at
-        this write (ADR-0395 §3:1): the message's score is §9:3's conversion of the three
-        (ADR-0417 §6's row), its home derived from it (§9:2), which every later reader
-        reads and the input that takes it in records for it.
+        ``viewers`` the viewers its stamps carry, its place's starting viewers as the
+        engine read them at this write, every group named by its members (ADR-0393 §5:1,
+        ADR-0424 §6:1, ADR-0417 §3:7), and ``say`` and ``level`` its sender's, as the
+        engine found the sender at this write (ADR-0395 §3:1): the message's score is one
+        stamp of each speaker the say and level give under those viewers, each speaker
+        added where they are named (ADR-0417 §4:3, ``speakers_under``), as a line message's
+        is (``arrived_message_score``), its home derived from it (§9:2), which every
+        later reader reads and the input that takes it in records for it.
 
         Written through ``conversations``, the store the engine bound to the owner's
         sight for the call (ADR-0385 §3:1): a conversation the sight does not see is
         one never started, and a reply to a message it does not see is a reply to
         nothing (ADR-0383 §8:2). Whether the device is an end for writing is the
         store's own check, over every record (§7:11).
+
+        Raises:
+            ValueError: If ``viewers`` name a group, whose members only the identity store
+                can name (ADR-0417 §3:7).
         """
+        if viewers.groups:
+            msg = "a message's viewers name no group: its members are named first (§3:7)"
+            raise ValueError(msg)
         return await conversations.append_message(
             conversation_id,
             message.as_new_message(
-                score=converted_score(say, level, placement), came_through=came_through
+                score=speakers_under(said_score(say, level), viewers), came_through=came_through
             ),
         )
 

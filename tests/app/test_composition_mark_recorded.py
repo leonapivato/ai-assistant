@@ -45,7 +45,7 @@ async def _turn(built: Phased) -> tuple[EpisodicMemory, list[TranscriptMessage]]
     await built.engine.start()
     try:
         conversation = await built.start_conversation()
-        await built.engine.set_start_level(
+        await built.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(ANYONE)
         )
         turn = await built.say("Is the camping trip still on?", conversation)

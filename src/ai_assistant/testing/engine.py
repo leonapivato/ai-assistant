@@ -134,24 +134,28 @@ from ai_assistant.core.types import (
     check_chat_position,
     check_story_page,
     checked_chat_devices,
+    connection_spelling,
     converted_score,
     describe_untrusted,
     encodable_text,
     episode_view,
+    group_members,
     home_score,
     lowering_level,
     message_said,
     named_domain,
     owners_act_may_name,
     person_model_lists,
+    place_viewers_arguments,
     profile_field,
     profile_value,
+    provider_entity,
     rule_score,
+    said_score,
     said_taken_together,
-    score_of,
     secret_value,
+    speakers_under,
     stamped_support,
-    start_level_arguments,
     story_members,
     story_move_members,
     story_note_ids,
@@ -267,6 +271,7 @@ if TYPE_CHECKING:
         KindTable,
         LevelField,
         LinkedAccount,
+        LinkWrite,
         LowerLinkResult,
         MessageReceipt,
         NonBlankEncodableText,
@@ -1333,6 +1338,59 @@ class FakeAssistantEngine:
             await owners_links.withdraw_lowering(self.identities, named), "withdraw_lowering"
         )
 
+    # --- providers and trust marks (ADR-0420 §8:8, §8:12) --------------------------
+    #
+    # The engine's own answers (:mod:`~ai_assistant.orchestration.place_acts`), over
+    # :attr:`identities` and the connections among :attr:`held_things`.
+
+    async def create_entity(self) -> LinkWrite:
+        """Mint an entity's identity, by the owner's command (ADR-0420 §8:8)."""
+        self.calls.append(("create_entity", {}))
+        return self._checked(await place_acts.create_entity(self.identities), "create_entity")
+
+    async def link_entity(self, entity_id: Identifier, connection: str) -> LinkWrite:
+        """Tie a held connection's account to an entity, by the owner's command (§8:8)."""
+        entity = provider_entity(entity_id)
+        named = connection_spelling(connection)
+        check_arguments(
+            "link_entity", max_bytes=self._max_payload_bytes, entity_id=entity, connection=named
+        )
+        self.calls.append(("link_entity", {"entity_id": entity, "connection": named}))
+        linked = await place_acts.link_entity(
+            self.identities,
+            entity,
+            named,
+            held=place_acts.held_connections(self.held_things),
+        )
+        return self._checked(linked, "link_entity")
+
+    async def set_group_members(self, group_id: Identifier, members: Sequence[str]) -> LinkWrite:
+        """Set a group's members, by the owner's command (ADR-0420 §8:8, §8:9)."""
+        group, named = group_members(group_id, members)
+        check_arguments(
+            "set_group_members", max_bytes=self._max_payload_bytes, group_id=group, members=named
+        )
+        self.calls.append(("set_group_members", {"group_id": group, "members": named}))
+        return self._checked(
+            await place_acts.set_group(self.identities, group, named), "set_group_members"
+        )
+
+    async def mark_trusted(self, entity_id: Identifier) -> LinkWrite:
+        """Record the owner's trust mark on an entity, by the owner's command (§8:12)."""
+        entity = provider_entity(entity_id)
+        check_arguments("mark_trusted", max_bytes=self._max_payload_bytes, entity_id=entity)
+        self.calls.append(("mark_trusted", {"entity_id": entity}))
+        return self._checked(await place_acts.mark_trusted(self.identities, entity), "mark_trusted")
+
+    async def withdraw_trust(self, entity_id: Identifier) -> LinkWrite:
+        """Withdraw the owner's trust mark on an entity, by the owner's command (§8:12)."""
+        entity = provider_entity(entity_id)
+        check_arguments("withdraw_trust", max_bytes=self._max_payload_bytes, entity_id=entity)
+        self.calls.append(("withdraw_trust", {"entity_id": entity}))
+        return self._checked(
+            await place_acts.withdraw_trust(self.identities, entity), "withdraw_trust"
+        )
+
     # --- the owner's permission tables (ADR-0418 §9) -----------------------------
     #
     # The engine's own answers (:mod:`~ai_assistant.orchestration.permission_tables`), over
@@ -2121,10 +2179,14 @@ class FakeAssistantEngine:
         check_message_fits(named, sent, max_bytes=self._max_payload_bytes, came_through=through)
         self.calls.append(("write_message", {"conversation_id": named, "message": sent}))
         await self._joined(named)
-        # ADR-0393 §5:1: the label fixed at this write, as the place's start level now,
-        # stored as the message's score, as the engine fixes it.
-        label = await place_acts.start_level_now(
-            self.place_settings, place_of(conversation_channel(named))
+        # ADR-0393 §5:1, ADR-0424 §6:1: the viewers fixed at this write, the place's
+        # starting viewers now with every group named by its members, as the engine fixes
+        # them.
+        viewers = await place_acts.viewers_resolved(
+            self.identities,
+            await place_acts.starting_viewers_now(
+                self.place_settings, self.identities, place_of(conversation_channel(named))
+            ),
         )
         # ADR-0395 §3:1: its say and level, from its sender as it arrives, by the rule and
         # over the links the engine reads them by.
@@ -2134,9 +2196,9 @@ class FakeAssistantEngine:
         say, level = message_said(sender, None)
         receipt = await self.chat.append_message(
             named,
-            # ADR-0417 §6's row: §9:3's conversion of the three, as the engine scores it.
+            # One stamp of each speaker under those viewers, as the engine scores it.
             sent.as_new_message(
-                score=converted_score(say, level, score_of(label, at=_AT)), came_through=through
+                score=speakers_under(said_score(say, level), viewers), came_through=through
             ),
         )
         # The reader is told after the record, as the engine tells it (ADR-0293 §6:1),
@@ -2768,38 +2830,60 @@ class FakeAssistantEngine:
         return self._checked(DomainExportResult.exported(export), "export_domain")
 
     async def places(self) -> tuple[PlaceView, ...]:
-        """List every place, as the engine does, over :attr:`place_settings` (§3:6).
+        """List every place, as the engine does, over :attr:`place_settings` (ADR-0420 §8).
 
         The conversations are :attr:`chat`'s, read bound to the owner's sight from no
-        domain, and the connections the places among :attr:`held_things`.
+        domain, the connections the places among :attr:`held_things`, and each carrier
+        :attr:`identities`'s.
         """
         self.calls.append(("places", {}))
         listed = await place_acts.listing(
             self.place_settings,
+            self.identities,
             held=place_acts.held_places(self.held_things),
             conversations=self.chat.bound(Sight.of_owners_act(None)),
         )
         return self._checked(listed, "places")
 
-    async def set_start_level(self, place: str, *, viewers: Viewers) -> PlaceView:
-        """Set a place's start level, as the engine does, over :attr:`place_settings`.
+    async def set_starting_viewers(self, place: str, *, viewers: Viewers) -> PlaceView:
+        """Set a place's starting viewers, as the engine does (ADR-0420 §8:1).
 
-        ADR-0393 §3:6. The call is recorded only once its arguments are known
-        well-formed.
+        The call is recorded only once its arguments are known well-formed.
         """
-        named, checked = start_level_arguments(place, viewers)
+        named, checked = place_viewers_arguments(place, viewers)
         check_arguments(
-            "set_start_level", max_bytes=self._max_payload_bytes, place=named, viewers=checked
+            "set_starting_viewers", max_bytes=self._max_payload_bytes, place=named, viewers=checked
         )
-        self.calls.append(("set_start_level", {"place": named, "viewers": checked}))
-        view = await place_acts.set_level(
+        self.calls.append(("set_starting_viewers", {"place": named, "viewers": checked}))
+        view = await place_acts.set_starting_viewers(
             self.place_settings,
+            self.identities,
             named,
             checked,
             held=place_acts.held_places(self.held_things),
             conversations=self.chat.bound(Sight.of_owners_act(None)),
         )
-        return self._checked(view, "set_start_level")
+        return self._checked(view, "set_starting_viewers")
+
+    async def set_place_audience(self, place: str, *, audience: Viewers) -> PlaceView:
+        """Set a place's audience, as the engine does (ADR-0420 §8:1).
+
+        The call is recorded only once its arguments are known well-formed.
+        """
+        named, checked = place_viewers_arguments(place, audience)
+        check_arguments(
+            "set_place_audience", max_bytes=self._max_payload_bytes, place=named, audience=checked
+        )
+        self.calls.append(("set_place_audience", {"place": named, "audience": checked}))
+        view = await place_acts.set_audience(
+            self.place_settings,
+            self.identities,
+            named,
+            checked,
+            held=place_acts.held_places(self.held_things),
+            conversations=self.chat.bound(Sight.of_owners_act(None)),
+        )
+        return self._checked(view, "set_place_audience")
 
     async def spend_totals(self) -> tuple[SpendTotal, ...]:
         """Relay the ledger's two period totals, unchanged (ADR-0194 §6).

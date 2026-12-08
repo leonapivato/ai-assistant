@@ -5,9 +5,11 @@ conformance suites"). A concrete test subclasses :class:`PlaceSettingsStoreContr
 supplies one fixture, ``factory``, which builds an empty subject.
 
 The cases follow the contract: a store that starts empty, in which a place with no record
-reads as none (§3:2); a record holding its place and its start level alone, for each kind
-of place and each level a write may carry (§2:3, §3:1); a second write replacing the
-level and keeping one record per place; a place matched exactly; every record carried by
+reads as none (§3:2); a record holding its place and its starting viewers alone, for each
+kind of place and each value a write may carry (ADR-0417 §10); a second write replacing
+the value and keeping one record per place; an audience set beside the starting viewers,
+inside them, and each write leaving the other's value as it stood (ADR-0420 §8:1,
+ADR-0414 §7:2); a place matched exactly; every record carried by
 the export, each once, ordered by place string; concurrent writes for one place leaving
 one record; and a level §2:3 refuses, one built round validation, or a place string that
 is not one, refused before anything is read, a standing record untouched. What only one
@@ -135,7 +137,7 @@ class PlaceSettingsStoreContract:
     async def test_a_record_holds_its_place_and_its_start_level(
         self, store: PlaceSettingsStore, place: str, level: Viewers
     ) -> None:
-        written = await store.set_start_level(place, level)
+        written = await store.set_starting_viewers(place, level)
 
         assert written == _settings(place, level)
         assert written.audience is None, "no write of this build sets an audience (§8:4)"
@@ -145,9 +147,9 @@ class PlaceSettingsStoreContract:
     async def test_a_second_write_replaces_the_level_and_keeps_one_record(
         self, store: PlaceSettingsStore
     ) -> None:
-        await store.set_start_level(CHAT, ANYONE)
+        await store.set_starting_viewers(CHAT, ANYONE)
 
-        again = await store.set_start_level(CHAT, OWNER)
+        again = await store.set_starting_viewers(CHAT, OWNER)
 
         assert again == _settings(CHAT, OWNER)
         assert again.start_level == PeopleSet.owner(), "the built level derives (§9:2)"
@@ -157,21 +159,21 @@ class PlaceSettingsStoreContract:
     async def test_a_repeated_write_of_one_level_keeps_one_record(
         self, store: PlaceSettingsStore
     ) -> None:
-        first = await store.set_start_level(LINE, ANYONE)
-        again = await store.set_start_level(LINE, ANYONE)
+        first = await store.set_starting_viewers(LINE, ANYONE)
+        again = await store.set_starting_viewers(LINE, ANYONE)
 
         assert again == first
         assert await store.export() == (first,)
 
     async def test_a_record_names_only_its_own_place(self, store: PlaceSettingsStore) -> None:
-        await store.set_start_level(MAIL, ANYONE)
+        await store.set_starting_viewers(MAIL, ANYONE)
 
         for place in EVERY_PLACE:
             if place != MAIL:
                 assert await store.settings(place) is None
 
     async def test_a_place_is_matched_exactly(self, store: PlaceSettingsStore) -> None:
-        await store.set_start_level(CHAT, ANYONE)
+        await store.set_starting_viewers(CHAT, ANYONE)
 
         for other in ("conversation:Chat-1", "conversation:chat-10", "conversation:chat-"):
             assert await store.settings(other) is None
@@ -180,8 +182,8 @@ class PlaceSettingsStoreContract:
         self, store: PlaceSettingsStore
     ) -> None:
         for place in reversed(EVERY_PLACE):
-            await store.set_start_level(place, ANYONE)
-        await store.set_start_level(LINE, OWNER)
+            await store.set_starting_viewers(place, ANYONE)
+        await store.set_starting_viewers(LINE, OWNER)
 
         exported = await store.export()
 
@@ -194,7 +196,7 @@ class PlaceSettingsStoreContract:
     async def test_the_export_orders_places_by_code_point(self, store: PlaceSettingsStore) -> None:
         places = ("conversation:b", "conversation:B", "conversation:é", "conversation:a-1")
         for place in places:
-            await store.set_start_level(place, OWNER)
+            await store.set_starting_viewers(place, OWNER)
 
         assert [one.place for one in await store.export()] == sorted(places)
 
@@ -203,7 +205,7 @@ class PlaceSettingsStoreContract:
     ) -> None:
         levels = [WRITABLE[number % len(WRITABLE)] for number in range(9)]
 
-        written = await asyncio.gather(*(store.set_start_level(CHAT, one) for one in levels))
+        written = await asyncio.gather(*(store.set_starting_viewers(CHAT, one) for one in levels))
 
         exported = await store.export()
         assert len(exported) == 1
@@ -216,12 +218,12 @@ class PlaceSettingsStoreContract:
     async def test_viewers_section_10_2_refuses_are_a_value_error_and_write_nothing(
         self, store: PlaceSettingsStore, level: Viewers
     ) -> None:
-        standing = await store.set_start_level(CHAT, OWNER)
+        standing = await store.set_starting_viewers(CHAT, OWNER)
 
         with pytest.raises(ValueError, match="ADR-0417 §10:2"):
-            await store.set_start_level(CHAT, level)
+            await store.set_starting_viewers(CHAT, level)
         with pytest.raises(ValueError, match="ADR-0417 §10:2"):
-            await store.set_start_level(LINE, level)
+            await store.set_starting_viewers(LINE, level)
 
         assert await store.export() == (standing,)
 
@@ -230,7 +232,7 @@ class PlaceSettingsStoreContract:
         self, store: PlaceSettingsStore, level: Viewers
     ) -> None:
         """ADR-0417 §10:1: a writer of viewers admits any entity and any group."""
-        written = await store.set_start_level(CHAT, level)
+        written = await store.set_starting_viewers(CHAT, level)
 
         assert written == _settings(CHAT, level)
         assert await store.settings(CHAT) == written
@@ -251,7 +253,7 @@ class PlaceSettingsStoreContract:
         self, store: PlaceSettingsStore, level: Viewers
     ) -> None:
         with pytest.raises(ValueError, match="ADR-0417 §10:2"):
-            await store.set_start_level(CHAT, level)
+            await store.set_starting_viewers(CHAT, level)
 
         assert await store.export() == ()
 
@@ -264,7 +266,7 @@ class PlaceSettingsStoreContract:
         self, store: PlaceSettingsStore, level: object
     ) -> None:
         with pytest.raises(ValueError, match="ADR-0417 §10:2"):
-            await store.set_start_level(CHAT, level)  # type: ignore[arg-type]  # the malformed value under test
+            await store.set_starting_viewers(CHAT, level)  # type: ignore[arg-type]  # the malformed value under test
 
         assert await store.export() == ()
 
@@ -275,7 +277,7 @@ class PlaceSettingsStoreContract:
         with pytest.raises(ValueError, match="place"):
             await store.settings(place)  # type: ignore[arg-type]  # the malformed place under test
         with pytest.raises(ValueError, match="place"):
-            await store.set_start_level(place, ANYONE)  # type: ignore[arg-type]  # the malformed place under test
+            await store.set_starting_viewers(place, ANYONE)  # type: ignore[arg-type]  # the malformed place under test
 
         assert await store.export() == ()
 
@@ -284,6 +286,71 @@ class PlaceSettingsStoreContract:
             __slots__ = ()
 
         with pytest.raises(ValueError, match="place"):
-            await store.set_start_level(Place(CHAT), ANYONE)
+            await store.set_starting_viewers(Place(CHAT), ANYONE)
+
+        assert await store.export() == ()
+
+    # --- the audience (ADR-0420 §8:1, ADR-0414 §7:2) ----------------------------
+
+    async def test_an_audience_on_a_place_with_no_record_writes_the_starting_viewers_given(
+        self, store: PlaceSettingsStore
+    ) -> None:
+        """ADR-0420 §8:1: the record written holds ``starting_viewers`` and the audience."""
+        starting = Viewers.named((OWNER_PERSON_ID, "group:common-providers"))
+
+        written = await store.set_audience(CHAT, OWNER, starting_viewers=starting)
+
+        expected = PlaceSettings(place=CHAT, starting_viewers=starting, audience=OWNER)
+        assert written == expected
+        assert await store.settings(CHAT) == expected
+        assert await store.export() == (expected,)
+
+    async def test_an_audience_on_a_place_with_a_record_keeps_its_starting_viewers(
+        self, store: PlaceSettingsStore
+    ) -> None:
+        """ADR-0420 §8:1: ``starting_viewers`` is not read where a record stands."""
+        await store.set_starting_viewers(LINE, ANYONE)
+
+        written = await store.set_audience(LINE, OWNER, starting_viewers=OWNER)
+
+        assert written == PlaceSettings(place=LINE, starting_viewers=ANYONE, audience=OWNER)
+        assert await store.settings(LINE) == written
+
+    async def test_starting_viewers_keep_a_set_audience_and_may_not_leave_it_out(
+        self, store: PlaceSettingsStore
+    ) -> None:
+        """ADR-0414 §7:2: a write of either leaves the other; none puts it outside."""
+        await store.set_audience(MAIL, OWNER, starting_viewers=ANYONE)
+
+        kept = await store.set_starting_viewers(
+            MAIL, Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID))
+        )
+        assert kept.audience == OWNER
+        standing = await store.export()
+
+        with pytest.raises(ValueError, match="audience"):
+            await store.set_starting_viewers(MAIL, Viewers.no_one())
+        with pytest.raises(ValueError, match="audience"):
+            await store.set_audience(MAIL, ANYONE, starting_viewers=ANYONE)
+        assert await store.export() == standing
+
+    async def test_an_audience_outside_the_starting_viewers_given_writes_nothing(
+        self, store: PlaceSettingsStore
+    ) -> None:
+        """ADR-0414 §7:2: on a place with no record too."""
+        with pytest.raises(ValueError, match="audience"):
+            await store.set_audience(CHAT, ANYONE, starting_viewers=OWNER)
+
+        assert await store.export() == ()
+
+    @pytest.mark.parametrize("viewers", REFUSED)
+    async def test_an_audience_or_starting_viewers_section_10_2_refuses_write_nothing(
+        self, store: PlaceSettingsStore, viewers: Viewers
+    ) -> None:
+        """ADR-0417 §10:2: either value naming another person, refused before any I/O."""
+        with pytest.raises(ValueError, match="person"):
+            await store.set_audience(CHAT, viewers, starting_viewers=ANYONE)
+        with pytest.raises(ValueError, match="person"):
+            await store.set_audience(CHAT, OWNER, starting_viewers=viewers)
 
         assert await store.export() == ()

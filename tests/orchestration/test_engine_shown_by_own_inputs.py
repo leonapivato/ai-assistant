@@ -147,7 +147,7 @@ class _Chat:
     async def turn(self) -> EpisodeProcessingRecord:
         if self.conversation is None:
             self.conversation = await open_conversation(self.harness)
-            await self.settings.set_start_level(
+            await self.settings.set_starting_viewers(
                 f"conversation:{self.conversation}", converted_viewers(OWNER)
             )
         _, written = await chat_turn(

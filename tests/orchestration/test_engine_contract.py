@@ -601,15 +601,17 @@ async def _place_acts() -> AsyncIterator[PlaceActsSubject]:
     """An engine holding the places' ``HELD``, over an empty store of place settings."""
     settings = FakePlaceSettingsStore()
     chat = FakeConversationStore()
+    identities = FakeIdentityStore()
     built = _wire(
         max_payload_bytes=PLACES_LIMIT,
         conversation_store=chat,
         held_things=PLACES_HELD,
         place_settings=settings,
+        identities=identities,
     )
     await built.start()
     try:
-        yield PlaceActsSubject(engine=built, settings=settings, chat=chat)
+        yield PlaceActsSubject(engine=built, settings=settings, chat=chat, identities=identities)
     finally:
         await built.aclose()
 
