@@ -262,7 +262,7 @@ def test_while_the_check_counts_the_recorded_facts_are_as_built() -> None:
     assert check_runs_for(state.work_facts, own_input=True, relayed=False) == (CheckedFor.no_one(),)
     assert persons_authority(state.work_facts, state.held_senders) is None
     assert persons_work(state.work_facts, state.held_senders) == OWNER_PERSON_ID
-    # Q1 outcome "Shown, not decided": a stored record's derived facts do not know the
+    # ADR-0439 §8:3 (shown, not decided): a stored record's derived facts do not know the
     # mode, so its episode reads its requester's, the tapper's, as the switch gives them.
     assert state.open_processing().facts == state.tapped_facts
 
@@ -319,7 +319,7 @@ def test_an_approval_of_a_request_a_weak_work_wrote_runs_at_weak() -> None:
     for decides in (False, True):
         state = _outcome(request, decides=decides)
         assert (state.say, state.level) == (_OWNER, Sureness.WEAK)
-        # Q1 outcome 2: the confirmer's lowest stamp in the trigger's score, the request's.
+        # ADR-0439 §6:1: the confirmer's lowest stamp in the trigger's score, the request's.
         assert state.sureness is Sureness.WEAK
         assert state.episode_said() == (_OWNER, Sureness.WEAK)
 
@@ -367,7 +367,7 @@ def test_the_tapper_is_no_sender(*, decides: bool) -> None:
     assert tapped.trigger.parties == ()
     assert tapped.trigger.senders == ()
     assert tapped.held_senders == ()
-    # Q1 outcome 1: a work no person sent has Unknown as its requester, unidentified at none.
+    # ADR-0439 §5:1: a work no person sent has Unknown as its requester, unidentified at none.
     assert untapped.started_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=_UNIDENTIFIED, level=Sureness.NONE
     )
@@ -385,7 +385,7 @@ def test_a_tap_taken_by_a_normal_work_at_weak_lowers_its_level_and_keeps_its_aut
     *, decides: bool
 ) -> None:
     """§3:1: the asking work's say and level take the outcome in, in either mode, and its
-    sureness is lowered to the tap's too (Q1 outcome 2); its authority never moves."""
+    sureness is lowered to the tap's too (ADR-0439 §6:1); its authority never moves."""
     asking = _asking()
     outcome = _outcome(
         _answered(ApprovalRequestState.APPROVED, _tap(Sureness.WEAK)), decides=decides
@@ -399,7 +399,7 @@ def test_a_tap_taken_by_a_normal_work_at_weak_lowers_its_level_and_keeps_its_aut
     facts = asking.work_facts
     assert facts is not None
     assert facts.authority == _OWNERS_NOW
-    # Q1 outcome 2: the outcome's score lowers the taking work, in count mode too.
+    # ADR-0439 §6:1: the outcome's score lowers the taking work, in count mode too.
     assert facts.level is Sureness.WEAK
 
 
@@ -436,7 +436,7 @@ def test_a_tasks_work_taking_its_own_taps_outcome_keeps_its_authors_authority(
     facts = asking.work_facts
     assert facts is not None
     assert facts.authority == _IN_ADVANCE
-    # Q1 outcome 2: the outcome's score lowers the taking work, in count mode too.
+    # ADR-0439 §6:1: the outcome's score lowers the taking work, in count mode too.
     assert facts.level is Sureness.WEAK
     assert check_runs_for(facts, own_input=False, relayed=False) == (
         CheckedFor.for_person(OWNER_PERSON_ID, facts.level),

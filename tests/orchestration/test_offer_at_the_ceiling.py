@@ -449,7 +449,7 @@ async def test_a_fall_after_the_first_round_hides_nothing_once_deciding(*, decid
     """§5:2: the ceiling is fixed as the first round is briefed. A relay mark takes the
     owner's work's say; counting, a later round's Connections section narrows, as built;
     deciding, it shows what it showed. The capabilities are kept by planning in both, as
-    built. (Q1 S4: an unidentified sender's words joining the owner's work, this case's
+    built. (ADR-0439 §9:2: an unidentified sender's words joining the owner's work, this case's
     other fall, cannot occur: ``matters.InputStanding.meets`` refuses that join, ADR-0349
     §7:5; :func:`test_the_join_rule_refuses_an_unidentified_or_other_authoritys_input`.)"""
     state, working = _owners(decides=decides)
@@ -640,7 +640,7 @@ def _standing(state: ActivationState) -> InputStanding:
 
 
 def test_the_join_rule_refuses_an_unidentified_or_other_authoritys_input() -> None:
-    """Q1 S4, ADR-0349 §7:5, deciding: no join carries an unidentified sender's input, or
+    """ADR-0439 §9:2, ADR-0349 §7:5, deciding: no join carries an unidentified sender's input, or
     an input of another authority, into the owner's work, so whose work it is and its
     level are never moved by one (ADR-0368 §2:5, ADR-0418 §5:4). ``InputStanding.meets``
     refuses both; it meets the owner's own words alike, the premise."""
@@ -687,7 +687,7 @@ async def test_a_join_after_the_first_round_keeps_the_owners_own_place_shown() -
     assert _OTHER in first
     working.work = cast("PlanningWork", object())  # its first round is briefed
 
-    # Q1 S4: a join the join rule refuses; kept for what it pins of the place list
+    # ADR-0439 §9:2: a join the join rule refuses; kept for what it pins of the place list
     state.take_inputs((_joining(_message("me too", sender=_UNLINKED)),), merged=("act-0",))
     _, later, _ = await _narrowed(state, working, (household,))
 

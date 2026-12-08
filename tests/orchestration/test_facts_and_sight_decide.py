@@ -240,7 +240,7 @@ def test_a_forward_at_its_start_records_its_authors_authority_once_the_check_dec
     assert state.started_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=authority, level=Sureness.NORMAL
     )
-    # Q1 row A: a forward's arrival score holds its sender's stamp: owner plus stranger.
+    # ADR-0439 §4: a forward's arrival score holds its sender's stamp: owner plus stranger.
     assert state.say == Say.owner_with_a_stranger(), "the stranger, in the say, in both"
     assert state.started_facts is not None
     assert not state.started_facts.authority.unidentified, "and never in the facts"
@@ -252,13 +252,13 @@ def test_a_forward_joining_the_owners_work_keeps_their_authority_once_the_check_
 ) -> None:
     """§2:3 at a join, ADR-0368 §2:5: the owner's own words, then the owner's forward.
     Deciding, it keeps the authority. Counting, the forward's work carries another authority
-    (none), so the join cannot occur (Q1 S4)."""
+    (none), so the join cannot occur (ADR-0439 §9:2)."""
     state = _on_the_line(_message(), decides=decides)
     assert state.work_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=Sureness.NORMAL
     )
     if not decides:
-        # Q1 S4: a join carrying another authority's input cannot occur:
+        # ADR-0439 §9:2: a join carrying another authority's input cannot occur:
         # ``matters.InputStanding.meets`` refuses it (ADR-0349 §7:5).
         return
 
@@ -791,7 +791,7 @@ def test_a_task_a_forwards_work_sets_takes_its_author_once_the_check_decides(
         assert spawner.requesters == (OWNER_PERSON_ID,)
         assert spawner.carries_the_persons
     else:
-        # Q1 Count row: counting, the task stores the work's requesters, so it is the owner's.
+        # ADR-0439 §10: counting, the task stores the work's requesters, so it is the owner's.
         assert spawner.requesters == (OWNER_PERSON_ID,)
         assert not spawner.carries_the_persons
 
@@ -825,7 +825,7 @@ async def test_a_relayed_pastes_work_sets_a_task_whose_sight_it_does_not_cap(
     (task,) = tasks
     (done,) = reported(completer.calls[1], 0)
     assert done["outcome"] == "done"
-    # Q1 Count row: counting too, the task stores the work's requesters: the owner's.
+    # ADR-0439 §10: counting too, the task stores the work's requesters: the owner's.
     assert task.author is ScheduledTaskAuthor.PERSON
     assert task.author_person == OWNER_PERSON_ID
 

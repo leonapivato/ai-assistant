@@ -231,24 +231,29 @@ def test_a_task_the_person_set_may_record_the_person_at_none() -> None:
 
 
 @pytest.mark.parametrize(
-    "fields",
+    ("field", "value"),
     [
-        {"author_person": None},
-        {"author": ScheduledTaskAuthor.ASSISTANT, "author_person": "person:owner"},
-        {"author": ScheduledTaskAuthor.ASSISTANT, "setting_level": Sureness.WEAK},
+        ("person", OWNER_PERSON_ID),
+        ("author", ScheduledTaskAuthor.PERSON),
+        ("author_person", OWNER_PERSON_ID),
+        ("setting_level", Sureness.NORMAL),
     ],
 )
-def test_a_task_whose_setter_disagrees_with_its_author_is_refused(fields: dict[str, Any]) -> None:
-    """§6:1: the person exactly where the author is the person; none where there is none.
+def test_a_task_records_who_set_it_by_its_requesters_alone(field: str, value: object) -> None:
+    """§6:1 as ADR-0418 §5:5 and §5:7 read it: what can still be written of who set a task.
 
-    ADR-0418 §5:7: no record stores who set it beyond its requesters, so a task or a spawn
-    stating any of them is refused as extra, and none can disagree.
+    A task and a spawn store their requesters, required and never empty, and nothing else of
+    who set them: each of the four fields ``main`` stored is refused as extra, so no setter
+    can disagree with its author (``main``'s refusal of a disagreeing one has nothing left
+    to refuse), and the author, its person and the level are derived (§5:7).
     """
-    for one in fields:
-        with pytest.raises(ValidationError, match=one):
-            _task(**fields)
-        with pytest.raises(ValidationError, match=one):
-            _spawn(**fields)
+    extra = rf"(?m)^{field}\n\s+Extra inputs are not permitted"
+    with pytest.raises(ValidationError, match=extra):
+        _task(**{field: value})
+    with pytest.raises(ValidationError, match=extra):
+        _spawn(**{field: value})
+    with pytest.raises(ValidationError, match="requesters"):
+        _task(requesters=())
 
 
 def test_a_task_no_person_requested_has_the_assistant_as_author_at_none() -> None:

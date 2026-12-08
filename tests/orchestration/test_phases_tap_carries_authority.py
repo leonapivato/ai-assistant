@@ -243,7 +243,7 @@ async def test_an_expiry_starts_no_work_in_either_mode(*, decides: bool) -> None
 async def test_a_weak_tap_taken_over_lowers_the_asking_work(*, decides: bool) -> None:
     """§3:1: the asking work, at normal, takes a tap at weak over: its say and level, and
     its episode's, take the outcome in, in either mode; its sureness falls to weak in either
-    mode too (Q1 row 2); whose authority it carries never moves."""
+    mode too (ADR-0439 §6:1); whose authority it carries never moves."""
     taking = _TakesItOver()
     planner = _Planner(taking)
     harness = _checked_harness(planner, _Rounds())
@@ -276,7 +276,7 @@ async def test_a_weak_tap_taken_over_lowers_the_asking_work(*, decides: bool) ->
     assert taken.senders == ()
     # ADR-0418 §5:7: a joined input records no facts; the work's as they stand are derived.
     assert processing.facts_now.authority == processing.facts.authority
-    # Q1 row 2: the tap's outcome taken in lowers the level, in count mode too.
+    # ADR-0439 §6:1: the tap's outcome taken in lowers the level, in count mode too.
     assert processing.facts_now.level is Sureness.WEAK
     assert (episode.say, episode.level) == (_OWNER, Sureness.WEAK)
 
@@ -404,7 +404,7 @@ async def test_a_tap_at_none_s_work_taking_another_taps_outcome_stays_at_none(
     assert OWNER_PERSON_ID not in holders_of(episode.score)
 
 
-# Q1 S3: ADR-0435 §3's case of the owner's work falling to none by taking over a tap read
+# ADR-0439 §9:1: ADR-0435 §3's case of the owner's work falling to none by taking over a tap read
 # at none, after its episode stored the owner, cannot occur: an unidentified tap is refused
 # before it is recorded (``telegram.py``: ``if not tapper.identified or tapper.person !=
 # request.person``; ``engine.py``: ``if not found or not tapper.identified ...``), so no

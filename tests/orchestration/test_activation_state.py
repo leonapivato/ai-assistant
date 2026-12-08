@@ -735,11 +735,11 @@ def _line_work(sender: InputSender) -> ActivationState:
     )
 
 
-# Q1 S4: ADR-0435 §3's case of the owner's work falling to none after its writes stored
+# ADR-0439 §9:2: ADR-0435 §3's case of the owner's work falling to none after its writes stored
 # the owner, by an input whose sender stands at none joining it, cannot occur: such an
 # input's sender is Unknown (ADR-0417 §5:5), and ``matters.InputStanding.meets`` refuses
 # every join of an unidentified sender's input to the owner's work (ADR-0349 §7:5). A tap
-# read at none cannot bring it either (Q1 S3). So the case is not built here.
+# read at none cannot bring it either (ADR-0439 §9:1). So the case is not built here.
 
 
 def test_a_work_not_at_none_scores_each_write_as_built() -> None:

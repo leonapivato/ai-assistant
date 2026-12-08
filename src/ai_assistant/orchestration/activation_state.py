@@ -2218,7 +2218,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     # ADR-0418 §5:1: the requesters, found once, here, and never changed.
     requesters = found_requesters(state.trigger, task=task, tap=tap)
     state.requesters = requesters
-    # ADR-0418 §5:6 with the coordinator's ruling S2: the live work starts no higher than
+    # ADR-0418 §5:6, ADR-0439 §8:2: the live work starts no higher than
     # its senders were read at when taken in; nothing of it is stored.
     state.started_facts = _as_taken_in(
         record_started(
@@ -2304,8 +2304,7 @@ def _as_taken_in(facts: WorkFacts | None, senders: Sequence[ReadSender]) -> Work
     and its take-in is read again by its reader at take-in, and the live work starts at the
     lower of the two, unstored, as the built facts started at the take-in level: so its
     level only falls against the arrival's, as on ``main``. Nothing is added to any score,
-    and the stored record's derived facts read its scores alone (the coordinator's ruling
-    S2 on lane Q1, as restated).
+    and the stored record's derived facts read its scores alone (ADR-0439 §8:1 to §8:3).
     """
     if facts is None or facts.authority.kind is not AuthorityKind.SENDERS:
         return facts

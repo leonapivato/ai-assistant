@@ -1547,7 +1547,7 @@ class TaskManager:
         # task's setting work established (ADR-0368 §6:4; ADR-0350 §9:4 passes on parent,
         # places and chain alone). Its requesters are the person (ADR-0418 §5:3), and its
         # setting level the instruction's score's: the owner's command at normal (ADR-0420
-        # §9:1), where the built record held none (the coordinator's ruling on outcome 6).
+        # §9:1), where the built record held none (ADR-0439 §7:4).
         spawner = Spawner(
             activation_id=command,
             person=replaced.person,
@@ -1948,7 +1948,7 @@ def _ticket_caller(spawner: Spawner, tap: ApprovalTap | None) -> Spawner:
         return replace(spawner, authority=None, requesters=(UNKNOWN,), connection=None)
     # ADR-0418 §5:3: a task a confirmed call set has its confirmer alone as requesters; a
     # tap by anyone but the person carries no authority over the person's tasks, so its
-    # confirmer reads as Unknown, as built (the coordinator's ruling S5 on lane Q1).
+    # confirmer reads as Unknown, as built (ADR-0439 §7:2, §9:3).
     confirmer = tapper(tap).sender.speaker if tap.person == spawner.person else UNKNOWN
     return replace(spawner, authority=tap.person, requesters=(confirmer,), connection=None)
 

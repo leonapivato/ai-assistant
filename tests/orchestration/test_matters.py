@@ -27,6 +27,7 @@ from ai_assistant.core.types import (
     UNKNOWN,
     ActivationStop,
     ActivationUnderstanding,
+    AuthorityKind,
     CapabilityEffect,
     ChannelIdentity,
     ChannelInput,
@@ -53,6 +54,8 @@ from ai_assistant.core.types import (
     UnderstandingProducer,
     WholeTextReply,
     WorkAuthority,
+    WorkFacts,
+    WorkFor,
     parties_are_persons_own,
     reach_score,
     said_score,
@@ -283,6 +286,35 @@ def test_only_the_same_established_author_with_the_same_authority_and_class_meet
     assert not _meet(
         _USERS, InputStanding("someone else", authority=("someone else",), parties=OWNERS_WORDS)
     )
+
+
+@pytest.mark.parametrize(
+    "sender",
+    [
+        ReadSender.of(OWNER_PERSON_ID, Sureness.NONE),
+        ReadSender.of(OWNER_PERSON_ID, UNKNOWN),
+        ReadSender.of(None, Sureness.NONE),
+    ],
+    ids=["owner-at-none", "owner-lowered-to-unknown", "no-link"],
+)
+def test_no_join_carries_an_unidentified_senders_input_into_the_owners_work(
+    sender: ReadSender,
+) -> None:
+    """ADR-0439 §9:2, ADR-0349 §7:5: the join rule refuses, either way round, an input
+    whose sender is stored as Unknown, its link at none, lowered to Unknown or absent,
+    beside the owner's own input, so no join carries one into a person's work."""
+    unidentified = WorkFacts(
+        for_whom=WorkFor.for_person(OWNER_PERSON_ID),
+        authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
+        level=Sureness.NONE,
+    )
+    assert sender.sender == InputSender(speaker=UNKNOWN)
+    theirs = input_standing(
+        parties=UNIDENTIFIED_WORDS, senders=(sender.sender,), facts=unidentified
+    )
+    assert theirs.author is None
+    assert not _meet(_USERS, theirs)
+    assert not _meet(theirs, _USERS)
 
 
 def test_forwards_from_different_senders_meet_and_their_parties_need_not_be_equal() -> None:

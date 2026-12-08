@@ -128,6 +128,7 @@ from ai_assistant.orchestration.work_facts import (
     NO_LINK,
     ReadSender,
     check_runs_for,
+    persons_work,
     tap_runs_for,
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore
@@ -420,7 +421,7 @@ def _tap(level: Sureness, *, person: str = OWNER_PERSON_ID) -> ApprovalTap:
 
 
 def test_row_1_an_events_work_is_unknowns_and_reads_unknowns_row_alone() -> None:
-    """Q1 outcome 1 (ADR-0418 §5:1, §10's note): an informational event's work has Unknown
+    """ADR-0439 §5:1 (ADR-0418 §5:1, §10's note): an informational event's work has Unknown
     as its requester; its facts read "of its senders, unidentified, at none", for the owner
     as before; the check runs for anyone alone, so a table holding Unknown's row allows the
     call and one without it refuses it. ``main`` read "none at none" and ran for no one."""
@@ -438,6 +439,8 @@ def test_row_1_an_events_work_is_unknowns_and_reads_unknowns_row_alone() -> None
     )
     assert say_check_facts(state).carries == WouldCarry(unidentified=True)
     assert _runs(state) == (CheckedFor.anyone(),)
+    # §12: every other value is the build's: it is still the owner's work, as built.
+    assert persons_work(state.work_facts, state.trigger.senders) == OWNER_PERSON_ID
     outcomes = _outcomes(state)
     assert outcomes["unknown-may"] is _ALLOWED
     assert outcomes["weak+unknown"] is _ALLOWED
@@ -449,7 +452,7 @@ def test_row_1_an_events_work_is_unknowns_and_reads_unknowns_row_alone() -> None
 
 
 def test_row_2_a_tap_at_normal_of_a_weak_request_works_at_weak_and_the_ticket_is_as_built() -> None:
-    """Q1 outcome 2 (the derivation after §5:9): approved at normal, a request its work
+    """ADR-0439 §6:1 (the derivation after §5:9): approved at normal, a request its work
     wrote at weak gives its outcome's work the lowest sureness of the confirmer's stamps in
     its trigger's score, the request's weak, where ``main`` used the tap's normal.
 
@@ -507,7 +510,7 @@ def test_row_2_a_tap_at_normal_of_a_weak_request_works_at_weak_and_the_ticket_is
 
 
 async def test_row_3_a_task_set_by_a_work_shown_a_weak_record_is_set_at_weak() -> None:
-    """Q1 outcome 3 (the derivation after §5:9): the owner's work at normal is shown the
+    """ADR-0439 §7:1 (the derivation after §5:9): the owner's work at normal is shown the
     owner's record at weak; a task it sets reads the lowest of the owner's stamps in its
     instruction's score, weak, where ``main`` recorded the setting work's level, normal.
     It can only be lower than ``main``'s."""
@@ -540,7 +543,7 @@ async def test_row_3_a_task_set_by_a_work_shown_a_weak_record_is_set_at_weak() -
 
 
 def test_row_3_a_task_whose_score_holds_no_stamp_of_its_author_is_set_at_none() -> None:
-    """Q1 outcome 3, FLAG the ``none`` reading: a task whose requesters hold the owner but
+    """ADR-0439 §7:1, FLAG the ``none`` reading: a task whose requesters hold the owner but
     whose instruction's score holds no stamp of theirs is the owner's, set at none."""
     task = ScheduledTask(
         id="t-1",
@@ -576,7 +579,7 @@ def test_row_3_a_task_whose_score_holds_no_stamp_of_its_author_is_set_at_none() 
 async def test_row_4_a_task_a_confirmed_call_set_is_its_confirmers_and_its_level_only_falls(
     work: Sureness, tapped: Sureness, level: Sureness
 ) -> None:
-    """Q1 outcome 4 (§5:3): the task a spawn under a ticket sets has its confirmer, the
+    """ADR-0439 §7:2 (§5:3): the task a spawn under a ticket sets has its confirmer, the
     owner who tapped, alone as its requesters, so its author is the person, as ``main``'s
     ``_ticket_caller`` made it. Its level is read from its instruction's score, which holds
     the tapper's voice at the tap's strength beside the setting work's own (ADR-0438 §4:1):
@@ -597,7 +600,7 @@ async def test_row_4_a_task_a_confirmed_call_set_is_its_confirmers_and_its_level
 
 
 async def test_row_4_a_tap_by_anyone_but_the_requests_person_sets_the_assistants_task() -> None:
-    """Q1 outcome 4 with ruling S5: a tap by anyone but the request's person carries no
+    """ADR-0439 §7:2 with ruling S5: a tap by anyone but the request's person carries no
     authority over the person's tasks, so its confirmer reads as Unknown, as built: the
     task's requesters are Unknown and its author the assistant."""
     world = _World()
@@ -630,7 +633,7 @@ _MAIN_ROW_5: Final = {
 
 
 async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn() -> None:
-    """Q1 outcome 5, as found: a work whose requesters are the owner and Unknown is decided
+    """ADR-0439 §7:3, as found: a work whose requesters are the owner and Unknown is decided
     as ``main`` decides it (its facts, its runs and its outcome under every table as
     ``main``'s), and the Task Manager refuses its spawn before anything is written: the
     work's sight, bounded by anyone for its unidentified sender, does not see the owner's
@@ -666,7 +669,7 @@ async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn() -> None:
 
 
 async def test_row_5_the_task_such_a_work_would_write_is_the_persons_and_still_guarded() -> None:
-    """Q1 outcome 5's derivation, the write made as ``TaskManager._spawned`` makes it but
+    """ADR-0439 §7:3's derivation, the write made as ``TaskManager._spawned`` makes it but
     straight to the plan store: the spawn the work's requesters and its score at the owner's
     home give is the owner's (author the person), and the task's work, in advance for the
     owner, takes the instruction's score in, Unknown's stamp among it, its say holding the
@@ -732,7 +735,7 @@ _MAIN_ROW_6_DEFAULT_NORMAL: Final = _NOT_DONE
 
 
 async def test_row_6_the_owners_replace_sets_the_task_at_normal_and_a_call_now_runs() -> None:
-    """Q1 outcome 6, FLAG: this row can let a call run that ``main`` refuses (§5:3, §5:7,
+    """ADR-0439 §7:4, FLAG: this row can let a call run that ``main`` refuses (§5:3, §5:7,
     ADR-0420 §9:1). The task the owner replaces by command has the owner as its requester
     and reads its setting level from the instruction's score, the owner's command at
     normal, where ``main`` recorded none; its work runs in advance for the owner at normal,
@@ -765,6 +768,46 @@ async def test_row_6_the_owners_replace_sets_the_task_at_normal_and_a_call_now_r
     assert _runs(work) == (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)
     assert _MAIN_ROW_6_DEFAULT_NORMAL is _NOT_DONE
     assert _outcomes(work)["default-normal"] is _ALLOWED
+
+
+async def test_row_6_no_models_call_or_unidentified_sender_reaches_the_commands_level() -> None:
+    """ADR-0439 §7:5: the owner's replace command is no tool, and the one way a model's
+    call replaces a task, a spawn naming it, sets the new task from the calling work's own
+    requesters and score: an owner's work at weak sets it at weak, never at the command's
+    normal; and an unidentified sender's work, whose sight does not see the owner's home,
+    replaces nothing."""
+    world = _World()
+    setting = _hub_chat(OWNER_READ)
+    old = await _spawned(world, setting, _spawner(setting, authority=OWNER_PERSON_ID))
+
+    def replacing() -> ToolCall:
+        call = ActionRequest(
+            tool=SPAWN,
+            parameters={"instruction": "the bins", "delay_minutes": 30, "replaces": old.id},
+        )
+        return ToolCall(request=call, decision=_decision(call))
+
+    weak = _hub_chat(ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK))
+    spawner = _spawner(weak, authority=OWNER_PERSON_ID)
+    with _running(weak), spawning(spawner):
+        answer = await world.calls.run_claiming(
+            replacing(), _effect(spawner.activation_id), match=None, deliberate_repeat=False
+        )
+    assert isinstance(answer, ToolResult), answer
+    listing = decode_listing(answer.output)
+    assert listing is not None
+    assert listing.spawned is not None
+    (task,) = await world.plans.scheduled_tasks([listing.spawned.task_id])
+    assert task.requesters == (OWNER_PERSON_ID,)
+    assert task.setting_level is Sureness.WEAK
+
+    stranger = _hub_chat(NO_LINK)
+    spawner = _spawner(stranger, authority=None)
+    with _running(stranger), spawning(spawner):
+        refused = await world.calls.run_claiming(
+            replacing(), _effect(spawner.activation_id), match=None, deliberate_repeat=False
+        )
+    assert isinstance(refused, Unwritten), refused
 
 
 # --- row A: a forward's arrival score holds its sender's stamp ------------------------------
@@ -833,7 +876,7 @@ _PLACEMENTS: Final = {
 
 @pytest.mark.parametrize("case", list(_FORWARDS))
 def test_row_a_a_forward_runs_no_call_main_did_not(case: str) -> None:
-    """Q1 outcome A(i) (ADR-0417 §6; #4080): the forward's arrival score holds its sender's
+    """ADR-0439 §4 (ADR-0417 §6; #4080): the forward's arrival score holds its sender's
     stamp beside Unknown's, so the work stands at its sender's level with the stranger
     beside, and the built check may ask where ``main`` refused; but no call is allowed under
     any table, a reply or not, where ``main``'s was not."""
@@ -855,7 +898,7 @@ def test_row_a_a_forward_runs_no_call_main_did_not(case: str) -> None:
 
 @pytest.mark.parametrize("case", list(_FORWARDS))
 def test_row_a_a_forwards_writes_keep_the_owners_privacy_and_hold_both_voices(case: str) -> None:
-    """Q1 outcome A(ii) (§5:6): what such a work writes carries the sender's voice beside
+    """ADR-0439 §4 (§5:6): what such a work writes carries the sender's voice beside
     the stranger's, at the link's level, with the sender among the holders; its privacy and
     placement are the owner's at every placement, as on ``main``."""
     messages, level = _FORWARDS[case]
@@ -877,7 +920,7 @@ def test_row_a_a_forwards_writes_keep_the_owners_privacy_and_hold_both_voices(ca
 def test_row_a_a_message_no_forward_arrives_scored_as_on_main(
     level: Sureness, viewers: Viewers
 ) -> None:
-    """Q1 outcome A: only a forward's arrival score moves; every other message's is, byte
+    """ADR-0439 §4: only a forward's arrival score moves; every other message's is, byte
     for byte, ``main``'s: its sender's stamp at the link's level under its viewers."""
     assert arrived_message_score(OWNER_SENDER, level, None, viewers) == speakers_under(
         said_score(Say.owner(), level), viewers
@@ -896,7 +939,7 @@ def test_row_a_a_message_no_forward_arrives_scored_as_on_main(
     ids=["entity", "another-person"],
 )
 def test_row_s1_a_sender_the_hub_does_not_admit_is_checked_as_anyone(sender: ReadSender) -> None:
-    """Q1 outcome S1 (the derivation: "unidentified where Unknown or an entity other than
+    """ADR-0439 §5:2, §5:3 (the derivation: "unidentified where Unknown or an entity other than
     the hub"; ADR-0429 §4:1, §9:3): an entity linked to an account, or a person other than
     the owner, is read as unidentified, at none, and the check runs for anyone alone
     against Unknown's row, where ``main`` ran for no one. It gets exactly what a sender no
@@ -904,6 +947,9 @@ def test_row_s1_a_sender_the_hub_does_not_admit_is_checked_as_anyone(sender: Rea
     state = _hub_chat(sender)
     unlinked = _hub_chat(NO_LINK)
 
+    # ADR-0439 §5:3: stored as the sender and requester its link names.
+    assert state.trigger.senders == (sender.sender,)
+    assert state.requesters == (sender.sender.speaker,)
     facts = state.work_facts
     assert facts is not None
     assert facts.authority.kind is AuthorityKind.SENDERS
@@ -927,7 +973,7 @@ def test_row_s1_a_sender_the_hub_does_not_admit_is_checked_as_anyone(sender: Rea
 def test_row_s2_a_hub_chat_message_works_at_the_lower_of_its_arrival_and_its_take_in(
     arrived: Sureness, taken_in: Sureness
 ) -> None:
-    """Q1 outcome S2, restated (§5:6, the coordinator's ruling): nothing is added to the
+    """ADR-0439 §8, restated (§5:6, ADR-0439): nothing is added to the
     trigger's score, which is the messages' scores as they arrived, byte for byte. The live
     work starts at the lower of the arrival's level and its sender's as read at take-in,
     weak either way round, unstored; the stored record's derived facts read the scores
@@ -946,11 +992,11 @@ def test_row_s2_a_hub_chat_message_works_at_the_lower_of_its_arrival_and_its_tak
     assert state.open_processing().facts.level is arrived
 
 
-# --- ruling 14: a person requester its inputs hold no stamp of ---------------------------
+# --- ADR-0439 §3:2: a person requester its inputs hold no stamp of ---------------------------
 
 
 def test_ruling_14_a_person_requester_with_no_stamp_is_unidentified_at_none() -> None:
-    """Q1 ruling 14 (the derivation after §5:9): a person among a work's requesters whose
+    """ADR-0439 §3:2 (the derivation after §5:9): a person among a work's requesters whose
     inputs' scores hold no stamp of them is no one the work is sure of, read as
     unidentified, at none, as a record stored before the step may be (a forward with no
     stamp of its sender). The check then reads anyone, Unknown's row, and runs the owner
@@ -982,7 +1028,7 @@ def test_ruling_14_a_person_requester_with_no_stamp_is_unidentified_at_none() ->
 
 
 async def test_count_row_a_forwards_work_in_count_mode_stores_the_owner_as_requester() -> None:
-    """Q1 count row (§5:3; ``SayCheckMode.COUNT``, which no production composition runs):
+    """ADR-0439 §10 (§5:3; ``SayCheckMode.COUNT``, which no production composition runs):
     a forward's work in count mode carries no one's authority as built, yet its found
     requesters are the owner, which a task it sets stores, so the task's author is the
     person."""
@@ -998,3 +1044,34 @@ async def test_count_row_a_forwards_work_in_count_mode_stores_the_owner_as_reque
 
     assert task.requesters == (OWNER_PERSON_ID,)
     assert task.author is ScheduledTaskAuthor.PERSON
+
+
+def test_ruling_14_the_work_reads_unknowns_row_alone_for_the_person_at_none() -> None:
+    """ADR-0439 §3:2, ADR-0418 §10:2: the work whose person requester its inputs hold no
+    stamp of runs the check for that person at none and for the unidentified sender, and
+    both read Unknown's row alone: a row of the person's own, or the default row, decides
+    nothing for it, and Unknown's row decides alone."""
+    stranger = RecordedInputMessage(
+        text="fwd",
+        sent_at=AT,
+        position=1,
+        sender=OWNER_SENDER,
+        score=said_score(Say.a_stranger(), Sureness.NONE),
+    )
+    state = _line(stranger)
+
+    assert state.requesters == (OWNER_PERSON_ID,)
+    assert _runs(state) == (
+        CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE),
+        CheckedFor.anyone(),
+    )
+    facts = say_check_facts(state)
+    persons = _row(OWNER_PERSON_ID, Sureness.WEAK, 4)
+    for table in (_table(persons), TABLES["default-weak"], TABLES["default-normal"]):
+        assert table is not None
+        outcome = worked_out(table, facts=facts, person=OWNER_PERSON_ID).outcome
+        assert outcome is _NOT_DONE, table
+    for table in (TABLES["unknown-may"], _table(persons, _row(UNKNOWN, None, 3))):
+        assert table is not None
+        outcome = worked_out(table, facts=facts, person=OWNER_PERSON_ID).outcome
+        assert outcome is _ALLOWED, table

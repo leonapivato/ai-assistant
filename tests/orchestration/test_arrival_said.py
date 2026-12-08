@@ -103,7 +103,7 @@ def test_admission_sets_each_messages_say_whatever_it_arrived_with() -> None:
         ),
     )
     said = [(one.say, one.level) for one in state.trigger.messages]
-    # Q1 row A: a forward's arrival score holds its sender's stamp beside Unknown's.
+    # ADR-0439 §4: a forward's arrival score holds its sender's stamp beside Unknown's.
     assert said == [(_OWNER, Sureness.NORMAL), (_BOTH, Sureness.NORMAL)]
     # ADR-0407 §5:2: the input as a whole is the owner at normal with anyone, and so is
     # the work's state: anyone's voice lowers no level the owner's words hold.

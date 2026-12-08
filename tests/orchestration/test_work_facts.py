@@ -326,7 +326,7 @@ async def test_nothing_a_message_says_counts() -> None:
     assert _reads(stranger) == _NO_ONES
 
 
-#: Q1 outcome 1: a work no person sent has Unknown as its requester, so its facts read
+#: ADR-0439 §5:1: a work no person sent has Unknown as its requester, so its facts read
 #: "of its senders, unidentified, at none", and no reader reads it as a person's.
 _UNKNOWNS_WORK: Final = WorkFacts(
     for_whom=_OWNERS_WORK,
@@ -338,7 +338,7 @@ _UNKNOWNS_WORK: Final = WorkFacts(
 @pytest.mark.parametrize(
     ("target", "carries_outside_mark", "facts", "reads"),
     [
-        # Q1 outcome 1: an event and an approval's expiry are Unknown's, unidentified.
+        # ADR-0439 §5:1: an event and an approval's expiry are Unknown's, unidentified.
         (_EVENT, False, _UNKNOWNS_WORK, _NO_ONES),
         (SCHEDULE, False, None, _FOR_THE_OWNER),
         (SCHEDULE, True, None, _FOR_THE_OWNER),
@@ -454,7 +454,7 @@ def test_a_kind_with_no_row_is_for_no_one() -> None:
     other = state.trigger.model_copy(
         update={"channel": ChannelIdentity(channel_type="upkeep", instance_id="tidy")}
     )
-    # Q1 outcome 1: a kind with no row is Unknown's, unidentified, still for no one.
+    # ADR-0439 §5:1: a kind with no row is Unknown's, unidentified, still for no one.
     assert started(other, found_requesters(other)) == WorkFacts(
         for_whom=WorkFor.no_one(),
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
@@ -598,7 +598,7 @@ async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
     assert _joined(await _chat(_PHONE), _joining(weak)) == owners.model_copy(
         update={"level": Sureness.WEAK}
     )
-    # Q1 S4: a forward or an unidentified sender's input joining is refused by
+    # ADR-0439 §9:2: a forward or an unidentified sender's input joining is refused by
     # ``matters.InputStanding.meets`` (ADR-0349 §7:5); made by hand, it keeps the facts.
     assert _joined(await _chat(_PHONE), _joining(_OWNER_READ, forwarded=True)) == owners
     assert _joined(await _chat(_PHONE), _joining(NO_LINK)) == owners
@@ -906,7 +906,7 @@ async def test_a_defect_in_the_lookup_or_the_recording_fails_closed(
     assert broken.started_facts is None
     assert broken.trigger.senders == (_OWNER,)
     assert _reads(broken) == _NO_ONES
-    # Q1 S4: the join derives the facts the work started with, its requesters unchanged;
+    # ADR-0439 §9:2: the join derives the facts the work started with, its requesters unchanged;
     # a join of another authority's input is refused by ``matters.InputStanding.meets``
     # (ADR-0349 §7:5), so none is left to close.
     assert state.work_facts == _facts(state)
