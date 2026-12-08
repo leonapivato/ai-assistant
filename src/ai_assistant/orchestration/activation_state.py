@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     canonical_senders,
     converted_score,
     converted_viewers,
+    derived_home,
     home_people,
     home_score,
     identity_kind,
@@ -1719,6 +1720,25 @@ class ActivationState:
         freezes its episode leaves the home the open episode was written with (§4:6).
         """
         return work_home(self.work_facts)
+
+    @property
+    def episode_home(self) -> RecordHome:
+        """The home the work's captured episode derives: its last written score's (§9:2).
+
+        ADR-0431 §2:1: a record's home is the one its score derives, and an episode's
+        score holds every stamp an earlier write of it stored (:meth:`episode_score`), so
+        an unidentified sender's work, whose home is the owner's (:attr:`home`), may hold
+        an episode of the shared things. What a link naming the episode is judged against
+        (ADR-0383 §4:7; the review's adversarial 1 on tree ``15fa636afaf0``). Before any
+        write of it, or where its score derives none, the work's :attr:`home`.
+        """
+        held = self._episode_score
+        if held is None:
+            return self.home
+        try:
+            return derived_home(held)
+        except ValueError:
+            return self.home
 
     def _stage_record(
         self, ended_at: datetime, failure: BaseException | None

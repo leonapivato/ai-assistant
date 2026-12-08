@@ -707,8 +707,9 @@ class StoryLinksStage:
             sight: The sight the activation's pass carries, which binds every read and
                 write the run makes (ADR-0383 §7:5, §7:7).
             activation_id: The activation the understanding is of.
-            home: The home a story the run starts takes: whom the activation's work is
-                for gives it (ADR-0383 §4:1, ``ActivationState.home``).
+            home: The home the activation's captured episode derives, which a link
+                naming it is judged against (ADR-0383 §4:7, ADR-0431 §2:1,
+                ``ActivationState.episode_home``).
             placement: The placement a record the work writes takes: its home's people
                 while ADR-0393 §4:4 holds (``ActivationState.score_for``). A story the
                 run changes takes it by the rule's score (:func:`rule_score`).
@@ -822,8 +823,8 @@ class _Writes:
     async def _of_another_home(self, story_id: str) -> bool:
         """Whether ``story_id`` is a standing story of another home than this activation's.
 
-        The activation's episode has the home its work gives (ADR-0383 §4:1), which this
-        run was handed, and a story names that episode in another store file, so the
+        The activation's episode has the home its score derives (ADR-0431 §2:1), which
+        this run was handed, and a story names that episode in another store file, so the
         stage, the code that writes the name, refuses the link (§4:7) and writes nothing.
         A story not there, or merged, is left to the store's own refusal, which the link
         loop reads and follows; a merge never joins two homes, so the story it went into
