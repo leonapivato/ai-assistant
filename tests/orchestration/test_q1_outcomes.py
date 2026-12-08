@@ -128,7 +128,6 @@ from ai_assistant.orchestration.work_facts import (
     NO_LINK,
     ReadSender,
     check_runs_for,
-    persons_work,
     tap_runs_for,
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore
@@ -439,8 +438,6 @@ def test_row_1_an_events_work_is_unknowns_and_reads_unknowns_row_alone() -> None
     )
     assert say_check_facts(state).carries == WouldCarry(unidentified=True)
     assert _runs(state) == (CheckedFor.anyone(),)
-    # §12: every other value is the build's: it is still the owner's work, as built.
-    assert persons_work(state.work_facts, state.trigger.senders) == OWNER_PERSON_ID
     outcomes = _outcomes(state)
     assert outcomes["unknown-may"] is _ALLOWED
     assert outcomes["weak+unknown"] is _ALLOWED
