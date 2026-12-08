@@ -16,6 +16,7 @@ from ai_assistant.core.episode_encoding import episode_content, episode_extends,
 from ai_assistant.core.types import (
     ENDING_CONTROLLER_RULES,
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ActivationRecall,
     ActivationUnderstanding,
     ChannelContext,
@@ -119,6 +120,8 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
         "activation_id": "activation",
         "started_at": _NOW,
         "trigger": _trigger(),
+        # ADR-0418 §5:4: required, the owner's own words.
+        "requesters": (OWNER_PERSON_ID,),
     }
     values.update(fields)
     return EpisodeProcessingRecord.model_validate(values)

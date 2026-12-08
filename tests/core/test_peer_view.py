@@ -19,7 +19,9 @@ from pydantic import ValidationError
 from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     PEER_COULDNT_FINISH_LINE,
+    UNKNOWN,
     ActivationDigest,
     ActivationEffect,
     ActivationUnderstanding,
@@ -128,6 +130,8 @@ def _record(*, frozen: bool = False, **fields: Any) -> EpisodeProcessingRecord:
         "trigger": _trigger(),
         "understanding": (_understanding(1, "find flights to Lisbon"),),
         "stages": (_stage(ControllerStage.UNDERSTANDING, ControllerRule.NOT_UNDERSTOOD),),
+        # ADR-0418 §5:4: required, the owner's own words.
+        "requesters": (OWNER_PERSON_ID,),
     }
     values.update(fields)
     if frozen:
@@ -295,7 +299,9 @@ def test_input_is_withheld_where_any_input_it_holds_is_not_the_users_own(
 @pytest.mark.parametrize("parties", [UNIDENTIFIED_WORDS, ASSISTANTS_WORDS])
 def test_input_that_is_not_the_users_own_is_withheld(parties: tuple[SupportHolder, ...]) -> None:
     """§6:9: as ``project_episode`` renders it with ``admit_outside_input`` false."""
-    view = _peer(_episode(_record(trigger=_trigger(parties, "a report from outside"))))
+    view = _peer(
+        _episode(_record(trigger=_trigger(parties, "a report from outside"), requesters=(UNKNOWN,)))
+    )
 
     assert view.parties == parties
     assert view.input is None

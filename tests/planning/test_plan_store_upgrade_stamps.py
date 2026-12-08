@@ -49,7 +49,7 @@ _EARLIER: Final = {
 
 #: The label this build writes, restated rather than imported: a step taken without this
 #: test noticing is the drift worth failing on.
-_LABEL: Final = 27
+_LABEL: Final = 28  # Q1 (ADR-0418 §5): the requesters step takes the format step's 27 to 28
 
 _NOW: Final = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from ai_assistant.core.types import (
     ENDING_CONTROLLER_RULES,
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ChannelContext,
     ControllerRule,
     ControllerStage,
@@ -64,6 +65,8 @@ def _record(**overrides: object) -> EpisodeProcessingRecord:
             parties=OWNERS_WORDS,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
+        # ADR-0418 §5:4: required, the owner's own words.
+        "requesters": (OWNER_PERSON_ID,),
         "status": ProcessingStatus.COMPLETED,
         "reason": ProcessingReason.RETURNED,
         "understanding_omitted": UnderstandingOmission.NOT_REACHED,

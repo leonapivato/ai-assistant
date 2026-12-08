@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from ai_assistant.core.episode_encoding import episode_extends
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ChannelContext,
     ChannelIdentity,
     EpisodeProcessingRecord,
@@ -254,8 +255,14 @@ def test_labels_floor_is_the_meet_or_none() -> None:
 def _processing(
     trigger: RecordedChannelTrigger, *joined: JoinedInput, **fields: Any
 ) -> EpisodeProcessingRecord:
+    # ADR-0418 §5:4: required, the owner's, whose say every input here carries.
     return EpisodeProcessingRecord(
-        activation_id="act-1", started_at=_AT, trigger=trigger, joined=joined, **fields
+        activation_id="act-1",
+        started_at=_AT,
+        trigger=trigger,
+        joined=joined,
+        requesters=(OWNER_PERSON_ID,),
+        **fields,
     )
 
 

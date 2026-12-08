@@ -113,6 +113,30 @@ def _set_aside(
     return held, parts
 
 
+#: A task's fields that said who set it before ADR-0418 §5 stored its requesters in their
+#: place, in the order the base build stored them after its ``id``. A step reads such a task
+#: with them set aside and requesters derived as ADR-0418 §5:9 derives them, and writes
+#: them back where they stood (§5:5, §5:7).
+_TASK_SETTER_FIELDS: Final = ("person", "author", "author_person", "setting_level")
+
+
+#: Where :func:`task_at_base` keeps a task's setter fields among its built parts.
+_SETTER_PARTS: Final = "_setter"
+
+
+def _setter_aside(held: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``held`` with its setter fields set aside and its requesters derived (§5:9)."""
+    setter: dict[str, Any] = {name: held.pop(name) for name in _TASK_SETTER_FIELDS if name in held}
+    if "requesters" not in held:
+        person = setter.get("author_person")
+        held["requesters"] = (
+            [person]
+            if setter.get("author") == "person" and isinstance(person, str)
+            else ["unknown"]
+        )
+    return held, setter
+
+
 def task_at_base(record: Mapping[str, Any]) -> tuple[ScheduledTask, dict[str, Any]]:
     """A task's stored blob read as the base build read it, and its built fields.
 
@@ -128,6 +152,8 @@ def task_at_base(record: Mapping[str, Any]) -> tuple[ScheduledTask, dict[str, An
             among them).
     """
     held, parts = _set_aside(record, TASK_BUILT_FIELDS, required=True)
+    held, setter = _setter_aside(held)
+    parts[_SETTER_PARTS] = setter
     task = ScheduledTask.model_validate_json(json.dumps({**held, "score": _READ_FOR_NOTHING}))
     return task, parts
 
@@ -146,10 +172,13 @@ def task_text_at_base(task: ScheduledTask, parts: Mapping[str, Any]) -> str:
         The blob's text.
     """
     written: dict[str, Any] = {}
+    setter: Mapping[str, Any] = parts.get(_SETTER_PARTS, {})
     for name, value in task.model_dump(mode="json").items():
-        if name == "score":
+        if name in {"score", "requesters"}:
             continue
         written[name] = value
+        if name == "id":
+            written.update(setter)
         if name == _TASK_FIELDS_BEFORE:
             for built, adapter in TASK_BUILT_FIELDS.items():
                 written[built] = adapter.dump_python(parts[built], mode="json")
