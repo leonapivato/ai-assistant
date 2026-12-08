@@ -4017,11 +4017,12 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     """The score of each part of an episode's processing record (ADR-0417 §6:2, §6's rows).
 
     Its trigger's and each joined input's, each beside its messages'; each understanding
-    version's, beside each of its referents that names a stored record, the score that
-    record had when read; each round's and each digest's; and each item's of every run
-    of recall, the score its record had when read (§4:14). An episode's score holds every
-    stamp of each (§4:13, :func:`holds_its_parts`). Read off the instances' stored
-    fields, so a record built round validation is judged as held.
+    version's, beside each of its referents that carries a score: one naming a stored
+    record, the score that record had when read, and one holding a text the activation
+    saw, an input or a running work's, that text's; each round's and each digest's; and
+    each item's of every run of recall, the score its record had when read (§4:14). An
+    episode's score holds every stamp of each (§4:13, :func:`holds_its_parts`). Read off
+    the instances' stored fields, so a record built round validation is judged as held.
 
     Args:
         processing: The episode's processing record.
@@ -7240,12 +7241,14 @@ class UnderstandingReferent(BaseModel):
     ``story``, each a record a store holds; for a ``channel_item``, the score of the
     stored transcript message it names where the window read one, and ``None`` for a
     supplied item, which is no record, and for a line's message, which no hub store
-    holds as one; ``None`` for an ``input`` and a ``running`` activation, which name the
-    activation's own input and a work in flight, read from no store.
+    holds as one. An ``input`` and a ``running`` activation name no stored record, and
+    each holds a text the activation saw (§6:2): an ``input`` the activation's own input,
+    its trigger's score; a ``running`` activation that work's input in brief, the score
+    of the inputs it holds taken together, as the entry that rendered it was read. Each
+    carries it where the referent was made with it, and the episode's score takes it in.
 
     Raises:
-        ValueError: If a referent naming a stored record carries no score, or one naming
-            none carries one.
+        ValueError: If a referent naming a stored record carries no score.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7260,21 +7263,15 @@ class UnderstandingReferent(BaseModel):
     @model_validator(mode="after")
     def _a_stored_record_with_its_score(self) -> Self:
         # ADR-0417 §6:2: an element naming a stored record carries the score it was read
-        # with; one naming no record carries none.
+        # with; one holding a text the activation saw carries that text's score.
         if self.kind in _REFERENTS_OF_RECORDS and self.score is None:
             msg = "a referent naming a stored record carries its score as read (ADR-0417 §6:2)"
-            raise ValueError(msg)
-        if self.kind in _REFERENTS_OF_NO_RECORD and self.score is not None:
-            msg = "a referent naming no stored record carries no score (ADR-0417 §6:2)"
             raise ValueError(msg)
         return self
 
 
 #: The referents naming a record a store holds, each carrying its score (ADR-0417 §6:2).
 _REFERENTS_OF_RECORDS: Final = frozenset({"episode", "memory", "story"})
-
-#: The referents naming no stored record, each carrying no score (ADR-0417 §6:2).
-_REFERENTS_OF_NO_RECORD: Final = frozenset({"input", "running"})
 
 
 class ActivationUnderstanding(DerivesShown):

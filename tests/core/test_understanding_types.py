@@ -432,14 +432,17 @@ def test_a_referent_naming_a_stored_record_carries_its_score_as_read(kind: str) 
 
 
 @pytest.mark.parametrize("kind", ["input", "running"])
-def test_a_referent_naming_no_stored_record_carries_no_score(kind: str) -> None:
-    """ADR-0417 §6:2: the activation's own input and a work in flight are read from no
-    store, so they carry no score, and dump as they did before the field."""
-    with pytest.raises(ValidationError, match="ADR-0417 §6:2"):
-        UnderstandingReferent.model_validate({"kind": kind, "excerpt": "x", "score": OWNERS_STAMPS})
-    assert "score" not in UnderstandingReferent.model_validate(
-        {"kind": kind, "excerpt": "x"}
-    ).model_dump(mode="json")
+def test_a_referent_holding_a_text_the_activation_saw_carries_its_score(kind: str) -> None:
+    """ADR-0417 §6:2 (the final round's architecture 3 on tree ``d8db10566bc8``): the
+    activation's own input and a work in flight name no stored record, but each holds a
+    text the activation saw, so each carries that text's score, kept through a round trip,
+    and the episode's parts take it in."""
+    held = UnderstandingReferent.model_validate(
+        {"kind": kind, "id": "activation:a-2", "excerpt": "x", "score": OWNERS_STAMPS}
+    )
+    assert held.score == OWNERS_STAMPS
+    recorded = _understanding(meaning_referents=(held,))
+    assert ActivationUnderstanding.model_validate_json(recorded.model_dump_json()) == recorded
 
 
 def test_an_excerpt_is_bounded_at_two_hundred_and_forty_characters() -> None:

@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     StorySummaryLine,
     converted_score,
     said_score,
+    scores_together,
 )
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import entry_of
@@ -211,6 +212,10 @@ def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
     assert entry is not None
     assert entry.labels == (ANYONE, OWNER)
     assert entry.score == OWNER
+    # ADR-0417 §6:2 (the final round's architecture 3): the text an entry shows of the work
+    # is its inputs', so it carries their scores taken together.
+    (joined,) = state.joined
+    assert entry.input_score == scores_together(state.trigger.score, joined.score)
 
 
 # --- a line's message ------------------------------------------------------------------

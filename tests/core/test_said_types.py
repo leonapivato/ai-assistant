@@ -513,6 +513,13 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
     message = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
     trigger = _owners_trigger(message, message.score)
     read = Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
+    running = Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID, "entity:running")),
+            sureness=Sureness.NORMAL,
+        )
+    )
     recalled = Score.of(
         Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER_ALONE, sureness=Sureness.WEAK)
     )
@@ -523,6 +530,11 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
         meaning="hi",
         meaning_referents=(
             UnderstandingReferent(kind="episode", id="e0", source="x", excerpt="", score=read),
+            # ADR-0417 §6:2 (the final round's architecture 3): a running work's input in
+            # brief, a text the activation saw, carries its score.
+            UnderstandingReferent(
+                kind="running", id="activation:a-2", source="x", excerpt="hi", score=running
+            ),
         ),
         score=message.score,
     )
@@ -544,7 +556,7 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
             outcome=RecallOutcome.FOUND, cues=(RecallCue.ACTIVATION_INPUT,), items=(item,)
         ),
     )
-    assert set(episode_part_scores(processing)) >= {read, recalled, message.score}
+    assert set(episode_part_scores(processing)) >= {read, running, recalled, message.score}
     without = with_hubs_stamp(message.score)
     assert not said_may_be_written(
         EpisodicMemory.model_validate(_scored_episode(without, processing))

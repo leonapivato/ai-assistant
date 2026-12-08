@@ -80,6 +80,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import reduce
 from typing import TYPE_CHECKING, Final, Protocol
 
 import structlog
@@ -115,6 +116,7 @@ if TYPE_CHECKING:
         ActivationUnderstanding,
         InputSender,
         PeerView,
+        Score,
         Sight,
         ToolDefinition,
         WorkFacts,
@@ -553,6 +555,10 @@ class InProgressEntry:
         said: Its inputs' says and its episode's as it stands taken together, and the
             lowest of their levels: what the entry is built from (ADR-0395 §5:3), each as
             recorded, read in no other work's light; ``None`` where not read.
+        input_score: The scores of the inputs it holds, its trigger's and each joined
+            one's, taken together: the score of the text its entry shows of it, which a
+            ``running`` referent naming it carries (ADR-0417 §6:2); ``None`` where not
+            read.
     """
 
     activation_id: str
@@ -566,6 +572,16 @@ class InProgressEntry:
     labels: tuple[PeopleSet, ...] = ()
     score: PeopleSet | None = None
     said: Said | None = None
+    input_score: Score | None = None
+
+
+def _held_input_score(state: ActivationState) -> Score:
+    """The scores of the inputs ``state`` holds taken together: its trigger's, then each joined.
+
+    What an in-progress entry shows of a running work is its inputs' text, so a referent
+    naming it carries their scores (ADR-0417 §6:2, §4:5).
+    """
+    return reduce(scores_together, (one.score for one in state.joined), state.trigger.score)
 
 
 def _held_labels(state: ActivationState) -> tuple[PeopleSet, ...]:
@@ -656,6 +672,7 @@ def entry_of(state: ActivationState) -> InProgressEntry | None:
         labels=_held_labels(state),
         score=episode.placement.reach,
         said=_held_said(state, episode),
+        input_score=_held_input_score(state),
     )
 
 
