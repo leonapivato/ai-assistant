@@ -164,16 +164,24 @@ async def test_the_upgraded_file_takes_a_write_and_a_read_after_a_reopen(legacy:
         store.close()
 
 
-def test_a_label_that_does_not_convert_refuses_the_file_untouched(legacy: Path) -> None:
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        '\'{"kind":"named","people":["person:other"],"groups":[]}\'',
+        '\'{"kind":"named","people":[],"groups":["group:household"]}\'',
+    ],
+    ids=["another-person", "a-group"],
+)
+def test_a_label_that_does_not_convert_refuses_the_file_untouched(
+    legacy: Path, damaged: str
+) -> None:
     """ADR-0326 §4:3, §5:1: a label the base build never wrote is a damaged file.
 
-    The upgrade completes or leaves the file as it found it.
+    The upgrade completes or leaves the file as it found it. Another person stays damage
+    here though ADR-0429 §5:2 lets a live write name one: that build wrote no such label.
     """
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
-        conn.execute(
-            "INSERT INTO labels(update_id, label) VALUES "
-            '(105, \'{"kind":"named","people":[],"groups":["group:household"]}\')'
-        )
+        conn.execute(f"INSERT INTO labels(update_id, label) VALUES (105, {damaged})")  # noqa: S608  # fixed test literals
         conn.commit()
     before = (_schema(legacy), _rows(legacy, "labels"))
 
