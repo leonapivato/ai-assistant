@@ -796,15 +796,36 @@ def persons_work(facts: WorkFacts | None, senders: Iterable[InputSender]) -> str
     Returns:
         The person's id, or ``None`` where it is no person's.
     """
-    if facts is None or _with_an_unidentified(senders):
+    held = tuple(senders)
+    if facts is None or _with_an_unidentified(held):
         return None
     whom = facts.for_whom
     authority = facts.authority
     if whom.kind is not WorkForKind.PERSON or whom.id not in _ADMITTED:
         return None
-    if authority.unidentified or len(authority.persons) > 1:
+    if (authority.unidentified and not _sent_by_no_person(authority, held)) or len(
+        authority.persons
+    ) > 1:
         return None
     return whom.id
+
+
+def _sent_by_no_person(authority: WorkAuthority, senders: Sequence[InputSender]) -> bool:
+    """Whether a work's unidentified authority is only that no person sent its input.
+
+    A work no person sent has Unknown as its requester (ADR-0418 §5:1, ADR-0439 §5:1), so
+    its derived authority is an unidentified sender's, naming no person, with no sender
+    recorded. ADR-0439 §5:1 has the built check read it against Unknown's row alone, and
+    §12 lists no other change for it: "every other value Q1 derives is the build's". So
+    whose work it is stays as built, the work of whom it is for (ADR-0368 §3:5, §9:5),
+    as a work carrying no authority was.
+    """
+    return (
+        authority.kind is AuthorityKind.SENDERS
+        and authority.unidentified
+        and not authority.persons
+        and not senders
+    )
 
 
 def work_home(facts: WorkFacts | None) -> RecordHome:
