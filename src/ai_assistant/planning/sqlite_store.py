@@ -70,6 +70,7 @@ from ai_assistant.core.types import (
     ApprovalRequest,
     ApprovalRequestWrite,
     ApprovalWriteAnswer,
+    IdentityKind,
     Memory,
     ObservationFinding,
     ObservationRecord,
@@ -87,7 +88,9 @@ from ai_assistant.core.types import (
     TicketClaim,
     home_people,
     home_score,
+    identity_kind,
     plan_record_said,
+    requester_persons,
     stored_record_judged,
 )
 from ai_assistant.planning._built_shapes import task_at_base, task_text_at_base
@@ -1015,14 +1018,18 @@ class SqlitePlanStore:
         for task_id, data in rows:
             held = _requesters_task(task_id, data)
             requesters = held["requesters"]
-            # The promoted person is the derived one (ADR-0418 §5's derivations): the
-            # person among its requesters, else the owner, which every task a hub holds is.
-            person = requesters[0] if isinstance(requesters, list) else None
+            # The promoted person is the derived one, by the rule ``ScheduledTask.person``
+            # reads (ADR-0418 §5's derivations): the person among its requesters, else
+            # the owner, so an entity or Unknown among them promotes the owner.
+            held_as = requesters if isinstance(requesters, list) else []
+            persons = requester_persons(
+                one for one in held_as if isinstance(one, str) and one != "unknown"
+            )
             conn.execute(
                 "UPDATE scheduled_tasks SET data = ?, person = ? WHERE id = ?",
                 (
                     json.dumps(held, separators=(",", ":")),
-                    person if isinstance(person, str) and person != "unknown" else OWNER_PERSON_ID,
+                    persons[0] if persons else OWNER_PERSON_ID,
                     task_id,
                 ),
             )
@@ -3569,10 +3576,12 @@ def _stored_non_blank(value: object) -> bool:
 _STORED_SPEAKER: Final[TypeAdapter[str]] = TypeAdapter(SpeakerIdentifier)
 
 
-def _stored_speaker(value: object) -> bool:
-    """Whether ``value`` is a speaker's identifier this build reads.
+def _stored_person(value: object) -> bool:
+    """Whether ``value`` is a person's identifier this build reads as a speaker.
 
-    A person's or an entity's, of the scheme, encodable, and no group's (ADR-0417 §3:2).
+    Of the scheme, encodable, and a person's (ADR-0417 §3:1, §3:2): the person an author
+    of the person names (ADR-0368 §6:1), which §5:9 carries as that person. An entity's
+    or a group's names no person, and the release before §5 set none as a task's author.
     """
     if not isinstance(value, str):
         return False
@@ -3580,7 +3589,7 @@ def _stored_speaker(value: object) -> bool:
         _STORED_SPEAKER.validate_python(value)
     except ValidationError:
         return False
-    return True
+    return identity_kind(value) is IdentityKind.PERSON
 
 
 def _stored_setter_fault(held: Mapping[str, object]) -> str | None:
@@ -3593,9 +3602,9 @@ def _stored_setter_fault(held: Mapping[str, object]) -> str | None:
         (not isinstance(author, str) or author not in {"person", "assistant"}, "no author"),
         (
             "author_person" not in held
-            or (author == "person") != _stored_speaker(author_person)
+            or (author == "person") != _stored_person(author_person)
             or (author != "person" and author_person is not None),
-            "its author's person where its author is not the person, or no speaker this "
+            "its author's person where its author is not the person, or no person this "
             "build reads where it is",
         ),
         (
