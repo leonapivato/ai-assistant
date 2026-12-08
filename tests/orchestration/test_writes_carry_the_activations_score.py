@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import inspect
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
@@ -69,7 +69,9 @@ from ai_assistant.core.types import (
     InputSender,
     JoinedInput,
     MessageAuthor,
+    MessageReceipt,
     NewConversation,
+    NewMessage,
     PeopleSet,
     Placement,
     RecordedInputMessage,
@@ -78,6 +80,7 @@ from ai_assistant.core.types import (
     RoundResponse,
     Say,
     Score,
+    SendOutcome,
     Stamp,
     StoryNote,
     StoryNoteAuthor,
@@ -112,6 +115,7 @@ from ai_assistant.orchestration.activation_state import (
 )
 from ai_assistant.orchestration.approval_calls import ApprovalCalls, asking
 from ai_assistant.orchestration.approvals import THE_APPROVALS
+from ai_assistant.orchestration.conversations import WIDEST_STAMPS, fitted_message
 from ai_assistant.orchestration.cut import (
     BlockKind,
     BlockList,
@@ -991,3 +995,55 @@ async def test_a_reply_at_none_holds_the_re_held_stamps_and_the_hubs_of_an_episo
     )
     assert (derived_say(reply.score), derived_level(reply.score)) == (STRANGERS, Sureness.NONE)
     assert reply.home == RecordHome.shared()
+
+
+@dataclass
+class _FittingTranscript:
+    """The chat writer's fit and send as ``ChatWriter`` makes them: each cut to what one
+    read returns at ``max_bytes`` (``fitted_message``), the send fitting again."""
+
+    max_bytes: int
+    held: list[NewMessage] = field(default_factory=list)
+
+    def fitted(self, conversation_id: str, message: NewMessage) -> NewMessage:
+        return fitted_message(conversation_id, message, max_bytes=self.max_bytes)
+
+    async def send(self, conversation_id: str, message: NewMessage) -> MessageReceipt | None:
+        self.held.append(self.fitted(conversation_id, message))
+        return MessageReceipt(
+            conversation_id=conversation_id, outcome=SendOutcome.RECORDED, position=len(self.held)
+        )
+
+
+async def test_a_reply_wider_than_the_widest_stamps_reports_exactly_what_was_written() -> None:
+    """The first fit measures the widest score a build's message held before this lane;
+    the activation's score can cost more, so the delivery fits again with the score it
+    writes, and what it reports written is what the transcript holds (ADR-0284 §4:1)."""
+    state = _work()
+    for viewers in (Viewers.anyone(), _OWNER_ALONE):
+        for sureness in (Sureness.WEAK, Sureness.NORMAL):
+            spoken = Stamp(speaker=OWNER_PERSON_ID, viewers=viewers, sureness=sureness)
+            _handed(state, "planning", f"round:{viewers.kind}-{sureness}", _scored(spoken))
+        _handed(
+            state,
+            "planning",
+            f"round:{viewers.kind}",
+            _scored(Stamp(speaker=UNKNOWN, viewers=viewers)),
+        )
+    assert len(state.written_now().at(state.sent_score(OWNERS_HOME, ANYONE)).stamps) > len(
+        WIDEST_STAMPS.stamps
+    ), "the premise: a score wider than the widest the first fit measured"
+    transcript = _FittingTranscript(max_bytes=2500)
+    place = _ConversationWriter(writer=transcript, conversation_id="conv-1")
+    first = replace(place.fitted("x" * 3000), audience=ANYONE)
+    with _running(state):
+        delivered = await place.deliver(first, effect_id="e-1")
+
+    (stored,) = transcript.held
+    assert len(stored.text) < len(first.text), "the premise: the score cut it further"
+    assert delivered.written == stored.text
+    assert stored.cut_off
+
+
+def _scored(stamp: Stamp) -> TranscriptMessage:
+    return _shown_message().model_copy(update={"score": Score.of(stamp)})
