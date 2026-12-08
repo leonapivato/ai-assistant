@@ -47,6 +47,8 @@ import pytest
 import structlog.testing
 from sight_support import a_works_scoring
 from structured_support import structured
+from tables_support import open_tables
+from voices_support import owners
 
 import ai_assistant
 from ai_assistant.core import clock
@@ -429,6 +431,10 @@ async def _authorizing_stage(now: Clock) -> None:
         stores=BoundStores(
             memory=FakeMemoryStore(), stories=FakeStoryStore(), plans=FakePlanStore()
         ),
+        # Tables open to anyone, and the owner's voices below: from lane Q2c a stage with
+        # no table store, or a round handed no voices, leaves every call not done before
+        # the reading this drives (ADR-0441 §8:1, §4:1).
+        tables=open_tables(REMEMBER_CANDIDATE),
         now=now,
     ).authorize(
         RoundToAuthorize(
@@ -438,6 +444,7 @@ async def _authorizing_stage(now: Clock) -> None:
             ),
             working=WorkingRecord(),
             calls=(CallToAuthorize(planned),),
+            **owners(Sureness.NORMAL),
         ),
         sight=_SIGHT,
     )
