@@ -40,6 +40,7 @@ from notification_contract import (
 
 from ai_assistant.core.errors import NotificationStoreError
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
     ClassReach,
     NotificationCandidate,
     NotificationCondition,
@@ -68,7 +69,7 @@ from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps
 from sight_equivalence import SIGHTS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Awaitable, Callable, Iterator
     from pathlib import Path
 
     from ai_assistant.core.protocols import NotificationPolicy, NotificationStore
@@ -578,6 +579,142 @@ async def test_a_corrupt_failed_set_is_reported_as_this_stores_error(tmp_path: P
 
         with pytest.raises(NotificationStoreError, match="not readable JSON"):
             await store.get(ruling.notification_id)
+    finally:
+        store.close()
+
+
+#: Another person, a speaker no write stores (ADR-0417 §10:2; ADR-0429 §5:1 keeps the limb).
+_SAM: Final = "person:sam"
+
+#: Candidate scores whose stamps :func:`~ai_assistant.core.types.checked_stamps` refuses, each
+#: a score its type admits (ADR-0417 §10:1, §10:2): another person speaking alone, at either
+#: sureness, and beside the owner, the outer score left as written.
+_FORBIDDEN_CANDIDATE_SCORES: Final[dict[str, Score]] = {
+    "another-person-speaks": Score.of(
+        Stamp(speaker=_SAM, viewers=Viewers.named((_SAM,)), sureness=Sureness.NORMAL)
+    ),
+    "another-person-speaks-to-anyone-at-weak": Score.of(
+        Stamp(speaker=_SAM, viewers=Viewers.anyone(), sureness=Sureness.WEAK)
+    ),
+    "another-person-beside-the-owner": Score(
+        stamps=(
+            *OWNERS_STAMPS.stamps,
+            Stamp(speaker=_SAM, viewers=Viewers.named((_SAM,)), sureness=Sureness.NORMAL),
+        )
+    ),
+}
+
+#: Every call that reads a held record, each run over the store a case built.
+_READS: Final[dict[str, Callable[[SqliteNotificationStore, str], Awaitable[object]]]] = {
+    "get": lambda store, held: store.get(held),
+    "held": lambda store, _: store.held(),
+    "due": lambda store, _: store.due(),
+    "export": lambda store, _: store.export(),
+    "reconsider": lambda store, held: store.reconsider(
+        held, policy=DefaultNotificationPolicy(), score=rule_score(OWNERS_SCORE)
+    ),
+    "dismiss": lambda store, held: store.dismiss(held, score=rule_score(OWNERS_SCORE)),
+    "re-arm": lambda store, _: store.set_preferences(
+        _interrupting(), score=rule_score(OWNERS_SCORE)
+    ),
+}
+
+
+async def _held_and_due(store: SqliteNotificationStore, clock: MutableClock) -> str:
+    """A record held for a quiet window ending at 13:00, the clock moved past it."""
+    await store.set_preferences(
+        NotificationPreferences(
+            quiet_windows=(QuietWindow.between(time(11, 0), time(13, 0)),),
+            reaches=(ClassReach(notification_class="calendar", reach=NotificationReach.INTERRUPT),),
+        )
+    )
+    ruling = await store.admit(
+        _perishable(), policy=DefaultNotificationPolicy(), score=rule_score(OWNERS_SCORE)
+    )
+    assert ruling.kind is NotificationDispositionKind.HOLD
+    assert ruling.notification_id is not None
+    clock.advance(timedelta(hours=1))
+    return ruling.notification_id
+
+
+def _stored(store: SqliteNotificationStore) -> tuple[list[Any], ...]:
+    """Every row of every table the store writes, as the file holds them."""
+    return tuple(
+        store._conn.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()  # noqa: S608
+        for table in (
+            "notifications",
+            "notification_preferences",
+            "notification_interruptions",
+        )
+    )
+
+
+@pytest.mark.parametrize("read", list(_READS), ids=list(_READS))
+@pytest.mark.parametrize(
+    "stored", list(_FORBIDDEN_CANDIDATE_SCORES), ids=list(_FORBIDDEN_CANDIDATE_SCORES)
+)
+async def test_a_candidate_score_no_write_stores_is_a_corrupt_row(stored: str, read: str) -> None:
+    """ADR-0417 §10:1, §10:2: a held record's candidate score is judged as its own score is.
+
+    A row whose candidate names a speaker no write may store, its outer score as written, is
+    read as corrupt by every call that reads it, before a ruling weighs it or a write stores
+    it again, and the file is left as it was.
+    """
+    clock = MutableClock()
+    store = SqliteNotificationStore(traces_sink=FakeTraceSink(), path=":memory:", now=clock)
+    try:
+        held = await _held_and_due(store, clock)
+        record = await store.get(held)
+        assert record is not None
+        planted = record.candidate.model_copy(update={"score": _FORBIDDEN_CANDIDATE_SCORES[stored]})
+        store._conn.execute(
+            "UPDATE notifications SET candidate = ? WHERE id = ?",
+            (planted.model_dump_json(), held),
+        )
+        before = _stored(store)
+
+        with pytest.raises(NotificationStoreError, match="candidate's score"):
+            await _READS[read](store, held)
+
+        assert _stored(store) == before
+    finally:
+        store.close()
+
+
+async def test_a_well_formed_candidate_score_reads_as_before() -> None:
+    """ADR-0417 §10:1 with ADR-0429 §5:1: a candidate whose stamp's viewers name another
+    person is one a write stores, so it reads, and is re-ruled, as written."""
+    clock = MutableClock()
+    store = SqliteNotificationStore(traces_sink=FakeTraceSink(), path=":memory:", now=clock)
+    try:
+        held = await _held_and_due(store, clock)
+        record = await store.get(held)
+        assert record is not None
+        narrower = record.candidate.model_copy(
+            update={
+                "score": Score.of(
+                    Stamp(
+                        speaker=OWNER_PERSON_ID,
+                        viewers=Viewers.named((OWNER_PERSON_ID, _SAM)),
+                        sureness=Sureness.NORMAL,
+                    )
+                )
+            }
+        )
+        store._conn.execute(
+            "UPDATE notifications SET candidate = ? WHERE id = ?",
+            (narrower.model_dump_json(), held),
+        )
+
+        read = await store.get(held)
+        assert read == record.model_copy(update={"candidate": narrower})
+        assert [one.id for one in await store.due()] == [held]
+        assert await store.reconsider(
+            held, policy=DefaultNotificationPolicy(), score=rule_score(OWNERS_SCORE)
+        )
+        reruled = await store.get(held)
+        assert reruled is not None
+        assert reruled.candidate == narrower
     finally:
         store.close()
 
