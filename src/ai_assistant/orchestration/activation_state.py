@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     Sureness,
     TapOnCard,
     UnderstandingOmission,
+    Unknown,
     Viewers,
     WorkFacts,
     canonical_senders,
@@ -251,6 +252,21 @@ def _held_as_unknown(stamp: Stamp) -> Stamp:
     if isinstance(speaker, str) and identity_kind(speaker) is IdentityKind.PERSON:
         return Stamp(speaker=UNKNOWN, viewers=stamp.viewers)
     return stamp
+
+
+def _live_stamp(read: LinkRead) -> Stamp:
+    """A sender as its reader read the link when its input was taken in (ADR-0441 §4:2).
+
+    The speaker it was read as, at the sureness read then by ADR-0417 §2:3's conversion:
+    ``strong`` as ``normal``, and a sender read at none, or read as Unknown, as Unknown's
+    stamp. Its viewers are anyone, read by nothing (§4:4).
+    """
+    speaker = read.sender.speaker
+    level = read.level
+    if isinstance(speaker, Unknown) or level <= Sureness.NONE:
+        return Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())
+    sureness = Sureness.NORMAL if level >= Sureness.STRONG else level
+    return Stamp(speaker=speaker, viewers=Viewers.anyone(), sureness=sureness)
 
 
 class Commitment(StrEnum):
@@ -1273,6 +1289,33 @@ class ActivationState:
             elif taken.joined is not None:
                 stamps.extend(taken.joined.score.stamps)
         return Score(stamps=tuple(stamps))
+
+    def checked_score(self) -> Score:
+        """The score ``check_authority`` is handed for a call this work makes now (ADR-0441 §4).
+
+        :attr:`activation_score` as it stands, taken together, by ``scores_together``, with
+        the live stamps of §4:2 and §4:3 (§4:1): for each sender of each input the work took
+        in whom it holds as its reader read the link when the input was taken in
+        (:attr:`sender_reads`), a stamp of the speaker that sender was read as, at the
+        sureness read then, ``strong`` read as ``normal`` and one read at none, or as
+        Unknown, as Unknown's stamp (ADR-0417 §2:3); and one Unknown stamp where a relay
+        mark stands in the work (ADR-0407 §4:3, ADR-0413 §7:7, §8:1). A sender is thereby
+        read at the lower of its stamps in its inputs' scores and how it was read when taken
+        in (ADR-0439 §8:2), and every requester found from the senders holds a stamp in it.
+
+        **Live, never kept** (§4:4): each live stamp's viewers are anyone, and it is stored
+        nowhere, carried into no write and handed to no check but ``check_authority``. It
+        changes neither the activation's score, nor any stored score, nor any write's
+        carried score; derived each time from what the state keeps, as that score is.
+        """
+        reads = (*self.sender_reads.trigger.values(), *self.sender_reads.joined.values())
+        live = [_live_stamp(one) for one in reads]
+        if self._relayed:
+            live.append(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+        score = self.activation_score
+        if not live:
+            return score
+        return scores_together(score, Score(stamps=tuple(live)))
 
     def carried_score(self) -> Score:
         """The activation's score as a write the work makes now takes it in (ADR-0438 §3:3).

@@ -327,6 +327,7 @@ if TYPE_CHECKING:
         AuditTrail,
         DiagnosticSink,
         EgressBinder,
+        IdentityStore,
         MemoryStore,
         PermissionTableStore,
         PlanStore,
@@ -1940,6 +1941,7 @@ class AuthorizingStage:
         binder: EgressBinder | None = None,
         tables: PermissionTableStore | None = None,
         things: ThingRecordStore | None = None,
+        identities: IdentityStore | None = None,
         preference: Preference | None = None,
         registered_search: frozenset[str] = frozenset(),
         registered_forecast: frozenset[str] = frozenset(),
@@ -1971,6 +1973,10 @@ class AuthorizingStage:
             things: The store of whose each thing is, which a call covered only by a
                 grant that asks reads for whose yes it needs (ADR-0381 §6:1); ``None``
                 where none is wired, and then every thing reads as no one's (§5:1).
+            identities: The identity store each person requester's trusted entities are
+                read from, by ``IdentityStore.trusted_by``, for ADR-0418 §6's check
+                (§6:1, §6:4); ``None`` where none is wired, and then each person requester
+                trusts no entity but the hub, which every requester trusts.
             preference: The deployment's tool preference sequence (ADR-0144 §4).
             registered_search: The ids of the tools that are this deployment's own
                 registered search (ADR-0247 §4), whose calls carry ``closed_loop``.
@@ -1999,6 +2005,7 @@ class AuthorizingStage:
         self._binder = binder
         self._tables = tables
         self._things = things
+        self._identities = identities
         self._preference = Preference() if preference is None else preference
         self._registered_search = frozenset(registered_search)
         self._registered_forecast = frozenset(registered_forecast)

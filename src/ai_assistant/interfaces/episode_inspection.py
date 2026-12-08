@@ -14,9 +14,11 @@ from ai_assistant.core.types import (
     CallCheckKind,
     CheckedForKind,
     CheckOutcomeKind,
+    CheckVerdict,
     EpisodicMemory,
     Sureness,
     Unknown,
+    VoiceOutcome,
     WorkForKind,
     requester_sureness,
 )
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import AssistantEngine
     from ai_assistant.core.types import (
         ActivationUnderstanding,
+        AuthorityCheck,
         CallCheck,
         ChannelIdentity,
         CheckedFor,
@@ -43,6 +46,7 @@ if TYPE_CHECKING:
         Score,
         Speaker,
         StoryHeader,
+        VoiceCheck,
         WorkAuthority,
         WorkFacts,
         WorkFor,
@@ -569,7 +573,11 @@ def _call_lines(processing: EpisodeProcessingRecord | None) -> list[str]:
         )
         if entry.reason is not None:
             lines.append(f"    Reason: {_quoted(entry.reason)}")
-        lines.extend(_check_lines(entry.check))
+        lines.extend(
+            _check_lines(entry.check)
+            if entry.authority is None
+            else _authority_lines(entry.authority)
+        )
         delivered = entry.delivered
         if delivered is not None:
             lines.append(
@@ -604,6 +612,69 @@ def _check_lines(check: CallCheck | None) -> list[str]:
             return ["    Check: did not run to an outcome, it failed"]
         case unreachable:
             assert_never(unreachable)
+
+
+def _authority_lines(check: AuthorityCheck) -> list[str]:
+    """What ADR-0418 §6's check decided of one call, as the record holds it (§6:16).
+
+    The kind it was checked as and its verdict: the people it asks where it asks, the
+    ground it was refused on where it was, and the row a passing call rests on; the fixed
+    grounds found; for a call under a ticket, its confirmer (§6:9, §6:10); and each voice,
+    at its sureness, with what the check made of it (§6:12). An entry recorded before lane
+    Q holds none, and its built check is rendered as it was (§10:6).
+    """
+    kind = f"{check.kind.capability}/{check.kind.name}"
+    match check.verdict:
+        case CheckVerdict.PASSES:
+            rests = check.rests_on
+            verdict = "passes" if rests is None else f"passes, resting on the row {_quoted(rests)}"
+        case CheckVerdict.ASKS:
+            verdict = "asks " + ", ".join(_person_text(one) for one in check.addressees)
+        case CheckVerdict.REFUSES:
+            ground = "" if check.refusal is None else check.refusal.value
+            verdict = f"refused: {ground}"
+        case unreachable:
+            assert_never(unreachable)
+    ticket = "" if check.confirmer is None else f" under a ticket, for {_who(check.confirmer)}"
+    lines = [f"    Check of {kind}{ticket}: {verdict}"]
+    if check.fixed_grounds:
+        grounds = ", ".join(one.value for one in check.fixed_grounds)
+        lines.append(f"      Fixed grounds: {grounds}")
+    lines.extend(f"      Voice of {_voice_text(one)}" for one in check.voices)
+    return lines
+
+
+def _who(speaker: Speaker) -> str:
+    """A speaker as the check's lines name it: you, Unknown, or the identifier."""
+    if isinstance(speaker, Unknown):
+        return "Unknown"
+    return _person_text(speaker)
+
+
+def _person_text(person: str) -> str:
+    """A person or entity as the check's lines name it: you for the owner."""
+    return "you" if person == OWNER_PERSON_ID else _quoted(person)
+
+
+def _voice_text(voice: VoiceCheck) -> str:
+    """One voice at its sureness and what the check made of it (ADR-0418 §6:12)."""
+    sureness = "" if voice.sureness is None else f", at {voice.sureness.value}"
+    row = "" if voice.row is None else f" {_quoted(voice.row)}"
+    threshold = "" if voice.threshold is None else f" of {voice.threshold.value}"
+    match voice.outcome:
+        case VoiceOutcome.ALLOWED_ON_NO_ROW:
+            said = f"allowed on the row{row}, which names no speaker"
+        case VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW:
+            said = f"allowed on its own row{row}"
+        case VoiceOutcome.SHORT_BY_SURENESS:
+            said = f"short by sureness{threshold} on the row{row}"
+        case VoiceOutcome.SHORT_BY_SPEAKER:
+            said = "short: no row covers it"
+        case VoiceOutcome.SKIPPED:
+            said = "skipped, a trusted entity's"
+        case unreachable:
+            assert_never(unreachable)
+    return f"{_who(voice.speaker)}{sureness}: {said}"
 
 
 def _checked_for(checked_for: CheckedFor) -> str:

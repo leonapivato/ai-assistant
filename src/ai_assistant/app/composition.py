@@ -2016,6 +2016,7 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
                 tidy_up=tidy_up,
                 tables=permission_tables,
                 things=thing_records,
+                identities=identities,
                 pass_stores=pass_stores,
             ),
             planning_prompt=prompts[PLANNING_PROMPT.name],
@@ -2744,8 +2745,10 @@ class _PhaseSeams:
     most one run is on a story at a time (ADR-0300 §5:10). ``lines`` is the one line
     store, whose standing lines the authorizer's check reads (ADR-0367 §3:6, §4:1), and
     ``things`` the one store of whose each thing is, which it reads for whose yes a grant
-    that asks needs (ADR-0381 §6:1). ``pass_stores`` is the one holder that binds stores
-    for a pass (ADR-0383 §9:1), over these same stores, which the look-ups read through.
+    that asks needs (ADR-0381 §6:1). ``identities`` is the one identity store, whose
+    trust marks the authorizer reads for each person requester (ADR-0418 §6:1, §6:4).
+    ``pass_stores`` is the one holder that binds stores for a pass (ADR-0383 §9:1), over
+    these same stores, which the look-ups read through.
     """
 
     model: RoutingProvider
@@ -2765,6 +2768,7 @@ class _PhaseSeams:
     diagnostics: DiagnosticSink | None = None
     tables: PermissionTableStore | None = None
     things: ThingRecordStore | None = None
+    identities: IdentityStore | None = None
 
 
 def _build_phase_path(
@@ -2923,6 +2927,9 @@ def _build_phase_path(
             # ADR-0381 §6:1: whose yes a grant that asks needs is read from its record.
             tables=seams.tables,
             things=seams.things,
+            # ADR-0418 §6:1, ADR-0441 §10:1: each person requester's trusted entities, read
+            # by ``IdentityStore.trusted_by`` from the one identity store.
+            identities=seams.identities,
             preference=Preference(TOOL_PREFERENCE),
             registered_search=(
                 frozenset() if seams.searcher is None else frozenset({WEB_SEARCH_ID})
