@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     PeopleSet,
     Placement,
     PlacementSetter,
+    RecordedChannelTrigger,
     RecordHome,
     Say,
     Score,
@@ -55,7 +56,6 @@ if TYPE_CHECKING:
         LevelField,
         Memory,
         NewMessage,
-        RecordedChannelTrigger,
         RecordedInputMessage,
         SayField,
         TranscriptMessage,
@@ -307,9 +307,20 @@ def rescored[M: NewMessage | TranscriptMessage | EpisodicMemory | Memory](
 
 
 def _input_rescored[I: RecordedChannelTrigger | JoinedInput](one: I, score: Score) -> I:
-    """``one`` and each message it records given ``score`` (:func:`rescored`)."""
+    """``one`` and each message it records given ``score`` (:func:`rescored`).
+
+    A hub chat trigger, which records its messages' scores as read by position in place of
+    its messages (ADR-0417 §6's row, §6:2), has each of those given ``score`` too, its
+    positions kept, so its score still holds every stamp of theirs and it reads back as
+    written.
+    """
     messages = tuple(message.model_copy(update={"score": score}) for message in one.messages)
-    copied: object = one.model_copy(update={"score": score, "messages": messages})
+    update: dict[str, object] = {"score": score, "messages": messages}
+    if isinstance(one, RecordedChannelTrigger):
+        update["message_scores"] = tuple(
+            held.model_copy(update={"score": score}) for held in one.message_scores
+        )
+    copied: object = one.model_copy(update=update)
     return cast("I", copied)
 
 

@@ -32,8 +32,10 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     UserMessage,
     holds_its_parts,
+    said_may_be_written,
 )
 from ai_assistant.testing import FakeAssistantEngine, FakeIdentityStore, FakeMemoryStore
+from ai_assistant.testing.scores import rescored
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -183,3 +185,34 @@ async def test_a_chat_episode_takes_the_messages_it_took_in(linked: bool) -> Non
     assert (record.trigger.say, record.trigger.level) == (user.say, user.level)
     assert holds_its_parts(episode.score, [user.score])
     assert episode.home == (RecordHome.owners() if linked else RecordHome.shared())
+
+
+async def test_a_chat_episode_rescored_to_another_home_reads_back_as_written() -> None:
+    """The final round's adversarial 5 on tree ``d8db10566bc8``: :func:`rescored` gives a
+    hub chat trigger's messages' scores as read the trigger's new score too, positions
+    kept, so an identified owner's chat episode rescored to the shared things still holds
+    every stamp of theirs, and round-trips through its decoder."""
+    engine = FakeAssistantEngine()
+    engine.identities = FakeIdentityStore(
+        configured=[
+            Account(kind="conversation", identifier=one) for one in (HUB_DEVICE_ID, "phone")
+        ]
+    )
+    await _written(engine)
+    (episode,) = [one for one in await engine.episode_memory.export() if one.kind == "episodic"]
+    assert isinstance(episode, EpisodicMemory)
+    assert episode.home == RecordHome.owners()
+    record = episode.processing_record
+    assert record is not None
+    positions = [one.position for one in record.trigger.message_scores]
+    assert positions
+
+    shared = rescored(episode, home=RecordHome.shared())
+
+    assert shared.home == RecordHome.shared()
+    moved = shared.processing_record
+    assert moved is not None
+    assert [one.position for one in moved.trigger.message_scores] == positions
+    assert all(one.score == moved.trigger.score for one in moved.trigger.message_scores)
+    assert EpisodicMemory.model_validate_json(shared.model_dump_json()) == shared
+    assert said_may_be_written(shared)
