@@ -365,20 +365,27 @@ async def test_its_place_is_admitted_off_the_works_list_for_that_text_alone() ->
 
 
 @pytest.mark.parametrize(
-    ("level", "allowed", "reason"),
+    ("level", "tapper", "allowed", "reason"),
     [
-        (Sureness.NORMAL, True, None),
-        (Sureness.WEAK, False, authorizer._TAPPED_SHORT),
-        (None, False, authorizer._TAPPED_SHORT),
+        (Sureness.NORMAL, CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL), True, None),
+        (
+            Sureness.WEAK,
+            CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),
+            False,
+            authorizer._TAPPED_SHORT,
+        ),
+        # ADR-0418 §7:5: a tap whose level was not recorded is Unknown's, run for anyone
+        # alone, whom no row allows: not sent, as it was not when it fell short.
+        (None, CheckedFor.anyone(), False, authorizer._NOT_GRANTED),
     ],
     ids=["tapped-at-normal", "tapped-at-weak", "level-not-recorded"],
 )
 async def test_it_is_checked_for_its_tapper_alone_whatever_the_work_carries(
-    level: Sureness | None, allowed: bool, reason: str | None
+    level: Sureness | None, tapper: CheckedFor, allowed: bool, reason: str | None
 ) -> None:
     """§5:6-§5:7, ADR-0418 §10:2: the work carries anyone's voice alone; the ticket's text
-    is checked for its tapper alone, at ``confirmed``, its run recorded at the level the tap
-    came by, and a tap that arrived below normal answers nothing, so it is not sent."""
+    is checked for its tapper alone, at ``confirmed``, its run recorded at the sureness the
+    tap came by, and a tap that arrived below normal answers nothing, so it is not sent."""
     hub = _Hub(tables=FakePermissionTableStore(now=lambda: _AT))
     await _ticket(hub.plans, tap=_tap(level))
 
@@ -387,7 +394,6 @@ async def test_it_is_checked_for_its_tapper_alone_whatever_the_work_carries(
     one = _one(decided)
     assert (one.allowed, one.reason) == (allowed, reason)
     assert one.check is not None
-    tapper = CheckedFor.for_person(OWNER_PERSON_ID, level or Sureness.NONE)
     assert [run.checked_for for run in one.check.runs] == [tapper]
 
 
@@ -440,8 +446,8 @@ async def test_a_kind_with_no_rows_leaves_it_not_sent() -> None:
     ("mode", "tapper", "allowed", "reason"),
     [
         (SendCheckMode.DECIDE, OWNER_PERSON_ID, True, None),
-        (SendCheckMode.DECIDE, "p-2", False, authorizer._BEYOND_THE_MARK),
-        (SendCheckMode.COUNT, "p-2", True, None),
+        (SendCheckMode.DECIDE, "person:p-2", False, authorizer._BEYOND_THE_MARK),
+        (SendCheckMode.COUNT, "person:p-2", True, None),
     ],
     ids=["its-persons-tap", "another-tap-deciding", "another-tap-counting"],
 )

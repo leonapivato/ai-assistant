@@ -50,6 +50,7 @@ from ai_assistant.orchestration.work_facts import (
     tap_runs_for,
 )
 from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY
 
 _AT: Final = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
@@ -297,9 +298,12 @@ def test_a_tasks_work_records_its_authors_authority_in_advance(
             CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),
         ),
         (
-            # ADR-0377 §4:3, §4:4: an answer from before the level was recorded.
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),
-            CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE),
+            # ADR-0377 §4:3, §4:4: an answer from before the level was recorded, which
+            # ADR-0418 §7:5 carries as Unknown's.
+            tap_read_as(
+                ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=OWNER_PERSON_ID, level=None
+            ),
+            CheckedFor.anyone(),
         ),
         (
             ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),

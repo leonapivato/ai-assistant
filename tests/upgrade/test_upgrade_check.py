@@ -281,7 +281,7 @@ def test_the_plan_stores_cascade_carry_is_what_its_upgrade_does(
     # And ADR-0393's, which reads every score back as a people set (§4:1, §4:6).
     carried = plans.carries[8](carried)
 
-    assert plans.shape == 13  # Q1 (ADR-0418 §5): the requesters carry, from shape 12
+    assert plans.shape == 14  # Q2b (ADR-0418 §7:5): the addressees carry, from shape 13
     assert carried == head
     assert upgrade_check.compare_records("plans", carried, head) == []
     assert upgrade_check.compare_records("plans", base, head) != []
@@ -515,7 +515,7 @@ def test_the_plan_stores_setter_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 13  # Q1 (ADR-0418 §5): the requesters carry, from shape 12
+    assert plans.shape == 14  # Q2b (ADR-0418 §7:5): the addressees carry, from shape 13
     # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
     # says; what the earlier steps made of the file is held to the base's own by
     # ``tests/planning/test_plan_store_earlier_steps.py``.
@@ -577,7 +577,7 @@ def test_the_plan_stores_tapper_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[10](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 13  # Q1 (ADR-0418 §5): the requesters carry, from shape 12
+    assert plans.shape == 14  # Q2b (ADR-0418 §7:5): the addressees carry, from shape 13
     # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
     # says; what the earlier steps made of the file is held to the base's own by
     # ``tests/planning/test_plan_store_earlier_steps.py``.
@@ -653,7 +653,7 @@ def test_the_plan_stores_scored_carry_is_what_its_upgrade_does(tmp_path: Path) -
     carried = plans.carries[9](plans.carries[8](base))
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 13  # Q1 (ADR-0418 §5): the requesters carry, from shape 12
+    assert plans.shape == 14  # Q2b (ADR-0418 §7:5): the addressees carry, from shape 13
     # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
     # says; what the earlier steps made of the file is held to the base's own by
     # ``tests/planning/test_plan_store_earlier_steps.py``.
@@ -715,7 +715,7 @@ def test_the_plan_stores_sure_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     carried = plans.carries[10](base)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 13  # Q1 (ADR-0418 §5): the requesters carry, from shape 12
+    assert plans.shape == 14  # Q2b (ADR-0418 §7:5): the addressees carry, from shape 13
     assert upgrade_check.compare_records("plans", base, head) != []
     # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
     # says; what the earlier steps made of the file is held to the base's own by
@@ -873,7 +873,7 @@ def test_the_plan_stores_home_carry_is_what_its_upgrade_does(tmp_path: Path) -> 
     carried = plans.carries[9](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 13  # Q1 (ADR-0418 §5): the requesters carry, from shape 12
+    assert plans.shape == 14  # Q2b (ADR-0418 §7:5): the addressees carry, from shape 13
     # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
     # says; what the earlier steps made of the file is held to the base's own by
     # ``tests/planning/test_plan_store_earlier_steps.py``.
@@ -931,7 +931,7 @@ def test_the_plan_stores_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
     carried = plans.carries[8](carried)
     head = asyncio.run(plans.read(tmp_path))
 
-    assert plans.shape == 13  # Q1 (ADR-0418 §5): the requesters carry, from shape 12
+    assert plans.shape == 14  # Q2b (ADR-0418 §7:5): the addressees carry, from shape 13
     assert carried["observations"] == []
     # ADR-0417 §8:3: the head's format step then drops every record, as the last carry
     # says; what the earlier steps made of the file is held to the base's own by

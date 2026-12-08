@@ -370,7 +370,7 @@ async def test_a_denied_request_or_another_persons_grants_no_ticket() -> None:
     assert "no ticket was granted" in verdict.reason
 
     other = _Hub()
-    theirs = await _approved(other.plans, person="someone-else")
+    theirs = await _approved(other.plans, person="person:someone-else")
     decided = await other.stage.authorize(
         _ticket_round(other, theirs, tickets=frozenset({str(theirs.id)})), sight=SIGHT
     )
