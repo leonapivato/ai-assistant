@@ -3476,70 +3476,69 @@ class InputSender(BaseModel):
     """Who sent an input or one of its messages, as code found it (ADR-0366 §4:1, §5:6).
 
     Set from the account the input arrived by, never from anything it says (§4:2): the
-    person whose identity a standing link ties that account to, at that link's level
-    (§5:3, :func:`~ai_assistant.core.channel_validation.link_level`); or, where no link
-    ties it, no identified person, at none.
+    speaker of the stamp that account's connection gives (ADR-0418 §5:2), the person whose
+    identity a standing link ties that account to; or, where no link ties it, or the link
+    stands at none or is lowered to Unknown, :data:`UNKNOWN` (ADR-0417 §2:3, §5:5). **It
+    holds no sureness** (ADR-0418 §5:6): a sender's sureness is read from its message's
+    score by :func:`lowest_sureness`, and is stored nowhere else.
 
-    **Identified** is ADR-0368's word (§9:4): a sender established as a person, at weak or
-    above. A sender at none is unidentified whatever ``person`` says: an account linked to
-    no one, or a link the owner lowered to none, whose messages then count as an
-    unidentified sender's (#3642). ``person`` keeps whom the link names all the same, so
-    the record says what code found.
+    **Identified** is ADR-0368's word (§9:4): a sender established as a person. A sender
+    whose link stands at none is Unknown, and so unidentified, whomever the link names.
 
     **Where the links could not be read** (ADR-0374): the store raised, the read failed
     in any other way, or no store is wired (§2:1). No fault is read as a link, so such a
-    sender is no identified person, at none (§2:2), save one written on the hub's own
-    machine, which is the owner's at the hub chat's declared most (§3:2). Either is
-    marked ``links_unread`` (§5:1), so an inspected work says the links could not be
-    read for it; a sender recorded before the mark existed reads as one whose links were
-    read (§7).
+    sender is Unknown (§2:2), save one written on the hub's own machine, which is the
+    owner (§3:2). Either is marked ``links_unread`` (§5:1), so an inspected work says the
+    links could not be read for it; a sender recorded before the mark existed reads as
+    one whose links were read (§7).
 
     Attributes:
-        person: The identity a standing link ties the account to, by its id; ``None``
-            where no link does.
-        level: That link's level; none where there is no link.
+        speaker: The person a standing link ties the account to, or :data:`UNKNOWN`.
         links_unread: Whether it was set because the links could not be read
             (ADR-0374 §5:1); ``False`` for a sender a read of the links found.
 
     Raises:
-        ValueError: If a sender with no person is at a level above none, or one set
-            because the links could not be read names anyone but the owner.
+        ValueError: If one set because the links could not be read names anyone but the
+            owner.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    person: NonBlankEncodableText | None
-    level: BuiltSureness
+    speaker: Speaker
     links_unread: bool = Field(default=False, strict=True)
-
-    @model_validator(mode="after")
-    def _no_link_is_at_none(self) -> Self:
-        # ADR-0366 §5:6: an input that arrived by no link is at none.
-        if self.person is None and self.level is not Sureness.NONE:
-            msg = "a sender no link ties to a person is at none (ADR-0366 §5:6)"
-            raise ValueError(msg)
-        return self
 
     @model_validator(mode="after")
     def _a_fault_admits_no_one(self) -> Self:
         # ADR-0374 §1:2, §2:2, §3:2: a fault makes no one but the owner anyone at all.
-        if self.links_unread and self.person not in {None, OWNER_PERSON_ID}:
-            msg = "a sender set because the links could not be read is no one, or the owner"
+        if self.links_unread and self.speaker not in {UNKNOWN, OWNER_PERSON_ID}:
+            msg = "a sender set because the links could not be read is Unknown, or the owner"
             raise ValueError(msg)
         return self
 
     @property
+    def person(self) -> str | None:
+        """The person the sender is, where it is one; ``None`` for Unknown or an entity."""
+        speaker = self.speaker
+        if isinstance(speaker, str) and _is_person(speaker):
+            return speaker
+        return None
+
+    @property
     def identified(self) -> bool:
-        """Whether the sender is established as a person: at weak or above (ADR-0368 §9:4)."""
-        return self.person is not None and self.level > Sureness.NONE
+        """Whether the sender is established as a person (ADR-0368 §9:4)."""
+        return self.person is not None
+
+
+def _sender_order(sender: InputSender) -> tuple[bool, str]:
+    """A sender's place in :func:`canonical_senders`' order: by identifier, Unknown last."""
+    speaker = sender.speaker
+    return (isinstance(speaker, Unknown), "" if isinstance(speaker, Unknown) else speaker)
 
 
 def canonical_senders(senders: Iterable[InputSender]) -> tuple[InputSender, ...]:
-    """The distinct senders of ``senders``, each once, at the lowest level it came at.
+    """The distinct senders of ``senders``, each once.
 
-    One entry per person, and one for no person, each at the lowest level among the
-    entries naming it (ADR-0368 §4:1 reads a work's level as the lowest of its inputs'),
-    and marked ``links_unread`` where any of them is (ADR-0374 §5:2), in one order:
-    people by id, then no person.
+    One entry per speaker, marked ``links_unread`` where any of them is (ADR-0374 §5:2),
+    in one order: by identifier, then Unknown.
 
     Args:
         senders: The senders of an input's messages, or of several inputs.
@@ -3547,23 +3546,11 @@ def canonical_senders(senders: Iterable[InputSender]) -> tuple[InputSender, ...]
     Returns:
         The distinct senders, in the canonical order.
     """
-    lowest: dict[str | None, Sureness] = {}
-    unread: dict[str | None, bool] = {}
+    unread: dict[Speaker, bool] = {}
     for one in senders:
-        held = lowest.get(one.person)
-        lowest[one.person] = one.level if held is None else min(held, one.level)
-        unread[one.person] = unread.get(one.person, False) or one.links_unread
-    order = sorted(lowest, key=lambda person: (person is None, person or ""))
-    return tuple(
-        InputSender(person=person, level=lowest[person], links_unread=unread[person])
-        for person in order
-    )
-
-
-def senders_level(senders: Iterable[InputSender]) -> Sureness | None:
-    """The lowest level among ``senders`` (ADR-0368 §4:1); ``None`` where there is none."""
-    levels = [one.level for one in senders]
-    return min(levels) if levels else None
+        unread[one.speaker] = unread.get(one.speaker, False) or one.links_unread
+    held = (InputSender(speaker=speaker, links_unread=flag) for speaker, flag in unread.items())
+    return tuple(sorted(held, key=_sender_order))
 
 
 class WorkForKind(StrEnum):
@@ -5347,39 +5334,46 @@ def levels_kept(before: tuple[SayField, LevelField], after: tuple[SayField, Leve
     return isinstance(level, Sureness) and isinstance(folded, Sureness) and level <= folded
 
 
-def sender_said(sender: InputSender | None) -> tuple[Say, Sureness]:
-    """The say and level of words whose writer is ``sender`` (ADR-0395 §3's first rows).
+def sender_said(speaker: Speaker | None, sureness: Sureness | None) -> tuple[Say, Sureness]:
+    """The say and level of words whose writer is ``speaker``, at ``sureness`` (ADR-0395 §3).
 
-    A sender code establishes as a person the hub admits, the owner alone in this
-    milestone (§1:2), gives that person's say at the sender's level as recorded
-    (ADR-0368 §2:6); any other, an unidentified sender, one whose links could not be
-    read, a person the hub does not admit, or none recorded, gives a stranger's say at
-    none (ADR-0368 §3:4, ADR-0374 §2:2): code does not establish them as anyone the hub
-    admits, and no say may name them (§2:5).
+    A speaker code establishes as a person the hub admits, the owner alone in this
+    milestone (§1:2), at a sureness above none, gives that person's say at that sureness
+    (ADR-0368 §2:6); any other, Unknown, an entity, a person the hub does not admit, or
+    none recorded, gives a stranger's say at none (ADR-0368 §3:4, ADR-0374 §2:2): code
+    does not establish them as anyone the hub admits, and no say may name them (§2:5).
+    The sureness is handed in beside the speaker, since a sender holds none (ADR-0418
+    §5:6): its reader's link level when a message arrives, or the lowest sureness of the
+    speaker's stamps in a stored message's score.
 
     Args:
-        sender: Who wrote the words, as code found it, or ``None`` where none is recorded.
+        speaker: Who wrote the words, as code found it, or ``None`` where none is recorded.
+        sureness: How sure the hub is of ``speaker``; ``None`` for Unknown.
 
     Returns:
         The say and the level.
     """
-    if sender is not None and sender.identified and sender.person == OWNER_PERSON_ID:
-        return Say.owner(), sender.level
+    if speaker == OWNER_PERSON_ID and sureness is not None and sureness > Sureness.NONE:
+        return Say.owner(), sureness
     return Say.a_stranger(), Sureness.NONE
 
 
 def message_said(
-    sender: InputSender | None, forwarded_from: ClaimedAuthor | None
+    speaker: Speaker | None, sureness: Sureness | None, forwarded_from: ClaimedAuthor | None
 ) -> tuple[Say, Sureness]:
-    """The say and level a recorded message carries when it arrives (ADR-0395 §3:1, §3:2).
+    """The say and level of the words a message holds as it arrives (ADR-0395 §3:1, §3:2).
 
     Words a medium marks as forwarded, where no kind establishes their writer, as for every
     forward today (ADR-0351 §4:2), carry a stranger's say at none; a message its sender
     wrote, pasted words among them, carries its sender's (:func:`sender_said`). Code sets
-    both from what the input arrived with, never from what it says.
+    both from what the input arrived with, never from what it says. A forward's message
+    also carries its sender's stamp beside these words' (ADR-0417 §6's
+    ``RecordedInputMessage`` row), which the score of its arrival adds (``core.
+    channel_validation.arrived_message_score``), not this.
 
     Args:
-        sender: Who sent it, as code found it from the account it arrived by.
+        speaker: Who sent it, as code found it from the account it arrived by.
+        sureness: How sure the hub is of ``speaker``, as the link it came by stands.
         forwarded_from: For a forward, its claimed original sender; ``None`` otherwise.
 
     Returns:
@@ -5387,7 +5381,7 @@ def message_said(
     """
     if forwarded_from is not None:
         return Say.a_stranger(), Sureness.NONE
-    return sender_said(sender)
+    return sender_said(speaker, sureness)
 
 
 class AuthorityKind(StrEnum):
@@ -5489,6 +5483,128 @@ class WorkFacts(BaseModel):
             msg = "a work carrying only identified senders' authority is above none"
             raise ValueError(msg)
         return self
+
+
+def requester_sureness(speaker: Speaker, scores: Iterable[Score]) -> Sureness | None:
+    """A requester's sureness: the lowest of its stamps across ``scores`` (ADR-0418 §5).
+
+    The derivations after ADR-0418 §5:9 read a person requester's level as "the lowest
+    sureness of that person's stamps" in the record's score; for a work, whose processing
+    record holds no score of its own, that is its inputs' scores taken together, the
+    trigger's and each joined input's, never the activation's (the coordinator's reading
+    of "the record's score" on lane Q1); for a task, its instruction's. ``None`` where none
+    of them holds a stamp of ``speaker``, and for :data:`UNKNOWN`, which holds no sureness.
+
+    Args:
+        speaker: The requester.
+        scores: The scores it is read across.
+
+    Returns:
+        The lowest sureness, or ``None``.
+    """
+    found = [
+        lowest_sureness(one, speaker)
+        for one in scores
+        if any(stamp.speaker == speaker for stamp in one.stamps)
+    ]
+    held = [one for one in found if one is not None]
+    return min(held) if held else None
+
+
+def requester_persons(requesters: Iterable[Speaker]) -> tuple[str, ...]:
+    """The persons among ``requesters``, in order (ADR-0418 §5's derivations)."""
+    return tuple(one for one in requesters if isinstance(one, str) and _is_person(one))
+
+
+def _whom_requested(requesters: Sequence[Speaker]) -> WorkFor:
+    """Whom a work its ``requesters`` requested is for, as the build decides it.
+
+    For the one person they are where every requester is that person, as ADR-0368 §3:1
+    decides a sender's work; for the hub's own upkeep, the hub alone, no one (§3's last
+    row); otherwise for whoever its connection belongs to, the owner (§3:3), which is the
+    derivation after ADR-0418 §5:9's "``for_whom`` is the owner" while one person is
+    admitted.
+    """
+    persons = requester_persons(requesters)
+    if tuple(requesters) == (HUB_ENTITY_ID,):
+        return WorkFor.no_one()
+    if len(persons) == 1 and len(requesters) == 1:
+        return WorkFor.for_person(persons[0])
+    return WorkFor.for_person(OWNER_PERSON_ID)
+
+
+def derived_work_facts(
+    requesters: Sequence[Speaker],
+    scores: Iterable[Score],
+    *,
+    in_advance: bool,
+    carries: bool = True,
+    for_whom: WorkFor | None = None,
+) -> WorkFacts:
+    """A work's three facts, derived from its requesters and its inputs' scores.
+
+    ADR-0418 §5:7 and the derivations after §5:9: no record stores :class:`WorkFacts`, and
+    each keeps them as a read-only value derived so, never serialized or sent on the wire.
+
+    - **A task's work** (``in_advance``): in advance with the person where a person is
+      among its requesters, at the lowest sureness of that person's stamps in its
+      instruction's score, which its trigger takes whole, or none where there is no such
+      stamp (the coordinator's ruling 3 on lane Q1); none at none otherwise, as
+      ``_in_advance`` reads a task with no author.
+    - **Every other work**: of its senders, its persons the persons among its requesters
+      and unidentified where Unknown or an entity other than the hub is among them; none
+      at none where the hub alone requests. Its level is none where it is unidentified or
+      names no person, and otherwise the lowest sureness of those persons' stamps in its
+      inputs' scores (:func:`requester_sureness`), as a work at the lowest of its senders'
+      levels with an unidentified sender at none is built (ADR-0368 §4:1).
+
+    Args:
+        requesters: The work's requesters (ADR-0418 §5:1).
+        scores: Its inputs' scores: its trigger's, then each joined input's.
+        in_advance: Whether it is a task's work.
+        carries: Whether its inputs carry their senders' authority, which a work in the
+            build's count mode reads of a forward as the build does (``False``: none, at
+            its level); ``True`` once the check decides, as production runs it.
+        for_whom: Whom it is for, where its caller decides it from what a record does not
+            hold (a kind with no row); ``None`` to derive it from the requesters.
+
+    Returns:
+        Its facts.
+    """
+    held = tuple(scores)
+    whom = _whom_requested(requesters) if for_whom is None else for_whom
+    persons = requester_persons(requesters)
+    if in_advance:
+        if not persons:
+            return WorkFacts(for_whom=whom, authority=WorkAuthority.none(), level=Sureness.NONE)
+        person = persons[0]
+        return WorkFacts(
+            for_whom=whom,
+            authority=WorkAuthority(kind=AuthorityKind.IN_ADVANCE, persons=(person,)),
+            level=requester_sureness(person, held) or Sureness.NONE,
+        )
+    unidentified = any(
+        isinstance(one, Unknown) or (not _is_person(one) and one != HUB_ENTITY_ID)
+        for one in requesters
+    )
+    levels = [requester_sureness(one, held) for one in persons]
+    # A person requester its inputs hold no stamp of is no one the work is sure of: read
+    # as unidentified, at none. No input arriving since lane Q1 is so, a forward's score
+    # holding its sender's stamp (ADR-0417 §6's row); a record stored before may be.
+    unidentified = unidentified or any(one is None for one in levels)
+    if unidentified or not persons:
+        level = Sureness.NONE
+    else:
+        level = min(one for one in levels if one is not None)
+    if not carries or (not persons and not unidentified):
+        return WorkFacts(for_whom=whom, authority=WorkAuthority.none(), level=level)
+    return WorkFacts(
+        for_whom=whom,
+        authority=WorkAuthority(
+            kind=AuthorityKind.SENDERS, persons=tuple(sorted(persons)), unidentified=unidentified
+        ),
+        level=level,
+    )
 
 
 # --- the sight a read is bounded by (ADR-0383 §6, §7:3, §11) ---------------------------
@@ -6399,6 +6515,26 @@ class RecordedMessageScore(BaseModel):
 
     position: int = Field(strict=True, ge=0, lt=_MEDIUM_ID_CEILING)
     score: Score
+
+
+def message_sureness(message: RecordedInputMessage) -> Sureness | None:
+    """The sureness a message's sender arrived at, read from its score (ADR-0418 §5:6).
+
+    The lowest sureness of its sender's stamps in the score it arrived with, which its
+    reader set from the link it came by (``core.channel_validation.arrived_message_score``);
+    ``None`` where it records no sender, its sender is Unknown, or its score holds no stamp
+    of its sender.
+
+    Args:
+        message: The message as it arrived.
+
+    Returns:
+        The sureness, or ``None``.
+    """
+    sender = message.sender
+    if sender is None or not any(one.speaker == sender.speaker for one in message.score.stamps):
+        return None
+    return lowest_sureness(message.score, sender.speaker)
 
 
 def _labels_once_each(value: tuple[PeopleSet, ...]) -> tuple[PeopleSet, ...]:
@@ -8295,11 +8431,11 @@ class JoinedInput(DerivesSaid, DerivesLabels):
     validates unchanged and marks nothing (§9:6). It is set in the step that appends
     the input and never changes after, which the record's extension rule holds.
 
-    ``facts`` are the three facts of the activation it joined, recorded again as they
-    stand once it joined (ADR-0368 §2:4), by the step that appends it: a join never adds
-    to the authority they carry and never raises their level (§2:5). ``None`` where none
-    were recorded, as for an activation built without them. Each message records its
-    sender as a trigger's does (§2:6).
+    It records no facts of the activation it joined (ADR-0418 §5:7): a join adds no
+    requester (§5:4), so the record's requesters carry what a join recorded before, and the
+    work's facts as they stand are derived from them and the inputs' scores
+    (:attr:`EpisodeProcessingRecord.facts_now`). Each message records its sender as a
+    trigger's does (ADR-0368 §2:6).
 
     ``labels`` are its messages' audience labels, as a trigger's (ADR-0393 §5:2): fixed
     when the hub first took each in and carried with the input wherever it joins, so an
@@ -8323,7 +8459,6 @@ class JoinedInput(DerivesSaid, DerivesLabels):
     messages: tuple[RecordedInputMessage, ...] = Field(min_length=1)
     taken_over_from: Identifier | None = None
     relayed: bool = False
-    facts: WorkFacts | None = None
 
     @property
     def floor(self) -> PeopleSet | None:
@@ -8804,6 +8939,11 @@ class RecordedCall(BaseModel):
         return self
 
 
+#: The Task Scheduler's channel type, whose input is a task's occurrence: its work carries its
+#: task's authority in advance (ADR-0368 §6:1), as ``core.channel_validation`` names it.
+_TASK_SCHEDULER_KIND: Final = "task_scheduler"
+
+
 class EpisodeProcessingRecord(BaseModel):
     """The facts about one activation's processing, open while it runs (ADR-0286 §1).
 
@@ -8869,15 +9009,13 @@ class EpisodeProcessingRecord(BaseModel):
     call (ADR-0356 §8:2). Appended to as the episode is extended, every earlier entry
     unchanged, and empty by default. No other field records what came of a call.
 
-    ``facts`` are the activation's three facts as code recorded them when it started
-    (ADR-0368 §2:1 to §2:4): whom it is for, whose authority it carries and its level,
-    set by the admission write and kept, as every field that write sets is (ADR-0286
-    §3). Each input that joins records the facts again on its own entry in ``joined``
-    (:attr:`JoinedInput.facts`), so the facts as they stand are the last joined input's
-    that records them, or these. ``None`` where none were recorded: a record built
-    without them. A record the episode store's upgrade carried from before them holds
-    what the rule of its day said of it (ADR-0326 §4). ``schema_version`` does not move
-    for it, as ``joined`` was added.
+    ``requesters`` are the activation's requesters (ADR-0418 §5:1, §5:4): the speakers
+    whose authority the work carries, found once when it starts, written by the admission
+    write and never changed, a join adding none (ADR-0368 §2:5). Required with no default.
+    The record stores no :class:`WorkFacts` (§5:7): its three facts are read-only values
+    derived from its requesters and its inputs' scores, :attr:`facts` as it started and
+    :attr:`facts_now` as they stand, never serialized. A record the episode store's upgrade
+    carried from before them holds the requesters its stored facts named (§5:9).
 
     ``floor`` is the work's floor (ADR-0393 §5:3): the meet of its inputs' floors, its
     trigger's and each joined input's (ADR-0372 §5:1), written when the admission write
@@ -8930,7 +9068,7 @@ class EpisodeProcessingRecord(BaseModel):
     stories_position: int | None = Field(default=None, strict=True, ge=0, lt=2**63)
     taken_over_by: Identifier | None = None
     call_records: tuple[RecordedCall, ...] = ()
-    facts: WorkFacts | None = None
+    requesters: Requesters
     rerun: ActivationRerun | None = None
 
     @property
@@ -8978,16 +9116,31 @@ class EpisodeProcessingRecord(BaseModel):
         return labels_floor(self.inputs_labels)
 
     @property
-    def facts_now(self) -> WorkFacts | None:
-        """The three facts as they stand (ADR-0368 §2:4).
+    def facts(self) -> WorkFacts:
+        """The three facts as the work started, derived (ADR-0418 §5:7): from its trigger."""
+        return derived_work_facts(
+            self.requesters, (self.trigger.score,), in_advance=self._in_advance
+        )
 
-        The last joined input's that records them, or those recorded when the activation
-        started.
+    @property
+    def facts_now(self) -> WorkFacts:
+        """The three facts as they stand, derived (ADR-0418 §5:7, ADR-0368 §2:4).
+
+        From its requesters and its inputs' scores taken together, the trigger's and each
+        joined input's (:func:`derived_work_facts`): a join adds no requester (§5:4) and
+        lowers the level where its input holds a requester's stamp at a lower sureness.
         """
-        for one in reversed(self.joined):
-            if one.facts is not None:
-                return one.facts
-        return self.facts
+        return derived_work_facts(
+            self.requesters,
+            (self.trigger.score, *(one.score for one in self.joined)),
+            in_advance=self._in_advance,
+        )
+
+    @property
+    def _in_advance(self) -> bool:
+        """Whether it is a task's work: its trigger came by the Task Scheduler (§6:1)."""
+        target = self.trigger.channel or self.trigger.target
+        return isinstance(target, ChannelIdentity) and target.channel_type == _TASK_SCHEDULER_KIND
 
     @property
     def is_open(self) -> bool:
@@ -15488,7 +15641,50 @@ def _occurrence_fault(occurrence: ScheduledOccurrence) -> str | None:
     return next((fault for broken, fault in clauses if broken), None)
 
 
-class ScheduledTask(DerivesSaid, DerivesPlacement, DerivesMark):
+class _DerivesSetter(ScoredRecord):
+    """A task's or a spawn's who-set-it, derived from its requesters (ADR-0418 §5:7, §5:8).
+
+    No record stores a task's ``person``, ``author``, ``author_person`` or
+    ``setting_level`` (§5:7); each is a read-only value derived from the stored requesters
+    and the instruction's score, never serialized or sent on the wire, as the derivations
+    after §5:9 give them with one person admitted: its author is the person where a person
+    is among its requesters (§5:8), the assistant otherwise; its ``author_person`` that
+    person; its ``setting_level`` the lowest sureness of that person's stamps in the
+    instruction's score, and none where the score holds none of them or no person
+    requests (the coordinator's ruling 3 on lane Q1); and its ``person``, whom it is for,
+    that person, else the owner, every task being the owner's while one person is admitted.
+    """
+
+    requesters: Requesters
+
+    @property
+    def author_person(self) -> str | None:
+        """The person among its requesters, where one is (§5:8); ``None`` otherwise."""
+        persons = requester_persons(self.requesters)
+        return persons[0] if persons else None
+
+    @property
+    def author(self) -> ScheduledTaskAuthor:
+        """The person where a person is among its requesters (§5:8); the assistant otherwise."""
+        if self.author_person is None:
+            return ScheduledTaskAuthor.ASSISTANT
+        return ScheduledTaskAuthor.PERSON
+
+    @property
+    def setting_level(self) -> Sureness:
+        """The lowest sureness of its author's stamps in its score; none where there is none."""
+        person = self.author_person
+        if person is None:
+            return Sureness.NONE
+        return requester_sureness(person, (self.score,)) or Sureness.NONE
+
+    @property
+    def person(self) -> str:
+        """Whom it is for: its author person, else the owner (ADR-0350 §3:5, §6:4)."""
+        return self.author_person or OWNER_PERSON_ID
+
+
+class ScheduledTask(_DerivesSetter, DerivesSaid, DerivesPlacement, DerivesMark):
     """One scheduled task, as the Task Scheduler holds it (ADR-0350 §3:6, §12:1).
 
     Its ``id``; ``person``, for whom (§3:5); ``author`` (§3:7); ``when`` (§5:1);
@@ -15500,11 +15696,12 @@ class ScheduledTask(DerivesSaid, DerivesPlacement, DerivesMark):
     and its occurrences, numbered from one. **It carries no authority**, whoever set it
     (§3:9).
 
-    **Who set it, and how sure** (ADR-0368 §6:1, §6:3, §6:4, as §11 names the record):
-    ``author_person`` is the person its author names, the one whose authority the work
-    that set it carried, exactly where ``author`` is the person, and ``None`` where it is
-    the assistant; ``setting_level`` is the level of that work, and none where it
-    carried no one's authority; and ``setting_connection`` is the one connection a
+    **Who set it, and how sure** (ADR-0418 §5:3, §5:5, §5:7, §5:8): ``requesters`` are the
+    setting activation's requesters, or its confirmer's alone where a confirmed call set it,
+    required with no default and written once when it is set; ``person``, ``author``,
+    ``author_person`` and ``setting_level`` are derived from them and the instruction's
+    score, and stored by no record (:class:`_DerivesSetter`); and ``setting_connection``
+    is the one connection a
     grant's condition naming a connection was met for in that work (§6:4): the one every
     one of its senders' inputs came by (§4:2), as a line names a connection
     (:data:`LineConnection`), or, for a task's work, the one its own task records; and
@@ -15556,10 +15753,6 @@ class ScheduledTask(DerivesSaid, DerivesPlacement, DerivesMark):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: Identifier
-    person: NonBlankEncodableText
-    author: ScheduledTaskAuthor
-    author_person: NonBlankEncodableText | None
-    setting_level: BuiltSureness
     setting_connection: LineConnection | None
     when: TaskWhen
     places: tuple[ChannelIdentity, ...] = ()
@@ -15636,32 +15829,9 @@ def _scheduled_task_fault(task: ScheduledTask) -> str | None:
         ),
     )
     found = next((fault for broken, fault in clauses if broken), None)
-    if found is None:
-        found = _setter_fault(task.author, task.author_person, task.setting_level)
     if found is None and isinstance(when, DueOnRule):
         return _rule_task_fault(task)
     return found
-
-
-def _setter_fault(
-    author: ScheduledTaskAuthor, author_person: str | None, setting_level: Sureness
-) -> str | None:
-    """Which of a task's rules for who set it ``author_person`` and the rest break, if any.
-
-    ADR-0368 §6:1: the person its author names is the one whose authority the setting
-    work carried, which is what makes its author the person (ADR-0350 §3:7); and where
-    that work carried none, the task carries none, at none. A person at none is allowed:
-    it is what a task records where the level its setting work carried for that person
-    was not recorded, and at none it holds only what anyone holds.
-    """
-    if (author is ScheduledTaskAuthor.PERSON) != (author_person is not None):
-        return (
-            "a task records its author's person exactly where its author is the person "
-            "(ADR-0368 §6:1, ADR-0350 §3:7)"
-        )
-    if author_person is None and setting_level is not Sureness.NONE:
-        return "a task whose setting work carried no one's authority is at none (ADR-0368 §6:1)"
-    return None
 
 
 def _rule_task_fault(task: ScheduledTask) -> str | None:
@@ -15698,7 +15868,7 @@ def _rule_task_fault(task: ScheduledTask) -> str | None:
     return next((fault for broken, fault in clauses if broken), None)
 
 
-class TaskSpawn(DerivesSaid, DerivesPlacement, DerivesMark):
+class TaskSpawn(_DerivesSetter, DerivesSaid, DerivesPlacement, DerivesMark):
     """What a spawn asks the plan store to write (ADR-0350 §3:3, §3:6, §4:1).
 
     The task's own parts, as the actuator states them. The store authors the rest when
@@ -15712,10 +15882,11 @@ class TaskSpawn(DerivesSaid, DerivesPlacement, DerivesMark):
     other when: the plan store computes no instant. Whether the spawn's author may set a
     rule is the store's to refuse, as not done (§4:1, §9:2), so it is not refused here.
 
-    ``author_person``, ``setting_level`` and ``setting_connection`` are who set the task
-    and how sure, as :class:`ScheduledTask` records them (ADR-0368 §6:1, §6:3, §6:4),
-    stated from the spawning work's recorded facts. The store writes them as given, a
-    replace's included: the work that set the new task is the replacing one.
+    ``requesters`` and ``setting_connection`` are who set the task and where, as
+    :class:`ScheduledTask` records them (ADR-0418 §5:3, §5:5; ADR-0368 §6:4): the setting
+    activation's requesters, or the confirmer alone for a confirmed call. The store writes
+    them as given, a replace's included: the work that set the new task is the replacing
+    one.
 
     ``placement`` and ``mark`` are the task's score and mark, as :class:`ScheduledTask`
     records them (ADR-0393 §4:2, §5:4), each required with no default: the spawn is what
@@ -15736,10 +15907,6 @@ class TaskSpawn(DerivesSaid, DerivesPlacement, DerivesMark):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     id: Identifier
-    person: NonBlankEncodableText
-    author: ScheduledTaskAuthor
-    author_person: NonBlankEncodableText | None
-    setting_level: BuiltSureness
     setting_connection: LineConnection | None
     when: TaskWhen
     places: tuple[ChannelIdentity, ...] = ()
@@ -15767,9 +15934,6 @@ class TaskSpawn(DerivesSaid, DerivesPlacement, DerivesMark):
         if self.replaces == self.id:
             msg = "a spawn replaces another task, never the one it writes (ADR-0350 §9:4)"
             raise ValueError(msg)
-        fault = _setter_fault(self.author, self.author_person, self.setting_level)
-        if fault is not None:
-            raise ValueError(fault)
         return self
 
 
@@ -15977,7 +16141,13 @@ class ScheduledDue(BaseModel):
 class PlanExport(BaseModel):
     """A portable snapshot of planning state (see ADR-0014 §5, ADR-0004 §6).
 
-    **``schema_version`` is 36 because every record it carries stores its stamps**
+    **``schema_version`` is 37 because a task stores its requesters** (ADR-0418 §5:5,
+    §5:7): ``requesters`` on every ``ScheduledTask``, required with no default, and no
+    ``person``, ``author``, ``author_person`` or ``setting_level``, each derived on read and
+    never serialized. No member is added, but a reader of 36 refuses requesters as extra and
+    a task without its author fields as incomplete, so the label moves.
+
+    **It was 36 because every record it carries stores its stamps**
     (ADR-0417 §6, §9:1, §9:2): ``score`` on every ``ActivationEffect``,
     ``ObservationRecord``, ``ObservationFinding``, ``ScheduledTask`` and
     ``ApprovalRequest``, required with no default, and none of the built fields: no
@@ -16153,12 +16323,12 @@ class PlanExport(BaseModel):
     # Its approval requests hold the person's call arguments (ADR-0145 §8).
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    schema_version: Literal[36] = Field(
-        default=36,
+    schema_version: Literal[37] = Field(
+        default=37,
         description=(
-            "Shape of this export, pinned to exactly 36 (ADR-0039 §10, ADR-0417 §6): an "
+            "Shape of this export, pinned to exactly 37 (ADR-0039 §10, ADR-0418 §5:5): an "
             "export outlives the code that wrote it, so the label must be a fact about "
-            "the document rather than a producer's unchecked claim. ``Literal[36]`` "
+            "the document rather than a producer's unchecked claim. ``Literal[37]`` "
             "refuses every other value — a document of any earlier shape does not "
             "validate against this contract at all — so the advertised version cannot "
             "be mislabelled."
@@ -31448,6 +31618,50 @@ type Speaker = SpeakerIdentifier | Unknown
 No group is a speaker. It is not :class:`Viewers` (§3:6): a speaker is text or Unknown and
 viewers a value of their own, and no function reads one as the other.
 """
+
+
+def _requester_order(speaker: Speaker) -> tuple[bool, str]:
+    """A requester's place in the requesters' one order: by identifier, Unknown last."""
+    return (isinstance(speaker, Unknown), "" if isinstance(speaker, Unknown) else speaker)
+
+
+def _requesters(value: tuple[Speaker, ...]) -> tuple[Speaker, ...]:
+    """Refuse requesters that are not a non-empty set held in one order (ADR-0417 §7:3).
+
+    Raises:
+        ValueError: If there is none, one repeats, or they are out of order.
+    """
+    if not value:
+        msg = "a work's or a task's requesters are never empty (ADR-0417 §7:3)"
+        raise ValueError(msg)
+    if len(set(value)) != len(value) or tuple(sorted(value, key=_requester_order)) != value:
+        msg = "requesters hold each speaker once, in one order (ADR-0417 §7:3)"
+        raise ValueError(msg)
+    return value
+
+
+type Requesters = Annotated[tuple[Speaker, ...], AfterValidator(_requesters)]
+"""A work's or a task's requesters: a non-empty set of speakers, each once in one order.
+
+ADR-0417 §7:3, ADR-0418 §5: the speakers whose authority the work or the task carries,
+found once when the work starts and never changed, a join adding none (ADR-0418 §5:4). The
+one order is by identifier, with :data:`UNKNOWN` last; :func:`requesters_of` makes it.
+"""
+
+
+def requesters_of(speakers: Iterable[Speaker]) -> tuple[Speaker, ...]:
+    """``speakers`` as requesters: each once, in the one order (ADR-0417 §7:3).
+
+    Args:
+        speakers: The speakers, at least one.
+
+    Returns:
+        The requesters.
+
+    Raises:
+        ValueError: If there is none.
+    """
+    return _requesters(tuple(sorted(set(speakers), key=_requester_order)))
 
 
 def _a_speaker(value: object) -> Speaker:

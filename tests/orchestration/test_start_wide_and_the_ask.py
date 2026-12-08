@@ -32,6 +32,7 @@ from test_phases_task_scheduler import _responder, _silent, _until_scheduled
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     ChannelIdentity,
     ChannelInput,
     DueNow,
@@ -41,7 +42,6 @@ from ai_assistant.core.types import (
     Placement,
     RoundResponse,
     Say,
-    ScheduledTaskAuthor,
     Sureness,
     TaskSpawn,
     TextChannelPayload,
@@ -70,8 +70,9 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.said import Said
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlaceSettingsStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -85,7 +86,7 @@ OWNER: Final = PeopleSet.owner()
 NO_ONE: Final = PeopleSet.no_one()
 #: A chat shared with a friend, for §10's group rows: the owner and one other person.
 WITH_A_FRIEND: Final = PeopleSet.named(people=(OWNER.people[0], "person:friend"))
-UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+UNIDENTIFIED: Final = ReadSender(InputSender(speaker=UNKNOWN))
 
 #: The owner's record, an episode the work is not handed unasked in a place set wider.
 OWNERS_EPISODE: Final = Block(kind=BlockKind.EPISODE, people=OWNER)
@@ -101,7 +102,7 @@ ANYONES_MESSAGE: Final = Block(kind=BlockKind.MESSAGE, people=ANYONE)
 
 
 def _work(
-    label: PeopleSet, *, sender: InputSender | None = OWNER_SENDER, decides: bool = False
+    label: PeopleSet, *, sender: ReadSender | None = OWNER_READ, decides: bool = False
 ) -> ActivationState:
     """A message in a chat whose privacy is ``label``, from ``sender``; ``None`` for none."""
     return admit_channel(
@@ -256,16 +257,16 @@ async def test_take_cut_reads_no_link_s_privacy() -> None:
 @pytest.mark.parametrize(
     ("label", "sender", "answers"),
     [
-        pytest.param(ANYONE, OWNER_SENDER, True, id="a-chat-set-to-anyone"),
-        pytest.param(WITH_A_FRIEND, OWNER_SENDER, True, id="a-chat-with-a-friend"),
-        pytest.param(OWNER, OWNER_SENDER, False, id="the-owners-own-chat"),
-        pytest.param(NO_ONE, OWNER_SENDER, False, id="no-one"),
+        pytest.param(ANYONE, OWNER_READ, True, id="a-chat-set-to-anyone"),
+        pytest.param(WITH_A_FRIEND, OWNER_READ, True, id="a-chat-with-a-friend"),
+        pytest.param(OWNER, OWNER_READ, False, id="the-owners-own-chat"),
+        pytest.param(NO_ONE, OWNER_READ, False, id="no-one"),
         pytest.param(ANYONE, UNIDENTIFIED, False, id="an-unidentified-sender"),
         pytest.param(ANYONE, None, False, id="no-sender"),
     ],
 )
 def test_the_ask_answers_in_a_persons_work_whose_starting_privacy_is_wider_than_them(
-    label: PeopleSet, sender: InputSender | None, *, answers: bool
+    label: PeopleSet, sender: ReadSender | None, *, answers: bool
 ) -> None:
     """§4:3: a person's work whose starting privacy is anyone or names someone other than
     that person; anywhere else it is read and nothing re-runs. §4:2: a work with no sender
@@ -320,7 +321,7 @@ async def test_the_mark_meets_what_the_second_pass_is_shown() -> None:
 async def test_an_ask_that_does_not_answer_re_runs_nothing(label: PeopleSet) -> None:
     """§4:3: in the private chat, and for an unidentified sender, the ask is read and nothing
     re-runs; the work stays at its starting privacy."""
-    sender = OWNER_SENDER if label == OWNER else UNIDENTIFIED
+    sender = OWNER_READ if label == OWNER else UNIDENTIFIED
     state = _work(label, sender=sender)
 
     logs = await _first_pass(state, ANYONES_INPUT, asked=True)
@@ -383,10 +384,7 @@ async def test_a_look_up_narrows_the_mark_and_re_runs_nothing() -> None:
 def _task_spawn(mark: PeopleSet) -> TaskSpawn:
     return TaskSpawn(
         id="task:privacy",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON,
-        author_person=OWNER_PERSON_ID,
-        setting_level=Sureness.NORMAL,
+        requesters=(OWNER_PERSON_ID,),
         setting_connection=None,
         when=DueNow(),
         instruction="check the listings",

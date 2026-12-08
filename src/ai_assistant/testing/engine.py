@@ -2194,7 +2194,7 @@ class FakeAssistantEngine:
         sender = await chat_sender_of(
             self.identities, sent.device_id, through, stage="write_message"
         )
-        say, level = message_said(sender, None)
+        say, level = message_said(sender.sender.speaker, sender.sureness, None)
         receipt = await self.chat.append_message(
             named,
             # One stamp of each speaker under those viewers, as the engine scores it.

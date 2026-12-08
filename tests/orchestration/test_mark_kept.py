@@ -40,7 +40,7 @@ from ai_assistant.orchestration.cut import (
     handed_understanding,
 )
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckMode
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -148,7 +148,7 @@ def test_a_work_whose_input_records_no_label_has_a_mark_from_its_derived_floor()
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: "9b1c3f6e-2f44-4f0f-9d6a-2d1b7c1f4a10",
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
     )
     assert state.floor == ANYONE
     assert state.mark == ANYONE

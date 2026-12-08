@@ -149,6 +149,7 @@ from ai_assistant.orchestration.story_calls import (
 )
 from ai_assistant.orchestration.story_links import StoryLinksStage
 from ai_assistant.orchestration.task_scheduler import SPAWN, spawning
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import (
     OWNERS_SAY,
     FakeModelProvider,
@@ -156,7 +157,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -180,16 +181,16 @@ SHOWN_SCORE: Final = Score.of(
     HUB_STAMP,
 )
 #: A sender no link identifies (ADR-0368 §6's second row).
-UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
 #: The owner by a link lowered to weak.
-OWNER_WEAK: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+OWNER_WEAK: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
 
 
 # --- the work, as the engine admits one in the build's modes ----------------------------------
 
 
 def _work(
-    *senders: InputSender,
+    *senders: ReadSender,
     labels: tuple[PeopleSet, ...] = (OWNER,),
     message_scores: tuple[RecordedMessageScore, ...] = (),
     records_mark: bool = True,
@@ -201,7 +202,7 @@ def _work(
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=senders or (OWNER_SENDER,),
+        senders=senders or (OWNER_READ,),
         labels=labels,
         message_scores=message_scores,
         check_decides=True,
@@ -289,7 +290,7 @@ def _shown_a_stored_record() -> ActivationState:
 
 def _at_none() -> ActivationState:
     """An unidentified sender's work, at none from its start, shown the owner's words."""
-    state = _work(UNIDENTIFIED)
+    state = _work(ReadSender(UNIDENTIFIED))
     _handed(state, "understanding", "1", _shown_message())
     assert state.said_now()[1] is Sureness.NONE, "the premise: the work stands at none"
     return state

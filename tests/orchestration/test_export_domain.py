@@ -59,11 +59,9 @@ from ai_assistant.core.types import (
     ProfileField,
     RecordHome,
     RecordHomeKind,
-    ScheduledTaskAuthor,
     SendOutcome,
     SightMode,
     StoryActor,
-    Sureness,
     TaskSpawn,
     TaskWriteAnswer,
     ToolOutcome,
@@ -367,10 +365,7 @@ async def _seed_the_owners(world: _World) -> None:
     written = await world.plans.write_scheduled_task(
         TaskSpawn(
             id="task:own",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.PERSON,
-            author_person=OWNER_PERSON_ID,
-            setting_level=Sureness.NORMAL,
+            requesters=(OWNER_PERSON_ID,),
             setting_connection=None,
             when=DueNow(),
             places=(),

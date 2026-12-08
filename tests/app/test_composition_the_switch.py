@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     ScoreSightMode,
     SightMode,
     Sureness,
+    lowest_sureness,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.notification_store import SqliteNotificationStore
@@ -324,7 +325,8 @@ async def test_the_owners_work_reads_is_shown_and_writes_as_the_counting_builds(
     counted = await _second_work(tmp_path / "count", monkeypatch, SightMode.COUNT, level=level)
     record = withheld.episode.processing_record
     assert record is not None
-    assert record.trigger.senders[0].level is level, "the premise: the owner at this level"
+    premise = lowest_sureness(record.trigger.score, record.trigger.senders[0].speaker)
+    assert premise is level, "the premise: the owner at this level"
     assert record.trigger.senders[0].person == OWNER_PERSON_ID
 
     shown = "".join(withheld.inputs)
@@ -356,7 +358,7 @@ async def test_a_work_by_a_link_lowered_to_none_reads_none_of_the_owners_records
     (sender,) = record.trigger.senders
     # The premise: a link lowered to none, so the sender is not identified (ADR-0383 §6's
     # table: the work's sight has an anyone bound beside the owner's).
-    assert sender.level is Sureness.NONE
+    assert sender.speaker == UNKNOWN
 
     shown = "".join(withheld.inputs)
     assert withheld.inputs, "it was planned"
@@ -409,7 +411,6 @@ async def test_a_work_whose_facts_were_not_recorded_captures_and_records_its_tur
     record = episode.processing_record
     assert record is not None
     assert not record.is_open, "its episode froze"
-    assert record.facts_now is None
     assert recorded is not None
     assert recorded.last_turn_at is not None, "its turn was recorded"
     assert answered == ["Noted."]

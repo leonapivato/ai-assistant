@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Final
 from ai_assistant.core.errors import AssistantError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     AuthorityKind,
     InputSender,
     RecordHome,
@@ -47,8 +48,8 @@ if TYPE_CHECKING:
 #: §7:4 half of the obligation is reached.
 OWN_ACTIVATION: Final = "own"
 
-_OWNER = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_UNIDENTIFIED = InputSender(person=None, level=Sureness.NONE)
+_OWNER = InputSender(speaker=OWNER_PERSON_ID)
+_UNIDENTIFIED = InputSender(speaker=UNKNOWN)
 _FOR_THE_OWNER = WorkFor.for_person(OWNER_PERSON_ID)
 
 

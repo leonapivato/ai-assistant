@@ -109,7 +109,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import ConversationStore, MemoryStore, PlanStore
     from ai_assistant.core.types import (
         ChannelIdentity,
-        InputSender,
         LevelField,
         MessageReceipt,
         Placement,
@@ -118,6 +117,7 @@ if TYPE_CHECKING:
     )
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
     from ai_assistant.orchestration.matters import HeldInput
+    from ai_assistant.orchestration.work_facts import ReadSender
 
 __all__ = [
     "CHAT_TURN_BUDGET",
@@ -201,7 +201,7 @@ class ChatInput:
     activation_id: str
     messages: tuple[TranscriptMessage, ...]
     window: TranscriptWindow | None = None
-    senders: Mapping[int, InputSender] = field(default_factory=dict)
+    senders: Mapping[int, ReadSender] = field(default_factory=dict)
 
     @property
     def text(self) -> str:

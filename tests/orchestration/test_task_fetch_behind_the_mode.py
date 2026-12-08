@@ -24,6 +24,7 @@ from test_planning import _call, _inputs, _stage
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ChannelIdentity,
     ChannelInput,
     DueNow,
@@ -32,8 +33,6 @@ from ai_assistant.core.types import (
     RoundResponse,
     ScheduledOccurrence,
     ScheduledTask,
-    ScheduledTaskAuthor,
-    Sureness,
     TextChannelPayload,
     converted_score,
 )
@@ -61,7 +60,7 @@ from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.work_facts import carries_in_advance
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
@@ -91,10 +90,7 @@ def _task(*, by_a_person: bool) -> ScheduledTask:
     """A task set in a chat at anyone, by the owner, or by the assistant."""
     return ScheduledTask(
         id="t-1",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON if by_a_person else ScheduledTaskAuthor.ASSISTANT,
-        author_person=OWNER_PERSON_ID if by_a_person else None,
-        setting_level=Sureness.NORMAL if by_a_person else Sureness.NONE,
+        requesters=(OWNER_PERSON_ID,) if by_a_person else (UNKNOWN,),
         setting_connection=None,
         when=DueNow(),
         instruction="water the plants",
@@ -202,7 +198,7 @@ def test_a_work_whose_inputs_hold_a_sender_has_one_in_every_build(
         None,
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(ANYONE,),
     )
     assert has_a_sender(state, cut=cut, say_check=say_check) is True

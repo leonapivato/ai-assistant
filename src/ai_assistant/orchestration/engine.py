@@ -397,6 +397,7 @@ from ai_assistant.orchestration.understanding import (
     understanding_blocks,
 )
 from ai_assistant.orchestration.work_facts import (
+    ReadSender,
     chat_sender_of,
     chat_senders_of,
     line_account,
@@ -5131,7 +5132,7 @@ class Engine:
             device.connecting_device_id,
             stage="write_message",
         )
-        say, level = message_said(sender, None)
+        say, level = message_said(sender.sender.speaker, sender.sureness, None)
         receipt = await self._conversations.write(
             conversation_id,
             message,
@@ -7304,7 +7305,8 @@ class Engine:
             # device it was written from holds (ADR-0366 §4:1), and its sender's words
             # (ADR-0351 §3:2).
             state.input_messages = tuple(
-                _chat_recorded(one, taken.senders.get(one.position)) for one in taken.messages
+                _chat_recorded(one, _sender_of(taken.senders.get(one.position)))
+                for one in taken.messages
             )
             users = all(one.author is MessageAuthor.USER for one in taken.messages)
             state.standing = input_standing(
@@ -10396,6 +10398,11 @@ async def approval_panel(  # noqa: PLR0913 — the store, the reader, and one kn
     return fit_approval_panel(panel, max_bytes=max_bytes)
 
 
+def _sender_of(read: ReadSender | None) -> InputSender | None:
+    """The sender a reader found, without the sureness its message's score holds."""
+    return None if read is None else read.sender
+
+
 def _chat_recorded(message: TranscriptMessage, sender: InputSender | None) -> RecordedInputMessage:
     """A hub chat message as an input holding it records it (ADR-0349 §5:3, §7:5).
 
@@ -10586,7 +10593,7 @@ async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the
             who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
             at=now,
             person=tapper.person,
-            level=tapper.level,
+            level=tapper.sureness or Sureness.NONE,
         ),
     )
     facts = await facts_of((step.request,))
@@ -10611,7 +10618,7 @@ def _unanswered(entry: ApprovalPanelEntry) -> ApprovalPanelTapAnswer:
     return ApprovalPanelTapAnswer.ALREADY_ANSWERED
 
 
-def _panel_tap_falls_short(request: ApprovalRequest, tapper: InputSender, *, now: datetime) -> bool:
+def _panel_tap_falls_short(request: ApprovalRequest, tapper: ReadSender, *, now: datetime) -> bool:
     """Whether a panel tap by the request's person falls below ``normal`` (§3:1).
 
     Only a request a tap could answer now, pending and before its expiry, is weighed: on
@@ -10622,7 +10629,7 @@ def _panel_tap_falls_short(request: ApprovalRequest, tapper: InputSender, *, now
     """
     if card_state(request, now=now) != "pending":
         return False
-    if tapper.level < TAP_LEVEL_NEEDED:
+    if tapper.sureness is None or tapper.sureness < TAP_LEVEL_NEEDED:
         _log.info("approval_tap_not_answered", stage="approval_panel", reason="below_level")
         return True
     return False

@@ -46,9 +46,12 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedTextInput,
     RoundResponse,
+    Score,
+    Stamp,
     SupportHolder,
     Sureness,
     TranscriptMessage,
+    Viewers,
     WholeTextReply,
     WorkAuthority,
     WorkFacts,
@@ -77,6 +80,7 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     UnderstandingStage,
 )
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import (
     OWNERS_SAY,
     OWNERS_SCORE,
@@ -85,6 +89,7 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
     default_prompt,
 )
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_STAMPS, messages_level, messages_say
 from ai_assistant.testing.structured import FakeStructuredCompleter
@@ -118,8 +123,20 @@ def _block(person_id: str = OWNER_PERSON_ID, name: str = MAREN) -> PersonBlock:
 
 def _sender(
     person: str | None, level: Sureness = Sureness.NORMAL, *, unread: bool = False
-) -> InputSender:
-    return InputSender(person=person, level=level, links_unread=unread)
+) -> ReadSender:
+    """A sender as its reader finds it: ``person`` by a link at ``level`` (ADR-0418 §5:6)."""
+    return ReadSender.of(person, level, links_unread=unread)
+
+
+def _score_of(*senders: ReadSender) -> Score:
+    """The score an input from ``senders`` holds: each one's stamp at its sureness, which
+    an input that records no messages reads its senders' sureness from (ADR-0418 §5:6)."""
+    return Score.of(
+        *(
+            Stamp(speaker=one.sender.speaker, viewers=Viewers.anyone(), sureness=one.sureness)
+            for one in senders
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -138,7 +155,7 @@ class Row:
     """
 
     channel: ChannelIdentity
-    senders: tuple[InputSender, ...]
+    senders: tuple[ReadSender, ...]
     parties: tuple[SupportHolder, ...]
     messages: tuple[RecordedInputMessage, ...]
     person: str | None
@@ -148,7 +165,7 @@ class Row:
 
 
 def _line_message(
-    sender: InputSender, *, forward: ClaimedAuthor | None = None
+    sender: ReadSender, *, forward: ClaimedAuthor | None = None
 ) -> RecordedInputMessage:
     party = OWNER if forward is None else forward_party(forward)
     return RecordedInputMessage(
@@ -157,8 +174,8 @@ def _line_message(
         position=7,
         forwarded_from=forward,
         party=party,
-        sender=sender,
-        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+        sender=sender.sender,
+        score=_score_of(sender),
     )
 
 
@@ -289,8 +306,12 @@ def _trigger(row: Row) -> RecordedChannelTrigger:
         reply=WholeTextReply(),
         parties=row.parties,
         messages=row.messages,
-        senders=row.senders,
-        score=said_score(messages_say(row.messages), messages_level(row.messages)),
+        senders=tuple(one.sender for one in row.senders),
+        score=(
+            _score_of(*row.senders)
+            if row.senders and not row.messages
+            else said_score(messages_say(row.messages), messages_level(row.messages))
+        ),
     )
 
 
@@ -680,8 +701,8 @@ def test_only_a_person_the_system_serves_is_named() -> None:
     assert channel_kinds.served(OWNER_PERSON_ID)
     assert not channel_kinds.served(SAM)
     assert not channel_kinds.served(None)
-    assert channel_kinds.sender_unknown([_sender(SAM)])
-    assert not channel_kinds.sender_unknown([_sender(OWNER_PERSON_ID, Sureness.WEAK)])
+    assert channel_kinds.sender_unknown([_sender(SAM).sender])
+    assert not channel_kinds.sender_unknown([_sender(OWNER_PERSON_ID, Sureness.WEAK).sender])
 
 
 # --- review round 1: per-message attribution, distinct senders, and later rounds --------
@@ -712,7 +733,7 @@ async def test_a_chat_batch_of_two_senders_attributes_each_message_by_its_own_re
             sent_at=AT,
             position=1,
             party=OWNER,
-            sender=owners,
+            sender=owners.sender,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
@@ -720,7 +741,7 @@ async def test_a_chat_batch_of_two_senders_attributes_each_message_by_its_own_re
             sent_at=AT,
             position=2,
             party=UNKNOWN,
-            sender=strangers,
+            sender=strangers.sender,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
@@ -779,14 +800,18 @@ def test_each_distinct_sender_and_kind_is_its_own_part() -> None:
     Each is told by its own record: no part says of the Telegram message that it was
     written on the system's own machine.
     """
+    machine = _sender(OWNER_PERSON_ID, unread=True)
     line = channel_kinds.sender_line(
         [
             channel_kinds.SentInput(
-                "conversation", (_sender(OWNER_PERSON_ID, unread=True),), parties=(OWNER,)
+                "conversation",
+                (machine.sender,),
+                parties=(OWNER,),
+                score=_score_of(machine),
             ),
             channel_kinds.SentInput(
                 "telegram",
-                (_sender(OWNER_PERSON_ID),),
+                (_sender(OWNER_PERSON_ID).sender,),
                 messages=(_line_message(_sender(OWNER_PERSON_ID)),),
             ),
         ],
@@ -839,11 +864,11 @@ async def test_a_later_round_names_the_sender_of_an_input_taken_in_since() -> No
                 sent_at=AT,
                 position=9,
                 party=OWNER,
-                sender=weak,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                sender=weak.sender,
+                score=_score_of(weak),
             ),
         ),
-        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+        score=_score_of(weak),
     )
     later = replace(
         given,
@@ -878,7 +903,12 @@ def test_an_input_no_person_sent_names_no_sender_whatever_its_messages_record() 
     assert alone == "- The sender: no person sent it; it came from the approvals."
     beside = channel_kinds.sender_line(
         [
-            channel_kinds.SentInput("conversation", (_sender(OWNER_PERSON_ID),), parties=(OWNER,)),
+            channel_kinds.SentInput(
+                "conversation",
+                (OWNER_READ.sender,),
+                parties=(OWNER,),
+                score=_score_of(OWNER_READ),
+            ),
             approval,
         ],
         named=lambda _: MAREN,
@@ -952,7 +982,7 @@ async def test_a_message_deleted_before_planning_lends_its_sender_to_no_other() 
             sent_at=AT,
             position=1,
             party=OWNER,
-            sender=machine,
+            sender=machine.sender,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
@@ -960,13 +990,22 @@ async def test_a_message_deleted_before_planning_lends_its_sender_to_no_other() 
             sent_at=AT,
             position=2,
             party=OWNER,
-            sender=phone,
+            sender=phone.sender,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     # The trigger records the batch's one sender, as admission does: the owner, marked.
-    (both,) = canonical_senders((machine, phone))
-    row = Row(CHAT, (both,), (OWNER,), (), OWNER_PERSON_ID, ("", ""), ("", "", False), "")
+    (both,) = canonical_senders((machine.sender, phone.sender))
+    row = Row(
+        CHAT,
+        (ReadSender(both, Sureness.NORMAL),),
+        (OWNER,),
+        (),
+        OWNER_PERSON_ID,
+        ("", ""),
+        ("", "", False),
+        "",
+    )
     completer = FakeToolCallingCompleter.scripted(RoundResponse(), RoundResponse())
     stage = PlanningStage(
         prompt=default_prompt(PLANNING_PROMPT),

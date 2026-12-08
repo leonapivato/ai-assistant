@@ -37,6 +37,7 @@ from ai_assistant.core.errors import ClaimStopped, PlanningError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEffect,
     ActivationEffectClaim,
     ApprovalRequest,
@@ -58,11 +59,9 @@ from ai_assistant.core.types import (
     QuestionPart,
     RecordHome,
     ScheduledTask,
-    ScheduledTaskAuthor,
     Score,
     Sight,
     SightMode,
-    Sureness,
     TaskSpawn,
     TaskWriteAnswer,
     TicketClaim,
@@ -754,7 +753,7 @@ async def test_a_newer_on_disk_schema_is_refused(tmp_path: Path) -> None:
         SqlitePlanStore(path=path, now=_fixed_now)
 
 
-async def test_a_fresh_file_is_labelled_version_27_and_holds_only_its_five_tables(
+async def test_a_fresh_file_is_labelled_version_28_and_holds_only_its_five_tables(
     tmp_path: Path,
 ) -> None:
     """The absolute figure's home, and the shape it labels (ADR-0383 §3, ADR-0386 §5).
@@ -772,13 +771,14 @@ async def test_a_fresh_file_is_labelled_version_27_and_holds_only_its_five_table
     version 26 is ADR-0408 §7's, a request's place and a message's ticket in the blob;
     version 27 is ADR-0417 §8:2's format step: each record stores one score in its blob in
     place of its placement, home, say, level and mark (§6), so the effect and observation
-    tables lose their two home columns (§9:2).
+    tables lose their two home columns (§9:2); version 28 is ADR-0418 §5's: each task
+    stores its requesters in its blob in place of who set it and how sure.
     """
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
 
-    assert sqlite_store._SCHEMA_VERSION == 27
-    assert _meta(path, "schema_version") == "27"
+    assert sqlite_store._SCHEMA_VERSION == 28
+    assert _meta(path, "schema_version") == "28"
     assert _tables(path) == {"meta", *_RECORD_TABLES}
 
 
@@ -2102,10 +2102,7 @@ def _spawned(task_id: str) -> TaskSpawn:
     """A spawn due now, set in a conversation."""
     return TaskSpawn(
         id=task_id,
-        person="person:owner",
-        author=ScheduledTaskAuthor.ASSISTANT,
-        author_person=None,
-        setting_level=Sureness.NONE,
+        requesters=(UNKNOWN,),
         setting_connection=None,
         when=DueNow(),
         instruction="check back on it",
@@ -2483,10 +2480,8 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
         spawned = await store.write_scheduled_task(
             TaskSpawn(
                 id="t-bob",
-                person="person:bob",
-                author=ScheduledTaskAuthor.ASSISTANT,
-                author_person=None,
-                setting_level=Sureness.NONE,
+                # Bob's domain: a task is for the person among its requesters (ADR-0418 §5:8).
+                requesters=("person:bob",),
                 setting_connection=None,
                 when=DueNow(),
                 instruction="do it",
@@ -2505,10 +2500,7 @@ async def test_a_bound_writes_own_checks_read_no_record_it_does_not_hold(
         owner_task = await store.write_scheduled_task(
             TaskSpawn(
                 id="t-owner",
-                person=OWNER_PERSON_ID,
-                author=ScheduledTaskAuthor.ASSISTANT,
-                author_person=None,
-                setting_level=Sureness.NONE,
+                requesters=(UNKNOWN,),
                 setting_connection=None,
                 when=DueNow(),
                 instruction="do it",

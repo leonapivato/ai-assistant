@@ -44,11 +44,11 @@ from ai_assistant.core.types import (
     CheckRun,
     DueNow,
     InputSender,
+    RecordedChannelTrigger,
     RecordedInputMessage,
     Say,
     ScheduledOccurrence,
     ScheduledTask,
-    ScheduledTaskAuthor,
     Sureness,
     TextChannelPayload,
     WholeTextReply,
@@ -68,7 +68,8 @@ from ai_assistant.orchestration.say_check import SayCheckMode, WouldCarry, say_c
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.orchestration.work_facts import (
     check_runs_for,
-    joined,
+    facts_now,
+    found_requesters,
     persons_authority,
     persons_work,
     started,
@@ -145,7 +146,7 @@ def _outcome(
 
 def _asking(level: Sureness = Sureness.NORMAL) -> ActivationState:
     """The owner's work on the line, at ``level``, which asked."""
-    held = InputSender(person=OWNER_PERSON_ID, level=level)
+    held = InputSender(speaker=OWNER_PERSON_ID)
     return admit_channel(
         ChannelInput(target=_LINE_PLACE, payload=TextChannelPayload(text="book it")),
         WholeTextReply(),
@@ -156,7 +157,8 @@ def _asking(level: Sureness = Sureness.NORMAL) -> ActivationState:
                 text="book it",
                 sent_at=_AT,
                 sender=held,
-                score=said_score(_OWNER, LOWERS_NOTHING),
+                # ADR-0418 §5:6: the sender's level is its message's score's.
+                score=said_score(_OWNER, level),
             ),
         ),
     )
@@ -166,10 +168,7 @@ def _task_work() -> ActivationState:
     """The owner's task's work, carrying their authority in advance at normal (ADR-0368 §6:1)."""
     task = ScheduledTask(
         id="t-1",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON,
-        author_person=OWNER_PERSON_ID,
-        setting_level=Sureness.NORMAL,
+        requesters=(OWNER_PERSON_ID,),
         setting_connection=None,
         when=DueNow(),
         instruction="book the table",
@@ -188,6 +187,11 @@ def _task_work() -> ActivationState:
         task=task,
         said=(_OWNER, Sureness.NORMAL),
     )
+
+
+def _tap_started(trigger: RecordedChannelTrigger, tap: ApprovalTap) -> WorkFacts:
+    """The facts a tap gives its outcome's work, its requesters found from the tap (§2:1)."""
+    return started(trigger, found_requesters(trigger, tap=tap), tap=tap, decides=True)
 
 
 def _taken(asking: ActivationState, outcome: ActivationState) -> None:
@@ -211,7 +215,7 @@ def test_a_tap_gives_its_work_its_tappers_authority_at_the_taps_level(
     tapper's authority now, at the level the tap came by, as its sureness."""
     request = _answered(state, _tap(level))
     assert tap_of(request) == _tap(level)
-    assert started(_outcome(request, decides=False).trigger, tap=_tap(level)) == WorkFacts(
+    assert _tap_started(_outcome(request, decides=False).trigger, _tap(level)) == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=_OWNERS_NOW, level=level
     )
 
@@ -221,8 +225,8 @@ def test_a_tapper_at_none_counts_as_an_unidentified_sender(tap: ApprovalTap) -> 
     """§2:1: an answer recorded before its level was (ADR-0377 §4:3, §4:4), one at none, and
     one naming no one: an unidentified sender's authority, at none (ADR-0368 §3:4, §9:4)."""
     assert not tapper(tap).identified
-    facts = started(
-        _outcome(_answered(ApprovalRequestState.APPROVED, tap), decides=True).trigger, tap=tap
+    facts = _tap_started(
+        _outcome(_answered(ApprovalRequestState.APPROVED, tap), decides=True).trigger, tap
     )
     assert facts == WorkFacts(for_whom=_FOR_THE_OWNER, authority=_UNIDENTIFIED, level=Sureness.NONE)
     assert persons_work(facts, ()) is None
@@ -235,7 +239,9 @@ def test_an_expiry_is_no_taps_and_a_tap_on_another_input_reads_as_built() -> Non
     assert tap_of(expired) is None
     assert tap_of(_request()) is None, "a pending request is no outcome"
     line = _asking()
-    assert started(line.trigger, tap=_tap(Sureness.NORMAL)) == line.started_facts
+    tap = _tap(Sureness.NORMAL)
+    requesters = found_requesters(line.trigger, tap=tap)
+    assert started(line.trigger, requesters, tap=tap) == line.started_facts
 
 
 # --- §1:2: what decides, and what is kept ---------------------------------------------------
@@ -430,18 +436,23 @@ def test_a_tasks_work_taking_its_own_taps_outcome_keeps_its_authors_authority(
 
 
 def test_a_join_with_a_taps_level_lowers_and_never_raises() -> None:
-    """``joined`` with a tap's level: the lower of the two, the authority untouched."""
-    held = WorkFacts(for_whom=_FOR_THE_OWNER, authority=_IN_ADVANCE, level=Sureness.WEAK)
-    outcome = _outcome(
-        _answered(ApprovalRequestState.APPROVED, _tap(Sureness.NORMAL)), decides=True
-    )
-    (one, *_) = held_inputs(outcome, at=_AT)
+    """A tap's outcome joined (``facts_now``): the lower of the two, the authority untouched.
 
-    assert joined(held, one, tapped=Sureness.NORMAL) == held
-    assert joined(held, one, tapped=Sureness.NONE) == held.model_copy(
-        update={"level": Sureness.NONE}
-    )
-    assert joined(held, one) == held, "an input no person sent lowers nothing"
+    ``joined`` and its ``tapped`` level are gone (ADR-0418 §5:7): the facts as they stand
+    are derived from the requesters' stamps across the work's inputs' scores, its own
+    input's, the owner at weak, then the joined one's.
+    """
+    held = WorkFacts(for_whom=_FOR_THE_OWNER, authority=_IN_ADVANCE, level=Sureness.WEAK)
+    own = said_score(_OWNER, Sureness.WEAK)
+
+    def joined_by(tap: ApprovalTap | None) -> WorkFacts:
+        outcome = _outcome(_answered(ApprovalRequestState.APPROVED, tap), decides=True)
+        (one, *_) = held_inputs(outcome, at=_AT)
+        return facts_now(held, (OWNER_PERSON_ID,), (own, one.score), in_advance=True)
+
+    assert joined_by(_tap(Sureness.NORMAL)) == held
+    assert joined_by(_tap(Sureness.NONE)) == held.model_copy(update={"level": Sureness.NONE})
+    assert joined_by(None) == held, "an input no person sent lowers nothing"
 
 
 @_MODES
@@ -464,8 +475,9 @@ def test_a_taps_work_taking_another_taps_outcome_keeps_its_level(*, decides: boo
     assert (first.say, first.level) == (_OWNER, Sureness.NORMAL)
     assert first.episode_said() == (_OWNER, Sureness.NORMAL)
     assert first.cut_said is None or first.cut_said.level is Sureness.NORMAL
-    (taken,) = first.joined
-    assert taken.facts == (first.tapped_facts if decides else _BUILT)
+    (_taken_in,) = first.joined
+    # A joined input records no facts (ADR-0418 §5:7): the work's, derived, stand for them.
+    assert first.work_facts == (first.tapped_facts if decides else _BUILT)
     assert say_check_facts(first).carries == WouldCarry(persons=(OWNER_PERSON_ID,))
 
 

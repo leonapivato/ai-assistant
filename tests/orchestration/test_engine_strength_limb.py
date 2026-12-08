@@ -35,7 +35,7 @@ from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
 from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_SAY
 
@@ -56,7 +56,7 @@ def _work() -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(OWNER,),
     )
     state.take_cut(TakenCut(people=OWNER, links=0, unread=0, first_pass=(), grounds_decide=True))

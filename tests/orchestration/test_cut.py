@@ -86,7 +86,7 @@ from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import (
     NO_ONES_STAMPS,
@@ -98,8 +98,9 @@ from ai_assistant.testing.scores import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from ai_assistant.core.types import InputSender, Sight
+    from ai_assistant.core.types import Sight
     from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.work_facts import ReadSender
 
 pytestmark = pytest.mark.anyio
 
@@ -537,9 +538,7 @@ def test_the_first_pass_was_below_its_cut_where_any_of_its_blocks_but_an_input_w
 # --- the cut on the activation's state, and the count (§4:1, §6:2 to §6:4) ---------------
 
 
-def _work(
-    *labels: PeopleSet, senders: tuple[InputSender, ...] = (OWNER_SENDER,)
-) -> ActivationState:
+def _work(*labels: PeopleSet, senders: tuple[ReadSender, ...] = (OWNER_READ,)) -> ActivationState:
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text=WORDS)),
         WholeTextReply(),
@@ -735,7 +734,7 @@ async def test_a_work_whose_input_records_no_label_takes_its_cut_at_anyone() -> 
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
     )
     (event,) = await _run(state, _version(1), (OWNERS_EPISODE,))
     assert (event["floor"], event["cut"], event["would_rerun"]) == ("anyone", "anyone", True)

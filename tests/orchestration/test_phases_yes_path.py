@@ -45,7 +45,6 @@ from ai_assistant.core.types import (
     CostBasis,
     DataTier,
     Idempotency,
-    InputSender,
     MessageAuthor,
     PermissionOutcome,
     PermissionRuling,
@@ -97,6 +96,7 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     UnderstandingStage,
 )
+from ai_assistant.orchestration.work_facts import NO_LINK, ReadSender
 from ai_assistant.testing import (
     OWNERS_SAY,
     OWNERS_SCORE,
@@ -111,7 +111,7 @@ from ai_assistant.testing import (
     FakeWebSearcher,
     default_prompt,
 )
-from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS
+from ai_assistant.testing.parties import OWNER_READ, OWNERS_WORDS
 from ai_assistant.testing.scores import placed_home_stamps
 
 #: Understanding's shipped template, as the composition root hands it the stage.
@@ -635,23 +635,23 @@ def _from(author: MessageAuthor, position: int = 1) -> TranscriptMessage:
 
 
 #: An account the owner lowered to weak, and one no link ties (ADR-0366 §5:5, §4:1).
-_AT_WEAK: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-_UNLINKED: Final = InputSender(person=None, level=Sureness.NONE)
+_AT_WEAK: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
+_UNLINKED: Final = NO_LINK
 
 
 @pytest.mark.parametrize(
     ("senders", "taken", "expected"),
     [
-        pytest.param((OWNER_SENDER,), (MessageAuthor.USER,), True, id="the-owners-message"),
+        pytest.param((OWNER_READ,), (MessageAuthor.USER,), True, id="the-owners-message"),
         pytest.param((_AT_WEAK,), (MessageAuthor.USER,), True, id="a-link-lowered-to-weak"),
         pytest.param((_UNLINKED,), (MessageAuthor.USER,), False, id="an-unidentified-sender"),
         pytest.param(
-            (OWNER_SENDER, _UNLINKED), (MessageAuthor.USER,), False, id="one-unidentified-beside"
+            (OWNER_READ, _UNLINKED), (MessageAuthor.USER,), False, id="one-unidentified-beside"
         ),
         pytest.param(None, (MessageAuthor.USER,), False, id="no-activation"),
-        pytest.param((OWNER_SENDER,), (), False, id="nothing-taken-in"),
+        pytest.param((OWNER_READ,), (), False, id="nothing-taken-in"),
         pytest.param(
-            (OWNER_SENDER,),
+            (OWNER_READ,),
             (MessageAuthor.USER, MessageAuthor.ASSISTANT),
             False,
             id="a-message-not-the-users",
@@ -659,7 +659,7 @@ _UNLINKED: Final = InputSender(person=None, level=Sureness.NONE)
     ],
 )
 def test_only_an_identified_persons_own_chat_message_carries_their_authority(
-    senders: tuple[InputSender, ...] | None, taken: tuple[MessageAuthor, ...], expected: bool
+    senders: tuple[ReadSender, ...] | None, taken: tuple[MessageAuthor, ...], expected: bool
 ) -> None:
     """§3:3, ADR-0368 §9:1: the work's facts, by the links, say whose authority it carries.
 
@@ -715,13 +715,13 @@ def _said_on_the_line(position: int, author: MessageAuthor = MessageAuthor.USER)
 @pytest.mark.parametrize(
     ("senders", "forwarded", "expected"),
     [
-        pytest.param((OWNER_SENDER,), (), True, id="the-owners-own-messages"),
-        pytest.param((OWNER_SENDER,), (2,), False, id="a-forward-among-them"),
+        pytest.param((OWNER_READ,), (), True, id="the-owners-own-messages"),
+        pytest.param((OWNER_READ,), (2,), False, id="a-forward-among-them"),
         pytest.param((_UNLINKED,), (), False, id="an-unidentified-sender"),
     ],
 )
 def test_on_the_line_only_an_identified_persons_own_messages_none_forwarded_carry_authority(
-    senders: tuple[InputSender, ...], forwarded: tuple[int, ...], expected: bool
+    senders: tuple[ReadSender, ...], forwarded: tuple[int, ...], expected: bool
 ) -> None:
     """ADR-0323 §4:6, ADR-0368 §9:1: every message a person's own, none a forward."""
     hub = _Hub()

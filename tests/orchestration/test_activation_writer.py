@@ -66,7 +66,7 @@ from ai_assistant.testing import (
     FakeMemoryStore,
     FakeStoryStore,
 )
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -196,7 +196,7 @@ class Wiring:
             WholeTextReply(),
             clock=lambda: _AT,
             id_factory=lambda: _UUID,
-            senders=(OWNER_SENDER,),
+            senders=(OWNER_READ,),
         )
         if captured:
             assert conversation is not None

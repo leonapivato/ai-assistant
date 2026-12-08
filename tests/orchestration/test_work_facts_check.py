@@ -22,6 +22,7 @@ from ai_assistant.core.channel_validation import declared_input
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ApprovalGiver,
     ApprovalTap,
     AuthorityKind,
@@ -33,7 +34,6 @@ from ai_assistant.core.types import (
     RecordedTextInput,
     ScheduledOccurrence,
     ScheduledTask,
-    ScheduledTaskAuthor,
     Sureness,
     WholeTextReply,
     WorkAuthority,
@@ -43,7 +43,12 @@ from ai_assistant.core.types import (
     said_score,
 )
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
-from ai_assistant.orchestration.work_facts import check_runs_for, started, tap_runs_for
+from ai_assistant.orchestration.work_facts import (
+    check_runs_for,
+    found_requesters,
+    started,
+    tap_runs_for,
+)
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_SAY
 
@@ -70,10 +75,7 @@ def _task(*, by_the_person: bool = True, level: Sureness = Sureness.NORMAL) -> S
     """A task, set by the owner's work at ``level``, or by the assistant."""
     return ScheduledTask(
         id="t-1",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON if by_the_person else ScheduledTaskAuthor.ASSISTANT,
-        author_person=OWNER_PERSON_ID if by_the_person else None,
-        setting_level=level if by_the_person else Sureness.NONE,
+        requesters=(OWNER_PERSON_ID,) if by_the_person else (UNKNOWN,),
         setting_connection=None,
         when=DueNow(),
         instruction="water the plants",
@@ -82,7 +84,7 @@ def _task(*, by_the_person: bool = True, level: Sureness = Sureness.NORMAL) -> S
         set_at=_AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=_AT),),
-        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
+        score=converted_score(OWNERS_SAY, level if by_the_person else LOWERS_NOTHING, OWNERS_SCORE),
     )
 
 
@@ -99,8 +101,13 @@ _OCCURRENCE: Final = RecordedChannelTrigger(
 
 
 def _task_facts(task: ScheduledTask) -> WorkFacts:
-    """A task's work's facts, as its occurrence's admission records them (§6:1, §6:3)."""
-    return started(_OCCURRENCE, task=task)
+    """A task's work's facts, as its occurrence's admission records them (§6:1, §6:3).
+
+    Admission scores a task's occurrence with its task's score (ADR-0417 §6's row), which
+    holds its author's stamp at the level it was set at (ADR-0418 §5:8).
+    """
+    occurrence = _OCCURRENCE.model_copy(update={"score": task.score})
+    return started(occurrence, found_requesters(occurrence, task=task), task=task)
 
 
 _NO_ONE: Final = (CheckedFor.no_one(),)
@@ -260,7 +267,7 @@ def test_a_tasks_work_records_its_authors_authority_in_advance(
     """ADR-0368 §6:1, §6:3: its facts say so, at the level the task records; none where the
     assistant set it. An occurrence handed no task records none, failing closed."""
     facts = _task_facts(_task(by_the_person=by_the_person, level=level))
-    bare = started(_OCCURRENCE)
+    bare = started(_OCCURRENCE, found_requesters(_OCCURRENCE))
 
     assert facts == WorkFacts(for_whom=_OWNER, authority=authority, level=level)
     assert bare.authority == WorkAuthority.none()

@@ -21,6 +21,7 @@ from test_tool_descriptions_build import _old_email
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     ApprovalEnd,
@@ -172,6 +173,7 @@ _LOOKUP: Final = _tool("lookup")
 def _episode(activation_id: str) -> EpisodicMemory:
     """An episode at ``activation_id``'s address, as admission and planning leave it."""
     record = EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id=activation_id,
         started_at=_AT,
         trigger=RecordedChannelTrigger(

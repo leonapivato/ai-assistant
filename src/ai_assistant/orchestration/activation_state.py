@@ -27,6 +27,7 @@ from ai_assistant.core.types import (
     ADDS_NO_ONE,
     UNKNOWN,
     ActivationRerun,
+    AuthorityKind,
     ChannelIdentity,
     ControllerRule,
     EpisodeCaptureReport,
@@ -80,15 +81,16 @@ from ai_assistant.orchestration.said import (
     said_together,
 )
 from ai_assistant.orchestration.work_facts import (
+    ReadSender,
+    facts_now,
+    found_requesters,
     held_senders,
-    record_joined,
+    logged_facts,
     record_started,
     tapped_started,
-    tapper,
-    unrecorded,
+    tapper_said,
     work_home,
 )
-from ai_assistant.orchestration.work_facts import joined as facts_joined
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -117,6 +119,7 @@ if TYPE_CHECKING:
         ReplyCapability,
         SayField,
         ScheduledTask,
+        Speaker,
         StageEntry,
         ToolCall,
         WorkFacts,
@@ -405,12 +408,17 @@ class ActivationState:
     #: activation no person sent: it shares nothing (§5:3-§5:5).
     standing: InputStanding | None = None
     #: ADR-0368 §2: the three facts — whom it is for, whose authority it carries and its
-    #: level — as :func:`admit_channel` recorded them from its trigger when it started,
-    #: never by a model (§2:4), and written on the episode's record. Each input that
-    #: joins records them again on its own entry (:meth:`take_inputs`), so they stand as
-    #: :attr:`work_facts` reads them. ``None`` for a state built without them, or where
-    #: deciding them failed: no reader reads such a work as any person's (§9:1, §9:5).
+    #: level — as :func:`admit_channel` derived them from its requesters and its trigger's
+    #: score when it started, never by a model (§2:4), and stored by no record (ADR-0418
+    #: §5:7). As each input joins they stand as :attr:`work_facts` derives them. ``None``
+    #: for a state built without them, or where deciding them failed: no reader reads such
+    #: a work as any person's (§9:1, §9:5).
     started_facts: WorkFacts | None = None
+    #: ADR-0418 §5:1, §5:4: the work's requesters, found once by :func:`admit_channel`
+    #: when it starts and never changed, a join adding none; written on the episode's
+    #: record. Its facts are derived from them and its inputs' scores (§5:7). ``None`` for a
+    #: state built without them, which records Unknown, the lowest voice (ADR-0413 §2:3).
+    requesters: tuple[Speaker, ...] | None = None
     #: ADR-0402 §2:1, §2:2: for a tap's outcome's work, the facts its tap gives it, its
     #: tapper's authority at the level the tap came by; ``None`` for every other work, an
     #: expiry's included, and where deciding them failed. From the check's switch they are
@@ -777,34 +785,24 @@ class ActivationState:
         understanding runs again for it. ``merged`` are the activations whose findings
         planning is shown from here on (§7:10).
 
-        Each input records the activation's three facts again, as they stand once it
-        joined (ADR-0368 §2:4, :func:`~ai_assistant.orchestration.work_facts.joined`),
-        where the activation recorded them when it started; any facts an input arrives
-        with, the work it came from recorded, are never kept as this one's (§2:5).
+        No input records facts (ADR-0418 §5:7) and none adds a requester (§5:4): the
+        work's facts as they stand are derived from its requesters and its inputs' scores
+        (:attr:`work_facts`), so an input holding a requester's stamp at a lower sureness,
+        a tap's outcome among them (ADR-0402 §3:1), lowers its level, and none adds to its
+        authority (ADR-0368 §2:5). They are logged as they stand once the inputs joined.
 
-        ``tapped`` is, where the first of ``inputs`` is a tap's outcome whose facts decide,
-        the level the tap came by (:attr:`tap_lowers` of the work that held it), which
-        lowers this work's to it and changes no authority it carries (ADR-0402 §3:1).
+        ``tapped`` is kept for its callers and read by nothing: a tap's outcome's input
+        holds its tapper's stamp at the level the tap came by, which lowers this work's.
         """
-        facts = self.work_facts
-        inputs = (
-            unrecorded(inputs)
-            if facts is None
-            else record_joined(
-                facts,
-                inputs,
-                self.trigger,
-                activation_id=self.activation_id,
-                earlier=self.joined,
-                tapped=tapped,
-                decides=self.check_decides,
-            )
-        )
         self.joined = (*self.joined, *inputs)
         # ADR-0395 §5:1: each joins the fold where it came, after every run kept by now.
         self._arrivals = (*self._arrivals, *((len(self.run_blocks), one) for one in inputs))
         self.merge_covered += len(inputs)
         self.merged = (*self.merged, *(one for one in merged if one not in self.merged))
+        del tapped
+        facts = self.work_facts
+        if facts is not None and inputs:
+            logged_facts(facts, self.held_senders, activation_id=self.activation_id, at="join")
         # ADR-0383 §6:6: the facts are recorded again, so the sight is made again, as the
         # meet of the one it had, and its senders now include the inputs that joined.
         self._see(at="join")
@@ -1015,7 +1013,7 @@ class ActivationState:
             stories_position=self.stories_position,
             taken_over_by=self.taken_over_by if reason is ProcessingReason.STOPPED else None,
             call_records=self.call_records,
-            facts=self.started_facts,
+            requesters=self.requesters or (UNKNOWN,),
             # ADR-0417 §6's row: the floor is derived from the inputs' scores, and the mark
             # at freezing is taken into the episode's score, not held here.
             rerun=self.rerun,
@@ -1100,25 +1098,32 @@ class ActivationState:
     def _kept_join_facts(self) -> tuple[WorkFacts | None, ...]:
         """The facts each joined input's step folds at its join, by :attr:`joined`'s order.
 
-        Each input's own recorded facts, save in a tap's outcome's work before its tap's
-        facts decide: then the facts its tap gives it (:attr:`tapped_facts`), each input
-        that recorded facts joining them as it joined the recorded ones, so the work's say
-        and level keep the tap's level through every join (ADR-0402 §2:2, ADR-0395 §5:1),
-        while the facts it records, which decide, stay as built (§1:2). An input that
-        recorded none folds none.
+        The work's facts as they stood once that input joined (:func:`facts_now` over its
+        inputs' scores so far), save in a tap's outcome's work before its tap's facts
+        decide: then from the facts its tap gives it (:attr:`tapped_facts`), so the work's
+        say and level keep the tap's level through every join (ADR-0402 §2:2, ADR-0395
+        §5:1), while the facts it records, which decide, stay as built (§1:2). A work that
+        recorded no facts folds none.
         """
         tapped = self.tapped_facts
-        if tapped is None or self.check_decides:
-            return tuple(one.facts for one in self.joined)
-        facts = tapped
+        base = tapped if tapped is not None and not self.check_decides else self.started_facts
+        if base is None:
+            return (None,) * len(self.joined)
+        scores = [self.trigger.score]
         kept: list[WorkFacts | None] = []
         for one in self.joined:
-            if one.facts is None:
-                kept.append(None)
-                continue
-            facts = facts_joined(facts, one)
-            kept.append(facts)
+            scores.append(one.score)
+            kept.append(self._standing(base, scores))
         return tuple(kept)
+
+    def _standing(self, base: WorkFacts, scores: Sequence[Score]) -> WorkFacts:
+        """``base`` as it stands over its inputs' ``scores`` (:func:`facts_now`)."""
+        return facts_now(
+            base,
+            self.requesters or (UNKNOWN,),
+            scores,
+            in_advance=base.authority.kind is AuthorityKind.IN_ADVANCE,
+        )
 
     def said_steps(self) -> Iterator[SaidStep]:
         """Every step of the work's say and level, in the order each came (ADR-0395 §5:1).
@@ -1190,11 +1195,7 @@ class ActivationState:
             if run is None:
                 order = taken.order
                 one = taken.joined
-                steps = (
-                    (_RELAY,)
-                    if one is None
-                    else _joined_steps(one, facts=kept.get(order, one.facts))
-                )
+                steps = (_RELAY,) if one is None else _joined_steps(one, facts=kept.get(order))
                 began = arrivals is not None and order >= arrivals
                 yield from _placed(steps, came=SaidCame.JOIN, reads_from=index, rerun_began=began)
                 continue
@@ -1368,7 +1369,7 @@ class ActivationState:
         if tap is None:
             _log.warning("ticket_tap_unheld", stage="acting")
             return self.said_now()
-        return sender_said(tapper(tap))
+        return tapper_said(tap)
 
     def episode_said(self) -> tuple[SayField, LevelField]:
         """The say and level a write of this work's episode carries (ADR-0395 §5:6).
@@ -1781,7 +1782,7 @@ class ActivationState:
             joined=self.joined,
             stories_position=self.stories_position,
             call_records=self.call_records,
-            facts=self.started_facts,
+            requesters=self.requesters or (UNKNOWN,),
             # ADR-0417 §6's row: the floor is derived from the inputs' scores, and the mark
             # as it stands is taken into the episode's score, not held here.
             rerun=self.rerun,
@@ -1798,14 +1799,15 @@ class ActivationState:
 
     @property
     def work_facts(self) -> WorkFacts | None:
-        """The three facts as they stand (ADR-0368 §2:4).
+        """The three facts as they stand (ADR-0368 §2:4), derived (ADR-0418 §5:7).
 
-        The last joined input's that records them, or those it started with.
+        Those it started with, its level lowered to its requesters' lowest stamps across
+        its inputs' scores, the trigger's and each joined input's (:func:`facts_now`).
         """
-        for one in reversed(self.joined):
-            if one.facts is not None:
-                return one.facts
-        return self.started_facts
+        started = self.started_facts
+        if started is None or not self.joined:
+            return started
+        return self._standing(started, (self.trigger.score, *(one.score for one in self.joined)))
 
     @property
     def sight(self) -> Sight | None:
@@ -2027,7 +2029,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     stage_limit: int = DEFAULT_STAGE_RECORD_LIMIT,
     messages: Sequence[RecordedInputMessage] = (),
     carries_outside_mark: bool = False,
-    senders: Sequence[InputSender] = (),
+    senders: Sequence[ReadSender] = (),
     message_devices: Sequence[RecordedMessageDevices] = (),
     message_scores: Sequence[RecordedMessageScore] = (),
     task: ScheduledTask | None = None,
@@ -2132,7 +2134,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     parties, recorded = declared_input(
         input.target,
         messages,
-        senders=senders,
+        senders=tuple(one.sender for one in senders),
         carries_outside_mark=carries_outside_mark,
         viewers=arrival,
     )
@@ -2160,7 +2162,10 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
             parties=parties,
             messages=recorded,
             senders=canonical_senders(
-                (*senders, *(one.sender for one in recorded if one.sender is not None))
+                (
+                    *(one.sender for one in senders),
+                    *(one.sender for one in recorded if one.sender is not None),
+                )
             ),
             message_devices=tuple(message_devices),
             message_scores=tuple(message_scores),
@@ -2178,18 +2183,22 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
         records_mark=records_mark,
         check_decides=check_decides,
     )
+    # ADR-0418 §5:1: the requesters, found once, here, and never changed.
+    requesters = found_requesters(state.trigger, task=task, tap=tap)
+    state.requesters = requesters
     state.started_facts = record_started(
         state.trigger,
+        requesters,
         activation_id=activation_id,
         task=task,
-        tap=tap if check_decides else None,
+        tap=tap,
         decides=check_decides,
     )
     if tap is not None:
         # ADR-0402 §1:2: from the check's switch the tap's facts are the ones recorded;
         # before it they are kept beside the built ones, which alone decide.
         state.tapped_facts = (
-            state.started_facts if check_decides else tapped_started(state.trigger, tap)
+            state.started_facts if check_decides else tapped_started(state.trigger, requesters)
         )
     # ADR-0383 §6:6: the work's sight is made when its facts are first recorded.
     state._see(at="start")
@@ -2198,7 +2207,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
 
 def arrived_said(
     messages: Sequence[RecordedInputMessage],
-    senders: Sequence[InputSender],
+    senders: Sequence[ReadSender],
     said: tuple[SayField, LevelField] | None,
 ) -> tuple[SayField, LevelField]:
     """An arriving input's say and level as a whole (ADR-0395 §3, §3:3, §4:2).
@@ -2222,7 +2231,7 @@ def arrived_said(
     if said is not None:
         return said
     if senders:
-        return said_taken_together(sender_said(one) for one in senders)
+        return said_taken_together(sender_said(one.sender.speaker, one.sureness) for one in senders)
     return Say.a_stranger(), Sureness.NONE
 
 

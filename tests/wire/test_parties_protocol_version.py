@@ -20,6 +20,7 @@ from typing import Final
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationUnderstanding,
     ChannelContext,
     ChannelIdentity,
@@ -103,6 +104,7 @@ def _episode() -> EpisodicMemory:
     )
     record = EpisodeProcessingRecord(
         activation_id="act-line",
+        requesters=(UNKNOWN,),
         started_at=_AT,
         ended_at=_AT,
         trigger=RecordedChannelTrigger(

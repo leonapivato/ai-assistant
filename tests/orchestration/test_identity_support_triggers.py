@@ -39,7 +39,7 @@ def _message(position: int, level: Sureness) -> RecordedInputMessage:
         text=f"message {position}",
         sent_at=_AT,
         position=position,
-        sender=InputSender(person=OWNER_PERSON_ID, level=level),
+        sender=InputSender(speaker=OWNER_PERSON_ID),
         score=said_score(OWNERS_SAY, level),
     )
 

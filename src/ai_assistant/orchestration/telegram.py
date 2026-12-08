@@ -154,6 +154,7 @@ from ai_assistant.core.types import (
     ProcessingStatus,
     RecordedDelivery,
     RecordedInputMessage,
+    Sureness,
     TelegramButton,
     TelegramFailure,
     TelegramOutcome,
@@ -190,7 +191,7 @@ from ai_assistant.orchestration.understanding import (
     TranscriptWindow,
     WrittenBy,
 )
-from ai_assistant.orchestration.work_facts import line_account, sender_of
+from ai_assistant.orchestration.work_facts import ReadSender, line_account, sender_of
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -207,7 +208,6 @@ if TYPE_CHECKING:
     from ai_assistant.core.types import (
         ApprovalRequest,
         ChannelEpisodePage,
-        InputSender,
         Sight,
         TelegramCallback,
         TelegramMessage,
@@ -574,7 +574,7 @@ class TelegramInput:
     activation_id: str
     updates: tuple[TelegramUpdate, ...]
     window: TranscriptWindow | None = None
-    senders: Mapping[int, InputSender] = field(default_factory=dict)
+    senders: Mapping[int, ReadSender] = field(default_factory=dict)
     labels: Mapping[int, Viewers] = field(default_factory=dict)
 
     @property
@@ -635,7 +635,7 @@ class TelegramInput:
 
 def _recorded(
     messages: Sequence[TelegramMessage],
-    senders: Mapping[int, InputSender],
+    senders: Mapping[int, ReadSender],
     viewers: Sequence[Viewers],
 ) -> tuple[RecordedInputMessage, ...]:
     """Each message as an episode records it: dated, a forward with its sender (§5:4).
@@ -656,10 +656,16 @@ def _recorded(
 
 
 def _one_recorded(
-    message: TelegramMessage, sender: InputSender | None, viewers: Viewers
+    message: TelegramMessage, read: ReadSender | None, viewers: Viewers
 ) -> RecordedInputMessage:
-    """One message as an episode records it (:func:`_recorded`)."""
+    """One message as an episode records it (:func:`_recorded`).
+
+    Its score takes its sender's sureness as its reader found it, beside its sender, which
+    holds none (ADR-0418 §5:6); a forward's holds its sender's stamp beside the forwarded
+    words' (ADR-0417 §6's row).
+    """
     forwarded = _sender(message)
+    sender = None if read is None else read.sender
     return RecordedInputMessage(
         text=message.text or "",
         sent_at=message.sent_at,
@@ -667,7 +673,9 @@ def _one_recorded(
         forwarded_from=forwarded,
         party=message_party(TELEGRAM_CHANNEL_TYPE, forwarded, sender),
         sender=sender,
-        score=arrived_message_score(sender, forwarded, viewers),
+        score=arrived_message_score(
+            sender, None if read is None else read.sureness, forwarded, viewers
+        ),
     )
 
 
@@ -1512,7 +1520,7 @@ class TelegramCards:
         await self._edited(shown, _EDITS_PER_READ)
 
     @staticmethod
-    def _falls_short(request: ApprovalRequest, tapper: InputSender, *, now: datetime) -> bool:
+    def _falls_short(request: ApprovalRequest, tapper: ReadSender, *, now: datetime) -> bool:
         """Whether a tap by the request's person falls below ``normal`` (§3:1).
 
         Only a request a tap could answer now, pending and before its expiry, is weighed:
@@ -1522,7 +1530,7 @@ class TelegramCards:
         """
         if card_state(request, now=now) != "pending":
             return False
-        if tapper.level < TAP_LEVEL_NEEDED:
+        if tapper.sureness is None or tapper.sureness < TAP_LEVEL_NEEDED:
             _log.info("approval_tap_not_answered", stage="reader", reason="below_level")
             return True
         return False
@@ -1578,7 +1586,7 @@ class TelegramCards:
         self,
         request: ApprovalRequest,
         state: ApprovalRequestState,
-        tapper: InputSender,
+        tapper: ReadSender,
         *,
         at: datetime,
     ) -> tuple[str, ApprovalRequest]:
@@ -1597,7 +1605,7 @@ class TelegramCards:
                     who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
                     at=at,
                     person=tapper.person,
-                    level=tapper.level,
+                    level=tapper.sureness or Sureness.NONE,
                 ),
             )
         except PlanningError:

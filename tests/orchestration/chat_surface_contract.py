@@ -191,6 +191,7 @@ def conversation_episode(
             occurred_at=at,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
             processing_record=EpisodeProcessingRecord(
+                requesters=(UNKNOWN,),
                 activation_id=activation_id,
                 started_at=at,
                 ended_at=None if running else at,

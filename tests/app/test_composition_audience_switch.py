@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     SightMode,
     Sureness,
     Viewers,
+    lowest_sureness,
 )
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.models import PydanticAIProvider
@@ -404,7 +405,10 @@ async def test_the_owners_work_in_their_own_chat_is_the_counting_builds(
     )
     record = deciding.episode.processing_record
     assert record is not None
-    assert record.trigger.senders[0].level is level, "the premise: the owner at this level"
+    # ADR-0418 §5:6: a sender's level is read from its input's score.
+    assert lowest_sureness(record.trigger.score, record.trigger.senders[0].speaker) is level, (
+        "the premise: the owner at this level"
+    )
     assert record.trigger.senders[0].person == OWNER_PERSON_ID
     if story:
         assert record.understanding[-1].story_links, "the premise: it continues a story"

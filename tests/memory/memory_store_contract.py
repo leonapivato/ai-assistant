@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     StoreFactory = Callable[[Callable[[], datetime]], MemoryStore]
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationDigest,
     ActivationRecall,
     ActivationRerun,
@@ -1102,6 +1103,7 @@ def _activation_episode_alone(
         provenance=_provenance(),
         occurred_at=_OCCURRED,
         processing_record=EpisodeProcessingRecord(
+            requesters=(UNKNOWN,),
             activation_id="activation",
             started_at=_STORE_NOW,
             ended_at=_OCCURRED,
@@ -1223,6 +1225,7 @@ def _open_episode_alone(
         expires_at=expires_at,
         validity=validity or Validity(),
         processing_record=EpisodeProcessingRecord(
+            requesters=(UNKNOWN,),
             activation_id="activation",
             started_at=_OCCURRED,
             trigger=RecordedChannelTrigger(

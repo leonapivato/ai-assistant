@@ -3116,7 +3116,20 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``start_level``, which a peer at 160 refuses as missing its fields and extra, and a
 #:     ``LinkAct`` may carry ``how`` ``command`` (§8:8), which a peer at 160 refuses as no
 #:     such member. So a frame carrying either is invalid for the older peer.
-PROTOCOL_VERSION: Final[int] = 161
+#: 162: ADR-0124 §9:2 advances the version, as ADR-0418 §10:7 has each lane of its build do,
+#:     once, in lane Q1's change (ADR-0418 §5), on the type limb alone; no member changes
+#:     its signature. Wherever a frame carries an ``EpisodicMemory``'s processing record,
+#:     on every episode answer and ``DomainExport``'s episodes, an
+#:     ``EpisodeProcessingRecord`` carries ``requesters``, required, a non-empty tuple of
+#:     speakers, and no ``facts``; a ``JoinedInput`` carries no ``facts``; and every
+#:     ``InputSender`` it holds, on a trigger's senders and on each message, carries
+#:     ``speaker`` and no ``person`` or ``level`` (§5:4, §5:6, §5:7). And on every plan
+#:     export a frame carries (``DomainExport.plans``), a ``ScheduledTask`` carries
+#:     ``requesters`` and no ``person``, ``author``, ``author_person`` or
+#:     ``setting_level`` (§5:5, §5:7); ``PlanExport``'s own label moves from 36 to 37 for it,
+#:     riding this step. A peer at 161 refuses each as missing its fields and extra, so a
+#:     frame carrying any is invalid for the older peer.
+PROTOCOL_VERSION: Final[int] = 162
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

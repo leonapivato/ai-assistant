@@ -35,7 +35,6 @@ from test_phases_approvals import (
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ApprovalRequest,
-    InputSender,
     MessageReceipt,
     NewMessage,
     RequestedCall,
@@ -311,7 +310,7 @@ async def test_a_message_record_carries_its_tapper_s_voice_in_place_of_the_works
     transcript = _Transcript()
     place = _ConversationWriter(writer=transcript, conversation_id="conv-1")
     # The owner's tap read at weak: their say at the tap's strength.
-    tapper = sender_said(InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK))
+    tapper = sender_said(OWNER_PERSON_ID, Sureness.WEAK)
     with owners_work() as state:
         own = state.said_now()
         await place.deliver(place.fitted("the work's"), effect_id="effect-1")

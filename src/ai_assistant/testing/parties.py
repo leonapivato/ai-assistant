@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     WorkFor,
     parties_are_persons_own,
 )
+from ai_assistant.orchestration.work_facts import ReadSender
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -40,6 +41,7 @@ __all__ = [
     "ASSISTANTS_WORDS",
     "OWNERS_FACTS",
     "OWNERS_WORDS",
+    "OWNER_READ",
     "OWNER_SENDER",
     "UNIDENTIFIED_WORDS",
     "line_input",
@@ -57,9 +59,13 @@ ASSISTANTS_WORDS: Final[tuple[SupportHolder, ...]] = (
 #: An input carrying words nobody identified, which is outside (ADR-0351 §5:1).
 UNIDENTIFIED_WORDS: Final[tuple[SupportHolder, ...]] = (SupportHolder.unknown(),)
 
-#: The owner, as a link of theirs at the hub chat's and the line's declared most names
-#: them (ADR-0366 §4:1, §5:3).
-OWNER_SENDER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+#: The owner, as a link of theirs names them (ADR-0366 §4:1). A sender holds no sureness
+#: (ADR-0418 §5:6): its message's score holds it (:data:`OWNER_READ`).
+OWNER_SENDER: Final = InputSender(speaker=OWNER_PERSON_ID)
+
+#: The owner as a reader finds them by a link at the hub chat's and the line's declared
+#: most, normal (ADR-0366 §5:3): what an admission is handed.
+OWNER_READ: Final = ReadSender(OWNER_SENDER, Sureness.NORMAL)
 
 #: The three facts of a work the owner's own message started: for the owner, carrying
 #: their authority, at normal (ADR-0368 §3:1, §3:2).

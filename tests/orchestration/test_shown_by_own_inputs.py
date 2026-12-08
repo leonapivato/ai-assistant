@@ -94,7 +94,7 @@ from ai_assistant.testing import (
     FakePersonModelStore,
 )
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
+from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER, OWNERS_FACTS
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
@@ -430,7 +430,7 @@ def _deciding_work() -> ActivationState:
         WholeTextReply(),
         clock=lambda: NOW,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(OWNER,),
         check_decides=True,
     )

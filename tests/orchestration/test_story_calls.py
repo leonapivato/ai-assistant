@@ -31,6 +31,7 @@ from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
+    UNKNOWN,
     ActionRequest,
     CapabilityEffect,
     CapabilityResult,
@@ -56,7 +57,6 @@ from ai_assistant.core.types import (
     StoryMember,
     StoryMemberKind,
     StoryNoteAuthor,
-    Sureness,
     ToolCall,
     ToolFailureKind,
     ToolOutcome,
@@ -1727,7 +1727,7 @@ async def test_a_start_whose_episode_is_of_another_home_starts_nothing() -> None
 #: A sender no one has identified: a work of theirs has the owner's domain as its home
 #: (ADR-0383 §4:1), while the score it writes with has no speaker but a stranger, from
 #: which a story's home derives the shared things (ADR-0417 §9:2).
-_UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+_UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
 
 
 @pytest.fixture

@@ -68,7 +68,7 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.said import NOTHING, Said, said_together
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
@@ -127,7 +127,7 @@ def _work(*labels: PeopleSet) -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=labels or (OWNER,),
     )
 

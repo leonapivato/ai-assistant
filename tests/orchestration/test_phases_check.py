@@ -33,6 +33,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     CallCheck,
     CallCheckKind,
@@ -52,7 +53,6 @@ from ai_assistant.core.types import (
     RoundResponse,
     ScheduledOccurrence,
     ScheduledTask,
-    ScheduledTaskAuthor,
     Sureness,
     TextChannelPayload,
     converted_score,
@@ -285,10 +285,7 @@ def test_a_condition_naming_a_connection_the_hub_no_longer_has_is_met_for_no_wor
     advance (ADR-0368 §6:1, §6:3)."""
     task = ScheduledTask(
         id="t-1",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON,
-        author_person=OWNER_PERSON_ID,
-        setting_level=Sureness.WEAK,
+        requesters=(OWNER_PERSON_ID,),
         setting_connection="telegram:line",
         when=DueNow(),
         instruction="water the plants",
@@ -297,7 +294,8 @@ def test_a_condition_naming_a_connection_the_hub_no_longer_has_is_met_for_no_wor
         set_at=AT,
         chain_length=1,
         occurrences=(ScheduledOccurrence(number=1, due_at=AT),),
-        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
+        # Set by the owner at weak: the score holds their stamp at weak (ADR-0418 §5:8).
+        score=converted_score(OWNERS_SAY, Sureness.WEAK, OWNERS_SCORE),
     )
 
     async def nothing_listed() -> Any:
@@ -359,10 +357,7 @@ def test_a_tasks_work_is_offered_the_stop_call_where_it_carries_its_authors_auth
     look-up stays with a work whose input's author its place establishes."""
     task = ScheduledTask(
         id="t-1",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON if by_the_person else ScheduledTaskAuthor.ASSISTANT,
-        author_person=OWNER_PERSON_ID if by_the_person else None,
-        setting_level=Sureness.NORMAL if by_the_person else Sureness.NONE,
+        requesters=(OWNER_PERSON_ID,) if by_the_person else (UNKNOWN,),
         setting_connection=None,
         when=DueNow(),
         instruction="water the plants",

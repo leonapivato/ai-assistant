@@ -267,6 +267,7 @@ from ai_assistant.core.types import (
     OWN_CHAT_CONNECTION,
     RECALLED_ITEMS_MAX,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
+    UNKNOWN,
     ActivationEffect,
     ActivationRecall,
     CallCheck,
@@ -307,7 +308,6 @@ from ai_assistant.core.types import (
     StoryMember,
     StoryMemberKind,
     StoryRelation,
-    Sureness,
     ThingKey,
     ThingKind,
     TicketClaim,
@@ -323,7 +323,6 @@ from ai_assistant.core.types import (
     home_people,
     parties_are_outside,
     score_may_be_stored,
-    sender_said,
     with_hubs_stamp,
 )
 from ai_assistant.orchestration.acting import (
@@ -527,7 +526,7 @@ from ai_assistant.orchestration.work_facts import (
     met_connection,
     persons_authority,
     persons_work,
-    tapper,
+    tapper_said,
 )
 
 if TYPE_CHECKING:
@@ -2611,7 +2610,7 @@ def _ticket_text(
     read = None if isinstance(checked, str) else exact_words(checked.words)
     if read is None or isinstance(read, str):
         return None
-    return reworded(read), str(asked.place), sender_said(tapper(answer))
+    return reworded(read), str(asked.place), tapper_said(answer)
 
 
 async def _claimed(plans: Bound[PlanStore], effect: ActivationEffect) -> str | None:
@@ -7786,14 +7785,15 @@ class PhasePath:
         state = active_state()
         standing = None if state is None else state.standing
         task = scheduling.task
-        # ADR-0368 §6:1, §6:3, §6:4: what a task it spawns records of who set it, carried
-        # from the work's recorded facts and inputs and decided nowhere here.
-        facts = None if state is None else state.work_facts
+        # ADR-0368 §6:4, ADR-0418 §5:3: what a task it spawns records of who set it, carried
+        # from the work's requesters and inputs and decided nowhere here.
+        found = None if state is None else state.requesters
         return Spawner(
             activation_id=working.activation_id,
             person=scheduling.person,
             authority=working.authority,
-            level=Sureness.NONE if facts is None else facts.level,
+            # ADR-0418 §5:3, §5:5: a task it spawns stores the work's requesters.
+            requesters=(UNKNOWN,) if found is None else found,
             connection=None
             if state is None
             else met_connection(state.trigger, state.joined, task=task),

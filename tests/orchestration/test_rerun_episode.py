@@ -55,7 +55,7 @@ from ai_assistant.orchestration.cut import (
 )
 from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import OWNERS_SAY, FakeConversationStore, FakeMemoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Sequence
@@ -134,7 +134,7 @@ class _Work:
             WholeTextReply(),
             clock=lambda: AT,
             id_factory=lambda: WORK_ID,
-            senders=(OWNER_SENDER,),
+            senders=(OWNER_READ,),
             labels=(label,),
             records_mark=records_mark,
         )

@@ -20,7 +20,7 @@ from typing import Any, Final
 
 import pytest
 from exchange_support import section, tag, tags
-from identity_support import recorded_facts
+from identity_support import recorded_requesters
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -262,7 +262,7 @@ def _episode(  # noqa: PLR0913 — one knob per part a short view shows
         started_at=at,
         ended_at=at + timedelta(minutes=1),
         trigger=(trigger := _trigger(text, channel=channel, at=at)),
-        facts=recorded_facts(trigger),
+        requesters=recorded_requesters(trigger),
         status=ProcessingStatus.COMPLETED,
         reason=ProcessingReason.RETURNED,
         understanding=(_understood("Leo asks for a table at Luigi's on Friday."),),
@@ -1460,7 +1460,7 @@ async def test_a_scheduled_tasks_work_is_the_persons_last_stimulus() -> None:
     ran = record.model_copy(
         update={
             "processing_record": processing.model_copy(
-                update={"trigger": trigger, "facts": recorded_facts(trigger)}
+                update={"trigger": trigger, "requesters": recorded_requesters(trigger)}
             )
         }
     )

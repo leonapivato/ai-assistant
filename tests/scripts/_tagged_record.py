@@ -40,7 +40,6 @@ from ai_assistant.core.types import (
     RecordedChannelTrigger,
     RecordedTextInput,
     SupportHolder,
-    Sureness,
     WholeTextReply,
     said_score,
 )
@@ -163,7 +162,7 @@ async def understanding_entries() -> tuple[DiagnosticEntry, ...]:
                 context=ChannelContext(),
                 reply=WholeTextReply(),
                 parties=(SupportHolder.person(OWNER_PERSON_ID),),
-                senders=(InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL),),
+                senders=(InputSender(speaker=OWNER_PERSON_ID),),
                 score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             zone=ZoneInfo("America/New_York"),

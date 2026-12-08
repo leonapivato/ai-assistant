@@ -25,7 +25,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.testing import OWNERS_SCORE, FakeStoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 pytestmark = pytest.mark.anyio
@@ -51,7 +51,7 @@ async def test_a_story_store_handed_in_the_holder_alone_is_read_for_the_cut() ->
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(PeopleSet.anyone(),),
     )
     version = ActivationUnderstanding(
@@ -101,7 +101,7 @@ async def test_a_stalled_story_read_leaves_the_pass_its_time(
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(PeopleSet.anyone(),),
     )
     version = ActivationUnderstanding(

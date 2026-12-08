@@ -77,7 +77,7 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.testing import FakeMemoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -143,7 +143,7 @@ def _work(
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=() if said is not None else (OWNER_SENDER,),
+        senders=() if said is not None else (OWNER_READ,),
         labels=labels or (OWNER,),
         check_decides=decides,
         said=said,

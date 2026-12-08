@@ -15,7 +15,10 @@ from ai_assistant.core.types import (
     CheckedForKind,
     CheckOutcomeKind,
     EpisodicMemory,
+    Sureness,
+    Unknown,
     WorkForKind,
+    requester_sureness,
 )
 from ai_assistant.wire.errors import ProtocolError
 
@@ -37,6 +40,8 @@ if TYPE_CHECKING:
         InputSender,
         RecordedInputMessage,
         RecordedMessageDevices,
+        Score,
+        Speaker,
         StoryHeader,
         WorkAuthority,
         WorkFacts,
@@ -299,21 +304,22 @@ def _facts_lines(processing: EpisodeProcessingRecord | None) -> list[str]:
     if processing is None:
         return ["Facts: unavailable"]
     lines: list[str] = []
+    # ADR-0418 §5:4, §5:7: the record stores its requesters; its facts are derived.
+    lines.append(f"Requesters: {', '.join(_speaker_text(one) for one in processing.requesters)}")
     started, now = processing.facts, processing.facts_now
-    if started is None and now is None:
-        lines.append(f"Facts: {_none_recorded(processing)}")
-    else:
-        lines.append(f"Facts when it started: {_work_facts_text(started, processing)}")
-        if now is not started:
-            lines.append(f"Facts as they stand: {_work_facts_text(now, processing)}")
+    lines.append(f"Facts when it started: {_work_facts_text(started, processing)}")
+    if now != started:
+        lines.append(f"Facts as they stand: {_work_facts_text(now, processing)}")
     lines.append("Inputs:")
     trigger = processing.trigger
-    lines.append(f"  The one it started from: {_senders_text(trigger.senders, processing)}")
+    lines.append(
+        f"  The one it started from: {_senders_text(trigger.senders, trigger.score, processing)}"
+    )
     lines.extend(_came_through_lines((*trigger.message_devices, *trigger.messages)))
     for one in processing.joined:
         lines.append(
             f"  Joined {one.joined_at.isoformat()} by {_channel(one.channel)}: "
-            f"{_senders_text(one.senders, processing)}"
+            f"{_senders_text(one.senders, one.score, processing)}"
         )
         lines.extend(_came_through_lines(one.messages))
     return lines
@@ -339,10 +345,9 @@ def _came_through_lines(
     return lines
 
 
-def _work_facts_text(facts: WorkFacts | None, processing: EpisodeProcessingRecord) -> str:
-    """One recording of the three facts, worded: for whom, whose authority, the level."""
-    if facts is None:
-        return _none_recorded(processing)
+def _work_facts_text(facts: WorkFacts, processing: EpisodeProcessingRecord) -> str:
+    """One reading of the three facts, worded: for whom, whose authority, the level."""
+    del processing
     return (
         f"for {_for_whom_text(facts.for_whom)}; authority: "
         f"{_authority_text(facts.authority)}; level: {facts.level.value}"
@@ -376,25 +381,32 @@ def _authority_text(authority: WorkAuthority) -> str:
             assert_never(unreachable)
 
 
-def _senders_text(senders: tuple[InputSender, ...], processing: EpisodeProcessingRecord) -> str:
+def _speaker_text(speaker: Speaker) -> str:
+    """A requester, worded: its identifier, quoted, or Unknown."""
+    return "Unknown" if isinstance(speaker, Unknown) else _quoted(speaker)
+
+
+def _senders_text(
+    senders: tuple[InputSender, ...], score: Score, processing: EpisodeProcessingRecord
+) -> str:
     """Who sent an input and at what level, each sender once (ADR-0368 §2:6).
 
-    Where any of them was set because the links could not be read, it says so for the
-    input (ADR-0374 §5:3).
+    The level is read from the input's score (ADR-0418 §5:6). Where any of them was set
+    because the links could not be read, it says so for the input (ADR-0374 §5:3).
     """
     if not senders:
         return f"sender {_none_recorded(processing)}"
-    text = "; ".join(_sender_text(one) for one in senders)
+    text = "; ".join(_sender_text(one, score) for one in senders)
     if any(one.links_unread for one in senders):
         text += " (the links could not be read for it)"
     return text
 
 
-def _sender_text(sender: InputSender) -> str:
+def _sender_text(sender: InputSender, score: Score) -> str:
     if sender.person is None:
-        return f"from an unidentified sender, at {sender.level.value}"
-    unidentified = "" if sender.identified else ", so unidentified"
-    return f"from {_quoted(sender.person)}, at {sender.level.value}{unidentified}"
+        return f"from an unidentified sender, at {Sureness.NONE.value}"
+    level = requester_sureness(sender.person, (score,)) or Sureness.NONE
+    return f"from {_quoted(sender.person)}, at {level.value}"
 
 
 def _stage_lines(processing: EpisodeProcessingRecord | None) -> list[str]:

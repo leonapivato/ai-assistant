@@ -123,6 +123,7 @@ is what a running hub shows of the switch.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 import structlog
@@ -140,6 +141,7 @@ from ai_assistant.core.types import (
     HUB_DEVICE_ID,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     AuthorityKind,
     ChannelIdentity,
@@ -154,8 +156,9 @@ from ai_assistant.core.types import (
     WorkFacts,
     WorkFor,
     WorkForKind,
-    canonical_parties,
-    senders_level,
+    derived_work_facts,
+    requesters_of,
+    sender_said,
 )
 from ai_assistant.orchestration.channel_kinds import place_of
 
@@ -169,7 +172,10 @@ if TYPE_CHECKING:
         JoinedInput,
         RecordedChannelTrigger,
         RecordedInputMessage,
+        Say,
         ScheduledTask,
+        Score,
+        Speaker,
         SupportHolder,
     )
 
@@ -179,21 +185,23 @@ __all__ = [
     "LINE_ACCOUNT_KIND",
     "LINKS_UNREAD",
     "NO_LINK",
+    "ReadSender",
     "authority_persons",
     "carries_in_advance",
     "chat_account",
     "chat_sender_of",
     "chat_senders_of",
     "check_runs_for",
+    "facts_now",
+    "found_requesters",
     "held_senders",
-    "joined",
     "line_account",
     "links_unread",
     "log_facts",
+    "logged_facts",
     "met_connection",
     "persons_authority",
     "persons_work",
-    "record_joined",
     "record_started",
     "sender_of",
     "senders_of",
@@ -202,8 +210,8 @@ __all__ = [
     "tap_runs_for",
     "tapped_started",
     "tapper",
+    "tapper_said",
     "unread",
-    "unrecorded",
 ]
 
 _log = structlog.get_logger(__name__)
@@ -215,13 +223,56 @@ CHAT_ACCOUNT_KIND: Final = "conversation"
 #: The line's account kind: its accounts are Telegram user ids, as text (ADR-0323 §3:2).
 LINE_ACCOUNT_KIND: Final = "telegram"
 
-#: Who sent an input that arrived by an account no standing link ties: no identified
-#: person, at none (ADR-0366 §4:1, §5:6).
-NO_LINK: Final = InputSender(person=None, level=Sureness.NONE)
 
-#: Who sent a message whose link could not be read: no identified person, at none,
-#: marked (ADR-0374 §2:2, §5:1).
-LINKS_UNREAD: Final = InputSender(person=None, level=Sureness.NONE, links_unread=True)
+@dataclass(frozen=True, slots=True)
+class ReadSender:
+    """A sender as its reader found it: who, and how sure the link it came by stands.
+
+    The sender holds no sureness (ADR-0418 §5:6): its reader hands the link's level beside
+    it, which the message's arrival score takes (``core.channel_validation.
+    arrived_message_score``) and a tap's answer records, and from there it is read from the
+    score alone. A person at none, or a link lowered to Unknown, is Unknown (ADR-0417 §2:3,
+    §5:5), which holds no sureness.
+
+    Attributes:
+        sender: Who sent it.
+        sureness: How sure the hub is of them; ``None`` for Unknown.
+    """
+
+    sender: InputSender
+    sureness: Sureness | None = None
+
+    @classmethod
+    def of(
+        cls, person: str | None, level: Sureness | Unknown, *, links_unread: bool = False
+    ) -> ReadSender:
+        """``person`` at ``level``, Unknown where there is none or it stands at none."""
+        if person is None or isinstance(level, Unknown) or level is Sureness.NONE:
+            return cls(InputSender(speaker=UNKNOWN, links_unread=links_unread))
+        return cls(InputSender(speaker=person, links_unread=links_unread), level)
+
+    @property
+    def identified(self) -> bool:
+        """Whether it is established as a person (ADR-0368 §9:4)."""
+        return self.sender.identified
+
+    @property
+    def person(self) -> str | None:
+        """The person it is, where it is one."""
+        return self.sender.person
+
+    @property
+    def links_unread(self) -> bool:
+        """Whether it was set because the links could not be read (ADR-0374 §5:1)."""
+        return self.sender.links_unread
+
+
+#: Who sent an input that arrived by an account no standing link ties: Unknown (ADR-0366
+#: §4:1, §5:6; ADR-0418 §5:2).
+NO_LINK: Final = ReadSender(InputSender(speaker=UNKNOWN))
+
+#: Who sent a message whose link could not be read: Unknown, marked (ADR-0374 §2:2, §5:1).
+LINKS_UNREAD: Final = ReadSender(InputSender(speaker=UNKNOWN, links_unread=True))
 
 #: The account a message written on the hub's own machine arrived by: the hub chat's
 #: device ``hub``, a browser on a gateway's loopback listener there included (ADR-0374
@@ -284,7 +335,7 @@ def line_account(sender_id: int | None) -> Account | None:
 
 async def sender_of(
     identities: IdentityStore | None, account: Account | None, *, stage: str
-) -> InputSender:
+) -> ReadSender:
     """Who sent an input that arrived by ``account``, and at what level (ADR-0366 §4:1).
 
     The person a standing link ties the account to, at that link's level (§5:3, §5:6),
@@ -314,15 +365,12 @@ async def sender_of(
         return unread(account, stage=stage, reason="defect")
     if link is None:
         return NO_LINK
-    level = link_level(link)
-    # A link lowered to Unknown establishes no speaker (ADR-0417 §5:5): held as the built
-    # record holds a person at none, unidentified, whom the link names kept, as a lowering
-    # to none was read before it (ADR-0417 §2:3, #3642).
-    held = Sureness.NONE if isinstance(level, Unknown) else level
-    return InputSender(person=link.person_id, level=held)
+    # A link lowered to Unknown, or standing at none, establishes no speaker: its sender
+    # is Unknown (ADR-0417 §2:3, §5:5; ADR-0418 §5:2), whomever the link names.
+    return ReadSender.of(link.person_id, link_level(link))
 
 
-def unread(account: Account, *, stage: str, reason: str) -> InputSender:
+def unread(account: Account, *, stage: str, reason: str) -> ReadSender:
     """Who sent a message that arrived by ``account`` when its link could not be read.
 
     ADR-0374: no fault is read as a link, and nothing stands in for it (§2:3), so the
@@ -344,19 +392,17 @@ def unread(account: Account, *, stage: str, reason: str) -> InputSender:
     return _unread_sender(account)
 
 
-def _unread_sender(account: Account | None) -> InputSender:
+def _unread_sender(account: Account | None) -> ReadSender:
     """:func:`unread`'s sender for a message arriving by ``account``, unlogged.
 
     ADR-0374 §2:2, §3:2: the owner's for the hub's own machine, and otherwise no one's.
     """
     if account == HUB_MACHINE:
-        return InputSender(
-            person=OWNER_PERSON_ID, level=most_sureness(CHAT_ACCOUNT_KIND), links_unread=True
-        )
+        return ReadSender.of(OWNER_PERSON_ID, most_sureness(CHAT_ACCOUNT_KIND), links_unread=True)
     return LINKS_UNREAD
 
 
-def _through(written: InputSender, through: InputSender, *, account: Account | None) -> InputSender:
+def _through(written: ReadSender, through: ReadSender, *, account: Account | None) -> ReadSender:
     """Who sent a hub chat message read from both devices' links (ADR-0378 §4:3 to §4:5).
 
     Args:
@@ -373,7 +419,8 @@ def _through(written: InputSender, through: InputSender, *, account: Account | N
         return _unread_sender(account)
     if written.person is None or written.person != through.person:
         return NO_LINK
-    return InputSender(person=written.person, level=min(written.level, through.level))
+    levels = [one for one in (written.sureness, through.sureness) if one is not None]
+    return ReadSender.of(written.person, min(levels) if levels else Sureness.NONE)
 
 
 async def chat_senders_of[K: Hashable](
@@ -381,7 +428,7 @@ async def chat_senders_of[K: Hashable](
     devices: Mapping[K, tuple[str | None, str | None]],
     *,
     stage: str,
-) -> dict[K, InputSender]:
+) -> dict[K, ReadSender]:
     """Who sent each hub chat message, by the device written from and the one come through.
 
     ADR-0378 §4:3 to §4:6: a message that came through the device it is written from, or
@@ -398,14 +445,14 @@ async def chat_senders_of[K: Hashable](
     Returns:
         Each message's sender, under its key.
     """
-    found: dict[Account | None, InputSender] = {}
+    found: dict[Account | None, ReadSender] = {}
 
-    async def read(account: Account | None) -> InputSender:
+    async def read(account: Account | None) -> ReadSender:
         if account not in found:
             found[account] = await sender_of(identities, account, stage=stage)
         return found[account]
 
-    senders: dict[K, InputSender] = {}
+    senders: dict[K, ReadSender] = {}
     for key, (device_id, came_through) in devices.items():
         account = chat_account(device_id)
         written = await read(account)
@@ -423,7 +470,7 @@ async def chat_sender_of(
     came_through: str | None,
     *,
     stage: str,
-) -> InputSender:
+) -> ReadSender:
     """Who sent one hub chat message or tap, as :func:`chat_senders_of` reads each.
 
     Args:
@@ -441,7 +488,7 @@ async def chat_sender_of(
 
 async def senders_of[K: Hashable](
     identities: IdentityStore | None, accounts: Mapping[K, Account | None], *, stage: str
-) -> dict[K, InputSender]:
+) -> dict[K, ReadSender]:
     """Who sent each message, by the account each arrived by, each account read once.
 
     Args:
@@ -452,7 +499,7 @@ async def senders_of[K: Hashable](
     Returns:
         Each message's sender, under its key.
     """
-    found: dict[Account | None, InputSender] = {}
+    found: dict[Account | None, ReadSender] = {}
     for account in accounts.values():
         if account not in found:
             found[account] = await sender_of(identities, account, stage=stage)
@@ -516,172 +563,157 @@ def _carries_its_authors(
     )
 
 
-def _authority(senders: Sequence[InputSender], *, own: bool) -> WorkAuthority:
-    """The authority an input from ``senders`` carries (ADR-0368 §3:2, §3:4).
-
-    Its senders', each identified one by id and whether one is unidentified, where it is
-    their own words; none otherwise, as for a forward.
-    """
-    if not own:
-        return WorkAuthority.none()
-    persons = tuple(sorted({one.person for one in senders if one.identified and one.person}))
-    return WorkAuthority(
-        kind=AuthorityKind.SENDERS,
-        persons=persons,
-        unidentified=any(not one.identified for one in senders),
-    )
-
-
-def _whom(senders: Sequence[InputSender]) -> WorkFor:
-    """Whom an input from ``senders`` is for (ADR-0368 §3:1, §3:3, §4:6)."""
-    identified = {one.person for one in senders if one.identified and one.person}
-    if len(identified) == 1 and all(one.identified for one in senders):
-        return WorkFor.for_person(identified.pop())
-    return _its_owner()
-
-
-def _in_advance(task: ScheduledTask) -> WorkFacts:
-    """A task's work's facts (ADR-0368 §6:1, §6:3, §7's fifth row).
-
-    For whoever the task belongs to, carrying its author's authority in advance, at the
-    level the task records of the work that set it; carrying none, at none, where the task
-    records no person, as one the assistant set does.
-    """
-    author = task.author_person
-    if author is None:
-        return WorkFacts(for_whom=_its_owner(), authority=WorkAuthority.none(), level=Sureness.NONE)
-    return WorkFacts(
-        for_whom=_its_owner(),
-        authority=WorkAuthority(kind=AuthorityKind.IN_ADVANCE, persons=(author,)),
-        level=task.setting_level,
-    )
-
-
-def tapper(tap: ApprovalTap) -> InputSender:
+def tapper(tap: ApprovalTap) -> ReadSender:
     """Who tapped, at the level the tap came by, as a request's answer records it.
 
     ADR-0402 §2:1: the person ADR-0377 §4:1 records, at the level the tap came by, each
     read as ADR-0377 §4:2 to §4:4 read them: the level recorded, or none where none is
     (:attr:`~ai_assistant.core.types.ApprovalTap.level_read`). A tapper at none, or one the
-    answer names no one, is unidentified, as a sender at none is (ADR-0368 §9:4). The
-    tapper is no sender: nothing records this as any input's sender (ADR-0402 §2:4).
+    answer names no one, is Unknown (ADR-0417 §2:3), as a sender at none is. The tapper is
+    no sender: nothing records this as any input's sender (ADR-0402 §2:4). The tap is read
+    as built: its shape is ADR-0418 §7's, a later lane's.
 
     Args:
         tap: The request's answer.
 
     Returns:
-        The tapper, read as a sender of their own act is.
+        The tapper, with the sureness the tap came by.
     """
-    return InputSender(person=tap.person, level=tap.level_read)
+    return ReadSender.of(tap.person, tap.level_read)
 
 
-def _tapped(tap: ApprovalTap) -> WorkFacts:
-    """A tap's outcome's work's facts (ADR-0402 §2:1, §2:2).
+def tapper_said(tap: ApprovalTap) -> tuple[Say, Sureness]:
+    """The say and level of its tapper's own act (``core.types.sender_said``, ADR-0407 §10:2).
 
-    For the request's person, as before (ADR-0361 §6:1, :func:`_its_owner`); carrying its
-    tapper's authority now, read as its senders' would be had the tapper sent their own
-    words (:func:`_authority`), so a tapper at none carries an unidentified sender's; at the
-    level the tap came by, as its sureness.
+    Args:
+        tap: The request's answer.
+
+    Returns:
+        Its tapper's say at the level the tap came by, or a stranger's at none.
     """
-    who = tapper(tap)
-    return WorkFacts(for_whom=_its_owner(), authority=_authority((who,), own=True), level=who.level)
+    read = tapper(tap)
+    return sender_said(read.sender.speaker, read.sureness)
+
+
+def found_requesters(
+    trigger: RecordedChannelTrigger,
+    *,
+    task: ScheduledTask | None = None,
+    tap: ApprovalTap | None = None,
+) -> tuple[Speaker, ...]:
+    """A work's requesters, found once when it starts (ADR-0418 §5:1, §5:2).
+
+    For a task's occurrence, its task's stored requesters; for a tap's outcome, its
+    confirmer, the tapper as the answer records them (§7:4 read of the tap as built); for
+    an input its senders sent, their speakers, each the speaker of the stamp the connection
+    it came by gives, Unknown where it establishes none (§5:2); and for an input no person
+    sent whose connection declares no voice, an event or an expiry among them, Unknown.
+    Upkeep run as a work would be the hub's; no such work is built.
+
+    Args:
+        trigger: The work's recorded trigger, with its senders.
+        task: For a task's occurrence, its task.
+        tap: For a tap's outcome, its request's answer; ``None`` for an expiry.
+
+    Returns:
+        The requesters.
+    """
+    kind = _kind(trigger)
+    if task is not None and kind == TASK_SCHEDULER and not trigger.senders:
+        return task.requesters
+    if tap is not None and kind == APPROVALS and not trigger.senders:
+        return requesters_of((tapper(tap).sender.speaker,))
+    if trigger.senders:
+        return requesters_of(one.speaker for one in trigger.senders)
+    return (UNKNOWN,)
 
 
 def started(
     trigger: RecordedChannelTrigger,
+    requesters: Sequence[Speaker],
     *,
     task: ScheduledTask | None = None,
     tap: ApprovalTap | None = None,
     decides: bool = False,
 ) -> WorkFacts:
-    """The three facts a work starts with, from its recorded trigger (ADR-0368 §2, §3).
+    """The three facts a work starts with, derived from its requesters (ADR-0418 §5:7).
+
+    :func:`~ai_assistant.core.types.derived_work_facts` over its trigger's score, with
+    whom it is for decided as the build decides it (ADR-0368 §3): a sender's work for the
+    one person all its requesters are, else the owner; a task's occurrence, a tap's
+    outcome and an input no person sent on a kind with a row for whoever it belongs to
+    (:func:`_its_owner`); a kind with no row for no one.
+
+    **While the check's mode counts** (``decides`` false, the build's tests alone run it,
+    and it leaves with the check's swap), two readings stay as built (ADR-0402 §1:2,
+    ADR-0397 §2:3): a tap's outcome's facts carry no authority, at none, its tap's being
+    kept beside (:func:`tapped_started`); and an input that is not its senders' own words,
+    a forward, carries none (:func:`_carries_its_authors`).
 
     Args:
-        trigger: The work's recorded trigger, with its senders.
-        task: For a task's occurrence, the task its input names, whose recorded author and
-            level its work carries (§6:1, §6:3); ``None`` for every other input.
-        tap: For a tap's outcome, its request's answer, whose tapper's authority its work
-            carries at the level the tap came by (ADR-0402 §2:1, §2:2); ``None`` for every
-            other input, an expiry's included, and for a tap's outcome before the check's
-            switch (ADR-0402 §1:2), whose facts are then as built.
-        decides: Whether the check's mode decides (ADR-0397 §7:6): then a forward's input,
-            and one holding words no medium establishes, carries its senders' authority
-            (§2:3, :func:`_carries_its_authors`); ``False``, the default, as built.
+        trigger: The work's recorded trigger, with its senders and its score.
+        requesters: Its requesters (:func:`found_requesters`).
+        task: For a task's occurrence, its task; ``None`` for every other input.
+        tap: For a tap's outcome, its request's answer; ``None`` for every other input.
+        decides: Whether the check's mode decides (ADR-0397 §7:6).
 
     Returns:
         Whom it is for, whose authority it carries and its level.
     """
-    if task is not None and _kind(trigger) == TASK_SCHEDULER and not trigger.senders:
-        return _in_advance(task)
-    if tap is not None and _kind(trigger) == APPROVALS and not trigger.senders:
-        return _tapped(tap)
-    senders = trigger.senders
-    level = senders_level(senders)
-    if level is not None:
-        own = _carries_its_authors(trigger.parties, trigger.messages, decides=decides)
-        return WorkFacts(
-            for_whom=_whom(senders), authority=_authority(senders, own=own), level=level
-        )
     kind = _kind(trigger)
-    has_a_row = kind in _SENT_BY_NO_PERSON or sent_by_a_person(kind)
-    whom = _its_owner() if has_a_row else WorkFor.no_one()
-    return WorkFacts(for_whom=whom, authority=WorkAuthority.none(), level=Sureness.NONE)
+    senders = trigger.senders
+    in_advance = task is not None and kind == TASK_SCHEDULER and not senders
+    tapped = tap is not None and kind == APPROVALS and not senders
+    if tapped and not decides:
+        return WorkFacts(for_whom=_its_owner(), authority=WorkAuthority.none(), level=Sureness.NONE)
+    if senders:
+        return derived_work_facts(
+            requesters,
+            (trigger.score,),
+            in_advance=False,
+            carries=_carries_its_authors(trigger.parties, trigger.messages, decides=decides),
+        )
+    has_a_row = in_advance or tapped or kind in _SENT_BY_NO_PERSON or sent_by_a_person(kind)
+    return derived_work_facts(
+        requesters,
+        (trigger.score,),
+        in_advance=in_advance,
+        for_whom=_its_owner() if has_a_row else WorkFor.no_one(),
+    )
 
 
-def _parties(messages: Iterable[SupportHolder | None]) -> tuple[SupportHolder, ...] | None:
-    """A joined input's parties, from its messages', or ``None`` where they are unknown."""
-    held = list(messages)
-    if any(one is None for one in held):
-        return None
-    return canonical_parties(one for one in held if one is not None)
-
-
-def joined(
+def facts_now(
     facts: WorkFacts,
-    input: JoinedInput,  # noqa: A002 — the input that joins
+    requesters: Sequence[Speaker],
+    scores: Iterable[Score],
     *,
-    tapped: Sureness | None = None,
-    decides: bool = False,
+    in_advance: bool,
 ) -> WorkFacts:
-    """The three facts once ``input`` joined a work that held ``facts`` (ADR-0368 §2:4).
+    """A work's facts once inputs joined it, from the facts it started with (ADR-0368 §2:4).
 
-    Never more authority and never a higher level (§2:5): the level is the lowest of the
-    work's and the input's senders' (§4:1); an input no person sent lowers nothing; the
-    authority stays where the input's is the same, and is none where it differs. Whom the
-    work is for does not move (ADR-0349 §7:5 joins one author's inputs alone).
-
-    **A tap's outcome taken in** (``tapped``, ADR-0402 §3:1) lowers the level to the level
-    the tap came by where that is lower, and changes no authority the work carries: its
-    tapper's is compared with nothing, so a task's work taking its own tap's outcome keeps
-    its author's in advance. Its tapper is no sender, so it records none.
+    A join adds no requester (ADR-0418 §5:4) and never adds authority (ADR-0368 §2:5): whom
+    it is for and whose authority it carries stay as it started, and its level is the
+    lowest of its start's and of its requesters' stamps across ``scores``, its inputs'
+    scores taken together (:func:`~ai_assistant.core.types.derived_work_facts`), so an
+    input holding a requester's stamp at a lower sureness lowers it and an input no person
+    sent lowers nothing. A join whose input carried other authority than the work's set the
+    built work's to none (§2:5); no join reaches that: §7:5 joins one identified author's
+    inputs of one authority alone (``matters.InputStanding.meets``).
 
     Args:
-        facts: The work's facts before the input joined.
-        input: The input that joined, its messages each recording its sender.
-        tapped: Where ``input`` is a tap's outcome whose facts decide (ADR-0402 §1:2), the
-            level the tap came by; ``None`` for every other input.
-        decides: Whether the check's mode decides (ADR-0397 §7:6): then a joining forward
-            carries its senders' authority as :func:`started` reads one (§2:3), so the
-            owner's forward joining the owner's work keeps their authority; ``False``, the
-            default, as built.
+        facts: The facts it started with.
+        requesters: Its requesters.
+        scores: Its inputs' scores: its trigger's, then each joined input's.
+        in_advance: Whether it is a task's work.
 
     Returns:
-        The work's facts now.
+        Its facts as they stand.
     """
-    if tapped is not None:
-        return WorkFacts(
-            for_whom=facts.for_whom, authority=facts.authority, level=min(facts.level, tapped)
-        )
-    senders = input.senders
-    level = senders_level(senders)
-    if level is None:
+    derived = derived_work_facts(requesters, scores, in_advance=in_advance).level
+    level = min(facts.level, derived)
+    if level == facts.level:
         return facts
-    own = _carries_its_authors(
-        _parties(one.party for one in input.messages), input.messages, decides=decides
-    )
-    incoming = _authority(senders, own=own)
-    authority = facts.authority if incoming == facts.authority else WorkAuthority.none()
-    return WorkFacts(for_whom=facts.for_whom, authority=authority, level=min(facts.level, level))
+    return WorkFacts(for_whom=facts.for_whom, authority=facts.authority, level=level)
 
 
 def held_senders(
@@ -1029,7 +1061,7 @@ def log_facts(
     )
 
 
-def _logged(
+def logged_facts(
     facts: WorkFacts, senders: Sequence[InputSender], *, activation_id: str | None, at: str
 ) -> None:
     """:func:`log_facts`, whose own fault is logged and never undoes the recording."""
@@ -1039,8 +1071,9 @@ def _logged(
         _log.warning("work_facts_unlogged", at=at, reason="defect")
 
 
-def record_started(
+def record_started(  # noqa: PLR0913 — the trigger, its requesters, the activation, a task, a tap and the mode
     trigger: RecordedChannelTrigger,
+    requesters: Sequence[Speaker],
     *,
     activation_id: str | None,
     task: ScheduledTask | None = None,
@@ -1056,116 +1089,47 @@ def record_started(
 
     Args:
         trigger: The work's recorded trigger.
+        requesters: Its requesters.
         activation_id: The work's activation.
         task: For a task's occurrence, its task (:func:`started`).
-        tap: For a tap's outcome whose facts decide, its request's answer (:func:`started`).
+        tap: For a tap's outcome, its request's answer (:func:`started`).
         decides: Whether the check's mode decides (:func:`started`).
 
     Returns:
         The facts, or ``None`` where they could not be decided.
     """
     try:
-        facts = started(trigger, task=task, tap=tap, decides=decides)
+        facts = started(trigger, requesters, task=task, tap=tap, decides=decides)
     except Exception:  # fails closed: no facts are no person's and carry no authority
         _log.warning("work_facts_unrecorded", at="start", reason="defect")
         return None
-    _logged(facts, trigger.senders, activation_id=activation_id, at="start")
+    logged_facts(facts, trigger.senders, activation_id=activation_id, at="start")
     return facts
 
 
-def tapped_started(trigger: RecordedChannelTrigger, tap: ApprovalTap) -> WorkFacts | None:
+def tapped_started(
+    trigger: RecordedChannelTrigger, requesters: Sequence[Speaker]
+) -> WorkFacts | None:
     """The facts ADR-0402 gives a tap's outcome's work, before they decide (§1:2).
 
-    What :func:`started` gives it with its tap, kept beside the facts it records, which
-    are as built until the check's switch (ADR-0397 §7:6): its say and level and the
-    check's count read these from this build (ADR-0395 §5, ADR-0397 §7:2), and nothing
-    that allows, refuses, asks or shows reads them. Not logged: ``work_facts_recorded``
-    says what decides. A fault is logged under a fixed event name and gives ``None``, so
-    the work's say and level start from the facts it records, as built.
+    Its confirmer's, the requesters', as the check's switch derives them
+    (:func:`started` deciding), kept beside the facts it records, which are as built while
+    the check's mode counts: its say and level and the check's count read these (ADR-0395
+    §5, ADR-0397 §7:2), and nothing that allows, refuses, asks or shows reads them. Not
+    logged: ``work_facts_recorded`` says what decides. A fault is logged under a fixed
+    event name and gives ``None``.
 
     Args:
         trigger: The work's recorded trigger.
-        tap: Its request's answer.
+        requesters: Its requesters: its confirmer.
 
     Returns:
         The facts, or ``None`` where they could not be decided.
     """
     try:
-        return started(trigger, tap=tap)
+        return derived_work_facts(
+            requesters, (trigger.score,), in_advance=False, for_whom=_its_owner()
+        )
     except Exception:  # read beside the recorded facts, never in their place
         _log.warning("work_facts_unrecorded", at="tap", reason="defect")
         return None
-
-
-def unrecorded(inputs: Sequence[JoinedInput]) -> tuple[JoinedInput, ...]:
-    """``inputs`` with no facts: what another work recorded on them is not this work's.
-
-    An absorption or a take brings the other activation's joined inputs, each carrying
-    the facts *that* work recorded (ADR-0349 §7:7, §7:21). They are taken off before the
-    inputs join, so the work that takes them in never reads another work's facts as its
-    own, which could raise its level (ADR-0368 §2:5).
-
-    Args:
-        inputs: The inputs joining.
-
-    Returns:
-        Each, its ``facts`` ``None``.
-    """
-    return tuple(
-        one if one.facts is None else one.model_copy(update={"facts": None}) for one in inputs
-    )
-
-
-def _closed(facts: WorkFacts) -> WorkFacts:
-    """``facts`` with no authority, at none: what a join records where deciding failed."""
-    return WorkFacts(for_whom=facts.for_whom, authority=WorkAuthority.none(), level=Sureness.NONE)
-
-
-def record_joined(  # noqa: PLR0913 — the facts, the inputs, the trigger, the activation, the earlier inputs and a tap's level
-    facts: WorkFacts,
-    inputs: Sequence[JoinedInput],
-    trigger: RecordedChannelTrigger,
-    *,
-    activation_id: str | None,
-    earlier: Sequence[JoinedInput] = (),
-    tapped: Sureness | None = None,
-    decides: bool = False,
-) -> tuple[JoinedInput, ...]:
-    """``inputs``, each carrying the work's facts as they stand once it joined.
-
-    ADR-0368 §2:4, each recording logged. Whatever facts an input arrives with, another
-    work's, are replaced (:func:`unrecorded`). Recording them never stops a join, and
-    **fails closed**: on a fault in deciding them, logged under a fixed event name, each
-    input records the work's facts with no authority, at none, so the work reads as
-    carrying no one's authority from then on (§2:5); a fault in logging them is logged
-    apart and keeps them.
-
-    Args:
-        facts: The work's facts before the first of them joined.
-        inputs: The inputs joining, in order.
-        trigger: The work's recorded trigger, read only for its senders, which the log
-            reads (ADR-0374 §5:1, ADR-0368 §9:5).
-        activation_id: The work's activation.
-        earlier: The inputs that joined the work before these, which the facts were
-            recorded from too: read only for their senders, as the trigger is.
-        tapped: Where the first of ``inputs`` is a tap's outcome whose facts decide, the
-            level the tap came by (:func:`joined`, ADR-0402 §3:1); ``None`` otherwise.
-        decides: Whether the check's mode decides (:func:`joined`).
-
-    Returns:
-        The inputs, each with this work's ``facts``.
-    """
-    try:
-        recorded: list[tuple[JoinedInput, WorkFacts, tuple[InputSender, ...]]] = []
-        senders = held_senders(trigger, earlier)
-        for index, one in enumerate(inputs):
-            facts = joined(facts, one, tapped=tapped if index == 0 else None, decides=decides)
-            senders = (*senders, *one.senders)
-            recorded.append((one.model_copy(update={"facts": facts}), facts, senders))
-    except Exception:  # fails closed: the work carries no one's authority from here
-        _log.warning("work_facts_unrecorded", at="join", reason="defect")
-        closed = _closed(facts)
-        return tuple(one.model_copy(update={"facts": closed}) for one in inputs)
-    for _, held, so_far in recorded:
-        _logged(held, so_far, activation_id=activation_id, at="join")
-    return tuple(one for one, _, _ in recorded)

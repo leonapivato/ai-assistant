@@ -61,7 +61,6 @@ from ai_assistant.core.types import (
     CallKind,
     CallOutcomeKind,
     CheckedFor,
-    InputSender,
     KindTable,
     MessageAuthor,
     PeopleSet,
@@ -91,6 +90,7 @@ from ai_assistant.orchestration.planning import ConnectionShown
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.say_check import CEILING_OFFER_COUNTED, SayCheckMode
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     FakeIdentityStore,
@@ -660,7 +660,7 @@ async def test_a_join_that_leaves_the_work_no_ones_hides_no_card_usable_connecti
     unidentified sender's words joining it leave it no person's, so no card could ask;
     counting, a later round hides the account, as built; deciding, whose work it is was
     fixed with its ceiling as its first round was briefed, and the account stays shown."""
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
     state = _on_the_line(_message(sender=weak), decides=decides)
     working = _working(state, own_input=True, authored_input=True)
     _, first, _ = await _narrowed(state, working, tools=(_SEND_EMAIL,), had=(*_HAD, _MAIL))

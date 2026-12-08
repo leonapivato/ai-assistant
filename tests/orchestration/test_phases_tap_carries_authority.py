@@ -277,9 +277,9 @@ async def test_a_weak_tap_taken_over_lowers_the_asking_work(*, decides: bool) ->
     (taken,) = processing.joined
     assert (taken.say, taken.level) == (_OWNER, Sureness.WEAK)
     assert taken.senders == ()
-    assert taken.facts is not None
-    assert taken.facts.authority == processing.facts.authority
-    assert taken.facts.level is (Sureness.WEAK if decides else Sureness.NORMAL)
+    # ADR-0418 §5:7: a joined input records no facts; the work's as they stand are derived.
+    assert processing.facts_now.authority == processing.facts.authority
+    assert processing.facts_now.level is (Sureness.WEAK if decides else Sureness.NORMAL)
     assert (episode.say, episode.level) == (_OWNER, Sureness.WEAK)
 
 
@@ -471,9 +471,8 @@ async def test_a_work_falling_to_none_after_its_episode_stored_the_owner_keeps_t
     assert (earlier.home, earlier.placement.reach) == (RecordHome.owners(), PeopleSet.owner())
     processing = episode.processing_record
     assert processing is not None
-    (taken,) = processing.joined
-    assert taken.facts is not None
-    assert taken.facts.level is Sureness.NONE, "the work falls to none"
+    # ADR-0418 §5:7: a joined input records no facts; the work's as they stand are derived.
+    assert processing.facts_now.level is Sureness.NONE, "the work falls to none"
     assert OWNER_PERSON_ID in holders_of(episode.score), "no person is taken out"
     assert episode.home == earlier.home == RecordHome.owners()
     assert episode.say == _BOTH

@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     MAX_STORY_PAGE,
     STORY_STANDING_RECENT,
     STORY_SUMMARY_CAP_CHARS,
+    UNKNOWN,
     ChannelContext,
     ChannelIdentity,
     EpisodeProcessingRecord,
@@ -100,7 +101,10 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
     )
     if open_:
         processing = EpisodeProcessingRecord(
-            activation_id=activation_id, started_at=_AT, trigger=trigger
+            activation_id=activation_id,
+            started_at=_AT,
+            trigger=trigger,
+            requesters=(UNKNOWN,),
         )
         assert processing.is_open
         return with_its_parts(
@@ -136,6 +140,7 @@ def _episode(activation_id: str, *, open_: bool = False) -> EpisodicMemory:
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
             processing_record=EpisodeProcessingRecord(
                 activation_id=activation_id,
+                requesters=(UNKNOWN,),
                 started_at=_AT,
                 ended_at=_AT,
                 trigger=trigger,

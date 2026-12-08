@@ -18,6 +18,7 @@ from typing import Final
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ChannelContext,
     ControllerRule,
     EpisodeProcessingRecord,
@@ -78,6 +79,7 @@ def _entry_for(version: int) -> str:
 
 def _episode(taker: str | None) -> EpisodicMemory:
     record = EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id="act-absorbed",
         started_at=_AT,
         ended_at=_AT,

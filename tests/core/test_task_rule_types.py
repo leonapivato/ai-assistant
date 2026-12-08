@@ -16,7 +16,9 @@ from pydantic import ValidationError
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     RULE_ZONE_MAX_CHARS,
+    UNKNOWN,
     ChannelIdentity,
     DueAt,
     DueOnRule,
@@ -27,7 +29,6 @@ from ai_assistant.core.types import (
     ScheduledOccurrence,
     ScheduledTask,
     ScheduledTaskAuthor,
-    Sureness,
     TaskRefusal,
     TaskRuleKind,
     TaskSpawn,
@@ -60,30 +61,21 @@ _SCORED: Final[dict[str, Any]] = {
 def _set_by(author: object) -> dict[str, Any]:
     """Who set a task of ``author`` (ADR-0368 §6:1): the person at normal, or no one at none.
 
-    With the task's score and mark beside them, which every task and spawn carries.
+    As the requesters the task stores (ADR-0418 §5:3, §5:5): the person, read at the
+    sureness the task's score holds them at, or Unknown for the assistant's. With the
+    task's score and mark beside them, which every task and spawn carries.
     """
     if author is ScheduledTaskAuthor.PERSON:
-        return {
-            "author_person": "person:owner",
-            "setting_level": Sureness.NORMAL,
-            "setting_connection": None,
-            **_SCORED,
-        }
-    return {
-        "author_person": None,
-        "setting_level": Sureness.NONE,
-        "setting_connection": None,
-        **_SCORED,
-    }
+        return {"requesters": (OWNER_PERSON_ID,), "setting_connection": None, **_SCORED}
+    return {"requesters": (UNKNOWN,), "setting_connection": None, **_SCORED}
 
 
 def _task(*occurrences: ScheduledOccurrence, **fields: Any) -> ScheduledTask:
     """A task the person set on a daily rule, holding ``occurrences``."""
+    author = fields.pop("author", ScheduledTaskAuthor.PERSON)
     return ScheduledTask.model_validate(
         {
             "id": "t1",
-            "person": "person:owner",
-            "author": ScheduledTaskAuthor.PERSON,
             "when": _DAILY,
             "instruction": "the bins",
             "parent": "act-1",
@@ -91,7 +83,7 @@ def _task(*occurrences: ScheduledOccurrence, **fields: Any) -> ScheduledTask:
             "set_at": _AT - _DAY,
             "chain_length": 1,
             "occurrences": occurrences or (ScheduledOccurrence(number=1, due_at=_AT),),
-            **_set_by(fields.get("author", ScheduledTaskAuthor.PERSON)),
+            **_set_by(author),
             **fields,
         }
     )
@@ -279,17 +271,16 @@ def test_a_task_with_no_rule_still_holds_one_occurrence() -> None:
 
 
 def _spawn(**fields: Any) -> TaskSpawn:
+    author = fields.pop("author", ScheduledTaskAuthor.PERSON)
     return TaskSpawn.model_validate(
         {
             "id": "t2",
-            "person": "person:owner",
-            "author": ScheduledTaskAuthor.PERSON,
             "when": _DAILY,
             "instruction": "the bins",
             "set_in": _HUB_CHAT,
             "set_at": _AT - _DAY,
             "first_due_at": _AT,
-            **_set_by(fields.get("author", ScheduledTaskAuthor.PERSON)),
+            **_set_by(author),
             **fields,
         }
     )
@@ -343,5 +334,5 @@ def test_the_export_carries_a_task_with_a_rule() -> None:
     task = _task(_done(1, _AT, "a1"), ScheduledOccurrence(number=2, due_at=_AT + _DAY))
     export = PlanExport(exported_at=_AT, scheduled_tasks=(task,))
 
-    assert export.schema_version == 36
+    assert export.schema_version == 37
     assert PlanExport.model_validate_json(export.model_dump_json()) == export

@@ -100,7 +100,8 @@ from ai_assistant.orchestration.say_check import (
     say_check_facts,
     worked_out,
 )
-from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_FACTS
+from ai_assistant.orchestration.work_facts import ReadSender
+from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER, OWNERS_FACTS
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.say_check import SayCheckFacts, WorkedOut
@@ -109,7 +110,7 @@ pytestmark = pytest.mark.anyio
 
 OWNER: Final = PeopleSet.owner()
 ANYONE: Final = PeopleSet.anyone()
-UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+UNIDENTIFIED: Final = ReadSender(InputSender(speaker=UNKNOWN))
 LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:424242")
 
 #: What the owner said in a chat they set to anyone: anyone may see it, and it names the
@@ -148,7 +149,8 @@ def _forward() -> ActivationState:
         position=1,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=7),
         sender=OWNER_SENDER,
-        score=said_score(STRANGER, Sureness.NONE),
+        # ADR-0418 §5:6: the forwarder's link's sureness is read from the score it arrives with.
+        score=said_score(OWNERS, Sureness.NORMAL),
     )
     own = RecordedInputMessage(
         text="see this",
@@ -162,7 +164,7 @@ def _forward() -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         messages=(forwarded, own),
         labels=(OWNER,),
         check_decides=True,

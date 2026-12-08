@@ -16,6 +16,7 @@ from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationUnderstanding,
     ChannelContext,
     ChannelIdentity,
@@ -64,6 +65,7 @@ def _scheduled_episode() -> EpisodicMemory:
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=_AT),
         processing_record=EpisodeProcessingRecord(
             activation_id="step",
+            requesters=(UNKNOWN,),
             started_at=_AT,
             ended_at=_AT + timedelta(seconds=1),
             trigger=RecordedChannelTrigger(

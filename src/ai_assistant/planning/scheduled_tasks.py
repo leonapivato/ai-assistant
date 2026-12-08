@@ -608,10 +608,7 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
     try:
         task = ScheduledTask(
             id=spawn.id,
-            person=spawn.person,
-            author=spawn.author,
-            author_person=spawn.author_person,
-            setting_level=spawn.setting_level,
+            requesters=spawn.requesters,
             setting_connection=spawn.setting_connection,
             # ADR-0393 §4:3, §4:5: a replace takes the replaced task's places, so the new
             # task's privacy narrows to the meet with the replaced one's; ADR-0417 §6's

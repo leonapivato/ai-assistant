@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     Viewers,
     converted_score,
     holders_of,
+    lowest_sureness,
     narrowed_to,
     with_hubs_stamp,
 )
@@ -76,7 +77,8 @@ async def test_the_stored_message_and_the_recorded_one_carry_the_same() -> None:
     processing = episode.processing_record
     assert processing is not None
     (sender,) = processing.trigger.senders
-    assert stored.level == sender.level
+    # ADR-0418 §5:6: a sender's level is read from its input's score.
+    assert stored.level == lowest_sureness(processing.trigger.score, sender.speaker)
     assert (processing.trigger.say, processing.trigger.level) == (stored.say, stored.level)
 
 
@@ -156,7 +158,10 @@ async def test_the_decision_is_made_once_as_the_message_arrives() -> None:
     processing = episode.processing_record
     assert processing is not None
     (sender,) = processing.trigger.senders
-    assert sender.level is Sureness.WEAK, "the links read at take-in record the sender"
+    # ADR-0418 §5:6: a sender's level is read from its input's score.
+    assert lowest_sureness(processing.trigger.score, sender.speaker) is Sureness.WEAK, (
+        "the links read at take-in record the sender"
+    )
     assert (processing.trigger.say, processing.trigger.level) == (waiting.say, waiting.level)
 
 
@@ -196,10 +201,10 @@ def test_the_recorded_message_takes_the_stored_messages_say_and_level() -> None:
         device_id=_PHONE,
         message_id="m-1",
     )
-    recorded = _chat_recorded(stored, InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL))
+    recorded = _chat_recorded(stored, InputSender(speaker=OWNER_PERSON_ID))
 
     assert (recorded.say, recorded.level) == (Say.a_stranger(), Sureness.NONE)
-    assert recorded.sender == InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+    assert recorded.sender == InputSender(speaker=OWNER_PERSON_ID)
 
 
 def test_a_message_is_measured_at_the_widest_score_a_write_carries() -> None:

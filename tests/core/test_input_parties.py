@@ -24,6 +24,7 @@ from ai_assistant.core.episode_encoding import project_episode
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationUnderstanding,
     ChannelContext,
     ChannelIdentity,
@@ -51,7 +52,6 @@ from ai_assistant.core.types import (
     SupportDirection,
     SupportHolder,
     SupportOrigin,
-    Sureness,
     UnderstandingOmission,
     UnderstandingProducer,
     WholeTextReply,
@@ -169,6 +169,7 @@ def _episode(
             understanding=versions,
             understanding_omitted=None if versions else UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(_AT),
+            requesters=(UNKNOWN,),
         ),
     )
 
@@ -287,15 +288,16 @@ def test_the_hub_chat_and_a_new_conversation_are_their_senders_words() -> None:
     assert declared_input(NewConversation(), senders=(OWNER_SENDER,))[0] == (_OWNER,)
     _, (held,) = declared_input(_CHAT, (_note(),))
     assert held.party == _OWNER
-    unlinked = InputSender(person=None, level=Sureness.NONE)
-    lowered = InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
+    unlinked = InputSender(speaker=UNKNOWN)
+    # A link the owner lowered to none is Unknown (ADR-0418 §5:2).
+    lowered = InputSender(speaker=UNKNOWN)
     for unidentified in ((unlinked,), (lowered,), ()):
         assert declared_input(_CHAT, senders=unidentified)[0] == (_UNKNOWN,)
     both = declared_input(_CHAT, senders=(OWNER_SENDER, unlinked))[0]
     assert both == (_OWNER, _UNKNOWN)
     # §3:2: until a decision adds others, the one person a party names is the owner, so
     # an identity a link names that no decision admits is no party's person.
-    sam = InputSender(person="person:sam", level=Sureness.NORMAL)
+    sam = InputSender(speaker="person:sam")
     assert declared_input(_CHAT, senders=(sam,))[0] == (_UNKNOWN,)
 
 

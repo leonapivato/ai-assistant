@@ -57,7 +57,7 @@ from ai_assistant.orchestration.cut import Block, BlockKind, counted_run, handed
 from ai_assistant.orchestration.cut import handed_understanding as handed
 from ai_assistant.orchestration.said import Said
 from ai_assistant.testing import FakeMemoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
@@ -124,7 +124,7 @@ async def _state(wiring: Wiring) -> ActivationState:
         WholeTextReply(),
         clock=lambda: _AT,
         id_factory=lambda: _UUID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(ANYONE,),
         records_mark=True,
     )

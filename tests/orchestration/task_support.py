@@ -23,9 +23,7 @@ from ai_assistant.core.types import (
     ProcessingReason,
     ProcessingStatus,
     RecordHome,
-    ScheduledTaskAuthor,
     Sight,
-    Sureness,
     TaskSpawn,
     TaskWriteAnswer,
     ToolOutcome,
@@ -33,7 +31,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.task_manager import TaskManagerLimits, TaskSchedulerSeams
 from ai_assistant.orchestration.task_scheduler import SCHEDULE, SPAWN_CAPABILITY
-from ai_assistant.orchestration.work_facts import started
+from ai_assistant.orchestration.work_facts import found_requesters
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps, with_its_parts
 
@@ -108,10 +106,8 @@ async def write_task(  # noqa: PLR0913 — the store, the parent, and one knob p
     written = await plans.write_scheduled_task(
         TaskSpawn(
             id=f"task:{uuid.uuid4().hex}",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.PERSON,
-            author_person=OWNER_PERSON_ID,
-            setting_level=Sureness.NORMAL,
+            # The owner set it, at normal as its score holds them (ADR-0418 §5:7, §5:8).
+            requesters=(OWNER_PERSON_ID,),
             setting_connection=None,
             when=DueNow() if when is None else when,
             places=places,
@@ -186,8 +182,8 @@ def schedule_episode(
                         "trigger": trigger,
                         "status": status,
                         "reason": reason,
-                        # ADR-0368 §3: a task's work, for its person, carrying none.
-                        "facts": started(trigger),
+                        # ADR-0418 §5:1: its requesters as admission finds them.
+                        "requesters": found_requesters(trigger),
                     }
                 )
             }

@@ -271,6 +271,7 @@ def _forwarded(name: str, account: int) -> EpisodicMemory:
                 reason=ProcessingReason.RETURNED,
                 understanding_omitted=UnderstandingOmission.NOT_REACHED,
                 stages=ended_pass(_SAID_AT),
+                requesters=(UNKNOWN,),
             ),
         )
     )
@@ -315,6 +316,7 @@ def _scheduled(name: str) -> EpisodicMemory:
                 reason=ProcessingReason.RETURNED,
                 understanding_omitted=UnderstandingOmission.NOT_REACHED,
                 stages=ended_pass(_SAID_AT),
+                requesters=(UNKNOWN,),
             ),
         )
     )
@@ -379,6 +381,7 @@ def _on_line(name: str, *texts: str, by: SupportHolder | None = None) -> Episodi
                 reason=ProcessingReason.RETURNED,
                 understanding_omitted=UnderstandingOmission.NOT_REACHED,
                 stages=ended_pass(_SAID_AT),
+                requesters=(UNKNOWN,),
             ),
         )
     )

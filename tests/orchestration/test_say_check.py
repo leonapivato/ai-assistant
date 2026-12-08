@@ -66,7 +66,12 @@ from ai_assistant.orchestration.say_check import (
     worked_out,
     would_carry,
 )
-from ai_assistant.orchestration.work_facts import check_runs_for, persons_authority, started
+from ai_assistant.orchestration.work_facts import (
+    check_runs_for,
+    found_requesters,
+    persons_authority,
+    started,
+)
 from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
 
 if TYPE_CHECKING:
@@ -76,8 +81,8 @@ _AT: Final = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:424242")
 _CHAT: Final = "conversation:chat-1"
 _ACCOUNT: Final = "account:conn-a"
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+_OWNER: Final = InputSender(speaker=OWNER_PERSON_ID)
+_UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
 _SAM: Final = ClaimedAuthor(name="Sam", account_id=777)
 
 
@@ -206,7 +211,7 @@ def test_a_forward_would_carry_its_authors_authority_and_the_built_facts_stay() 
     state = _on_the_line(_message(_OWNER, forwarded=True))
     assert state.work_facts is not None
     assert state.work_facts.authority == WorkAuthority.none()
-    assert started(state.trigger) == state.work_facts
+    assert started(state.trigger, found_requesters(state.trigger)) == state.work_facts
     assert persons_authority(state.work_facts, state.held_senders) is None
     assert would_carry(state.work_facts, state.trigger, state.joined) == _OWNERS
 

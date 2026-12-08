@@ -20,6 +20,7 @@ from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     DueAfterTasks,
     DueAt,
@@ -33,8 +34,6 @@ from ai_assistant.core.types import (
     ProfileField,
     RecordHome,
     RuleDay,
-    ScheduledTaskAuthor,
-    Sureness,
     TaskRuleKind,
     TaskSpawn,
     TaskWriteAnswer,
@@ -141,6 +140,8 @@ def _spawner(**changes: object) -> Spawner:
         "places": (CHAT_PLACE,),
     }
     held.update(changes)
+    # ADR-0418 §5:3: a work carrying the person's authority has them as its requesters.
+    held.setdefault("requesters", (UNKNOWN,) if held["authority"] is None else (held["authority"],))
     return Spawner(**held)  # type: ignore[arg-type]  # each knob is the field's own
 
 
@@ -621,10 +622,7 @@ async def _assistants_task(world: _World, *, when: DueAt | DueAfterTasks) -> Sch
     written = await world.plans.write_scheduled_task(
         TaskSpawn(
             id=f"task:{activation()}",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.ASSISTANT,
-            author_person=None,
-            setting_level=Sureness.NONE,
+            requesters=(UNKNOWN,),
             setting_connection=None,
             when=when,
             places=(CHAT,),
@@ -743,10 +741,7 @@ async def test_the_schedules_window_tells_a_rules_step_by_the_occurrence_that_sp
     step = await world.plans.write_scheduled_task(
         TaskSpawn(
             id=f"task:{activation()}",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.PERSON,
-            author_person=OWNER_PERSON_ID,
-            setting_level=Sureness.NORMAL,
+            requesters=(OWNER_PERSON_ID,),
             setting_connection=None,
             when=DueAt(at=due + timedelta(days=1, hours=1)),
             instruction="follow up",
@@ -778,10 +773,7 @@ def test_read_back_of_a_task_due_now() -> None:
 
     task = Task(
         id="task:now",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON,
-        author_person=OWNER_PERSON_ID,
-        setting_level=Sureness.NORMAL,
+        requesters=(OWNER_PERSON_ID,),
         setting_connection=None,
         score=OWNERS_STAMPS,
         when=DueNow(),

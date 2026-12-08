@@ -13,6 +13,7 @@ import pytest
 from ai_assistant.core.errors import OversizedValueError, StaleEpisodeReadError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationUnderstanding,
     CallOutcomeKind,
     CallShowed,
@@ -82,6 +83,7 @@ def _episode(record_id: str, *, activation: bool = False) -> EpisodicMemory:
                 source=MemorySource.OBSERVED, confidence=0.9, last_updated=INSPECTION_AT
             ),
             processing_record=EpisodeProcessingRecord(
+                requesters=(UNKNOWN,),
                 activation_id="activation",
                 started_at=INSPECTION_AT,
                 ended_at=INSPECTION_AT,

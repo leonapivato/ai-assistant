@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Final, cast
 import pytest
 from structlog.testing import capture_logs
 
+from ai_assistant.core.channel_validation import arrived_message_score
 from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -42,10 +43,10 @@ from ai_assistant.core.types import (
     RecordHome,
     ScheduledOccurrence,
     ScheduledTask,
-    ScheduledTaskAuthor,
     SupportHolder,
     Sureness,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     WorkAuthority,
     WorkFacts,
@@ -62,9 +63,11 @@ from ai_assistant.orchestration.work_facts import (
     HUB_MACHINE,
     LINKS_UNREAD,
     NO_LINK,
+    ReadSender,
     authority_persons,
     chat_account,
-    joined,
+    facts_now,
+    found_requesters,
     line_account,
     met_connection,
     persons_authority,
@@ -82,7 +85,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from ai_assistant.core.protocols import IdentityStore
-    from ai_assistant.core.types import Link
+    from ai_assistant.core.types import Link, Score
     from ai_assistant.orchestration.activation_state import ActivationState
 
 _AT: Final = datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
@@ -98,7 +101,8 @@ _EVENT: Final = ChannelIdentity(channel_type="informational_event", instance_id=
 _PHONE: Final = "device-phone"
 _STRANGER: Final = "device-stranger"
 
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+_OWNER_READ: Final = ReadSender(InputSender(speaker=OWNER_PERSON_ID), Sureness.NORMAL)
+_OWNER: Final = _OWNER_READ.sender
 _OWNERS_WORK: Final = WorkFor.for_person(OWNER_PERSON_ID)
 _OWNERS_AUTHORITY: Final = WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,))
 
@@ -120,7 +124,7 @@ def _admitted(  # noqa: PLR0913 — one knob per thing an admission takes
     *,
     reply: bool = True,
     messages: Sequence[RecordedInputMessage] = (),
-    senders: Sequence[InputSender] = (),
+    senders: Sequence[ReadSender] = (),
     carries_outside_mark: bool = False,
 ) -> ActivationState:
     return admit_channel(
@@ -148,16 +152,23 @@ async def _line(
 ) -> ActivationState:
     """A line message, its sender found as the line's reader finds it."""
     store = _identities() if identities is None else identities
-    sender = await sender_of(store, line_account(_TELEGRAM_ID), stage="telegram_reader")
+    read = await sender_of(store, line_account(_TELEGRAM_ID), stage="telegram_reader")
     message = RecordedInputMessage(
         text=text,
         sent_at=_AT,
         position=7,
         forwarded_from=forwarded_from,
-        sender=sender,
-        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+        sender=read.sender,
+        score=_arrived(read, forwarded_from),
     )
     return _admitted(_LINE, text, messages=(message,))
+
+
+def _arrived(read: ReadSender | None, forwarded_from: ClaimedAuthor | None = None) -> Score:
+    """A message's score as its reader stamps it: its sender at the link's level."""
+    if read is None:
+        return arrived_message_score(None, None, forwarded_from, Viewers.anyone())
+    return arrived_message_score(read.sender, read.sureness, forwarded_from, Viewers.anyone())
 
 
 def _facts(state: ActivationState) -> WorkFacts:
@@ -186,8 +197,8 @@ _NO_ONES: Final = (None, None)
 async def test_a_linked_account_sends_as_its_person_at_its_links_level() -> None:
     """ADR-0366 §4:1, §5:3: the person a standing link names, at the kind's most."""
     store = _identities()
-    assert await sender_of(store, chat_account(_PHONE), stage="t") == _OWNER
-    assert await sender_of(store, line_account(_TELEGRAM_ID), stage="t") == _OWNER
+    assert await sender_of(store, chat_account(_PHONE), stage="t") == _OWNER_READ
+    assert await sender_of(store, line_account(_TELEGRAM_ID), stage="t") == _OWNER_READ
 
 
 async def test_an_account_no_link_ties_sends_as_no_one_at_none() -> None:
@@ -208,10 +219,10 @@ async def test_a_lowering_lowers_the_sender_and_an_ended_link_ties_nothing() -> 
     assert link is not None
     lowered = await store.lower(link.id, Sureness.WEAK, by=OWNER_PERSON_ID)
     weak = await sender_of(store, line_account(_TELEGRAM_ID), stage="t")
-    assert weak == InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    assert weak == ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
     assert lowered.record_id is not None
     await store.withdraw_lowering(lowered.record_id, by=OWNER_PERSON_ID)
-    assert await sender_of(store, line_account(_TELEGRAM_ID), stage="t") == _OWNER
+    assert await sender_of(store, line_account(_TELEGRAM_ID), stage="t") == _OWNER_READ
     await store.end_link(link.id)
     assert await sender_of(store, line_account(_TELEGRAM_ID), stage="t") == NO_LINK
 
@@ -230,7 +241,7 @@ async def test_a_store_that_cannot_be_read_reads_no_link_and_says_so() -> None:
         found = await sender_of(broken, chat_account(_PHONE), stage="chat_reader")
         on_the_line = await sender_of(broken, line_account(_TELEGRAM_ID), stage="telegram_reader")
     assert found == on_the_line == LINKS_UNREAD
-    assert found == InputSender(person=None, level=Sureness.NONE, links_unread=True)
+    assert found == ReadSender(InputSender(speaker=UNKNOWN, links_unread=True))
     assert logs == [
         {
             "event": "input_sender_unread",
@@ -263,7 +274,7 @@ async def test_each_account_is_read_once_for_every_message_it_sent() -> None:
         {1: chat_account(_PHONE), 2: chat_account(_PHONE), 3: chat_account(_STRANGER)},
         stage="chat_reader",
     )
-    assert found == {1: _OWNER, 2: _OWNER, 3: NO_LINK}
+    assert found == {1: _OWNER_READ, 2: _OWNER_READ, 3: NO_LINK}
     assert len(asked) == 2
 
 
@@ -345,7 +356,7 @@ async def test_a_message_from_an_account_no_link_ties_is_an_unidentified_senders
     as the owner's work or as carrying the owner's authority, whatever channel it came
     by: the channel type no longer makes a message the owner's."""
     state = await _chat(_STRANGER)
-    assert state.trigger.senders == (NO_LINK,)
+    assert state.trigger.senders == (NO_LINK.sender,)
     assert _facts(state) == WorkFacts(
         for_whom=_OWNERS_WORK,
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
@@ -366,7 +377,7 @@ async def test_a_link_lowered_to_unknown_makes_its_messages_an_unidentified_send
     assert link is not None
     await store.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
     state = await _line(identities=store)
-    assert state.trigger.senders == (InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE),)
+    assert state.trigger.senders == (InputSender(speaker=UNKNOWN),)
     assert _facts(state).authority == WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True)
     assert [one.party for one in state.trigger.messages] == [SupportHolder.unknown()]
     assert _reads(state) == _NO_ONES
@@ -392,8 +403,8 @@ async def test_a_link_lowered_to_weak_keeps_the_work_and_lowers_its_level() -> N
 def test_several_senders_are_for_the_connections_owner_and_hold_every_one() -> None:
     """ADR-0368 §4:1, §4:6: several senders, one unidentified: for whoever the place
     belongs to, carrying each sender's, at the lowest level."""
-    sam = InputSender(person="person:sam", level=Sureness.WEAK)
-    state = _admitted(_CHAT, senders=(_OWNER, sam, NO_LINK))
+    sam = ReadSender.of("person:sam", Sureness.WEAK)
+    state = _admitted(_CHAT, senders=(_OWNER_READ, sam, NO_LINK))
     assert _facts(state) == WorkFacts(
         for_whom=_OWNERS_WORK,
         authority=WorkAuthority(
@@ -415,7 +426,7 @@ def test_a_kind_with_no_row_is_for_no_one() -> None:
     other = state.trigger.model_copy(
         update={"channel": ChannelIdentity(channel_type="upkeep", instance_id="tidy")}
     )
-    assert started(other) == WorkFacts(
+    assert started(other, found_requesters(other)) == WorkFacts(
         for_whom=WorkFor.no_one(), authority=WorkAuthority.none(), level=Sureness.NONE
     )
 
@@ -427,10 +438,7 @@ def _task(connection: str | None) -> ScheduledTask:
     """A task the owner set, recording where its setting work met a connection."""
     return ScheduledTask(
         id="t-1",
-        person=OWNER_PERSON_ID,
-        author=ScheduledTaskAuthor.PERSON,
-        author_person=OWNER_PERSON_ID,
-        setting_level=Sureness.NORMAL,
+        requesters=(OWNER_PERSON_ID,),
         setting_connection=connection,
         when=DueNow(),
         instruction="water the plants",
@@ -454,7 +462,7 @@ async def test_a_work_meets_the_one_connection_its_senders_inputs_came_by() -> N
 
     assert met_connection(chat.trigger, chat.joined) == OWN_CHAT_CONNECTION
     assert met_connection(stranger.trigger, ()) == OWN_CHAT_CONNECTION
-    assert met_connection(_admitted(_CHAT, senders=(_OWNER,)).trigger, ()) == "conversation"
+    assert met_connection(_admitted(_CHAT, senders=(_OWNER_READ,)).trigger, ()) == "conversation"
     assert met_connection(line.trigger, line.joined) == f"telegram:conn-1:{_TELEGRAM_ID}"
     assert met_connection(event.trigger, ()) is None
     assert met_connection(None, ()) is None
@@ -464,7 +472,7 @@ async def test_a_work_whose_senders_came_by_two_connections_meets_none() -> None
     """§4:2: a join from another connection meets neither; one from the same keeps it,
     and an input no one sent that joins changes nothing."""
     line = await _line()
-    from_the_line = _joining(_OWNER)
+    from_the_line = _joining(_OWNER_READ)
     from_the_chat = from_the_line.model_copy(update={"channel": _CHAT})
     no_one = JoinedInput(
         joined_at=_AT,
@@ -493,7 +501,7 @@ def test_a_tasks_work_meets_the_connection_its_task_records() -> None:
 
     assert met_connection(occurrence.trigger, (), task=_task("telegram:line")) == "telegram:line"
     assert met_connection(occurrence.trigger, (), task=_task(None)) is None
-    from_the_chat = _joining(_OWNER).model_copy(update={"channel": _CHAT})
+    from_the_chat = _joining(_OWNER_READ).model_copy(update={"channel": _CHAT})
     assert met_connection(occurrence.trigger, (from_the_chat,), task=_task("telegram:line")) is None
     assert (
         met_connection(occurrence.trigger, (from_the_chat,), task=_task(OWN_CHAT_CONNECTION))
@@ -503,7 +511,7 @@ def test_a_tasks_work_meets_the_connection_its_task_records() -> None:
 
 def test_a_place_no_line_can_name_meets_no_condition() -> None:
     """ADR-0376 §2:4: the schedule and the approvals are named by no line."""
-    schedule = _admitted(SCHEDULE, senders=(_OWNER,), reply=False)
+    schedule = _admitted(SCHEDULE, senders=(_OWNER_READ,), reply=False)
 
     assert met_connection(schedule.trigger, ()) is None
 
@@ -511,7 +519,7 @@ def test_a_place_no_line_can_name_meets_no_condition() -> None:
 # --- an input joining a work ----------------------------------------------------------------
 
 
-def _joining(sender: InputSender | None, *, forwarded: bool = False) -> JoinedInput:
+def _joining(read: ReadSender | None, *, forwarded: bool = False) -> JoinedInput:
     author = ClaimedAuthor(name="Sam", account_id=777) if forwarded else None
     state = _admitted(
         _LINE,
@@ -520,8 +528,8 @@ def _joining(sender: InputSender | None, *, forwarded: bool = False) -> JoinedIn
                 text="and Saturday",
                 sent_at=_AT,
                 forwarded_from=author,
-                sender=sender,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                sender=None if read is None else read.sender,
+                score=_arrived(read, author),
             ),
         ),
     )
@@ -535,15 +543,27 @@ def _joining(sender: InputSender | None, *, forwarded: bool = False) -> JoinedIn
     )
 
 
+def _joined(state: ActivationState, joining: JoinedInput) -> WorkFacts:
+    """The facts of ``state``'s work once ``joining`` joined it (``facts_now``)."""
+    facts = _facts(state)
+    return facts_now(
+        facts,
+        state.requesters or (UNKNOWN,),
+        (state.trigger.score, joining.score),
+        in_advance=facts.authority.kind is AuthorityKind.IN_ADVANCE,
+    )
+
+
 async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
     """ADR-0368 §2:5, §4:1: the lowest level; the same authority kept, a different one
     dropped; an input no person sent lowers nothing."""
-    owners = _facts(await _chat(_PHONE))
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-    assert joined(owners, _joining(_OWNER)) == owners
-    assert joined(owners, _joining(weak)) == owners.model_copy(update={"level": Sureness.WEAK})
-    assert joined(owners, _joining(_OWNER, forwarded=True)).authority == WorkAuthority.none()
-    assert joined(owners, _joining(NO_LINK)) == WorkFacts(
+    chat = await _chat(_PHONE)
+    owners = _facts(chat)
+    weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
+    assert _joined(chat, _joining(_OWNER_READ)) == owners
+    assert _joined(chat, _joining(weak)) == owners.model_copy(update={"level": Sureness.WEAK})
+    assert _joined(chat, _joining(_OWNER_READ, forwarded=True)).authority == WorkAuthority.none()
+    assert _joined(chat, _joining(NO_LINK)) == WorkFacts(
         for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NONE
     )
     approval = JoinedInput(
@@ -558,21 +578,20 @@ async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
         ),
         score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
-    assert joined(owners, approval) == owners
-    nothing = _facts(_admitted(SCHEDULE, reply=False))
-    assert joined(nothing, _joining(_OWNER)).authority == WorkAuthority.none()
+    assert _joined(chat, approval) == owners
+    nothing = _admitted(SCHEDULE, reply=False)
+    assert _joined(nothing, _joining(_OWNER_READ)).authority == WorkAuthority.none()
 
 
 async def test_a_join_records_the_facts_again_on_the_input_and_the_episode() -> None:
     """ADR-0368 §2:4: each input that joins carries the facts as they stand once it did,
     and the record keeps those the work started with."""
     state = await _chat(_PHONE)
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
     inputs = (_joining(weak), _joining(None))
     with capture_logs() as logs:
         state.take_inputs(inputs, merged=("act-other",))
     lowered = _facts(state).model_copy(update={"level": Sureness.WEAK})
-    assert [one.facts for one in state.joined] == [lowered, lowered]
     assert state.work_facts == lowered
     record = state.open_processing()
     assert record.facts == _facts(state)
@@ -718,13 +737,13 @@ async def test_an_unidentified_senders_work_writes_into_the_owners_domain() -> N
     "sender",
     [
         NO_LINK,
-        InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE),
+        ReadSender.of(OWNER_PERSON_ID, Sureness.NONE),
         LINKS_UNREAD,
     ],
     ids=["unlinked", "lowered-to-none", "links-unread"],
 )
 async def test_a_forward_an_unidentified_sender_sent_is_no_persons_work(
-    sender: InputSender,
+    sender: ReadSender,
 ) -> None:
     """ADR-0368 §9:5: a person's work has no unidentified sender, read apart from its
     authority. A forward carries no authority (ADR-0351 §6:2), so its facts' authority
@@ -733,21 +752,21 @@ async def test_a_forward_an_unidentified_sender_sent_is_no_persons_work(
     control: the owner's own forward is the owner's work, carrying none."""
     forward = ClaimedAuthor(name="Sam", account_id=777)
 
-    def sent_by(one: InputSender) -> ActivationState:
+    def sent_by(one: ReadSender) -> ActivationState:
         message = RecordedInputMessage(
             text="see this",
             sent_at=_AT,
             position=7,
             forwarded_from=forward,
-            sender=one,
-            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+            sender=one.sender,
+            score=_arrived(one, forward),
         )
         return _admitted(_LINE, "see this", messages=(message,))
 
     state = sent_by(sender)
     assert _facts(state).authority == WorkAuthority.none()
     assert _reads(state) == _NO_ONES
-    assert _reads(sent_by(_OWNER)) == _FOR_THE_OWNER
+    assert _reads(sent_by(_OWNER_READ)) == _FOR_THE_OWNER
     owners = await _chat(_PHONE)
     owners.take_inputs((_joining(sender, forwarded=True),), merged=("act-other",))
     assert _reads(owners) == _NO_ONES, "a forward of theirs joining makes it no one's"
@@ -843,9 +862,8 @@ async def test_a_defect_in_the_lookup_or_the_recording_fails_closed(
         raise RuntimeError("a defect")
 
     state = await _chat(_PHONE)
-    joining = _joining(_OWNER)
+    joining = _joining(_OWNER_READ)
     monkeypatch.setattr(module, "started", _raises)
-    monkeypatch.setattr(module, "joined", _raises)
     with capture_logs() as logs:
         broken = await _chat(_PHONE)
         state.take_inputs((joining,), merged=("act-other",))
@@ -853,7 +871,6 @@ async def test_a_defect_in_the_lookup_or_the_recording_fails_closed(
     assert broken.trigger.senders == (_OWNER,)
     assert _reads(broken) == _NO_ONES
     closed = WorkFacts(for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NONE)
-    assert [one.facts for one in state.joined] == [closed]
     assert state.work_facts == closed
     assert _reads(state) == _FOR_THE_OWNER
     assert [(one["event"], one["at"]) for one in logs] == [
@@ -873,9 +890,8 @@ async def test_another_works_facts_never_join_as_this_ones(
     raises its level. A fault in logging the facts keeps them."""
     import ai_assistant.orchestration.work_facts as module  # noqa: PLC0415 — patched here
 
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-    donors = _facts(await _chat(_PHONE))
-    brought = _joining(_OWNER).model_copy(update={"facts": donors})
+    weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
+    brought = _joining(_OWNER_READ)
 
     def recipient() -> ActivationState:
         state = _admitted(
@@ -885,8 +901,8 @@ async def test_another_works_facts_never_join_as_this_ones(
                     text="hi",
                     sent_at=_AT,
                     position=1,
-                    sender=weak,
-                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                    sender=weak.sender,
+                    score=_arrived(weak),
                 ),
             ),
         )
@@ -901,7 +917,6 @@ async def test_another_works_facts_never_join_as_this_ones(
     unfacted = recipient()
     unfacted.started_facts = None
     unfacted.take_inputs((brought,), merged=("act-other",))
-    assert [one.facts for one in unfacted.joined] == [None]
     assert unfacted.work_facts is None
 
     def _raises(*_: object, **__: object) -> None:
@@ -914,7 +929,6 @@ async def test_another_works_facts_never_join_as_this_ones(
     assert unlogged.work_facts == held.work_facts
     assert [(one["event"], one["at"]) for one in logs] == [("work_facts_unlogged", "join")]
 
-    monkeypatch.setattr(module, "joined", _raises)
     failed = recipient()
     failed.take_inputs((brought,), merged=("act-other",))
     assert failed.work_facts == WorkFacts(
@@ -936,7 +950,10 @@ class _Unreadable:
 
 
 #: The owner on the hub's own machine while the links cannot be read (ADR-0374 §3:2).
-_OWNER_UNREAD: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL, links_unread=True)
+_OWNER_UNREAD_READ: Final = ReadSender(
+    InputSender(speaker=OWNER_PERSON_ID, links_unread=True), Sureness.NORMAL
+)
+_OWNER_UNREAD: Final = _OWNER_UNREAD_READ.sender
 
 
 @pytest.mark.parametrize(
@@ -960,7 +977,7 @@ async def test_the_hubs_own_machine_is_the_owner_at_the_chats_most_marked(
         phone = await sender_of(identities, chat_account(_PHONE), stage="chat_reader")
         line = await sender_of(identities, line_account(_TELEGRAM_ID), stage="telegram_reader")
     assert chat_account("hub") == HUB_MACHINE
-    assert hub == _OWNER_UNREAD
+    assert hub == _OWNER_UNREAD_READ
     assert hub.identified
     assert phone == line == LINKS_UNREAD
     assert not phone.identified
@@ -1001,11 +1018,11 @@ async def test_a_lowering_on_the_hubs_link_stands_only_while_the_links_can_be_re
     link = await store.find_link(HUB_MACHINE)
     assert link is not None
     await store.lower(link.id, UNKNOWN, by=OWNER_PERSON_ID)
-    lowered = InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
+    lowered = ReadSender.of(OWNER_PERSON_ID, Sureness.NONE)
 
     assert await sender_of(store, HUB_MACHINE, stage="t") == lowered
     store.fail_next()
-    assert await sender_of(store, HUB_MACHINE, stage="t") == _OWNER_UNREAD
+    assert await sender_of(store, HUB_MACHINE, stage="t") == _OWNER_UNREAD_READ
     assert await sender_of(store, HUB_MACHINE, stage="t") == lowered
 
 
@@ -1015,7 +1032,7 @@ async def test_where_the_links_can_be_read_nothing_is_marked() -> None:
     for account in (HUB_MACHINE, chat_account(_STRANGER), line_account(1)):
         found = await sender_of(store, account, stage="t")
         assert not found.links_unread, account
-    assert await sender_of(store, HUB_MACHINE, stage="t") == _OWNER
+    assert await sender_of(store, HUB_MACHINE, stage="t") == _OWNER_READ
 
 
 async def test_the_mark_combines_on_a_trigger_as_on_its_messages() -> None:
@@ -1040,21 +1057,21 @@ async def test_the_mark_combines_on_a_trigger_as_on_its_messages() -> None:
             text="three",
             sent_at=_AT,
             position=3,
-            sender=NO_LINK,
+            sender=NO_LINK.sender,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
         RecordedInputMessage(
             text="four",
             sent_at=_AT,
             position=4,
-            sender=LINKS_UNREAD,
+            sender=LINKS_UNREAD.sender,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
     )
     state = _admitted(_LINE, "one two three four", messages=messages)
-    assert state.trigger.senders == (_OWNER_UNREAD, LINKS_UNREAD)
-    chat = _admitted(NewConversation(), senders=(_OWNER, NO_LINK, _OWNER_UNREAD))
-    assert chat.trigger.senders == (_OWNER_UNREAD, NO_LINK)
+    assert state.trigger.senders == (_OWNER_UNREAD, LINKS_UNREAD.sender)
+    chat = _admitted(NewConversation(), senders=(_OWNER_READ, NO_LINK, _OWNER_UNREAD_READ))
+    assert chat.trigger.senders == (_OWNER_UNREAD, NO_LINK.sender)
     joining = JoinedInput(
         joined_at=_AT,
         channel=_LINE,
@@ -1071,19 +1088,19 @@ async def test_a_fault_off_the_hubs_machine_is_no_ones_and_on_it_the_owners() ->
     fault is never read as a link: the line during a fault is no one's too."""
     with capture_logs() as logs:
         off = _admitted(NewConversation(), senders=(LINKS_UNREAD,))
-        on = _admitted(NewConversation(), senders=(_OWNER_UNREAD,))
+        on = _admitted(NewConversation(), senders=(_OWNER_UNREAD_READ,))
         line = _admitted(
             _LINE,
             messages=(
                 RecordedInputMessage(
                     text="hi",
                     sent_at=_AT,
-                    sender=LINKS_UNREAD,
+                    sender=LINKS_UNREAD.sender,
                     score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                 ),
             ),
         )
-        read = _admitted(NewConversation(), senders=(_OWNER,))
+        read = _admitted(NewConversation(), senders=(_OWNER_READ,))
     assert _facts(off) == WorkFacts(
         for_whom=_OWNERS_WORK,
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
@@ -1107,9 +1124,9 @@ async def test_a_join_logs_a_fault_on_any_input_the_facts_were_recorded_from() -
     """ADR-0374 §5:1: a join's facts are the lowest of every input's so far, so its
     entry says the links could not be read where they could not for the trigger, an
     input that joined before, or the one joining."""
-    clean = _admitted(NewConversation(), senders=(_OWNER,))
-    faulted = _admitted(NewConversation(), senders=(_OWNER_UNREAD,))
-    owners, unread = _joining(_OWNER), _joining(LINKS_UNREAD)
+    clean = _admitted(NewConversation(), senders=(_OWNER_READ,))
+    faulted = _admitted(NewConversation(), senders=(_OWNER_UNREAD_READ,))
+    owners, unread = _joining(_OWNER_READ), _joining(LINKS_UNREAD)
     with capture_logs() as logs:
         clean.take_inputs((owners,), merged=("act-a",))
         clean.take_inputs((unread, owners), merged=("act-b",))

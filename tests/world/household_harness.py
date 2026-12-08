@@ -130,6 +130,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.telegram import TelegramLineSeams, line_channel
 from ai_assistant.orchestration.work_facts import (
+    ReadSender,
     chat_account,
     held_senders,
     line_account,
@@ -196,8 +197,9 @@ class Person:
     id: str
 
     def at(self, level: Sureness) -> InputSender:
-        """This person as the sender of an input at ``level``."""
-        return InputSender(person=self.id, level=level)
+        """This person as the sender of an input at ``level``: Unknown at none (ADR-0417
+        §5:5). The sender holds no sureness; its input's score holds it (ADR-0418 §5:6)."""
+        return ReadSender.of(self.id, level).sender
 
 
 @dataclass(frozen=True, slots=True)

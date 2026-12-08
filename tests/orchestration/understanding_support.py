@@ -77,7 +77,7 @@ OWNERS_SIGHT: Final = Sight.of_work(
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
         level=Sureness.NORMAL,
     ),
-    (InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL),),
+    (InputSender(speaker=OWNER_PERSON_ID),),
     activation="00000000-0000-4000-8000-000000000000",
 )
 

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from ai_assistant.core.episode_encoding import episode_extends
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ChannelContext,
     ChannelIdentity,
     ControllerRule,
@@ -87,6 +88,7 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             parties=OWNERS_WORDS,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
+        "requesters": (UNKNOWN,),
     }
     values.update(fields)
     return EpisodeProcessingRecord.model_validate(values)
@@ -148,12 +150,10 @@ def test_a_joined_input_carries_exactly_the_decisions_fields() -> None:
         "messages",
         "taken_over_from",
         "relayed",
-        "facts",
         "score",
     }
     assert _joined().taken_over_from is None
     assert not _joined().relayed
-    assert _joined().facts is None
 
 
 def test_a_joined_input_carries_at_least_one_message() -> None:

@@ -90,7 +90,6 @@ from ai_assistant.core.types import (
     RecordHome,
     RoundResponse,
     Say,
-    ScheduledTaskAuthor,
     Score,
     Stamp,
     Sureness,
@@ -366,10 +365,7 @@ async def test_a_task_that_searched_reports_into_its_conversation_end_to_end() -
     written_task = await harness.plans.write_scheduled_task(
         TaskSpawn(
             id="task:report",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.PERSON,
-            author_person=OWNER_PERSON_ID,
-            setting_level=Sureness.NORMAL,
+            requesters=(OWNER_PERSON_ID,),
             setting_connection=None,
             when=DueNow(),
             instruction="look up the listings and tell me",
@@ -492,7 +488,7 @@ async def test_a_reminder_set_on_a_card_after_a_search_carries_the_works_voices_
     the check counts, as built."""
     world = _World()
     request = await _ticket(world, SPAWN, level=level)
-    spawner = _spawner(activation(), authority=None, level=Sureness.NORMAL)
+    spawner = _spawner(activation(), authority=None)
     call = _under(request, SPAWN, {"instruction": "check back", "delay_minutes": 30})
     effect = spawn_effect(spawner.activation_id).model_copy(update={"ticket": request.id})
     with _after_a_search((str(request.id), _tap(level)), decides=decides), spawning(spawner):

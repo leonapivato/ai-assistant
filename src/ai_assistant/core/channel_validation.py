@@ -83,7 +83,10 @@ from ai_assistant.core.types import (
     canonical_parties,
     forward_party,
     message_said,
+    message_sureness,
     said_score,
+    scores_together,
+    sender_said,
     speakers_under,
 )
 
@@ -224,7 +227,7 @@ def sender_party(sender: InputSender | None) -> SupportHolder:
     Returns:
         The message's party.
     """
-    if sender is not None and sender.identified and sender.person == OWNER_PERSON_ID:
+    if sender is not None and sender.speaker == OWNER_PERSON_ID:
         return SupportHolder.person(OWNER_PERSON_ID)
     return SupportHolder.unknown()
 
@@ -362,7 +365,10 @@ def declared_input(
 
 
 def arrived_message_score(
-    sender: InputSender | None, forwarded_from: ClaimedAuthor | None, viewers: Viewers
+    sender: InputSender | None,
+    sureness: Sureness | None,
+    forwarded_from: ClaimedAuthor | None,
+    viewers: Viewers,
 ) -> Score:
     """A message's score as it arrived (ADR-0417 §6's ``RecordedInputMessage`` row, §9:8).
 
@@ -377,8 +383,16 @@ def arrived_message_score(
     (:func:`~ai_assistant.orchestration.place_acts.viewers_resolved`; the review's
     architecture 11 on tree ``15fa636afaf0``), so viewers that still name one are refused.
 
+    **A forward** holds words its sender did not write, whose writer no medium
+    establishes: its score holds Unknown's stamp for them and its sender's stamp unchanged
+    beside it (ADR-0417 §6's row, #4080), so its sender's sureness is read from it by
+    :func:`~ai_assistant.core.types.lowest_sureness` (ADR-0418 §5:6). A sender holds no
+    sureness, so ``sureness`` is handed in beside it: its reader's link level.
+
     Args:
         sender: Who sent it, as its reader found it, or ``None``.
+        sureness: How sure the hub is of its sender, as the link it came by stands;
+            ``None`` for Unknown or where no sender is recorded.
         forwarded_from: A forward's original sender, or ``None``.
         viewers: Its input's label when it arrived; anyone where the input holds none.
 
@@ -392,8 +406,15 @@ def arrived_message_score(
     if viewers.groups:
         msg = "a message's arrival viewers name no group: its members are named first (§3:7)"
         raise ValueError(msg)
-    say, level = message_said(sender, forwarded_from)
-    return speakers_under(said_score(say, level), viewers)
+    speaker = None if sender is None else sender.speaker
+    say, level = message_said(speaker, sureness, forwarded_from)
+    score = speakers_under(said_score(say, level), viewers)
+    if forwarded_from is None:
+        return score
+    # ADR-0417 §6's row: the forwarder's own stamp beside the forwarded words'.
+    return scores_together(
+        score, speakers_under(said_score(*sender_said(speaker, sureness)), viewers)
+    )
 
 
 def _stamped(kind: str, one: RecordedInputMessage, viewers: Viewers) -> RecordedInputMessage:
@@ -410,7 +431,7 @@ def _stamped(kind: str, one: RecordedInputMessage, viewers: Viewers) -> Recorded
         forwarded_from=one.forwarded_from,
         party=message_party(kind, one.forwarded_from, one.sender),
         sender=one.sender,
-        score=arrived_message_score(one.sender, one.forwarded_from, viewers),
+        score=arrived_message_score(one.sender, message_sureness(one), one.forwarded_from, viewers),
     )
 
 

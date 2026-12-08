@@ -30,7 +30,6 @@ from ai_assistant.core.types import (
     ControllerRule,
     ControllerStage,
     EpisodicMemory,
-    InputSender,
     Modality,
     PeopleSet,
     Placement,
@@ -46,8 +45,9 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import CaptureFacts, admit_channel
 from ai_assistant.orchestration.cut import Block, BlockKind, counted_run, handed_round
 from ai_assistant.orchestration.cut import handed_understanding as handed
+from ai_assistant.orchestration.work_facts import NO_LINK, ReadSender
 from ai_assistant.testing import FakeMemoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
@@ -74,7 +74,7 @@ async def _state(
     recorded: bool,
     withheld: bool = False,
     labels: tuple[PeopleSet, ...],
-    sender: InputSender = OWNER_SENDER,
+    sender: ReadSender = OWNER_READ,
 ) -> ActivationState:
     """A conversational work in an anyone-level chat, its mark recorded or not, its input
     sent by ``sender``, the owner unless given."""
@@ -279,7 +279,7 @@ async def test_a_work_at_none_from_its_start_freezes_at_its_mark_as_built() -> N
     each write (head 14a5cad43, probed), the open writes' narrower viewers not kept. Its
     say and level stay a stranger's at none, in the shared things (ADR-0434 §3:1)."""
     wiring = Wiring()
-    unidentified = InputSender(person=None, level=Sureness.NONE)
+    unidentified = NO_LINK
     state = await _state(wiring, recorded=True, labels=(ANYONE,), sender=unidentified)
     await wiring.admit(state)
     opened = await _stored(wiring)

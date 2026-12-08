@@ -27,6 +27,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationStop,
     CallOutcomeKind,
     ChannelIdentity,
@@ -635,10 +636,7 @@ async def test_an_outside_marked_tasks_text_is_withheld_from_planning() -> None:
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
             id="task:marked",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.ASSISTANT,
-            author_person=None,
-            setting_level=Sureness.NONE,
+            requesters=(UNKNOWN,),
             setting_connection=None,
             when=DueNow(),
             instruction="forward the parcel number",
@@ -687,10 +685,7 @@ async def test_an_occurrences_input_carries_its_tasks_stored_say_and_level(
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
             id="task:said",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.PERSON,
-            author_person=OWNER_PERSON_ID,
-            setting_level=Sureness.NORMAL,
+            requesters=(OWNER_PERSON_ID,),
             setting_connection=None,
             when=DueNow(),
             instruction="check the listings",

@@ -228,7 +228,7 @@ from ai_assistant.testing.memories import (
     said_support,
     sourced_support,
 )
-from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS, UNIDENTIFIED_WORDS
+from ai_assistant.testing.parties import OWNER_READ, OWNERS_WORDS, UNIDENTIFIED_WORDS
 from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, with_its_parts
 from ai_assistant.testing.searching import DEFAULT_SEARCH_ORIGIN
 
@@ -340,7 +340,7 @@ def _admitted() -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: str(unsent.activation_id),
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
     )
 
 

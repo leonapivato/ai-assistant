@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     APPROVAL_WHY_MAX_CHARS,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEffect,
     ApprovalCardState,
     ApprovalChoice,
@@ -207,6 +208,7 @@ async def hold_asking_episode(
     at = APPROVALS_AT - timedelta(hours=2)
     round_id = f"round:{activation}"
     record = EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id=activation,
         started_at=at,
         ended_at=at,
