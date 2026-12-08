@@ -48,7 +48,11 @@ from ai_assistant.core.types import (
     said_score,
 )
 from ai_assistant.orchestration.approval_calls import CardFacts
-from ai_assistant.orchestration.engine import approval_card_facts, episode_card_facts
+from ai_assistant.orchestration.engine import (
+    approval_card_facts,
+    episode_card_facts,
+    tap_on_approval_panel,
+)
 from ai_assistant.orchestration.work_facts import CHAT_ACCOUNT_KIND
 from ai_assistant.testing import (
     FakeAssistantEngine,
@@ -60,6 +64,8 @@ from ai_assistant.testing.parties import OWNERS_WORDS
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from ai_assistant.core.types import ApprovalRequest
     from ai_assistant.orchestration.engine import Engine
 
@@ -231,6 +237,79 @@ async def test_where_the_links_cannot_be_read_the_hubs_machine_is_the_owners() -
     )
     assert phone is ApprovalPanelTapAnswer.UNKNOWN
     assert from_phone.answer is None
+
+
+# --- a tap settles a request only from among its addressees (ADR-0418 §7:3) ---------------
+
+#: A person the hub does not admit, whose identifier sorts before the owner's, so a request
+#: addressed to both derives its person as this one (ADR-0441 §3:1).
+_FIRST: Final = "person:a-first"
+
+
+async def _panel_tap_on(
+    addressees: tuple[str, ...], identities: FakeIdentityStore
+) -> tuple[ApprovalPanelTapAnswer, ApprovalRequest]:
+    """The panel's tap from the owner's phone on a request asking ``addressees``.
+
+    Until Q2c no writer asks more than one person (ADR-0441 §2:3), and whose panel shows a
+    request asking several is a later decision's (§3, §14), so the tap is carried out over
+    a store holding the request as a later writer would leave it, unbound.
+    """
+    from ai_assistant.core.types import ApprovalRequest  # noqa: PLC0415 — runtime, one case
+
+    plans = FakePlanStore(now=lambda: APPROVALS_AT)
+    request = await hold_request(plans, "approval:1")
+    plans._requests["approval:1"] = ApprovalRequest.model_validate(
+        {**request.model_dump(), "addressees": addressees}
+    )
+
+    async def facts_of(requests: Sequence[ApprovalRequest]) -> dict[str, CardFacts]:
+        return {str(one.id): CardFacts(origin=None, read_outside=False) for one in requests}
+
+    tapped, _ = await tap_on_approval_panel(
+        plans,
+        facts_of,
+        "approval:1",
+        ApprovalChoice.APPROVE,
+        identities=identities,
+        device=RequestingDevice(device_id="phone", connecting_device_id="phone"),
+        now=APPROVALS_AT,
+        max_bytes=1_000_000,
+    )
+    (held,) = await plans.approval_requests(["approval:1"])
+    return tapped.answer, held
+
+
+async def test_a_panel_tap_settles_a_request_that_asks_the_tapper_beside_another() -> None:
+    """§7:3: the owner at normal is among the addressees, so the tap settles the request,
+    though its derived person, the first addressee, is someone else."""
+    answer, held = await _panel_tap_on(
+        (_FIRST, OWNER_PERSON_ID), FakeIdentityStore(configured=(_PHONE,))
+    )
+
+    assert held.person == _FIRST
+    assert answer is ApprovalPanelTapAnswer.ANSWERED
+    assert held.state is ApprovalRequestState.APPROVED
+    assert held.answer is not None
+    assert (held.answer.speaker, held.answer.sureness) == (OWNER_PERSON_ID, Sureness.NORMAL)
+
+
+async def test_a_panel_tap_by_a_person_the_request_does_not_ask_changes_nothing() -> None:
+    """§7:3: "any other answer settles nothing", and nothing of the request is shown."""
+    answer, held = await _panel_tap_on((_FIRST,), FakeIdentityStore(configured=(_PHONE,)))
+
+    assert answer is ApprovalPanelTapAnswer.UNKNOWN
+    assert held.state is ApprovalRequestState.PENDING
+    assert held.answer is None
+
+
+async def test_a_panel_tap_from_an_addressee_below_normal_does_not_answer() -> None:
+    """§7:3: among the addressees but arrived at weak, the tap settles nothing."""
+    answer, held = await _panel_tap_on((_FIRST, OWNER_PERSON_ID), await _phone_at(Sureness.WEAK))
+
+    assert answer is ApprovalPanelTapAnswer.NOT_ANSWERED
+    assert held.state is ApprovalRequestState.PENDING
+    assert held.answer is None
 
 
 #: A gateway the owner marked, linked to the owner as the phone is.
