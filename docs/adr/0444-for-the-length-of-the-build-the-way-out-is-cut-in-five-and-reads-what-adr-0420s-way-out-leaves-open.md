@@ -1,6 +1,6 @@
 # 444. For the length of the build, the way out is cut in five and reads what ADR-0420's way out leaves open
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: the readings lane PO, ADR-0420's way out (ADR-0420 §3, §4 and §5), is built on, holding
   for the length of the build alone save §13, each ending where §14 says. It states its status
