@@ -32,13 +32,8 @@ from test_phases_work_facts import _one_frozen
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     SOLE_KIND,
-    CallCheck,
-    CallCheckKind,
+    UNKNOWN,
     CallOutcomeKind,
-    CheckedFor,
-    CheckOutcome,
-    CheckOutcomeKind,
-    CheckRun,
     MessageAuthor,
     ProposedCall,
     RoundResponse,
@@ -47,6 +42,7 @@ from ai_assistant.core.types import (
     ThingRecord,
     ThingRecording,
     ToolDefinition,
+    VoiceOutcome,
 )
 from ai_assistant.testing import (
     FakeIdentityStore,
@@ -169,15 +165,12 @@ async def test_an_unidentified_senders_work_is_offered_its_reply_alone_and_still
     assert episode.processing_record is not None
     (entry,) = [one for one in episode.processing_record.call_records if one.call_id == "r1"]
     assert entry.outcome is CallOutcomeKind.REFUSED
-    assert entry.check == CallCheck(
-        kind=CallCheckKind.CHECKED,
-        runs=(
-            CheckRun(
-                checked_for=CheckedFor.anyone(),
-                outcome=CheckOutcome(kind=CheckOutcomeKind.NOT_DONE_NO_GRANT),
-            ),
-        ),
-    )
+    # ADR-0418 §6:16: the record keeps the check's outcome, Unknown's voice reading no row.
+    assert entry.check is None
+    assert entry.authority is not None
+    assert [(one.speaker, one.outcome) for one in entry.authority.voices] == [
+        (UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER)
+    ]
 
 
 class _Ordered:

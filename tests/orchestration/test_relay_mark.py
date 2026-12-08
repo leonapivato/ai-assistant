@@ -170,8 +170,11 @@ async def test_a_pasted_email_marked_relayed_carries_no_authority_and_is_read_as
     offered = _offered(planner)
     assert {STOP_ACTIVATION_CAPABILITY} <= offered
     (refused,) = reported(planner.calls[1], 0)
-    assert refused["outcome"] == "refused", "its stop call is refused (§6:5)"
-    assert "authority" in refused["because"]
+    # The relay mark takes no authority away, the count mode's reading of §6:5 having ended
+    # with the check's swap (ADR-0441 §8:1, ADR-0397 §2:7): the stop call is refused for
+    # naming nothing the work was shown. On ``main`` it was refused for want of authority.
+    assert refused["outcome"] == "refused"
+    assert "names nothing you were shown" in refused["because"]
     # Shown, marked relayed: its words are the owner's, carrying no authority (ADR-0356
     # §3:7).
     assert _stimulus(planner).get("relayed") == "yes"
@@ -233,11 +236,13 @@ def test_a_yes_in_a_relayed_paste_approves_nothing() -> None:
     working = _begun(_recorded_trigger(OWNERS_WORDS))
     assert _read(working) == (True, False, False)
 
+    # From lane Q2c no relay mark takes the authority away (ADR-0397 §2:7, ADR-0441 §8:1);
+    # its voice reaches the check through the score (§4:3). ``main``: (False, True, True).
     working.understood(1, relayed=True)
-    assert _read(working) == (False, True, True)
+    assert _read(working) == (True, True, True)
 
     working.understood(2, relayed=False)
-    assert _read(working) == (False, True, True), "the mark holds from the version (§5:9)"
+    assert _read(working) == (True, True, True), "the mark holds from the version (§5:9)"
 
 
 def test_a_relayed_input_an_append_brings_takes_the_authority_away() -> None:
@@ -250,7 +255,8 @@ def test_a_relayed_input_an_append_brings_takes_the_authority_away() -> None:
 
     working.take_joined((brought,), None)
 
-    assert _read(working) == (False, False, True), "its trigger's own input is not relayed"
+    # ``main``: (False, False, True); no relay mark takes it away from lane Q2c (§8:1).
+    assert _read(working) == (True, False, True), "its trigger's own input is not relayed"
 
 
 def test_a_reminder_coming_due_carries_no_authority() -> None:
@@ -354,9 +360,12 @@ async def test_on_the_line_a_forward_continuing_another_from_a_different_sender_
     assert not joined.relayed
 
 
-async def test_on_the_line_a_forward_absorbing_a_relayed_paste_freezes_with_its_mark() -> None:
-    """ADR-0351 §5:14: the absorber's episode, frozen with no further version, still
-    records the joined input relayed."""
+async def test_on_the_line_a_forward_after_a_relayed_paste_leaves_it_with_its_mark() -> None:
+    """ADR-0351 §5:14: the paste's own episode records its input relayed. On ``main`` a
+    stage built counting read the paste, and the forward, as carrying no authority, so the
+    forward absorbed the paste and its episode recorded the joined input relayed; from lane
+    Q2c both carry the owner's (ADR-0441 §8:1, ADR-0439 §10:2), as a deciding stage read
+    them on ``main``, and neither takes the other in."""
     pasted = f"{_PASTED}\nThe trip forms are due on Friday."
     older, newer = await _on_the_line(
         text(1, pasted),
@@ -364,13 +373,9 @@ async def test_on_the_line_a_forward_absorbing_a_relayed_paste_freezes_with_its_
         text(2, "continues: Sam's take on it", minute=1, forward=_forwarded("Sam", 5)),
     )
 
-    stopped(older)
     assert [one.relayed for one in processing(older).understanding] == [True]
-    absorber = processing(newer)
-    assert len(absorber.understanding) == 1, "frozen with no further version"
-    (joined,) = absorber.joined
-    assert (joined.taken_over_from, joined.relayed) == (processing(older).activation_id, True)
-    assert [one.party for one in joined.messages] == list(OWNERS_WORDS)
+    assert processing(older).joined == ()
+    assert processing(newer).joined == ()
 
 
 # --- §8:5: the class the takeover step and the waits compare ------------------------------

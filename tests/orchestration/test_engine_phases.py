@@ -2957,15 +2957,15 @@ def _look_and_remember() -> FakeToolCallingCompleter:
 
 @pytest.mark.usefixtures("_owners_work")
 @pytest.mark.parametrize(
-    ("note", "verdict"),
+    ("note", "marked"),
     [
-        pytest.param(None, Verdict.ALLOWED, id="no-note"),
-        pytest.param(StoryNoteAuthor.OWNER, Verdict.ALLOWED, id="the-owners-unmarked-note"),
-        pytest.param(StoryNoteAuthor.PLANNING, Verdict.NEEDS_YOU, id="a-marked-note"),
+        pytest.param(None, False, id="no-note"),
+        pytest.param(StoryNoteAuthor.OWNER, False, id="the-owners-unmarked-note"),
+        pytest.param(StoryNoteAuthor.PLANNING, True, id="a-marked-note"),
     ],
 )
 async def test_a_story_note_counts_as_outside_content_by_its_mark(
-    note: StoryNoteAuthor | None, verdict: Verdict
+    note: StoryNoteAuthor | None, marked: bool
 ) -> None:
     """#2875, ADR-0306 §4:5, ADR-0303 §3:1: a marked note is read; the owner's is not.
 
@@ -3012,8 +3012,10 @@ async def test_a_story_note_counts_as_outside_content_by_its_mark(
         assert shown_note.get("label") == "N1"
     decided = working.latest.authorization
     assert decided is not None
-    assert [one.verdict for one in decided.verdicts] == [verdict, Verdict.ALLOWED]
-    marked = verdict is Verdict.NEEDS_YOU
+    # The stand-in's hold is gone with the counting arm (ADR-0441 §8:1, ADR-0398 §2:3): the
+    # call that leaves the hub runs whatever was read. On ``main`` a counting stage held it
+    # after a marked note, needing you.
+    assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED, Verdict.ALLOWED]
     assert decided.read_outside_content is marked
     assert working.latest.planned.round.notes_marked is marked
     remembered = decided.allowed[-1]
@@ -3042,8 +3044,9 @@ async def test_an_outside_episode_in_the_episode_window_marks_the_rounds_notes()
     decided = working.latest.authorization
     assert decided is not None
     assert decided.read_outside_content
-    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU, Verdict.ALLOWED]
-    (remembered,) = decided.allowed
+    # The stand-in's hold is gone (ADR-0441 §8:1); on ``main`` the first was held.
+    assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED, Verdict.ALLOWED]
+    remembered = decided.allowed[-1]
     assert remembered.call.request.parameters["rests_on_outside_content"] is True
 
 
@@ -3063,8 +3066,9 @@ async def test_an_outside_episode_recall_found_marks_the_rounds_notes() -> None:
     decided = working.latest.authorization
     assert decided is not None
     assert decided.read_outside_content
-    assert [one.verdict for one in decided.verdicts] == [Verdict.NEEDS_YOU, Verdict.ALLOWED]
-    (remembered,) = decided.allowed
+    # The stand-in's hold is gone (ADR-0441 §8:1); on ``main`` the first was held.
+    assert [one.verdict for one in decided.verdicts] == [Verdict.ALLOWED, Verdict.ALLOWED]
+    remembered = decided.allowed[-1]
     assert remembered.call.request.parameters["rests_on_outside_content"] is True
 
 

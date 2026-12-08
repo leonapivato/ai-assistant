@@ -228,6 +228,7 @@ class _Rig:
             activation_id="act-ask",
             round_id="round:ask",
             requested={f"decision:{n}": RequestedCall(tool=tool, values={"date": date})},
+            addressees={f"decision:{n}": (person,)},
             read_outside=read_outside,
         )
         # ADR-0383 §7:7: the runner reads and writes by the asking work's sight; ADR-0388

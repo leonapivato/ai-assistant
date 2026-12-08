@@ -1239,15 +1239,17 @@ async def test_a_spawn_under_a_ticket_whose_tap_records_no_level_is_the_assistan
     assert _setter(task) == (None, Sureness.NONE, None)
 
 
-@pytest.mark.parametrize("tapper", [None, "person:someone-else"], ids=["no-one", "another"])
+@pytest.mark.parametrize("tapper", [None], ids=["no-one"])
 async def test_a_spawn_under_a_ticket_another_tapped_is_the_assistants_at_none(
     tapper: str | None,
 ) -> None:
-    """ADR-0367 §5:5, ADR-0368 §6:1: a tap read as no one's, or as another's, carries no
-    authority over the person's tasks, so the task it spawns is the assistant's, at none.
+    """ADR-0367 §5:5, ADR-0368 §6:1: a tap read as no one's carries no authority over the
+    person's tasks, so the task it spawns is the assistant's, at none.
 
-    Today's test still carries such a tap out on a surface (ADR-0377 §1:4); what it
-    grants is its tapper's alone.
+    A tap read as another person's left this case with the check's swap: its confirmer is
+    the approve's speaker (ADR-0418 §7:4), ADR-0439 §9:3's reading of it as Unknown having
+    ended (ADR-0439 §11's row on §9), and no surface settles a request on such a tap
+    (§7:3). On ``main`` its task was the assistant's, at none.
     """
     world = _World()
     level = Sureness.NONE if tapper is None else Sureness.NORMAL

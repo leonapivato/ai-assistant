@@ -42,9 +42,8 @@ from test_phases_could_use import _DECLARED_BOOK
 from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
     ApprovalRequestState,
-    CallCheck,
-    CallCheckKind,
     CallOutcomeKind,
+    CheckVerdict,
     EpisodicMemory,
     MessageAuthor,
     ProposedCall,
@@ -200,7 +199,10 @@ async def test_the_outcome_is_told_where_the_request_was_asked_outside_the_check
     (label,) = telling.labels
     assert label is not None, "the asking conversation is shown to the approval's work"
     entry = _entry(episode, "t1")
-    assert entry.check == CallCheck(kind=CallCheckKind.OUTSIDE)
+    # ADR-0397 §6:4: a reply, checked as one, none kept outside the check (ADR-0418 §6:16).
+    assert entry.check is None
+    assert entry.authority is not None
+    assert entry.authority.verdict is CheckVerdict.PASSES
     assert entry.outcome is CallOutcomeKind.DONE
     assert any(one.author is MessageAuthor.ASSISTANT and one.text == _TOLD for one in messages)
     (asked,) = {one.asked_from for one in rounds.handed if one.asked_from is not None}
@@ -287,14 +289,17 @@ async def test_a_takeover_answers_as_the_asking_work_itself() -> None:
     assert planner.approval == [], "the approval's own work planned no round"
     assert all(one.asked_from is None for one in rounds.handed)
     entry = _entry(episode, "t9")
-    assert entry.check == CallCheck(kind=CallCheckKind.OUTSIDE)
+    # ADR-0397 §6:4: a reply, checked as one, none kept outside the check (ADR-0418 §6:16).
+    assert entry.check is None
+    assert entry.authority is not None
+    assert entry.authority.verdict is CheckVerdict.PASSES
     assert entry.outcome is CallOutcomeKind.DONE
 
 
 async def test_an_asking_activation_that_cannot_be_read_keeps_no_place_outside() -> None:
     """§4:4: neither its running state nor its episode can be read, so no place is kept
-    outside, the place list holds no asking place, and the work is shown none; the read
-    is logged under a fixed event name."""
+    outside and the place list holds no asking place; the read is logged under a fixed
+    event name."""
     telling = _Telling()
     planner = _Planner(_asks, telling)
     rounds = _Rounds()
@@ -338,5 +343,9 @@ async def test_an_asking_activation_that_cannot_be_read_keeps_no_place_outside()
         await harness.engine.aclose()
 
     assert begun == [AskedFrom(read=False)]
-    assert telling.labels == [None], "no conversation is shown to it, nor listed for it"
+    # The tap's work carries its tapper's authority in either mode from lane Q2c (ADR-0441
+    # §8:1, ADR-0439 §10:2), so it is shown the conversations a person's work is; on
+    # ``main`` a counting work carried none and was shown none (``[None]``). No asking
+    # place is kept: there is none to keep outside the check (ADR-0397 §6:4).
+    assert telling.labels == ["L1"]
     assert [one for one in logs if one["event"] == "approval_asking_unread"]

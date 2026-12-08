@@ -62,6 +62,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     Viewers,
+    VoiceOutcome,
     WholeTextReply,
     WorkAuthority,
     WorkFacts,
@@ -863,8 +864,8 @@ async def test_a_relayed_pastes_spawn_takes_the_first_card_once_the_authorizer_d
     spawned = next(one for one in decisions if one.verdicts)
     (verdict,) = spawned.verdicts
     assert verdict.verdict.value == "needs_you"
-    assert verdict.check is not None
-    assert [(run.checked_for, run.outcome.kind.value) for run in verdict.check.runs] == [
-        (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL), "allowed_on_no_line"),
-        (CheckedFor.anyone(), "not_done_no_grant"),
+    assert verdict.authority is not None
+    assert [(one.speaker, one.sureness, one.outcome) for one in verdict.authority.voices] == [
+        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW),
+        (UNKNOWN, None, VoiceOutcome.SHORT_BY_SPEAKER),
     ]

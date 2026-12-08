@@ -716,14 +716,17 @@ def _said_on_the_line(position: int, author: MessageAuthor = MessageAuthor.USER)
     ("senders", "forwarded", "expected"),
     [
         pytest.param((OWNER_READ,), (), True, id="the-owners-own-messages"),
-        pytest.param((OWNER_READ,), (2,), False, id="a-forward-among-them"),
+        # A forward carries its author's authority (ADR-0397 §2:3), the count mode's reading
+        # of it as carrying none having ended with the check's swap (ADR-0441 §8:1's row on
+        # ``PhaseWorking``); on ``main`` a counting work read it as carrying none.
+        pytest.param((OWNER_READ,), (2,), True, id="a-forward-among-them"),
         pytest.param((_UNLINKED,), (), False, id="an-unidentified-sender"),
     ],
 )
 def test_on_the_line_only_an_identified_persons_own_messages_none_forwarded_carry_authority(
     senders: tuple[ReadSender, ...], forwarded: tuple[int, ...], expected: bool
 ) -> None:
-    """ADR-0323 §4:6, ADR-0368 §9:1: every message a person's own, none a forward."""
+    """ADR-0323 §4:6, ADR-0368 §9:1: every message a person's, a forward among them."""
     hub = _Hub()
     path = hub.phases(hub.harness)
     taken = (_said_on_the_line(1), _said_on_the_line(2))
