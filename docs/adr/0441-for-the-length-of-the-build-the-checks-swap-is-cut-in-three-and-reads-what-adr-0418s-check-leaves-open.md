@@ -40,7 +40,8 @@ merged text does not settle. The coordinator ruled each, and one ruling was with
 anew when the lane writing this decision found it could not be built (§15). This decision records
 them so Q2's changes and their reviewers read merged text.
 
-**As built**, read at `main` `3953781f2`:
+**As built**, read at `main` `3953781f2`, and what ADR-0429's lane then changed (`IdentityStore`)
+re-read at `e37cfc6ce`:
 
 - **The check.** `AuthorizingStage` decides by the worked-out check (`say_check_facts`,
   `runs_for`, `worked_out` in `orchestration/say_check.py`, over `check_call` in
@@ -77,8 +78,9 @@ them so Q2's changes and their reviewers read merged text.
 - **The offer.** `could_use`'s weighing reads `check_call`, `checked` and `tap_runs_for`
   (`orchestration/could_use.py`), and the deciding offer's subject is `PhasePath._ceiling`'s
   `ceiling_subject` over `would_carry` (`orchestration/say_check.py`).
-- **People.** The hub admits one person, the owner (`_ADMITTED` in `orchestration/work_facts.py`),
-  and no `IdentityStore` member adds a person.
+- **People.** The hub admits one person, the owner (`_ADMITTED` in `orchestration/work_facts.py`).
+  The one `IdentityStore` member that adds a person, `create_person`, makes a person with no
+  access to the hub, whose link stands lowered to Unknown from its making (ADR-0429 §4:1).
 
 **Words** are ADR-0418's and ADR-0439's: requesters, the build, the built check, Unknown's row, a
 voice, addressees, the last lane. **Q2** is lane Q's second half (ADR-0439 §2:1), and **Q2a**,
@@ -168,8 +170,9 @@ the person derived keeps each of them true, so no Protocol member's signature or
 changes beyond §12's rows. ADR-0418 §6:8 gives addressees in the requesters' order, so the first is
 a fixed one. With one person admitted every request's addressees are that person and no outcome
 moves. **Nothing on `main` admits a second person requester**: `_ADMITTED` holds the owner alone,
-and the `IdentityStore` docstring says "No member adds a person before a later decision provides
-for one". What a request with several person addressees is, whose home and whose panel, is left
+and a person `IdentityStore.create_person` makes is never a requester, since its link "stands
+lowered to Unknown from its making" and input arriving by its account is "read as an unidentified
+sender's, its stamp's speaker Unknown" (ADR-0429 §4:1). What a request with several person addressees is, whose home and whose panel, is left
 to the decision that admits a second person (§14).
 
 ### 4. The score the check is handed
