@@ -9,14 +9,25 @@ task's stored JSON (``_record_requesters`` and ``_requesters_task`` in
 fields go; the promoted ``person`` column is the derived person; every other byte's value
 is kept (ADR-0326 §4:4).
 
-**How the label-27 file is made.** No file the previous release wrote is kept for this
-step, so the test makes one: it writes three tasks with this build's own store, then
-rewrites each task's stored JSON into the shape the previous release wrote, by hand and
-out of band, and sets the label back to 27. The three are: a task the owner set, at
-normal; one the assistant set for the owner, at none; and one the assistant set for a
-person other than the owner, at none, its ``person`` column that person's. The last is
-read from 28 on as the owner's: whom a task is for is derived from its requesters, the
-person among them, else the owner (§5's derivations).
+**The file the previous release wrote.** ``tests/planning/legacy/plans-before-requesters.db``
+was written by the build at ``ef8d6edaa``, this step's base, at its label 27, through its own
+``SqlitePlanStore`` and never by hand-built SQL; beside it, ``plans-before-requesters.json`` is
+that build's export of it, written by that code too. It holds eight tasks with their spawns'
+effect records and a stop record: tasks the owner set at normal, at weak (with the line it was
+set on) and at none (as the build recorded a task the owner replaced by command, its
+instruction the owner's, lowering nothing); a task the assistant set for the owner, and one
+for a person other than the owner; a rule the owner set; and a task the owner set that a task
+the assistant set replaced. The head opens a copy (ADR-0326 §4:2): the label moves, every task
+is carried as §5:9 says and every other value kept, and each reads back through the store with
+what its requesters and instruction's score derive (§5:7; ADR-0439 §7:1, §7:4).
+
+**The synthetic file, extra coverage.** The test also makes a file: it writes three tasks with
+this build's own store, then rewrites each task's stored JSON into the shape the previous
+release wrote, by hand and out of band, and sets the label back to 27. The three are: a task
+the owner set, at normal; one the assistant set for the owner, at none; and one the
+assistant set for a person other than the owner, at none, its ``person`` column that
+person's. The last is read from 28 on as the owner's: whom a task is for is derived from
+its requesters, the person among them, else the owner (§5's derivations).
 
 A task recording no author as ADR-0368 §6:1 wrote one is refused as damage, and the open
 rolled back, the label and every row as they were (§4:3, §5:1).
@@ -27,9 +38,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import shutil
 import sqlite3
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final
+from pathlib import Path
+from typing import Any, Final
 
 import pytest
 
@@ -52,9 +65,6 @@ from ai_assistant.core.types import (
 from ai_assistant.planning import SqlitePlanStore
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 pytestmark = pytest.mark.integration
 
@@ -356,3 +366,212 @@ def test_a_task_not_json_is_refused_and_the_open_rolled_back(
 
     assert _label(path) == _BEFORE
     assert _dump(path) == before
+
+
+# --- the file the previous release wrote (ADR-0326 §4:2) -----------------------------------
+
+_LEGACY: Final = Path(__file__).parent / "legacy"
+_BASE_FILE: Final = _LEGACY / "plans-before-requesters.db"
+_BASE_READ_BACK: Final = _LEGACY / "plans-before-requesters.json"
+
+#: Each task the base wrote, by id: the requesters §5:9 gives it, and what this build
+#: derives from them and its instruction's score (§5:7): its author, its author's person
+#: and its setting level. Whom each is for is the owner (§5's derivations).
+_BASE_TASKS: Final[dict[str, tuple[list[str], ScheduledTaskAuthor, str | None, Sureness]]] = {
+    "t-person-normal": (
+        [OWNER_PERSON_ID],
+        ScheduledTaskAuthor.PERSON,
+        OWNER_PERSON_ID,
+        Sureness.NORMAL,
+    ),
+    "t-person-weak": (
+        [OWNER_PERSON_ID],
+        ScheduledTaskAuthor.PERSON,
+        OWNER_PERSON_ID,
+        Sureness.WEAK,
+    ),
+    # Recorded at none, as the build recorded a task the owner replaced by command; its
+    # instruction holds the owner at normal, so it reads normal (ADR-0439 §7:4, §12's row).
+    "t-person-none": (
+        [OWNER_PERSON_ID],
+        ScheduledTaskAuthor.PERSON,
+        OWNER_PERSON_ID,
+        Sureness.NORMAL,
+    ),
+    "t-assistant": (["unknown"], ScheduledTaskAuthor.ASSISTANT, None, Sureness.NONE),
+    "t-guest-assistant": (["unknown"], ScheduledTaskAuthor.ASSISTANT, None, Sureness.NONE),
+    "t-rule": ([OWNER_PERSON_ID], ScheduledTaskAuthor.PERSON, OWNER_PERSON_ID, Sureness.NORMAL),
+    "t-replaced": (
+        [OWNER_PERSON_ID],
+        ScheduledTaskAuthor.PERSON,
+        OWNER_PERSON_ID,
+        Sureness.NORMAL,
+    ),
+    "t-replacement": (["unknown"], ScheduledTaskAuthor.ASSISTANT, None, Sureness.NONE),
+}
+
+
+@pytest.fixture
+def base_file(tmp_path: Path) -> Path:
+    """A copy of the file the base wrote, so the fixture itself never changes."""
+    path = tmp_path / "plans.db"
+    shutil.copyfile(_BASE_FILE, path)
+    path.chmod(0o600)
+    return path
+
+
+def test_the_base_file_holds_what_its_read_back_names() -> None:
+    """The fixture is what the base wrote: its label 27, each task holding the four fields
+    and no requesters, and the base's export of each task as stored."""
+    read_back = json.loads(_BASE_READ_BACK.read_text())
+    assert read_back["written_by"] == "ef8d6edaa"
+    assert _label(_BASE_FILE) == _BEFORE
+    exported = {one["id"]: one for one in read_back["export"]["scheduled_tasks"]}
+    held = _tasks(_BASE_FILE)
+    assert set(held) == set(exported) == set(_BASE_TASKS)
+    for task_id, (person, data) in held.items():
+        assert "requesters" not in data
+        assert {key: data[key] for key in _FOUR} == {key: exported[task_id][key] for key in _FOUR}
+        assert person == data["person"]
+    assert held["t-guest-assistant"][0] == "person:guest"
+    assert held["t-person-none"][1]["setting_level"] == "none"
+
+
+async def test_the_base_file_is_carried_to_its_requesters_and_kept_otherwise(
+    base_file: Path,
+) -> None:
+    """ADR-0418 §5:9, ADR-0326 §4:2, §4:4: at 28, each task the base wrote has its
+    requesters, the four fields gone, the ``person`` column the derived person (the
+    owner, the guest's task included), and every other value as the base wrote it; every
+    other table untouched."""
+    before = _tasks(base_file)
+    others = _others(base_file)
+
+    SqlitePlanStore(path=base_file, now=_now).close()
+
+    assert _label(base_file) == _AFTER
+    after = _tasks(base_file)
+    assert set(after) == set(before)
+    for task_id, (requesters, *_derived) in _BASE_TASKS.items():
+        person, data = after[task_id]
+        expected = {key: value for key, value in before[task_id][1].items() if key not in _FOUR}
+        expected["requesters"] = requesters
+        assert data == expected, task_id
+        assert person == OWNER_PERSON_ID, task_id
+    assert _others(base_file) == others
+
+
+async def test_the_base_file_reads_back_with_what_its_requesters_derive(
+    base_file: Path,
+) -> None:
+    """§5:7 read through the store: every task the base wrote reads back through this
+    build's model, for the owner, its author, author's person and setting level derived
+    from its requesters and its instruction's score; every other value as the base's
+    export gives it."""
+    read_back = json.loads(_BASE_READ_BACK.read_text())
+    exported = {one["id"]: one for one in read_back["export"]["scheduled_tasks"]}
+    store = SqlitePlanStore(path=base_file, now=_now)
+    try:
+        held = {one.id: one for one in await store.scheduled_tasks(sorted(_BASE_TASKS))}
+        everything = await store.export()
+    finally:
+        store.close()
+
+    assert set(held) == set(_BASE_TASKS)
+    assert len(everything.scheduled_tasks) == len(_BASE_TASKS)
+    assert len(everything.activation_effects) == len(read_back["export"]["activation_effects"])
+    assert everything.stopped_activations == tuple(read_back["export"]["stopped_activations"])
+    for task_id, (requesters, author, author_person, level) in _BASE_TASKS.items():
+        task = held[task_id]
+        assert task.model_dump(mode="json")["requesters"] == requesters, task_id
+        assert (task.person, task.author, task.author_person, task.setting_level) == (
+            OWNER_PERSON_ID,
+            author,
+            author_person,
+            level,
+        ), task_id
+        dumped = task.model_dump(mode="json")
+        base = exported[task_id]
+        for key in set(base) - {*_FOUR, "requesters"}:
+            assert dumped.get(key) == base[key], (task_id, key)
+
+
+def test_the_base_file_reopens_as_it_is(base_file: Path) -> None:
+    """The step is taken once: a second open at 28 rewrites nothing."""
+    SqlitePlanStore(path=base_file, now=_now).close()
+    upgraded = _dump(base_file)
+
+    SqlitePlanStore(path=base_file, now=_now).close()
+
+    assert _dump(base_file) == upgraded
+
+
+_DROP: Final = object()
+
+
+@pytest.mark.parametrize(
+    ("task_id", "damage"),
+    [
+        ("t-person-normal", {"author": []}),
+        ("t-person-normal", {"author": 7}),
+        ("t-assistant", {"author_person": 7}),
+        ("t-assistant", {"author_person": OWNER_PERSON_ID}),
+        ("t-person-normal", {"author_person": ""}),
+        ("t-person-normal", {"author_person": []}),
+        ("t-person-normal", {"author_person": _DROP}),
+        ("t-person-normal", {"setting_level": "invalid-level"}),
+        ("t-person-normal", {"setting_level": []}),
+        ("t-person-normal", {"setting_level": "confirmed"}),
+        ("t-person-normal", {"setting_level": _DROP}),
+        ("t-assistant", {"setting_level": "normal"}),
+        ("t-person-normal", {"person": 7}),
+        ("t-person-normal", {"person": " "}),
+        ("t-person-normal", {"person": _DROP}),
+    ],
+    ids=[
+        "author-a-list",
+        "author-a-number",
+        "assistant-naming-a-number",
+        "assistant-naming-a-person",
+        "author-person-blank",
+        "author-person-a-list",
+        "author-person-missing",
+        "level-no-level",
+        "level-a-list",
+        "level-confirmed",
+        "level-missing",
+        "assistant-above-none",
+        "person-a-number",
+        "person-blank",
+        "person-missing",
+    ],
+)
+def test_a_malformed_setter_in_the_base_file_is_refused_and_the_open_rolled_back(
+    base_file: Path, task_id: str, damage: dict[str, Any]
+) -> None:
+    """ADR-0326 §5:1, §4:3: a task whose fields for who set it are not of the types, the
+    values or the pairings the release before ADR-0418 §5 wrote (ADR-0368 §6:1) is refused
+    as damage, a ``PlanningError`` and never another error, and the file left exactly as
+    it was found, its label 27, the tasks the step had already rewritten too."""
+    with contextlib.closing(sqlite3.connect(base_file)) as conn:
+        (data,) = conn.execute(
+            "SELECT data FROM scheduled_tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        held = json.loads(data)
+        for key, value in damage.items():
+            if value is _DROP:
+                held.pop(key)
+            else:
+                held[key] = value
+        conn.execute(
+            "UPDATE scheduled_tasks SET data = ? WHERE id = ?",
+            (json.dumps(held, separators=(",", ":")), task_id),
+        )
+        conn.commit()
+    before = _dump(base_file)
+
+    with pytest.raises(PlanningError, match=task_id):
+        SqlitePlanStore(path=base_file, now=_now)
+
+    assert _label(base_file) == _BEFORE
+    assert _dump(base_file) == before

@@ -25,7 +25,9 @@ derived_work_facts``), which an upgraded record shows and no live check reads.
 The rewrite is of the stored JSON, not through this build's model, inside the transaction
 that opens the store, so it completes or leaves the file as it found it (ADR-0326 §4:3).
 A row that is not an episode as the previous release wrote one is refused as damage
-(§5:1).
+(§5:1): every field the step reads is checked first, its type, its allowed values and the
+fields that go with it, as that release's ``InputSender``, ``WorkAuthority`` and
+``WorkFacts`` would have held them, so nothing malformed is converted.
 """
 
 from __future__ import annotations
@@ -43,8 +45,23 @@ __all__ = ["requesters_record", "upgrade_requesters"]
 #: Unknown, as a speaker is stored (``core.types.Unknown``'s value).
 _UNKNOWN: Final = "unknown"
 
+#: The levels the previous release stored, restated as it stored them (``BuiltSureness``).
+_LEVELS: Final = frozenset({"none", "weak", "normal", "strong"})
+
 #: A level that establishes no one: a person at it is Unknown (ADR-0417 §2:3).
-_AT_NONE: Final = frozenset({"none", None})
+_AT_NONE: Final = "none"
+
+#: The fields the previous release stored on a sender (``InputSender``).
+_SENDER_FIELDS: Final = frozenset({"person", "level", "links_unread"})
+
+#: The kinds of authority the previous release stored (``AuthorityKind``).
+_KINDS: Final = frozenset({"senders", "in_advance", "none"})
+
+#: The fields the previous release stored on an authority (``WorkAuthority``).
+_AUTHORITY_FIELDS: Final = frozenset({"kind", "persons", "unidentified"})
+
+#: The owner's identity, as the previous release stored it (``OWNER_PERSON_ID``).
+_OWNER: Final = "person:owner"
 
 type _Json = dict[str, object]
 
@@ -54,14 +71,36 @@ def _damaged(why: str) -> MemoryStoreError:
     return MemoryStoreError(f"a stored episode cannot be carried to its requesters: {why}")
 
 
+def _text(value: object) -> bool:
+    """Whether ``value`` is non-blank text, as an identity's id is stored."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _speaker(sender: _Json) -> _Json:
-    """One stored ``InputSender`` as a speaker and its mark (ADR-0418 §5:6, §5:9)."""
+    """One stored ``InputSender`` as a speaker and its mark (ADR-0418 §5:6, §5:9).
+
+    Checked as that release's ``InputSender`` held one before anything is converted: its
+    fields and no other, a person by text or none, a level it stored, a mark that is
+    true or false; no person only at none, and a mark set only on no one or the owner
+    (ADR-0366 §5:6, ADR-0374 §1:2).
+    """
+    if not set(sender) <= _SENDER_FIELDS or "level" not in sender:
+        raise _damaged("a sender holds other fields than that release stored")
     person = sender.get("person")
-    level = sender.get("level")
-    if person is not None and not isinstance(person, str):
+    level = sender["level"]
+    unread = sender.get("links_unread", False)
+    if person is not None and not _text(person):
         raise _damaged("a sender names no person by text")
-    speaker = _UNKNOWN if person is None or level in _AT_NONE else person
-    return {"speaker": speaker, "links_unread": sender.get("links_unread", False) is True}
+    if not isinstance(level, str) or level not in _LEVELS:
+        raise _damaged("a sender's level is no level that release stored")
+    if not isinstance(unread, bool):
+        raise _damaged("a sender's links-unread mark is neither true nor false")
+    if person is None and level != _AT_NONE:
+        raise _damaged("a sender naming no person is above none")
+    if unread and person not in {None, _OWNER}:
+        raise _damaged("a sender whose links were unread names someone but the owner")
+    speaker = _UNKNOWN if person is None or level == _AT_NONE else person
+    return {"speaker": speaker, "links_unread": unread}
 
 
 def _order(speaker: str) -> tuple[bool, str]:
@@ -86,24 +125,54 @@ def _senders(held: object) -> list[_Json]:
     ]
 
 
-def _requesters(facts: object) -> list[str]:
-    """The requesters a stored record's facts name (ADR-0418 §5:9)."""
-    if facts is None:
-        return [_UNKNOWN]
+def _authority(facts: object) -> tuple[str, list[str], bool]:
+    """A stored record's facts' authority: its kind, its persons and its unidentified mark.
+
+    Checked as that release's ``WorkFacts`` and ``WorkAuthority`` held them: an object
+    holding an authority and a level it stored; a kind it stored; each person by text,
+    once and in order; a mark that is true or false; the fields its kind names, and the
+    level its senders' authority fits (ADR-0368 §2:2, §4:1, §9:4).
+    """
     if not isinstance(facts, dict) or not isinstance(facts.get("authority"), dict):
         raise _damaged("its facts are no object holding an authority")
     authority = facts["authority"]
     assert isinstance(authority, dict)  # noqa: S101 — checked above, for the type checker
+    kind = authority.get("kind")
     persons = authority.get("persons", [])
-    if not isinstance(persons, list) or not all(isinstance(one, str) for one in persons):
+    unidentified = authority.get("unidentified", False)
+    level = facts.get("level")
+    if not set(authority) <= _AUTHORITY_FIELDS:
+        raise _damaged("its authority holds other fields than that release stored")
+    if not isinstance(kind, str) or kind not in _KINDS:
+        raise _damaged("its authority is of no kind that release stored")
+    if not isinstance(persons, list) or not all(_text(one) for one in persons):
         raise _damaged("its authority names no persons by text")
-    if authority.get("kind") == "none":
+    if persons != sorted(set(persons)):
+        raise _damaged("its authority names a person twice or out of order")
+    if not isinstance(unidentified, bool):
+        raise _damaged("its authority's unidentified mark is neither true nor false")
+    if not isinstance(level, str) or level not in _LEVELS:
+        raise _damaged("its facts' level is no level that release stored")
+    fits = {
+        "none": not persons and not unidentified,
+        "in_advance": len(persons) == 1 and not unidentified,
+        "senders": bool(persons or unidentified) and unidentified == (level == _AT_NONE),
+    }[kind]
+    if not fits:
+        raise _damaged("its authority names other than its kind names, or another level")
+    return kind, [str(one) for one in persons], unidentified
+
+
+def _requesters(facts: object) -> list[str]:
+    """The requesters a stored record's facts name (ADR-0418 §5:9)."""
+    if facts is None:
         return [_UNKNOWN]
-    named = {str(one) for one in persons}
-    if authority.get("unidentified") is True:
+    kind, persons, unidentified = _authority(facts)
+    if kind == "none":
+        return [_UNKNOWN]
+    named = set(persons)
+    if unidentified:
         named.add(_UNKNOWN)
-    if not named:
-        return [_UNKNOWN]
     return sorted(named, key=_order)
 
 
@@ -152,7 +221,10 @@ def requesters_record(record: _Json) -> _Json:
     for one in joined:
         if not isinstance(one, dict):
             raise _damaged("a joined input is no object")
-        one.pop("facts", None)
+        # Its facts go with no successor (§5's note), checked all the same, as damage is.
+        held = one.pop("facts", None)
+        if held is not None:
+            _authority(held)
         _messages(one)
     return record
 

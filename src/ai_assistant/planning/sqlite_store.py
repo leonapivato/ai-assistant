@@ -196,7 +196,7 @@ from ai_assistant.planning.scheduled_tasks import (
 from ai_assistant.planning.stops import revalidated_activation_id
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.clock import Clock
@@ -3519,8 +3519,14 @@ def _requesters_task(task_id: str, data: str) -> dict[str, object]:
     requesters, and its ``author`` of the assistant becomes Unknown; its ``person``,
     ``author``, ``author_person`` and ``setting_level`` go, each derived from here (§5:7).
 
+    The four are checked first, as that release's ``ScheduledTask`` held them, so nothing
+    malformed is converted: a ``person`` by text; an ``author`` of the person or the
+    assistant; an ``author_person`` by text exactly where its author is the person, and
+    none otherwise; a ``setting_level`` that release stored, none where no person set it
+    (ADR-0368 §6:1, ADR-0350 §3:7).
+
     Raises:
-        PlanningError: If it is not a JSON object recording its author as that release
+        PlanningError: If it is not a JSON object recording who set it as that release
             wrote it.
     """
     try:
@@ -3532,15 +3538,52 @@ def _requesters_task(task_id: str, data: str) -> dict[str, object]:
         msg = f"the stored task {task_id!r} is no object; refusing to carry it (ADR-0326 §5:1)"
         raise PlanningError(msg)
     held: dict[str, object] = {str(key): value for key, value in record.items()}
-    author = held.get("author")
-    person = held.get("author_person")
-    if author not in {"person", "assistant"} or (author == "person") != isinstance(person, str):
-        msg = f"the stored task {task_id!r} records no author as ADR-0368 §6:1 wrote one"
+    fault = _stored_setter_fault(held)
+    if fault is not None:
+        msg = (
+            f"the stored task {task_id!r} records {fault}, not as ADR-0368 §6:1 wrote it; "
+            "refusing to carry it (ADR-0326 §5:1)"
+        )
         raise PlanningError(msg)
+    person = held["author_person"]
+    author = held["author"]
     for key in ("person", "author", "author_person", "setting_level"):
         held.pop(key, None)
     held["requesters"] = [person] if author == "person" else ["unknown"]
     return held
+
+
+#: The levels the release before ADR-0418 §5 stored on a task, as it stored them
+#: (``BuiltSureness``).
+_STORED_SETTING_LEVELS: Final = frozenset({"none", "weak", "normal", "strong"})
+
+
+def _stored_non_blank(value: object) -> bool:
+    """Whether ``value`` is non-blank text, as an identity's id is stored."""
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _stored_setter_fault(held: Mapping[str, object]) -> str | None:
+    """What of who set a stored task is not as the release before ADR-0418 §5 wrote it."""
+    author = held.get("author")
+    author_person = held.get("author_person")
+    level = held.get("setting_level")
+    faults = (
+        (not _stored_non_blank(held.get("person")), "no person it is for by text"),
+        (not isinstance(author, str) or author not in {"person", "assistant"}, "no author"),
+        (
+            "author_person" not in held
+            or (author == "person") != _stored_non_blank(author_person)
+            or (author != "person" and author_person is not None),
+            "its author's person where its author is not the person, or none where it is",
+        ),
+        (
+            not isinstance(level, str) or level not in _STORED_SETTING_LEVELS,
+            "no setting level that release stored",
+        ),
+        (author != "person" and level != "none", "a setting level with no person setting it"),
+    )
+    return next((fault for broken, fault in faults if broken), None)
 
 
 def _drop_every_record(conn: sqlite3.Connection) -> None:
