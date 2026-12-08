@@ -3564,7 +3564,12 @@ class PhaseWorking:
             )
             return shown_within(listed, bound)
         return call_showed(
-            looked, bound=bound, owner_records=self.owner_records, labels=labels, started=started
+            looked,
+            bound=bound,
+            owner_records=self.owner_records,
+            labels=labels,
+            started=started,
+            capability=capability,
         )
 
     def acted_rounds(self) -> tuple[ActedRound, ...]:

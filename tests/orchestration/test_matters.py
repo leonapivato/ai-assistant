@@ -1111,3 +1111,18 @@ async def test_no_act_waits_on_its_own_input_an_older_ones_or_one_no_person_wrot
     assert await matters.before_act(unestablished, loop.time() + 0.05), (
         "an input whose author is not established meets none, so it waits for none"
     )
+
+
+def test_an_entry_whose_episode_was_never_written_carries_its_inputs_score() -> None:
+    """ADR-0417 §6:2 (the previous holder's reading 107, the score now required): a running
+    work whose episode was never written is still entered, its input withheld, and a
+    ``running`` referent naming it carries the score of the inputs it holds, its trigger's,
+    as an entry whose episode was written does."""
+    state = _running("chat", _IDS[0], order=1, episode=False)
+    state.activation_id = _IDS[0]  # its pass begun, its episode not yet written
+
+    entry = _matters([state]).entry(_IDS[0])
+
+    assert entry is not None
+    assert entry.input is None
+    assert entry.input_score == state.trigger.score

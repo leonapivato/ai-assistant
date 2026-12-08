@@ -215,7 +215,11 @@ class EpisodeInspectionContract:
             meaning="the source moves the running booking",
             meaning_referents=(
                 UnderstandingReferent(
-                    kind="running", id="activation:act-r", source="source", excerpt="booking"
+                    kind="running",
+                    id="activation:act-r",
+                    source="source",
+                    excerpt="booking",
+                    score=reach_score(None),
                 ),
             ),
             unclear=(UnclearPoint(gap="which day", readings=("Friday", "Saturday")),),
@@ -272,7 +276,7 @@ class EpisodeInspectionContract:
         )
         showed = CallShowed(
             parts=(
-                ShownText(text="One record matches:"),
+                ShownText(text="One record matches:", score=reach_score(None)),
                 ShownRecord(kind=ShownRecordKind.STORY, id="story-1", summary_version=2),
             ),
             cut=True,

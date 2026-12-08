@@ -395,6 +395,7 @@ def test_a_referent_may_name_a_running_activation() -> None:
         id="activation:act-booking",
         source="conversation:chat-1",
         excerpt="book a table for 4 at Luigi's on Friday at 8",
+        score=reach_score(None),
     )
     recorded = _understanding(meaning_referents=(running,))
     assert ActivationUnderstanding.model_validate_json(recorded.model_dump_json()) == recorded

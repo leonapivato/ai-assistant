@@ -23,6 +23,8 @@ from ai_assistant.core.types import (
     ActivationRerun,
     ActivationUnderstanding,
     BeliefBand,
+    CallOutcomeKind,
+    CallShowed,
     ChannelContext,
     ChannelIdentity,
     ClaimedAuthor,
@@ -33,13 +35,16 @@ from ai_assistant.core.types import (
     MemoryKind,
     MemorySource,
     Placement,
+    PlanningRound,
     ProcessingReason,
     ProcessingStatus,
+    ProposedCall,
     Provenance,
     RecallCue,
     RecalledItem,
     RecallOutcome,
     RecallProvenance,
+    RecordedCall,
     RecordedChannelTrigger,
     RecordedInputMessage,
     RecordedMessageScore,
@@ -47,6 +52,9 @@ from ai_assistant.core.types import (
     RecordHome,
     Say,
     Score,
+    ShownRecord,
+    ShownRecordKind,
+    ShownText,
     Stamp,
     Sureness,
     UnderstandingOmission,
@@ -564,6 +572,51 @@ def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> N
     held = episode_taken_with_its_parts(without, processing, at_none=False, **_EVERY_RUN)
     assert {*read.stamps, *recalled.stamps} <= set(held.stamps)
     assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
+
+
+def test_an_episode_holds_the_score_of_each_text_a_recorded_call_showed() -> None:
+    """ADR-0417 §6:2 (the final round's architecture 2, its shown-text half): each text a
+    recorded call's result showed planning carries the score of what it was shown from,
+    the episode's parts take it in, and the write guard refuses an episode lacking it."""
+    message = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
+    trigger = _owners_trigger(message, message.score)
+    stranger = Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
+    older = _owners_seen_with("older")
+    planned = PlanningRound(
+        id="round-1",
+        recorded_at=_AT,
+        calls=(ProposedCall(call_id="c1", name="search_web", arguments={"q": "x"}),),
+        score=message.score,
+    )
+    entry = RecordedCall(
+        round="round-1",
+        call_id="c1",
+        capability="search_web",
+        effect=False,
+        outcome=CallOutcomeKind.DONE,
+        recorded_at=_AT,
+        showed=CallShowed(
+            parts=(
+                ShownText(text="the page's words", score=stranger),
+                ShownRecord(kind=ShownRecordKind.MEMORY, id="m1"),
+                ShownText(text="an older message", score=older),
+            )
+        ),
+    )
+    processing = _processing(trigger, rounds=(planned,), call_records=(entry,))
+    assert {stranger, older} <= set(episode_part_scores(processing))
+    without = with_hubs_stamp(message.score)
+    assert not said_may_be_written(
+        EpisodicMemory.model_validate(_scored_episode(without, processing))
+    )
+    held = episode_taken_with_its_parts(without, processing, at_none=False, **_EVERY_RUN)
+    assert {*stranger.stamps, *older.stamps} <= set(held.stamps)
+    assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(held, processing)))
+    # A write while the work stands at none takes them in with each person's stamp held
+    # as Unknown at its viewers (ADR-0434 §3, ADR-0417 §2:3), as every other part.
+    at_none = episode_taken_with_its_parts(without, processing, at_none=True, **_EVERY_RUN)
+    assert Stamp(speaker=UNKNOWN, viewers=older.stamps[0].viewers) in at_none.stamps
+    assert said_may_be_written(EpisodicMemory.model_validate(_scored_episode(at_none, processing)))
 
 
 # --- what an episode takes in: ADR-0434 §2 and §3 ---

@@ -801,6 +801,8 @@ async def test_a_last_stimulus_is_the_newest_earlier_one_for_the_person_running_
         parties=(OWNER,),
         arrived_at=AT - timedelta(minutes=2),
         inputs=(EntryInput(brief="still going", parties=(OWNER,)),),
+        # ADR-0417 §6:2: the inputs' score a running referent naming it carries.
+        input_score=reach_score(None),
     )
 
     message = await _rendered(episodes=(ended,), running=(running,))
@@ -1002,6 +1004,8 @@ async def test_a_concurrent_stimulus_holding_several_inputs_renders_one_tag_each
             EntryInput(brief="book a table at Luigi's", parties=(OWNER,)),
             EntryInput(brief="for 4", parties=(OWNER,)),
         ),
+        # ADR-0417 §6:2: the inputs' score a running referent naming it carries.
+        input_score=reach_score(None),
     )
 
     message = await _rendered(running=(entry,))
@@ -1037,6 +1041,8 @@ async def test_a_relayed_input_is_received_and_outside_wherever_it_renders() -> 
         arrived_at=AT - timedelta(minutes=2),
         inputs=(EntryInput(brief=None, parties=(OWNER,), relayed=True),),
         outside=True,
+        # ADR-0417 §6:2: the inputs' score a running referent naming it carries.
+        input_score=reach_score(None),
     )
 
     message = await _rendered(episodes=(pasted,), running=(entry,))
@@ -1063,6 +1069,8 @@ async def test_an_outside_concurrent_stimulus_is_marked_and_its_withheld_input_n
         arrived_at=AT - timedelta(minutes=1),
         inputs=(EntryInput(brief=None, parties=(SupportHolder.source("12345", claimed=True),)),),
         outside=True,
+        # ADR-0417 §6:2: the inputs' score a running referent naming it carries.
+        input_score=reach_score(None),
     )
 
     message = await _rendered(running=(entry,), more=2)

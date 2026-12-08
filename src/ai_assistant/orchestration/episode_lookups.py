@@ -616,4 +616,7 @@ def _item(message: TranscriptMessage, links: Mapping[int, str]) -> PlaceItem:
         episode_id=None if linked is None else episode_address(linked),
         # ADR-0394 §2:1, ADR-0395 §5:3: a stored message's score, say and level.
         people=Recorded.of(message),
+        # ADR-0417 §6:2, §4:14: its score as read, which a call record's copy of its
+        # words carries.
+        score=message.score,
     )

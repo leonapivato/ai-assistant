@@ -2347,7 +2347,11 @@ class MemoryStoreContract:
                 ),
                 # ADR-0353 §10:1: a running activation, by its episode id.
                 UnderstandingReferent(
-                    kind="running", id="activation:act-r", source="event", excerpt="brief"
+                    kind="running",
+                    id="activation:act-r",
+                    source="event",
+                    excerpt="brief",
+                    score=reach_score(None),
                 ),
             ),
             # ADR-0353 §9:3: an unclear point, with its readings.
@@ -7831,7 +7835,7 @@ class MemoryStoreContract:
         await _replace(store, rounded, door)
         showed = CallShowed(
             parts=(
-                ShownText(text="Two records match:"),
+                ShownText(text="Two records match:", score=reach_score(None)),
                 ShownRecord(kind=ShownRecordKind.MEMORY, id=" fact "),
                 ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:earlier"),
                 ShownRecord(kind=ShownRecordKind.STORY, id="story-1", summary_version=4),

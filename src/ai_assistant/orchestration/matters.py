@@ -1018,6 +1018,10 @@ class Matters:
             outside=holds_outside(state.trigger, state.understanding, state.joined),
             labels=_held_labels(state),
             said=_held_said(state),
+            # ADR-0417 §6:2: a running referent naming it carries its inputs' score, as
+            # an entry whose episode was written does (the previous holder's reading 107,
+            # the score now required).
+            input_score=_held_input_score(state),
         )
 
     # --- the waits (§7:12-§7:16) ---

@@ -118,7 +118,7 @@ def _episode() -> EpisodicMemory:
                 recorded_at=_AT,
                 showed=CallShowed(
                     parts=(
-                        ShownText(text="One memory matches:"),
+                        ShownText(text="One memory matches:", score=reach_score(None)),
                         ShownRecord(kind=ShownRecordKind.MEMORY, id="mem-riverside"),
                     ),
                     cut=True,
@@ -158,7 +158,12 @@ def test_what_a_call_showed_round_trips_through_the_codec() -> None:
     looked, texted = processing["call_records"]
     assert looked["showed"] == {
         "parts": [
-            {"shown": "text", "text": "One memory matches:"},
+            # ADR-0417 §6:2: a shown text carries its score across the wire.
+            {
+                "shown": "text",
+                "text": "One memory matches:",
+                "score": reach_score(None).model_dump(mode="json"),
+            },
             {"shown": "record", "kind": "memory", "id": "mem-riverside", "summary_version": None},
         ],
         "cut": True,
