@@ -18,6 +18,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    ActivationEffect,
     ChannelIdentity,
     JoinedInput,
     MessageAuthor,
@@ -28,17 +29,25 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    ToolOutcome,
     converted_score,
     said_score,
     scores_together,
 )
+from ai_assistant.orchestration.channel_kinds import place_of
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import entry_of
 from ai_assistant.orchestration.said import Recorded
 from ai_assistant.orchestration.story_links import StoryCandidates
 from ai_assistant.orchestration.telegram import line_channel
 from ai_assistant.orchestration.understanding import LineMessage, WrittenBy
-from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakePlanStore,
+    FakeStoryStore,
+)
 from ai_assistant.testing.scores import placed_home_stamps, rescored, with_its_parts
 
 if TYPE_CHECKING:
@@ -222,8 +231,9 @@ def test_an_entry_carries_its_work_s_labels_and_its_episode_s_score() -> None:
 
 
 async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
-    """A user's message, the label its input recorded; the assistant's, its episode's
-    score; a message the input quotes, none, as the input's."""
+    """A user's message, the label its input recorded; the assistant's, its own record's
+    score (ADR-0420 §6:12, ``test_a_line_is_read_on_its_own_score_not_its_episodes``); a
+    message the input quotes, none, as the input's."""
     memory = FakeMemoryStore(now=lambda: AT)
     channel = line_channel(REFERENCE, CHAT)
     labelled = _line_episode(
@@ -262,12 +272,21 @@ async def test_a_line_s_messages_carry_the_people_they_were_read_from() -> None:
         )
     )
 
-    async def written(
-        place: str, activations: Sequence[str], positions: Sequence[int] | None
-    ) -> Mapping[int, WrittenBy]:
-        return {21: WrittenBy(activation_id="act-a", round="round:1")}
+    plans = FakePlanStore(now=lambda: AT)
+    sent = ActivationEffect(
+        id="effect:act-a:21",
+        activation_id="act-a",
+        round="round:1",
+        place=place_of(channel),
+        claimed_at=AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
+        text="Shall I book Friday?",
+    )
+    await plans.claim_activation_effect(sent, match=None)
+    await plans.finish_activation_effect(sent.id, ToolOutcome.SUCCEEDED, position=21)
+    assert sent.placement.reach == OWNER
 
-    line = _Line(memory=memory, written=written)
+    line = _Line(memory=memory, plans=plans)
     line.fake.hold(text(30, "yes", message_id=30))
     line.start()
     await line.until(lambda: bool(line.inputs), what="the input was taken in")

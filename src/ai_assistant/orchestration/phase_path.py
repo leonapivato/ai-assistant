@@ -5518,7 +5518,7 @@ class PhasePath:
         self,
         place: str,
         activation_ids: Sequence[str],
-        positions: Sequence[int] | None,
+        positions: Sequence[int],
         plans: Bound[PlanStore],
     ) -> dict[int, WrittenBy]:
         """Which of ``activation_ids`` wrote each message at ``positions`` (ADR-0303 §7:1).
@@ -5533,9 +5533,10 @@ class PhasePath:
             place: The place the messages are in, as their effect records name it
                 (:func:`~ai_assistant.orchestration.channel_kinds.place_of`).
             activation_ids: The candidate activations.
-            positions: The assistant messages' positions, or ``None`` for every
-                message the candidates wrote into the place: the Telegram line's
-                window, built from its episodes, reads them so (ADR-0323 §10).
+            positions: The assistant messages' positions: the hub chat's window's, and
+                each the line's input quotes outside its window (ADR-0323 §4:13). The
+                line's window shows its own lines from their records (ADR-0420 §6:12,
+                ``PlanStore.place_messages``), not through this read.
             plans: The plan store bound to the sight of the work whose window this
                 links (ADR-0383 §7:7, §7:9), handed by its channel's reader: an effect
                 record the sight does not see links nothing (§8:3).
@@ -5543,8 +5544,8 @@ class PhasePath:
         Returns:
             What wrote each message, by its position.
         """
-        wanted = None if positions is None else frozenset(positions)
-        if not activation_ids or (wanted is not None and not wanted):
+        wanted = frozenset(positions)
+        if not activation_ids or not wanted:
             return {}
         try:
             recorded = await plans.activation_effects(activation_ids)
@@ -5558,7 +5559,7 @@ class PhasePath:
             and one.place == place
             and one.outcome is ToolOutcome.SUCCEEDED
             and one.position is not None
-            and (wanted is None or one.position in wanted)
+            and one.position in wanted
         ]
         return {
             one.position: WrittenBy(activation_id=one.activation_id, round=one.round)
@@ -8261,6 +8262,9 @@ class PhasePath:
             claimed_at=claimed_at,
             # ADR-0408 §5:8, §6:1: a ticket's text's record names the request it spends.
             ticket=None if ticketed is None else ticketed.ticket,
+            # ADR-0420 §6:12: the words it is to send, as the place's writer is handed
+            # them, which a line chat's window shows the line from.
+            text=fitted.text,
         )
         if not score_may_be_stored(effect.score):
             # ADR-0417 §10:2: the claim refuses this score before anything is written, as
