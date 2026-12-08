@@ -66,16 +66,18 @@ say and level with its shown; and that a split's new story keeps its source's sp
 > **Normative.** Where a write gives a record the meet of its score and other viewers, a reply and
 > the message it replies to, an acceptance's change and part and the suggestion, a replacing task
 > and the task replaced, a fold's narrowing and a split's new story among them (ADR-0390 §5:5,
-> ADR-0393 §4:3, §4:5), it adds, for each speaker the record's score holds, one stamp of that
-> speaker at that speaker's lowest sureness in it (none for Unknown), with the handed viewers, that
-> speaker added where ADR-0417 §4:3 forces it.
+> ADR-0393 §4:3, §4:5), and the write is neither one of ADR-0433 §2:2's and §2:4's later writes to
+> a stored story or notification nor a write of an episode, it adds, for each speaker the record's
+> score holds, one stamp of that speaker at that speaker's lowest sureness in it (none for
+> Unknown), with the handed viewers, that speaker added where ADR-0417 §4:3 forces it.
 
 > **Normative.** Where the record's privacy would then name a speaker the meet does not, the write
 > also adds one stamp of the hub: (`entity:hub`, the handed viewers with `entity:hub` added where
 > they are named, `normal`).
 
-> **Normative.** Such a write adds no other stamp, no Unknown stamp and none of the other record's
-> speakers among them, and drops no stored stamp (ADR-0417 §4:5).
+> **Normative.** Such a write adds no stamp but §2:1's and §2:2's, so no stamp of a speaker the
+> record's score does not hold, Unknown and the other record's speakers among them, save the hub's
+> by §2:2; and it drops no stored stamp (ADR-0417 §4:5).
 
 The privacy is then exactly the meet, save that it names `entity:hub` where the hub is the record's
 only speaker (ADR-0417 §4's closing paragraph, as ADR-0433 §2's confirmed reading has it). The
@@ -86,7 +88,9 @@ own hold, not of the record ("A holder may have a hold on a record without being
 ADR-0414 §3:3); and ADR-0417 §9's list, "a person's reach of no one (it comes back that person
 alone)", speaks of §9's conversion of built fields, not of a meet a write takes. ADR-0433 §2:1's
 later writes to a stored story or notification stay as ADR-0433 words them ("it adds no other
-stamp"), and an episode's writes as ADR-0434 and ADR-0435 rule them: §2 touches neither.
+stamp"), and an episode's writes as ADR-0434 and ADR-0435 rule them: §2:1's scope leaves out both.
+A split's new story is minted, not a later write; the story it is split from takes ADR-0433 §2:1's
+later write.
 
 **What changes against the build: nothing.** The hub's voice beside a person's derives no say, no
 level and no home (ADR-0417 §9's derivations), and no person's or stranger's voice is added, so the
