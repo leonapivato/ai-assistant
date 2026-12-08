@@ -23,25 +23,27 @@ import pytest
 from sight_support import SIGHT, holder
 from structlog.testing import capture_logs
 from test_authorizer import _DIAGNOSED, _call, _diagnosed_clock, _episode, _Ids, _now, _round, _tool
+from voices_support import heard, owners, unknowns, voiced
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     SOLE_KIND,
+    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
     ApprovalTap,
-    CallCheck,
-    CallCheckKind,
+    AuthorityCheck,
     CallKind,
     CheckedFor,
+    CheckedForKind,
     CheckOutcome,
     CheckOutcomeKind,
-    CheckRun,
+    CheckVerdict,
     DiagnosticKind,
     DiagnosticSource,
     KindTable,
@@ -55,10 +57,12 @@ from ai_assistant.core.types import (
     RiskLevel,
     Row,
     RowChange,
+    Speaker,
     StartingTable,
     Sureness,
     ToolDefinition,
     Unknown,
+    VoiceOutcome,
     converted_score,
     reach_score,
 )
@@ -75,7 +79,6 @@ from ai_assistant.orchestration.authorizer import (
 )
 from ai_assistant.orchestration.call_kinds import BROKEN_CALL
 from ai_assistant.orchestration.message_tools import TEXT_CALL
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
@@ -101,7 +104,7 @@ if TYPE_CHECKING:
 
 _AT: Final = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 _NORMAL: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
-_OWNER: Final = CheckSubject(runs=(_NORMAL,))
+_OWNER: Final = owners(Sureness.NORMAL)
 _INPUT: Final = "place:chat"
 _LINE: Final = "telegram:line"
 
@@ -131,11 +134,38 @@ def _outcome(kind: CheckOutcomeKind, **carried: Any) -> CheckOutcome:
     return CheckOutcome(kind=kind, **carried)
 
 
-def _ran(*runs: tuple[CheckedFor, CheckOutcome]) -> CallCheck:
-    return CallCheck(
-        kind=CallCheckKind.CHECKED,
-        runs=tuple(CheckRun(checked_for=who, outcome=outcome) for who, outcome in runs),
-    )
+def _ran(
+    *runs: tuple[CheckedFor, CheckOutcome],
+) -> list[tuple[Speaker, Sureness | None, VoiceOutcome, Sureness | None]]:
+    """What ADR-0418 §6's check records of each voice a run of the built check names.
+
+    The built check's runs and outcomes, read as the voices ``check_authority`` records
+    (:func:`voices_support.heard`): a person at a level as their voice at it, ``strong`` as
+    ``normal``; anyone as Unknown's; and each of ADR-0379 §3:1's outcomes as the voice
+    outcome ADR-0418 §6's note maps it to.
+    """
+    held: list[tuple[Speaker, Sureness | None, VoiceOutcome, Sureness | None]] = []
+    for who, outcome in runs:
+        speaker: Speaker = UNKNOWN
+        sureness: Sureness | None = None
+        if (
+            who.kind is CheckedForKind.PERSON
+            and who.person is not None
+            and who.level is not Sureness.NONE
+        ):
+            speaker = who.person
+            sureness = Sureness.NORMAL if who.level is Sureness.STRONG else who.level
+        held.append((speaker, sureness, _VOICED[outcome.kind], outcome.bar))
+    return held
+
+
+#: ADR-0418 §6's note: each built outcome as the voice outcome it reads as of rows.
+_VOICED: Final = {
+    CheckOutcomeKind.ALLOWED_ON_NO_LINE: VoiceOutcome.ALLOWED_ON_NO_ROW,
+    CheckOutcomeKind.ALLOWED_ON_MADE_GRANT: VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW,
+    CheckOutcomeKind.NEEDS_YES_SHORTFALL: VoiceOutcome.SHORT_BY_SURENESS,
+    CheckOutcomeKind.NOT_DONE_NO_GRANT: VoiceOutcome.SHORT_BY_SPEAKER,
+}
 
 
 _NO_ROW: Final = _outcome(CheckOutcomeKind.ALLOWED_ON_NO_LINE)
@@ -192,16 +222,16 @@ async def _own_row(
     return made.id
 
 
-def _two_calls(subject: CheckSubject = _OWNER, person: str | None = None) -> RoundToAuthorize:
+def _two_calls(subject: dict[str, Any] = _OWNER, person: str | None = None) -> RoundToAuthorize:
     return replace(
         _round(_call("c1", "lookup", q="trains to Lyon"), _call("c2", "book", q="a table")),
-        check_for=subject,
+        **subject,
         person=person,
     )
 
 
-def _at(level: Sureness) -> CheckSubject:
-    return CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, level),))
+def _at(level: Sureness) -> dict[str, Any]:
+    return owners(level)
 
 
 #: Every reason the check gives, which planning or the record may show: none names a row,
@@ -214,7 +244,6 @@ _REASONS: Final = (
     authorizer._NOT_SURE_ENOUGH,
     authorizer._NOT_ASKABLE,
     authorizer._MESSAGE_NOT_ASKED,
-    authorizer._TAPPED_SHORT,
     authorizer._ASKED_UNREAD,
     BROKEN_CALL,
 )
@@ -239,7 +268,7 @@ async def test_the_owner_at_normal_is_allowed_on_no_row_and_the_check_is_recorde
 
     decided = await hub.authorize(_two_calls())
 
-    assert [one.check for one in decided.verdicts] == [
+    assert [heard(one.authority) for one in decided.verdicts] == [
         _ran((_NORMAL, _NO_ROW)),
         _ran((_NORMAL, _NO_ROW)),
     ]
@@ -259,7 +288,7 @@ async def test_a_kind_with_no_rows_leaves_its_call_not_done_asking_no_one() -> N
 
     lookup, book = decided.verdicts
     assert lookup.verdict is Verdict.ALLOWED
-    assert book.check == _ran((_NORMAL, _NOT_GRANTED))
+    assert heard(book.authority) == _ran((_NORMAL, _NOT_GRANTED))
     assert (book.verdict, book.reason, book.decision_id) == (
         Verdict.NOT_DONE,
         authorizer._NOT_GRANTED,
@@ -270,16 +299,21 @@ async def test_a_kind_with_no_rows_leaves_its_call_not_done_asking_no_one() -> N
 
 async def test_a_kind_not_held_and_a_declaration_naming_no_kind_are_not_done() -> None:
     """ADR-0418 §4:3: a declaration that names no kind has no table, and nor does a kind the
-    store does not hold; either way no row is read, and nobody may make the call."""
+    store does not hold; either way no row is read, and nobody may make the call. A call of
+    a declaration naming no kind has no ``CallKind`` to check it as, so its record holds no
+    outcome (ADR-0418 §6:11's ``kind``); a kind not held is checked against no table."""
     bare = _BOOK.model_copy(update={"kinds": None})
-    for hub in (
-        _Hub(_LOOKUP, _BOOK, tables=FakePermissionTableStore(now=_now)),
-        _Hub(_LOOKUP, bare, tables=await _tables()),
+    for hub, named in (
+        (_Hub(_LOOKUP, _BOOK, tables=FakePermissionTableStore(now=_now)), True),
+        (_Hub(_LOOKUP, bare, tables=await _tables()), False),
     ):
         decided = await hub.authorize(_two_calls())
 
         _, book = decided.verdicts
-        assert book.check == _ran((_NORMAL, _NOT_GRANTED))
+        if named:
+            assert heard(book.authority) == _ran((_NORMAL, _NOT_GRANTED))
+        else:
+            assert book.authority is None
         assert (book.verdict, book.reason) == (Verdict.NOT_DONE, authorizer._NOT_GRANTED)
 
 
@@ -367,7 +401,7 @@ async def test_a_broken_call_is_not_done_by_its_tools_own_checks_reading_no_tabl
         else {"q": "x"}
     )
 
-    decided = await hub.authorize(replace(_round(_call("c1", name, **arguments)), check_for=_OWNER))
+    decided = await hub.authorize(replace(_round(_call("c1", name, **arguments)), **_OWNER))
 
     (verdict,) = decided.verdicts
     assert (verdict.verdict, verdict.reason, verdict.tool_check) == (
@@ -375,7 +409,7 @@ async def test_a_broken_call_is_not_done_by_its_tools_own_checks_reading_no_tabl
         BROKEN_CALL,
         True,
     )
-    assert (verdict.decision_id, verdict.check) == (None, None)
+    assert (verdict.decision_id, verdict.authority) == (None, None)
     assert decided.allowed == ()
     assert await hub.trail.export() == []
     assert unread.reads == 0
@@ -401,7 +435,7 @@ async def test_a_broken_call_asked_about_comes_back_as_the_direct_call_does() ->
         why="Asked.",
     )
 
-    decided = await hub.authorize(replace(_round(asking), check_for=_OWNER))
+    decided = await hub.authorize(replace(_round(asking), **_OWNER))
 
     (verdict,) = decided.verdicts
     assert (verdict.verdict, verdict.tool_check) == (Verdict.NOT_DONE, True)
@@ -426,7 +460,7 @@ async def test_a_text_whose_audience_was_not_looked_up_is_broken() -> None:
         BROKEN_CALL,
         True,
     )
-    assert into_line.check is None
+    assert into_line.authority is None
     assert unread.reads == 0
 
 
@@ -463,8 +497,11 @@ async def test_a_row_removed_between_two_calls_of_a_round_decides_the_later_call
     decided = await _Hub(tables=tables).authorize(_two_calls())
 
     lookup, book = decided.verdicts
-    assert (lookup.verdict, lookup.check) == (Verdict.ALLOWED, _ran((_NORMAL, _NO_ROW)))
-    assert (book.verdict, book.check) == (Verdict.NOT_DONE, _ran((_NORMAL, _NOT_GRANTED)))
+    assert (lookup.verdict, heard(lookup.authority)) == (Verdict.ALLOWED, _ran((_NORMAL, _NO_ROW)))
+    assert (book.verdict, heard(book.authority)) == (
+        Verdict.NOT_DONE,
+        _ran((_NORMAL, _NOT_GRANTED)),
+    )
     assert tables.reads == 2
 
 
@@ -484,14 +521,15 @@ async def test_a_read_that_fails_mid_round_leaves_the_rest_of_the_round_not_done
             _call("c2", "book", q="a table"),
             _call("c3", "lookup", q="trains to Nice"),
         ),
-        check_for=_OWNER,
+        **_OWNER,
     )
 
     with capture_logs() as logs:
         decided = await _Hub(tables=tables).authorize(three)
 
-    unread = CallCheck(kind=CallCheckKind.LINES_UNREAD)
-    assert [one.check for one in decided.verdicts] == [_ran((_NORMAL, _NO_ROW)), unread, unread]
+    # The check that did not run records no outcome (ADR-0418 §6:16 records the check's).
+    assert heard(decided.verdicts[0].authority) == _ran((_NORMAL, _NO_ROW))
+    assert [one.authority for one in decided.verdicts[1:]] == [None, None]
     assert [(one.verdict, one.reason) for one in decided.verdicts[1:]] == [
         (Verdict.NOT_DONE, authorizer._CHECK_UNREAD),
         (Verdict.NOT_DONE, authorizer._CHECK_UNREAD),
@@ -510,8 +548,7 @@ async def test_tables_that_cannot_be_read_leave_every_call_not_done() -> None:
 
     decided = await hub.authorize(_two_calls())
 
-    unread = CallCheck(kind=CallCheckKind.LINES_UNREAD)
-    assert [one.check for one in decided.verdicts] == [unread, unread]
+    assert [one.authority for one in decided.verdicts] == [None, None]
     assert {one.verdict for one in decided.verdicts} == {Verdict.NOT_DONE}
     assert decided.allowed == ()
     assert await hub.trail.export() == []
@@ -522,18 +559,17 @@ async def test_a_check_that_raises_leaves_its_call_not_done(
 ) -> None:
     """Recorded as failed, logged in codes, and failing closed."""
 
-    def raising(*args: object, **kwargs: object) -> CallCheck:
+    def raising(*args: object, **kwargs: object) -> AuthorityCheck:
         del args, kwargs
         msg = "a defect in the check"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(authorizer, "checked", raising)
+    monkeypatch.setattr(authorizer, "check_authority", raising)
 
     with capture_logs() as logs:
         decided = await _Hub(tables=await _tables()).authorize(_two_calls())
 
-    failed = CallCheck(kind=CallCheckKind.FAILED)
-    assert [one.check for one in decided.verdicts] == [failed, failed]
+    assert [one.authority for one in decided.verdicts] == [None, None]
     assert [(one.verdict, one.reason) for one in decided.verdicts] == [
         (Verdict.NOT_DONE, authorizer._CHECK_FAILED),
         (Verdict.NOT_DONE, authorizer._CHECK_FAILED),
@@ -547,17 +583,17 @@ async def test_a_check_that_raises_leaves_its_call_not_done(
 async def test_with_no_table_store_wired_nothing_is_checked() -> None:
     """No store, no check: every verdict carries none, a stage built to test other checks."""
     decided = await _Hub().authorize(_two_calls())
-    assert [one.check for one in decided.verdicts] == [None, None]
+    assert [one.authority for one in decided.verdicts] == [None, None]
 
 
 async def test_a_call_refused_before_the_check_carries_none() -> None:
     """Selection runs first (ADR-0306 §4:10): a call no tool takes never reaches the check."""
     hub = _Hub(tables=await _tables())
-    decided = await hub.authorize(replace(_round(_call("c1", "fly", q="x")), check_for=_OWNER))
+    decided = await hub.authorize(replace(_round(_call("c1", "fly", q="x")), **_OWNER))
 
     (verdict,) = decided.verdicts
     assert verdict.verdict is Verdict.NOT_DONE
-    assert verdict.check is None
+    assert verdict.authority is None
 
 
 async def test_the_diagnostic_record_notes_the_check_in_codes() -> None:
@@ -566,12 +602,14 @@ async def test_the_diagnostic_record_notes_the_check_in_codes() -> None:
     hub = _Hub(tables=await _tables(), diagnostics=sink)
 
     with diagnosed_activation(_DIAGNOSED, clock=_diagnosed_clock):
-        await hub.authorize(replace(_round(_call("c1", "lookup", q="x")), check_for=_OWNER))
+        await hub.authorize(replace(_round(_call("c1", "lookup", q="x")), **_OWNER))
 
     (entry,) = sink.of(DiagnosticSource.AUTHORIZING, DiagnosticKind.RETURNED)
     (call,) = entry.model_dump(mode="json")["body"]["calls"]
-    assert [one["check"] for one in call["checks"]] == ["selection", "check", "policy", "stand_in"]
-    assert call["checks"][1] == {"check": "check", "verdict": "allowed_on_no_line", "reason": None}
+    # The stand-in's hold is gone with the counting arm (ADR-0441 §8:1), and the check's
+    # outcome is its verdict's code (ADR-0418 §6:11).
+    assert [one["check"] for one in call["checks"]] == ["selection", "check", "policy"]
+    assert call["checks"][1] == {"check": "check", "verdict": "passes", "reason": None}
 
 
 # --- whom it reads a row for, and a call needing a yes ------------------------------------
@@ -580,15 +618,15 @@ async def test_the_diagnostic_record_notes_the_check_in_codes() -> None:
 async def test_an_unidentified_sender_reads_unknowns_row_alone() -> None:
     """§10:2: a member of anyone is Unknown: it meets the look-up's Unknown's row, and reads
     no row on the booking, where Unknown may not."""
-    anyone = CheckSubject(runs=(CheckedFor.anyone(),))
+    anyone = unknowns()
     hub = _Hub(tables=await _tables())
 
     decided = await hub.authorize(_two_calls(anyone))
 
     lookup, book = decided.verdicts
-    assert lookup.check == _ran((CheckedFor.anyone(), _NO_ROW))
+    assert heard(lookup.authority) == _ran((CheckedFor.anyone(), _NO_ROW))
     assert lookup.verdict is Verdict.ALLOWED
-    assert book.check == _ran((CheckedFor.anyone(), _NOT_GRANTED))
+    assert heard(book.authority) == _ran((CheckedFor.anyone(), _NOT_GRANTED))
     assert (book.verdict, book.reason) == (Verdict.NOT_DONE, authorizer._NOT_GRANTED)
 
 
@@ -599,14 +637,14 @@ async def test_a_person_at_none_is_read_as_unknown_and_at_strong_as_normal() -> 
     at_strong = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.STRONG)
     hub = _Hub(tables=await _tables())
 
-    none = await hub.authorize(_two_calls(CheckSubject(runs=(at_none,))))
-    strong = await hub.authorize(_two_calls(CheckSubject(runs=(at_strong,))))
+    none = await hub.authorize(_two_calls(owners(Sureness.NONE)))
+    strong = await hub.authorize(_two_calls(owners(Sureness.STRONG)))
 
-    assert [one.check for one in none.verdicts] == [
+    assert [heard(one.authority) for one in none.verdicts] == [
         _ran((at_none, _NO_ROW)),
         _ran((at_none, _NOT_GRANTED)),
     ]
-    assert [one.check for one in strong.verdicts] == [
+    assert [heard(one.authority) for one in strong.verdicts] == [
         _ran((at_strong, _NO_ROW)),
         _ran((at_strong, _NO_ROW)),
     ]
@@ -614,25 +652,28 @@ async def test_a_person_at_none_is_read_as_unknown_and_at_strong_as_normal() -> 
 
 async def test_several_senders_are_each_checked_and_done_only_where_every_one_is() -> None:
     """ADR-0368 §7:3: the owner at normal and an unidentified sender, each read so."""
-    several = CheckSubject(runs=(_NORMAL, CheckedFor.anyone()))
+    several = voiced((OWNER_PERSON_ID, Sureness.NORMAL), (UNKNOWN, None))
     hub = _Hub(tables=await _tables())
 
     decided = await hub.authorize(_two_calls(several))
 
     lookup, book = decided.verdicts
     assert lookup.verdict is Verdict.ALLOWED
-    assert book.check == _ran((_NORMAL, _NO_ROW), (CheckedFor.anyone(), _NOT_GRANTED))
+    assert heard(book.authority) == _ran((_NORMAL, _NO_ROW), (CheckedFor.anyone(), _NOT_GRANTED))
     assert book.verdict is Verdict.NOT_DONE
 
 
-async def test_a_round_handed_no_subject_reads_no_row() -> None:
-    """ADR-0368 §7:5, §10:2: a round that names no one reads no row, and fails closed."""
+async def test_a_round_handed_no_requesters_fails_closed() -> None:
+    """ADR-0441 §4:1: a round handed no requesters and no score is checked on nothing, and
+    fails closed, recording no outcome, as the deciding check failed closed on a round
+    handed nothing it read. On ``main`` a counting stage ran the built check for no one,
+    read no row and gave "nothing allows it"; the counting arm is gone (§8:1)."""
     hub = _Hub(tables=await _tables())
     decided = await hub.authorize(_round(_call("c1", "lookup", q="x")))
 
     (verdict,) = decided.verdicts
-    assert verdict.check == _ran((CheckedFor.no_one(), _NOT_GRANTED))
-    assert (verdict.verdict, verdict.reason) == (Verdict.NOT_DONE, authorizer._NOT_GRANTED)
+    assert verdict.authority is None
+    assert (verdict.verdict, verdict.reason) == (Verdict.NOT_DONE, authorizer._CHECK_FAILED)
 
 
 async def test_a_shortfall_in_the_persons_work_needs_them() -> None:
@@ -646,7 +687,7 @@ async def test_a_shortfall_in_the_persons_work_needs_them() -> None:
     assert lookup.verdict is Verdict.ALLOWED
     shortfall = _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.NORMAL)
     weak = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK)
-    assert book.check == _ran((weak, shortfall))
+    assert heard(book.authority) == _ran((weak, shortfall))
     assert (book.verdict, book.reason) == (Verdict.NEEDS_YOU, authorizer._NOT_SURE_ENOUGH)
     assert book.decision_id is not None
     assert [str(one.call.request.tool.capability) for one in decided.allowed] == ["lookup"]
@@ -663,7 +704,7 @@ async def test_a_row_at_confirmed_is_a_shortfall_at_confirmed() -> None:
 
     _, book = decided.verdicts
     shortfall = _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.CONFIRMED)
-    assert book.check == _ran((_NORMAL, shortfall))
+    assert heard(book.authority) == _ran((_NORMAL, shortfall))
     assert book.verdict is Verdict.NEEDS_YOU
 
 
@@ -701,9 +742,9 @@ async def test_an_allowed_call_rests_on_the_owners_own_row_and_its_ruling_names_
 
     lookup, book = decided.verdicts
     weak = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK)
-    assert lookup.check == _ran((weak, _NO_ROW))
+    assert heard(lookup.authority) == _ran((weak, _NO_ROW))
     resting = _outcome(CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=row)
-    assert book.check == _ran((weak, resting))
+    assert heard(book.authority) == _ran((weak, resting))
     assert book.verdict is Verdict.ALLOWED
     held = {str(one.call.request.tool.capability): one.call for one in decided.allowed}
     assert held["book"].request.rests_on == row
@@ -725,7 +766,7 @@ def _email_round() -> RoundToAuthorize:
         "subject": "Lunch",
         "words": "One o'clock?",
     }
-    return replace(_round(_call("c1", "send_email", **arguments)), check_for=_OWNER)
+    return replace(_round(_call("c1", "send_email", **arguments)), **_OWNER)
 
 
 def _bound_email_hub(tables: FakePermissionTableStore) -> _Hub:
@@ -743,7 +784,7 @@ async def test_an_email_needs_the_persons_yes_at_its_kinds_confirmed_row() -> No
 
     (verdict,) = decided.verdicts
     shortfall = _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.CONFIRMED)
-    assert verdict.check == _ran((_NORMAL, shortfall))
+    assert heard(verdict.authority) == _ran((_NORMAL, shortfall))
     assert (verdict.verdict, verdict.reason) == (Verdict.NEEDS_YOU, authorizer._NOT_SURE_ENOUGH)
     assert decided.allowed == ()
 
@@ -759,7 +800,7 @@ async def test_an_email_on_the_owners_own_row_at_normal_runs() -> None:
     decided = await hub.authorize(replace(_email_round(), person=OWNER_PERSON_ID))
 
     (verdict,) = decided.verdicts
-    assert verdict.check == _ran(
+    assert heard(verdict.authority) == _ran(
         (_NORMAL, _outcome(CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=row))
     )
     assert verdict.verdict is Verdict.ALLOWED
@@ -775,7 +816,7 @@ _OWNERS: Final = PeopleSet.owner()
 
 def _texts(
     *places: str,
-    subject: CheckSubject = _OWNER,
+    subject: dict[str, Any] = _OWNER,
     person: str | None = None,
     audience: PeopleSet | None = _OWNERS,
 ) -> RoundToAuthorize:
@@ -793,26 +834,9 @@ def _texts(
             for number, place in enumerate(places, 1)
         ),
         shown_places=(_LINE,),
-        check_for=subject,
+        **subject,
         person=person,
     )
-
-
-async def test_a_text_into_the_inputs_place_stays_outside_and_another_is_decided() -> None:
-    """§4:7: into the input's place, outside the check; into another connection, checked
-    under its kind, and a kind with no rows refuses it."""
-    tables = await _tables()
-    household = CallKind(capability="send_text", name="to_household")
-    await tables.set_default_rows(household, None, unknown_may=False, by=OWNER_PERSON_ID)
-    hub = _Hub(tables=tables)
-
-    decided = await hub.authorize(_texts(_INPUT, _LINE))
-
-    into_input, into_line = decided.call_messages
-    assert into_input.check == CallCheck(kind=CallCheckKind.OUTSIDE)
-    assert into_line.check == _ran((_NORMAL, _NOT_GRANTED))
-    assert (into_input.allowed, into_line.allowed) == (True, False)
-    assert (into_line.reason, into_line.effect_id) == (authorizer._NOT_GRANTED, None)
 
 
 async def test_a_text_to_a_contact_reads_its_own_kinds_rows() -> None:
@@ -822,14 +846,14 @@ async def test_a_text_to_a_contact_reads_its_own_kinds_rows() -> None:
     to_anyone = _texts(_LINE, audience=PeopleSet.anyone(), person=OWNER_PERSON_ID)
 
     normal = await hub.authorize(to_anyone)
-    weak = await hub.authorize(replace(to_anyone, check_for=_at(Sureness.WEAK)))
+    weak = await hub.authorize(replace(to_anyone, **_at(Sureness.WEAK)))
 
     (sent,) = normal.call_messages
     assert sent.allowed
     (held,) = weak.call_messages
     weak_owner = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK)
     shortfall = _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.NORMAL)
-    assert held.check == _ran((weak_owner, shortfall))
+    assert heard(held.authority) == _ran((weak_owner, shortfall))
     assert not held.allowed
 
 
@@ -864,27 +888,9 @@ async def test_a_text_needing_a_yes_needs_the_person(
 
 async def test_the_rounds_own_message_is_no_call_and_carries_no_check() -> None:
     hub = _Hub(tables=await _tables())
-    decided = await hub.authorize(
-        replace(_round(message=RoundMessage("hi", _INPUT)), check_for=_OWNER)
-    )
+    decided = await hub.authorize(replace(_round(message=RoundMessage("hi", _INPUT)), **_OWNER))
     assert decided.message is not None
-    assert decided.message.check is None
-
-
-async def test_a_text_into_an_absorbed_inputs_place_stays_outside() -> None:
-    """§4:7: a place any of the work's own inputs came from, an absorbed one's included,
-    though it is neither the trigger's place nor a taken input's."""
-    tables = await _tables()
-    await tables.set_default_rows(
-        CallKind(capability="send_text", name="reply"), None, unknown_may=False, by=OWNER_PERSON_ID
-    )
-    hub = _Hub(tables=tables)
-
-    decided = await hub.authorize(replace(_texts(_LINE), input_places=(_INPUT, _LINE)))
-
-    (into_line,) = decided.call_messages
-    assert into_line.check == CallCheck(kind=CallCheckKind.OUTSIDE)
-    assert into_line.allowed
+    assert decided.message.authority is None
 
 
 # --- ADR-0382: an approval's work, where its request was asked --------------------------------
@@ -925,118 +931,6 @@ def _approvals_texts(
 _NO_ONE_NO_ROW: Final = _ran((CheckedFor.no_one(), _NOT_GRANTED))
 
 
-async def test_an_approvals_text_where_its_request_was_asked_stays_outside() -> None:
-    """ADR-0382 §2:1, §3:3: into the place its request was asked from, outside the check
-    and sent; into the line's chat, on its place list too but where the request was not
-    asked, checked for no one and not done."""
-    hub = _Hub(tables=await _tables())
-
-    with capture_logs() as logs:
-        decided = await hub.authorize(
-            _approvals_texts(_ASKED, _LINE, asked=AskedFrom(places=(_ASKED,)))
-        )
-
-    told, elsewhere = decided.call_messages
-    assert told.check == CallCheck(kind=CallCheckKind.OUTSIDE)
-    assert told.allowed
-    assert told.effect_id is not None
-    assert elsewhere.check == _NO_ONE_NO_ROW
-    assert (elsewhere.allowed, elsewhere.reason) == (False, authorizer._NOT_GRANTED)
-    assert [one["event"] for one in logs].count("approval_outcome_outside") == 1
-
-
-async def test_without_the_asking_places_the_same_text_is_not_done() -> None:
-    """ADR-0368 §7:5 as it stood: the place it was asked from is not one of the approval's
-    work's own inputs' places, so without §2:1 the text passes the check, for no one."""
-    hub = _Hub(tables=await _tables())
-
-    decided = await hub.authorize(_approvals_texts(_ASKED, asked=None))
-
-    (told,) = decided.call_messages
-    assert told.check == _NO_ONE_NO_ROW
-    assert (told.allowed, told.reason) == (False, authorizer._NOT_GRANTED)
-
-
-async def test_several_asking_places_each_stay_outside_alike() -> None:
-    """ADR-0382 §4:1: none is preferred; each on the place list is sent."""
-    hub = _Hub(tables=await _tables())
-
-    decided = await hub.authorize(
-        _approvals_texts(
-            _ASKED,
-            _ALSO_ASKED,
-            asked=AskedFrom(places=(_ASKED, _ALSO_ASKED)),
-            listed=(_ASKED, _ALSO_ASKED, _LINE),
-        ),
-    )
-
-    assert [(one.check, one.allowed) for one in decided.call_messages] == [
-        (CallCheck(kind=CallCheckKind.OUTSIDE), True),
-        (CallCheck(kind=CallCheckKind.OUTSIDE), True),
-    ]
-
-
-async def test_an_asking_place_off_the_place_list_stays_refused_by_its_place() -> None:
-    """ADR-0382 §2:3: §2:1 widens no place; one off the list is refused by the list."""
-    hub = _Hub(tables=await _tables())
-
-    with capture_logs() as logs:
-        decided = await hub.authorize(
-            _approvals_texts(_ALSO_ASKED, asked=AskedFrom(places=(_ASKED, _ALSO_ASKED))),
-        )
-
-    (off,) = decided.call_messages
-    assert off.check == CallCheck(kind=CallCheckKind.OUTSIDE)
-    assert (off.allowed, off.reason) == (False, authorizer._OFF_THE_LIST)
-    assert "approval_outcome_outside" not in [one["event"] for one in logs]
-
-
-async def test_a_tasks_request_keeps_no_place_outside_so_its_suggested_place_is_not_done() -> None:
-    """ADR-0382 §4:3: an asking activation the Task Scheduler started holds no place its
-    input came from that takes a message, so a text into its task's suggested place,
-    which its place list holds, passes the check for no one and is not done."""
-    hub = _Hub(tables=await _tables())
-
-    decided = await hub.authorize(_approvals_texts(_ASKED, asked=AskedFrom()))
-
-    (suggested,) = decided.call_messages
-    assert suggested.check == _NO_ONE_NO_ROW
-    assert (suggested.allowed, suggested.reason) == (False, authorizer._NOT_GRANTED)
-
-
-async def test_an_asking_activation_that_could_not_be_read_says_so() -> None:
-    """ADR-0382 §4:4, ADR-0379 §3:1: no place is kept outside; a text the place list
-    allows is not done, *no grant covers it*, its reason saying where the request was
-    asked could not be read; one off the list keeps the check's own reason."""
-    hub = _Hub(tables=await _tables())
-
-    decided = await hub.authorize(
-        _approvals_texts(_LINE, _ASKED, asked=AskedFrom(read=False), listed=(_LINE,))
-    )
-
-    listed, off = decided.call_messages
-    assert listed.check == _NO_ONE_NO_ROW
-    assert (listed.allowed, listed.reason) == (False, authorizer._ASKED_UNREAD)
-    assert off.check == _NO_ONE_NO_ROW
-    assert (off.allowed, off.reason) == (False, authorizer._NOT_GRANTED)
-
-
-async def test_tables_that_cannot_be_read_still_leave_an_asking_place_outside() -> None:
-    """ADR-0382 §2:1 with ADR-0379 §3:2: the check never reaches a text it keeps outside,
-    so a read that would fail is not needed for it; any other text is not done."""
-    tables = await _tables()
-    tables.fail_next()
-    hub = _Hub(tables=tables)
-
-    decided = await hub.authorize(
-        _approvals_texts(_ASKED, _LINE, asked=AskedFrom(places=(_ASKED,)))
-    )
-
-    told, elsewhere = decided.call_messages
-    assert (told.check, told.allowed) == (CallCheck(kind=CallCheckKind.OUTSIDE), True)
-    assert (elsewhere.allowed, elsewhere.reason) == (False, authorizer._CHECK_UNREAD)
-
-
 # --- request_approval and a ticket ------------------------------------------------------------
 
 
@@ -1075,7 +969,7 @@ def _ticket_hub(tables: FakePermissionTableStore) -> tuple[AuthorizingStage, Fak
     return stage, plans
 
 
-def _asking(subject: CheckSubject = _OWNER) -> RoundToAuthorize:
+def _asking(subject: dict[str, Any] = _OWNER) -> RoundToAuthorize:
     asking = CallToAuthorize(
         ProposedCall(
             call_id="ask-1",
@@ -1092,7 +986,7 @@ def _asking(subject: CheckSubject = _OWNER) -> RoundToAuthorize:
         calls=(asking,),
         input_place=_INPUT,
         person=OWNER_PERSON_ID,
-        check_for=subject,
+        **subject,
     )
 
 
@@ -1105,7 +999,7 @@ async def test_request_approval_is_never_checked_on_its_own_kinds() -> None:
 
     (verdict,) = decided.verdicts
     assert verdict.verdict is Verdict.ALLOWED
-    assert verdict.check is None
+    assert verdict.authority is None
     (asked,) = decided.allowed
     assert asked.requested is not None
     assert asked.call.request.rests_on is None
@@ -1194,7 +1088,8 @@ async def _run_ticket(
             input_place="approvals:approvals",
             person=OWNER_PERSON_ID,
             tickets=frozenset({str(request.id)}),
-            check_for=CheckSubject(),
+            requesters=None,
+            score=None,
             asked_from=asked,
         ),
         sight=SIGHT,
@@ -1205,50 +1100,39 @@ def _tap(level: Sureness | None, person: str | None = OWNER_PERSON_ID) -> Approv
     return tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=person, level=level)
 
 
-_TAPPED_SHORT: Final = _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.NORMAL)
-
-
-_OWNER_AT: Final = {
-    level: CheckedFor.for_person(OWNER_PERSON_ID, level)
-    for level in (Sureness.WEAK, Sureness.NORMAL)
-}
-
-
 @pytest.mark.parametrize(
-    ("tap_level", "tapper", "expected", "verdict", "reason"),
+    ("tap_level", "confirmer", "verdict", "reason"),
     [
-        (Sureness.NORMAL, _OWNER_AT[Sureness.NORMAL], _NO_ROW, Verdict.ALLOWED, None),
+        (Sureness.NORMAL, OWNER_PERSON_ID, Verdict.ALLOWED, None),
         # ADR-0418 §7:2, ADR-0417 §2:3: a tap holds no ``strong``, read as ``normal``.
-        (Sureness.STRONG, _OWNER_AT[Sureness.NORMAL], _NO_ROW, Verdict.ALLOWED, None),
-        (
-            Sureness.WEAK,
-            _OWNER_AT[Sureness.WEAK],
-            _TAPPED_SHORT,
-            Verdict.NOT_DONE,
-            authorizer._TAPPED_SHORT,
-        ),
-        # ADR-0418 §7:5: a tap whose level was not recorded is Unknown's, run for anyone
-        # alone, whom no row allows: not done, as it was when it fell short.
-        (None, CheckedFor.anyone(), _NOT_GRANTED, Verdict.NOT_DONE, authorizer._NOT_GRANTED),
+        (Sureness.STRONG, OWNER_PERSON_ID, Verdict.ALLOWED, None),
+        # ADR-0418 §6:9, §7:4: the confirmer at ``confirmed`` meets every row read; the
+        # tap's own sureness is §7:3's, read where the answer lands, and no surface settles
+        # a request on a tap below normal (ADR-0441 §12's bullet on a ticket's call). On
+        # ``main`` the built check read a stored weak tap as short: not done.
+        (Sureness.WEAK, OWNER_PERSON_ID, Verdict.ALLOWED, None),
+        # ADR-0418 §7:5: a tap whose level was not recorded is Unknown's, whom
+        # ``check_confirmed`` refuses (ADR-0441 §10:3).
+        (None, UNKNOWN, Verdict.NOT_DONE, authorizer._NOT_GRANTED),
     ],
     ids=["tapped-at-normal", "tapped-at-strong", "tapped-at-weak", "level-not-recorded"],
 )
-async def test_a_tickets_call_is_checked_at_confirmed_and_its_tap_at_normal(
+async def test_a_tickets_call_is_checked_for_its_confirmer_at_confirmed(
     tap_level: Sureness | None,
-    tapper: CheckedFor,
-    expected: CheckOutcome,
+    confirmer: Speaker,
     verdict: Verdict,
     reason: str | None,
 ) -> None:
-    """ADR-0418 §10:2, §6:9: whatever the work carries, the tapper at ``confirmed``, which
-    meets the booking's normal row, the run recorded at the sureness the tap came by; and
-    the built condition beside it: a tap that arrived below normal answers nothing."""
+    """ADR-0418 §6:9, §6:10, §7:4: whatever the work carries, ``check_confirmed`` for the
+    ticket's confirmer, which meets the booking's normal row, its outcome recording the
+    confirmer and no voice."""
     stage, plans = _ticket_hub(await _tables())
 
     decided = await _run_ticket(stage, plans, _tap(tap_level))
 
     (one,) = decided.verdicts
-    assert one.check == _ran((tapper, expected))
+    assert one.authority is not None
+    assert (one.authority.confirmer, one.authority.voices) == (confirmer, ())
     assert (one.verdict, one.reason) == (verdict, reason)
 
 
@@ -1264,7 +1148,11 @@ async def test_a_tickets_call_runs_on_a_kind_whose_default_row_is_confirmed() ->
     decided = await _run_ticket(stage, plans, _tap(Sureness.NORMAL))
 
     (one,) = decided.verdicts
-    assert one.check == _ran((CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL), _NO_ROW))
+    assert one.authority is not None
+    assert (one.authority.verdict, one.authority.confirmer) == (
+        CheckVerdict.PASSES,
+        OWNER_PERSON_ID,
+    )
     assert one.verdict is Verdict.ALLOWED
 
 
@@ -1284,10 +1172,13 @@ async def test_an_approvals_ticket_is_checked_for_its_tapper_wherever_it_was_ask
 
     (one,) = asked.verdicts
     (before,) = plain.verdicts
-    assert (one.verdict, one.reason, one.check) == (before.verdict, before.reason, before.check)
-    tapper = CheckedFor.for_person(OWNER_PERSON_ID, level)
-    assert one.check is not None
-    assert [run.checked_for for run in one.check.runs] == [tapper]
+    assert (one.verdict, one.reason, one.authority) == (
+        before.verdict,
+        before.reason,
+        before.authority,
+    )
+    assert one.authority is not None
+    assert one.authority.confirmer == OWNER_PERSON_ID
 
 
 async def test_a_tickets_call_on_a_kind_with_no_rows_is_not_done() -> None:
@@ -1334,11 +1225,11 @@ async def test_a_check_made_before_authorizing_fails_is_kept_in_the_sink() -> No
     so a round whose authorizing then raises still keeps it."""
     hub = _Hub(tables=await _tables())
     hub.stage._policy = _Raising()
-    sink: dict[str, CallCheck] = {}
+    sink: dict[str, AuthorityCheck] = {}
 
     with pytest.raises(RuntimeError, match="the policy failed"):
         await hub.authorize(
-            replace(_round(_call("c1", "lookup", q="x")), check_for=_OWNER, check_sink=sink),
+            replace(_round(_call("c1", "lookup", q="x")), **_OWNER, check_sink=sink),
         )
 
-    assert sink == {"c1": _ran((_NORMAL, _NO_ROW))}
+    assert {one: heard(made) for one, made in sink.items()} == {"c1": _ran((_NORMAL, _NO_ROW))}

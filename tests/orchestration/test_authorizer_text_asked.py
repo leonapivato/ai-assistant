@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 from sight_support import SIGHT, holder
 from test_authorizer import _AT, _episode, _Ids, _now
+from voices_support import owners
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -31,7 +32,6 @@ from ai_assistant.core.types import (
     ActivationEffect,
     ApprovalRequest,
     CallKind,
-    CheckedFor,
     PeopleSet,
     PermissionOutcome,
     PermissionRuling,
@@ -58,7 +58,6 @@ from ai_assistant.orchestration.authorizer import (
 )
 from ai_assistant.orchestration.call_kinds import BROKEN_CALL
 from ai_assistant.orchestration.message_tools import TEXT_CALL
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
@@ -85,8 +84,8 @@ _WORDS: Final = "Running late, <exact>back by six</exact>."
 _SENT: Final = "Running late, back by six."
 
 #: The owner, read at each level a case needs: below ``to_household``'s row of normal, and at.
-_AT_WEAK: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),))
-_AT_NORMAL: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),))
+_AT_WEAK: Final[dict[str, Any]] = owners(Sureness.WEAK)
+_AT_NORMAL: Final[dict[str, Any]] = owners(Sureness.NORMAL)
 
 
 class _Allowing:
@@ -178,7 +177,7 @@ def _round(
     """The owner's round, asked in the hub chat, the line's chat the one card place."""
     handed: dict[str, Any] = {
         "person": OWNER_PERSON_ID,
-        "check_for": _AT_WEAK,
+        **_AT_WEAK,
         "writes_for": PeopleSet.owner(),
         "card_line": PeopleSet.owner(),
         "card_places": frozenset({_LINE}),
@@ -207,14 +206,14 @@ def _asked_round(*asking: tuple[CallToAuthorize, ProposedCall], **facts: Any) ->
 
 @pytest.mark.parametrize("subject", [_AT_WEAK, _AT_NORMAL], ids=["needs-a-yes", "allowed"])
 async def test_a_request_for_a_text_records_its_place_and_keeps_its_label(
-    subject: CheckSubject,
+    subject: dict[str, Any],
 ) -> None:
     """§3:1, §3:5: written whether the text needs a yes or is allowed (ADR-0361 §2:3), its
     call recording the place code resolved, the ``L`` label kept in its values as planning
     sent it. No policy rules the text, and ``request_approval`` rests on its ruling."""
     hub = _Hub()
 
-    decided = await hub.authorize(_asked_round(_asking(), check_for=subject))
+    decided = await hub.authorize(_asked_round(_asking(), **subject))
 
     (verdict,) = decided.verdicts
     assert verdict.verdict is Verdict.ALLOWED
@@ -392,7 +391,7 @@ async def test_a_direct_text_a_request_of_its_round_asks_about_waits_on_that_car
     text, texted = _texting()
 
     decided = await _Hub().authorize(
-        _round((asking,), (text,), proposed=(asked, texted), check_for=_AT_NORMAL)
+        _round((asking,), (text,), proposed=(asked, texted), **_AT_NORMAL)
     )
 
     assert [one.requested is not None for one in decided.allowed] == [True]
@@ -447,7 +446,7 @@ async def test_a_direct_text_a_pending_request_asks_about_waits_on_its_card(
     await _pending(hub.plans, pending)
     text, texted = _texting()
 
-    decided = await hub.authorize(_round(texts=(text,), proposed=(texted,), check_for=_AT_NORMAL))
+    decided = await hub.authorize(_round(texts=(text,), proposed=(texted,), **_AT_NORMAL))
 
     (message,) = decided.call_messages
     assert message.allowed is not waits
@@ -494,7 +493,7 @@ async def test_deciding_a_text_beyond_the_mark_is_asked_on_a_card_asking_the_mar
             (beyond,),
             (replace(text, audience=PeopleSet.anyone()),),
             proposed=(proposed, texted),
-            check_for=_AT_NORMAL,
+            **_AT_NORMAL,
             card_places=frozenset({_LINE, _OTHER_LINE}),
             card_line=PeopleSet.anyone(),
         )
@@ -515,9 +514,7 @@ async def test_deciding_a_text_for_a_person_outside_the_mark_is_not_asked_about(
     """ADR-0396 §4:5: whom the work is for is not in its mark, so no one is asked."""
     hub = _Hub(send_check=SendCheckMode.DECIDE)
 
-    decided = await hub.authorize(
-        _asked_round(_asking(), check_for=_AT_NORMAL, mark=PeopleSet.no_one())
-    )
+    decided = await hub.authorize(_asked_round(_asking(), **_AT_NORMAL, mark=PeopleSet.no_one()))
 
     (verdict,) = decided.verdicts
     assert verdict.verdict is Verdict.NOT_DONE

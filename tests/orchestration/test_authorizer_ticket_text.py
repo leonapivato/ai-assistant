@@ -19,27 +19,26 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from sight_support import SIGHT, holder
+from voices_support import handed, unknowns
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEffect,
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
     ApprovalTap,
-    CallCheck,
-    CallCheckKind,
+    AuthorityCheck,
     CallKind,
-    CheckedFor,
-    CheckOutcome,
-    CheckOutcomeKind,
-    CheckRun,
+    CheckVerdict,
     PeopleSet,
     PlanningRound,
     ProposedCall,
     RecordHome,
     RequestedCall,
+    Speaker,
     Sureness,
     TicketClaim,
     TicketState,
@@ -54,7 +53,6 @@ from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
 )
 from ai_assistant.orchestration.message_tools import TEXT_CALL
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
@@ -190,8 +188,7 @@ def _round(
     held: dict[str, Any] = {
         "input_place": "approvals:approvals",
         "person": OWNER_PERSON_ID,
-        "check_for": CheckSubject(),
-        **given,
+        **handed(given),
     }
     return RoundToAuthorize(
         activation_id="act-holder",
@@ -209,11 +206,11 @@ def _text(text: str = _SENT, place: str | None = _LINE, *, call_id: str = "run-1
     return RoundMessage(text, place, call_id, audience=PeopleSet.owner(), ticket=_REQUEST)
 
 
-def _ran(who: CheckedFor, kind: CheckOutcomeKind, **carried: Any) -> CallCheck:
-    return CallCheck(
-        kind=CallCheckKind.CHECKED,
-        runs=(CheckRun(checked_for=who, outcome=CheckOutcome(kind=kind, **carried)),),
-    )
+def _confirmed(authority: AuthorityCheck | None) -> tuple[object, ...]:
+    """A ticket's check as ``check_confirmed`` records it: its confirmer, no voice (§6:10)."""
+    assert authority is not None
+    assert authority.voices == ()
+    return (authority.verdict, authority.confirmer, authority.rests_on)
 
 
 def _one(decided: RoundAuthorization) -> MessageVerdict:
@@ -235,8 +232,7 @@ async def test_a_held_tickets_text_into_its_standing_place_is_sent_and_ruled_by_
     one = _one(decided)
     assert (one.allowed, one.place, one.call_id, one.reason) == (True, _LINE, "run-1", None)
     assert one.effect_id is not None
-    tapper = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
-    assert one.check == _ran(tapper, CheckOutcomeKind.ALLOWED_ON_NO_LINE)
+    assert _confirmed(one.authority) == (CheckVerdict.PASSES, OWNER_PERSON_ID, None)
     assert decided.verdicts == ()
     assert decided.allowed == ()
     assert hub.policy.requests == []
@@ -286,7 +282,7 @@ async def test_a_ticket_that_cannot_run_sends_nothing_saying_why(case: str, reas
     decided = await hub.run(_round(_text(), tickets=tickets))
 
     one = _one(decided)
-    assert (one.allowed, one.reason, one.effect_id, one.check) == (False, reason, None, None)
+    assert (one.allowed, one.reason, one.effect_id, one.authority) == (False, reason, None, None)
     (held,) = await hub.plans.approval_requests([_REQUEST])
     expected = {"used": TicketState.USED, "void": TicketState.VOID}.get(case)
     assert held.ticket is (expected or (None if case == "denied" else TicketState.HELD))
@@ -365,36 +361,36 @@ async def test_its_place_is_admitted_off_the_works_list_for_that_text_alone() ->
 
 
 @pytest.mark.parametrize(
-    ("level", "tapper", "allowed", "reason"),
+    ("level", "confirmer", "allowed", "reason"),
     [
-        (Sureness.NORMAL, CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL), True, None),
-        (
-            Sureness.WEAK,
-            CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),
-            False,
-            authorizer._TAPPED_SHORT,
-        ),
-        # ADR-0418 §7:5: a tap whose level was not recorded is Unknown's, run for anyone
-        # alone, whom no row allows: not sent, as it was not when it fell short.
-        (None, CheckedFor.anyone(), False, authorizer._NOT_GRANTED),
+        (Sureness.NORMAL, OWNER_PERSON_ID, True, None),
+        # ADR-0418 §7:4, §6:9: checked for its confirmer at ``confirmed``, which meets every
+        # row read; the tap's sureness is §7:3's to read where the answer lands, and no
+        # surface settles a request on a tap below normal (ADR-0441 §12's bullet on a
+        # ticket's call). On ``main`` the built check read a stored weak tap as short, not
+        # sent; such a tap reaches no ticket.
+        (Sureness.WEAK, OWNER_PERSON_ID, True, None),
+        # ADR-0418 §7:5: a tap whose level was not recorded is Unknown's, whom
+        # ``check_confirmed`` refuses (ADR-0441 §10:3): not sent.
+        (None, UNKNOWN, False, authorizer._NOT_GRANTED),
     ],
     ids=["tapped-at-normal", "tapped-at-weak", "level-not-recorded"],
 )
-async def test_it_is_checked_for_its_tapper_alone_whatever_the_work_carries(
-    level: Sureness | None, tapper: CheckedFor, allowed: bool, reason: str | None
+async def test_it_is_checked_for_its_confirmer_alone_whatever_the_work_carries(
+    level: Sureness | None, confirmer: Speaker, allowed: bool, reason: str | None
 ) -> None:
-    """§5:6-§5:7, ADR-0418 §10:2: the work carries anyone's voice alone; the ticket's text
-    is checked for its tapper alone, at ``confirmed``, its run recorded at the sureness the
-    tap came by, and a tap that arrived below normal answers nothing, so it is not sent."""
+    """§5:6-§5:7, ADR-0418 §6:9, §7:4: the work carries anyone's voice alone; the ticket's
+    text is checked for its confirmer alone, at ``confirmed``, its outcome recording the
+    confirmer and no voice (§6:10)."""
     hub = _Hub(tables=FakePermissionTableStore(now=lambda: _AT))
     await _ticket(hub.plans, tap=_tap(level))
 
-    decided = await hub.run(_round(_text(), check_for=CheckSubject(runs=(CheckedFor.anyone(),))))
+    decided = await hub.run(_round(_text(), **unknowns()))
 
     one = _one(decided)
     assert (one.allowed, one.reason) == (allowed, reason)
-    assert one.check is not None
-    assert [run.checked_for for run in one.check.runs] == [tapper]
+    assert one.authority is not None
+    assert one.authority.confirmer == confirmer
 
 
 async def test_a_tap_at_normal_meets_a_row_at_confirmed_recorded_at_normal() -> None:
@@ -416,8 +412,7 @@ async def test_a_tap_at_normal_meets_a_row_at_confirmed_recorded_at_normal() -> 
 
     one = _one(decided)
     assert (one.allowed, one.reason) == (True, None)
-    tapper = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
-    assert one.check == _ran(tapper, CheckOutcomeKind.ALLOWED_ON_NO_LINE)
+    assert _confirmed(one.authority) == (CheckVerdict.PASSES, OWNER_PERSON_ID, None)
 
 
 async def test_a_kind_with_no_rows_leaves_it_not_sent() -> None:

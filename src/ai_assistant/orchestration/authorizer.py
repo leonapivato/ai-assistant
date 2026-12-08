@@ -61,106 +61,80 @@ policy's recorded allow as the deciding decision (ADR-0321 §4:17). Under a tick
 as any approved call does (ADR-0361 §5:4); a deny still refuses it, and the policy's
 confirm still asks.
 
-**The check decides, first** (ADR-0367 §4:5, ADR-0379 §3), **read of rows** from
-ADR-0418's lane R (§10:2). Once a call is bound it is sorted into one of the kinds its
-declaration names (§4:5, :mod:`~ai_assistant.orchestration.call_kinds`); a call the sorting
-cannot read, or sorts into a kind its declaration does not name, is a **broken call**, not
-done as a call its tool's own checks stop, before any table is read or any ruling sought
-(ADR-0423 §3:2, §3:3, ADR-0364 §6:2). Before the policy, the check of
-:mod:`~ai_assistant.orchestration.permission_check` reads the call's kind's rows, the kinds'
-tables read from the table store for each call's check, so a row changed while a round is
-authorized bears on its later calls, for whom the round is handed (``check_for``, ADR-0368
-§7), or, for a ticket's call, for its tapper at ``confirmed``, the tap having arrived at
-``normal`` or above (§6:9, §10:2). Its outcome rides on the call's verdict, whole (ADR-0379
-§3:2), and is turned into what ADR-0379 §3:3's table rules, and nothing else:
+**The check decides, first** (ADR-0367 §4:5, ADR-0379 §3), **by ADR-0418 §6's
+function** from lane Q2c (§10:3, ADR-0441 §2:4). Once a call is bound it is sorted into one
+of the kinds its declaration names (§4:5, :mod:`~ai_assistant.orchestration.call_kinds`);
+a call the sorting cannot read, or sorts into a kind its declaration does not name, is a
+**broken call**, not done as a call its tool's own checks stop, before any table is read
+or any ruling sought (ADR-0423 §3:2, §3:3, ADR-0364 §6:2). Before the policy,
+:func:`~ai_assistant.orchestration.authority_check.check_authority` decides it (§6:1), of
+the call's kind and that kind's table, read from the table store for each call's check so
+a row changed while a round is authorized bears on its later calls; the score the round is
+handed (ADR-0441 §4:1: the activation's score taken together with its live stamps); the
+work's requesters whole, Unknown and entities among them; each person requester's trusted
+entities, read for each call's check by ``IdentityStore.trusted_by`` (§6:4); and the fixed
+grounds found: ``deliberate_repeat`` where the call is marked a deliberate repeat, is not
+safe to repeat, and its claim would match an effect whose outcome is unknown, found before
+the check (ADR-0321 §6:1, §6:5, §6:6), and ``privacy_shortfall`` nowhere. A call run under
+a ticket is decided by :func:`~ai_assistant.orchestration.authority_check.check_confirmed`
+for its confirmer, the speaker of the approve that settled its request (§6:9, §7:4). The
+outcome, an :class:`~ai_assistant.core.types.AuthorityCheck`, rides on the call's verdict
+whole (§6:16), and is turned into what ADR-0379 §3:3's table rules, and nothing else:
 
-- *allowed*: on to the other checks, in their order, unchanged; resting on a speaker's own
+- *passes*: on to the other checks, in their order, unchanged; resting on a speaker's own
   row, the request carries that row (``ActionRequest.rests_on``), which the policy names in
-  its ruling (ADR-0418 §6:15);
-- *not done*, no row read: not done, with its reason, asking no one, the policy never
-  asked;
-- *needs a yes*, short of a row's threshold: the call needs the person, as a confirm does
-  (ADR-0361 §2:4); in a work that is no person's it is not done (ADR-0368 §7:4). A policy's
-  deny still refuses such a call.
+  its ruling (§6:14, §6:15);
+- *refused*: not done, with its reason, asking no one, the policy never asked;
+- *asks*: in a person's work the call needs the person, as a confirm does (ADR-0361 §2:4),
+  its yes asked as built of the addressees the check found (ADR-0441 §3:4); in a work that
+  is no person's no request is raised and it is not done, with no one asked (ADR-0441
+  §6:2, ADR-0368 §7:4). A policy's deny still refuses such a call.
 
-A check that could not run decides too: tables that cannot be read and a check that raises
-each leave the call not done, recorded as such (ADR-0379 §3:2). The call a
-``request_approval`` asks about is checked as a call made would be, and is asked about only
-where it needs a yes, or is allowed. ``request_approval`` itself names no kind and is never
-checked on its own kinds (ADR-0418 §4:2, §4:3). A ``text`` call is sorted by its target
-place (§4:8) and checked as every call is, and is sent only where the check allows it; one
-that needs a yes runs nothing and comes back needing the person, as any call does, and is
-asked about through ``request_approval`` (ADR-0408 §2:1), where its place is one a card can
-name (§3:6). The round's own message is never asked about. A stage handed no table store
-checks nothing, so the composition root always hands it one. Every reason is code's own
-and names no row and no threshold (ADR-0367 §3:7). The register of calls that always need
-approval, and *confirm* read as asking, retired (ADR-0418 §6:20): every email and each of
-the person model's calls starts with its kind's default row at ``confirmed``.
+A check that could not run decides too: tables or trust marks that cannot be read, a round
+handed no score or requesters, and a check that raises, a requester with no stamp in the
+score among them (§6:2, ADR-0441 §5:1), each leave the call not done (ADR-0379 §3:2,
+ADR-0441 §10:1). The call a ``request_approval`` asks about is checked as a call made would
+be, and is asked about only where it asks or passes, its request raised to the addressees
+§6:8 finds, and not where they are none (ADR-0441 §7). ``request_approval`` itself names no
+kind and is never checked on its own kinds (ADR-0418 §4:2, §4:3). A ``text`` call and the
+round's own message are sorted by the target place (§4:8) and checked as every call is,
+none kept outside the check (ADR-0397 §6:4): a reply where its place is one an input of the
+work, or in an approval's work of the asking activation, or in a task's work one on its
+place list, came from; a text into the own place of a person among the requesters into its
+``to_self`` kind (ADR-0411 §2:3). A text that asks runs nothing and comes back needing the
+person, asked about through ``request_approval`` (ADR-0408 §2:1), where its place is one a
+card can name (§3:6); the round's own message is never asked about (§3:6). A stage handed
+no table store checks nothing, so the composition root always hands it one. Every reason
+is code's own and names no row and no threshold (ADR-0367 §3:7). No counting arm remains,
+and no stand-in's hold (ADR-0418 §10:3, ADR-0398 §2:3, §2:4, ADR-0441 §8:1): no rule here
+reads, for a call, whether the activation read outside content.
 
 **The check of a send runs last** (ADR-0396 §4:1), after every other check and the place,
 and reaches only a send no other check leaves not done: an email, through a connection
 whose kind reaches the addresses a call names, a ``text`` call, the round's own message,
 and a ``request_approval``'s card (§2:1, :mod:`~ai_assistant.orchestration.send_check`). It
 reads the send's audience, handed in with the round for a message and its card, and read
-from an email's recipients (§3), and the mark the work carries, handed in with the round as
-``check_for`` is, or, where it carries none, the home's people of the records it writes
-(§4:2). Whether it decides is fixed at construction (§9:1). **Counting**, nothing it finds
-changes any verdict, and each send it would not pass writes one ``send_check_counted``
-event in codes alone; a call under a ticket writes none (§9:2, §9:3). **Deciding**, a send
-beyond the mark needs the person's yes, under the first check's reason where another
-needs one (§4:4); one whose work's person is outside the mark, or in a work that is no
-person's, is not done (§4:5); a ``text`` call beyond the mark needs the person's yes as a
-call does, and the round's own message beyond it is not sent, never asked about (§4:8,
-ADR-0408 §2:1); a ticket passes the mark where its person answered it (§4:7); and a card the line's
-chat would show beyond the mark, not asking for the mark's yes, is held off the line, its
+from an email's recipients (§3), and the mark the work carries, handed in with the round,
+or, where it carries none, the home's people of the records it writes (§4:2). Whether it
+decides is fixed at construction (§9:1). **Counting**, nothing it finds changes any
+verdict, and each send it would not pass writes one ``send_check_counted`` event in codes
+alone; a call under a ticket writes none (§9:2, §9:3). **Deciding**, a send beyond the mark
+needs the person's yes, under the first check's reason where another needs one (§4:4); one
+whose work's person is outside the mark, or in a work that is no person's, is not done
+(§4:5); a ``text`` call beyond the mark needs the person's yes as a call does, and the
+round's own message beyond it is not sent, never asked about (§4:8, ADR-0408 §2:1); a
+ticket passes the mark where its person answered it (§4:7); and a card the line's chat
+would show beyond the mark, not asking for the mark's yes, is held off the line, its
 request on the panel alone (§5:3).
-
-**ADR-0397's check is worked out beside the built one, and counted** (§7:1 to §7:3,
-:mod:`~ai_assistant.orchestration.say_check`): for each call the check reaches outside a
-ticket, each ``text`` call and the round's own message, from what the round is handed
-(§2:1), and one ``say_check_counted`` event is written where it differs. It changes no
-verdict, and a fault in it is logged and passed over.
-
-**The stand-in's two rules are counted** (ADR-0398 §6:4, §6:5,
-:mod:`~ai_assistant.orchestration.stand_in_count`): each call the stand-in's hold holds, or
-whose recorded ruling the lineage floor confirms (its binding carrying the fact), writes one
-``stand_in_counted`` event, from the outcome the count above worked out for that same call,
-which ``_say_counted`` hands back for it. It changes no verdict, ruling or record, and a fault
-in it is logged and passed over.
-
-**Where ADR-0397's mode decides** (§7:6), read once for each round, its check takes the
-built check's place outside a ticket. Every call, ``request_approval``'s own and the call
-it asks about included, is checked once for each one §2:2 names, each voice at its own
-strength (ADR-0407 §3:2, §3:3): each person at the level of the work's context the round is
-handed once (§2:1), anyone's voice at none; a work carrying an unidentified sender's
-authority and no person's for anyone alone (ADR-0406 §4:1); and decided in §2:5's order:
-not done, asking no one, for a limit or no grant for one whose authority the work carries;
-the first card, needing the person, where one of them falls short or another in the say may
-not make it; the second card, the holder's yes as built; allowed otherwise, naming the made
-grant its run for anyone's voice rested on (ADR-0406 §4:3), or one only where it ran for one
-alone (§2:6). A card in a work that is no person's, or one asked of
-``request_approval`` or the round's own message, is not done, saying why (§3:1, §3:6,
-§5:4); a ``send_text`` call that needs a yes needs the person (ADR-0408 §2:1). No
-message stays outside the check: each ``text`` call and the round's own message is checked
-as a ``send_text`` into its place, sorted into its kind (ADR-0418 §4:8; §6:3, §6:4, §6:6),
-and so, in a person's work, is a text into a place that is that person's own, whatever
-voices the work holds (ADR-0411 §2:3), the phases handing in which places are whose own
-(``own_places``); then by its place and the check of a send as built. A ticket's call is
-checked for its tapper as built (§2:1). A round handed nothing it reads, or a stage handed
-no table store, fails closed: each call and message it checks is not done. The stand-in's
-hold is gone, and no rule here reads whether the activation read outside content for a
-call (ADR-0398 §2:3, §2:4), every call that leaves the hub being checked at the level of
-its work's context or not done (§2:1, §2:2). Neither count is written (ADR-0397 §7:3,
-ADR-0398 §6:4).
 
 **A ticket's text** (ADR-0408 §5). A ``run_approved`` whose ticket holds a ``send_text``
 reaches here as a ``text`` call naming its ticket, its words and place the request's, as
 the phases filled them in. It is sent only where ADR-0361 §5:3's checks hold against the
 request as the plan store holds it then, the message being that request's text into that
 request's place (§5:2); where its place still stands as the phases read it, admitted for
-that text alone whatever place list the work holds (§5:3-§5:5); where the check allows it
-for its tapper alone, at the level the tap came by, as a ticket's call is checked, never
-kept outside the check; and past the mark as a ticket's call is (§5:6, ADR-0396 §4:7). It
+that text alone whatever place list the work holds (§5:3-§5:5); where ``check_confirmed``
+passes it for its confirmer, as a ticket's call is checked, never kept outside the check;
+and past the mark as a ticket's call is (§5:6, ADR-0396 §4:7). It
 is never ruled by the policy, as no message is. Whatever fails, it is not sent, saying why,
 and its ticket stays as it was (§5:2, §5:7).
 
@@ -198,7 +172,6 @@ from ai_assistant.core.errors import (
     StoryStoreError,
 )
 from ai_assistant.core.types import (
-    CHECK_NEEDS_A_YES,
     MAX_STORY_PAGE,
     ActionRequest,
     ActivationDigest,
@@ -206,19 +179,18 @@ from ai_assistant.core.types import (
     ApprovalEnd,
     ApprovalGiven,
     ApprovalRequestState,
-    CallCheck,
-    CallCheckKind,
+    AuthorityCheck,
     CapabilityEffect,
     CapabilityResult,
     CarriedProvenance,
-    CheckedFor,
-    CheckedForKind,
-    CheckOutcomeKind,
+    CheckVerdict,
     DiagnosticKind,
     DiagnosticSource,
     DigestOutcome,
     EgressBinding,
     EpisodicMemory,
+    FixedGround,
+    IdentityKind,
     LabelKind,
     PeopleSet,
     PermissionDecision,
@@ -228,17 +200,19 @@ from ai_assistant.core.types import (
     PlanningRound,
     ProposedCall,
     RequestedCall,
+    Score,
     SpanCoverage,
     StoryMember,
     StoryMemberKind,
     StoryNote,
     TapOnCard,
-    ThingKey,
-    ThingKind,
     TicketState,
     ToolCall,
     ToolOutcome,
+    Unknown,
+    VoiceOutcome,
     canonical_json_bytes,
+    identity_kind,
     rests_on_recorded_external_content,
 )
 from ai_assistant.orchestration.approvals import (
@@ -248,6 +222,11 @@ from ai_assistant.orchestration.approvals import (
     REQUEST_APPROVAL_CAPABILITY,
     AskedFrom,
     nested_call,
+)
+from ai_assistant.orchestration.authority_check import (
+    addressees_of,
+    check_authority,
+    check_confirmed,
 )
 from ai_assistant.orchestration.call_kinds import (
     BROKEN,
@@ -271,12 +250,7 @@ from ai_assistant.orchestration.message_tools import (
     text_arguments,
 )
 from ai_assistant.orchestration.outside_content import from_outside, is_outside_episode
-from ai_assistant.orchestration.permission_check import (
-    CheckSubject,
-    call_thing,
-    checked,
-    table_of,
-)
+from ai_assistant.orchestration.permission_check import call_thing, table_of
 from ai_assistant.orchestration.remembering import (
     EPISODE_ARGUMENT,
     OUTSIDE_CONTENT_ARGUMENT,
@@ -284,16 +258,7 @@ from ai_assistant.orchestration.remembering import (
     candidate_of,
 )
 from ai_assistant.orchestration.renames import Void, current_name, translated
-from ai_assistant.orchestration.say_check import (
-    AlsoNeeded,
-    BuiltOutcome,
-    SayCheckFacts,
-    SayCheckMode,
-    WorkedOutcome,
-    second_card_settled,
-    worked_out,
-)
-from ai_assistant.orchestration.say_check import counted as say_counted
+from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.selection import (
     Preference,
     eligible_candidates,
@@ -310,14 +275,8 @@ from ai_assistant.orchestration.send_check import (
     reaches_named_addresses,
     send_outcome,
 )
-from ai_assistant.orchestration.stand_in_count import (
-    AlsoAsks,
-    HeldBy,
-    asks_without_the_floor,
-    hold_counted,
-)
 from ai_assistant.orchestration.stories import episode_address
-from ai_assistant.orchestration.work_facts import tap_runs_for
+from ai_assistant.orchestration.work_facts import requesting_persons
 
 if TYPE_CHECKING:
     from collections.abc import Callable, MutableMapping, Sequence
@@ -344,10 +303,10 @@ if TYPE_CHECKING:
         FrozenJsonMapping,
         KindTable,
         Sight,
+        Speaker,
         ToolDefinition,
     )
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
-    from ai_assistant.orchestration.say_check import WorkedOut
 
 __all__ = [
     "AllowedCall",
@@ -382,10 +341,6 @@ _UNBINDABLE: Final = "the call could not be bound to where it would go"
 _MALFORMED: Final = "the call's arguments do not make a request"
 _DENIED: Final = "the permission policy denies this call"
 _CONFIRM: Final = "the permission policy asks the user about this call"
-_STAND_IN: Final = (
-    "the call leaves the assistant, and this activation has read outside content, so it "
-    "needs the user"
-)
 _UNCLAIMED_MEMORY: Final = "remembering is claimed under an effect record, and this is not"
 #: ADR-0329 §5:2: a candidate whose wording planning asked the user to confirm.
 _ELSEWHERE: Final = (
@@ -528,19 +483,8 @@ _NO_ONE_ASKED: Final = (
 )
 #: ADR-0367 §5:3: a shortfall, which the person is asked about.
 _NOT_SURE_ENOUGH: Final = "this call needs the person's yes: this work is not sure enough of them"
-#: ADR-0367 §5:6, ADR-0381 §6: a grant that asks, which whoever the thing is asked about.
-_THEIR_YES: Final = "this call needs the yes of whoever it acts through"
-#: ADR-0381 §5:2: the thing it acts through has no record, so no one's yes is asked.
-_NO_ONES_THING: Final = (
-    "this call needs the yes of whoever the connection it acts through belongs to, and it "
-    "belongs to no one, so no one is asked and it is not done"
-)
-#: A yes no one this work is for can give: it is not asked for (ADR-0367 §16's
-#: "Approvals" change is not built).
-_SOMEONE_ELSES: Final = (
-    "this call needs the yes of someone this work is not for, who cannot be asked, so it "
-    "is not done"
-)
+#: ADR-0441 §7:3: a request for a call whose addressees are none is not raised.
+_NO_ONE_TO_RAISE_TO: Final = "no one this work acts for could give this call's yes"
 #: ADR-0361 §2:9: ``request_approval`` never needs the person itself.
 _NOT_ASKABLE: Final = "asking for a yes is not permitted in this work"
 #: The round's own message needing a yes: it is no call, and never asked about (ADR-0397
@@ -560,12 +504,6 @@ _REQUEST_NOT_ASKED_THERE: Final = (
     "a text into this connection cannot be asked about on a card, since a card cannot tell "
     "it apart from others of its kind, so no request was written"
 )
-#: ADR-0367 §5:4, §5:5: a ticket whose tap fell short of what its call needs.
-_TAPPED_SHORT: Final = (
-    "the yes that approved this call was given less surely than this call needs, so it is not done"
-)
-#: ADR-0367 §5:6: a ticket whose tap is not the yes its call needs.
-_NOT_THEIR_YES: Final = "the yes that approved this call is not the yes it needs, so it is not done"
 #: ADR-0382 §4:4: an approval's work whose asking activation could not be read keeps no
 #: place outside the check, so a text its place list allows is not done, and says why.
 _ASKED_UNREAD: Final = "where the request was asked could not be read, so this message is not sent"
@@ -615,11 +553,11 @@ _MESSAGE_NOT_SENT: Final = {
 }
 
 
-def _check_word(made: CallCheck) -> str:
+def _check_word(check: AuthorityCheck | None, unrun: str | None) -> str:
     """What the check made of a call, as the diagnostic record notes it: codes alone."""
-    if made.kind is not CallCheckKind.CHECKED:
-        return made.kind.value
-    return "+".join(one.outcome.kind.value for one in made.runs)
+    if check is None:
+        return "unrun" if unrun is None else "not_run"
+    return check.verdict.value
 
 
 @dataclass(frozen=True, slots=True)
@@ -627,19 +565,21 @@ class _TextRuled:
     """What a ``send_text`` call into its place comes to (ADR-0408 §2:1, §3:2).
 
     ``verdict`` is allowed, needs you or not done, with code's own ``reason`` for either
-    but allowed; ``check`` is what the check made of it, where it reached it; ``placed``
-    is the allowed text's verdict, its effect record minted, where it is allowed; and
-    ``beyond`` whether its audience is beyond the work's mark (ADR-0396 §4:4), so a card
-    asking about it asks for the mark's yes too (§5:3); and ``broken`` whether it is a
-    broken call, its target unsorted (ADR-0423 §3:2).
+    but allowed; ``check`` is what the check decided of it, where it reached it and ran;
+    ``placed`` is the allowed text's verdict, its effect record minted, where it is
+    allowed; ``beyond`` whether its audience is beyond the work's mark (ADR-0396 §4:4), so
+    a card asking about it asks for the mark's yes too (§5:3); ``broken`` whether it is a
+    broken call, its target unsorted (ADR-0423 §3:2); and ``addressees`` whom a request
+    asking about it is raised to (ADR-0418 §6:8, ADR-0441 §7).
     """
 
     verdict: Verdict
     reason: str | None = None
-    check: CallCheck | None = None
+    check: AuthorityCheck | None = None
     placed: MessageVerdict | None = None
     beyond: bool = False
     broken: bool = False
+    addressees: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -647,7 +587,7 @@ class _Decided:
     """What the check decides of one call (ADR-0379 §3:3).
 
     ``reason`` is code's own, naming no line and no bar (ADR-0367 §3:7); ``rests_on`` is the
-    made grant an allowed call rests on, where it rests on one (§4:1).
+    row an allowed call rests on, where it rests on one (ADR-0418 §6:14).
     """
 
     verdict: Verdict
@@ -655,49 +595,34 @@ class _Decided:
     rests_on: str | None = None
 
 
-def _refused_by(made: CallCheck) -> str | None:
-    """Why the check leaves a call not done whoever would be asked, or ``None``.
+@dataclass(frozen=True, slots=True)
+class _Checked:
+    """What ADR-0418 §6's check decided of one call, or why it did not run.
 
-    A check that did not run (ADR-0379 §3:2), and a limit or no grant for any one it ran
-    for (ADR-0367 §4:2, ADR-0368 §7:3), in that order.
+    ``authority`` is its outcome as the call's record keeps it (§6:16), its fixed grounds
+    among it; ``bare`` the same check with no fixed ground, which decides whether the call
+    needs a yes on its voices alone, the deliberate repeat's yes being met where the
+    authorizer met it as built (ADR-0321 §6:1); the two are one where no ground was found.
+    ``unrun`` is why the check did not run, where it did not: each is ``None`` then.
+    ``addressees`` are whom a request asking about the call is raised to (§6:8, ADR-0441
+    §7:1): the check's own where it asks, and otherwise the person requesters for whom
+    the kind's table gives a row.
     """
-    if made.kind is CallCheckKind.LINES_UNREAD:
-        return _CHECK_UNREAD
-    if made.kind is CallCheckKind.FAILED:
-        return _CHECK_FAILED
-    kinds = {one.outcome.kind for one in made.runs}
-    if CheckOutcomeKind.NOT_DONE_LIMIT in kinds:
-        return _LIMITED
-    if CheckOutcomeKind.NOT_DONE_NO_GRANT in kinds:
-        return _NOT_GRANTED
-    return None
 
-
-def _outside_the_check(snapshot: RoundToAuthorize, place: str | None) -> bool:
-    """Whether a ``text`` call into ``place`` stays outside the check.
-
-    A place one of the work's own inputs came from (ADR-0367 §4:7), or, in an approval's
-    work, one an input of the asking activation came from (ADR-0382 §2:1).
-    """
-    if place is None:
-        return False
-    own = (snapshot.input_place, *snapshot.taken_places, *snapshot.input_places)
-    return place in own or _asked_there(snapshot, place)
-
-
-def _asked_there(snapshot: RoundToAuthorize, place: str | None) -> bool:
-    """Whether ``place`` is where an approval's work's request was asked (ADR-0382 §2:1)."""
-    asked = snapshot.asked_from
-    return place is not None and asked is not None and place in asked.places
+    authority: AuthorityCheck | None = None
+    bare: AuthorityCheck | None = None
+    unrun: str | None = None
+    addressees: tuple[str, ...] = ()
 
 
 def _asked_unread(snapshot: RoundToAuthorize, place: str | None) -> bool:
-    """Whether a text no grant allows goes where §4:4 of ADR-0382 says why it is not done.
+    """Whether a text no row allows goes where §4:4 of ADR-0382 says why it is not done.
 
     An approval's work whose asking activation could not be read, writing into a place on
-    its place list. Read only where the check ran for no one (:func:`_for_no_one`): a tap's
-    outcome's work whose facts carry its tapper's authority has its text checked as any
-    work's, and a refusal then says the check's own reason (ADR-0402 §2:5, §7's table).
+    its place list. Read only where the check checked Unknown's voice alone
+    (:func:`_unknown_alone`): a tap's outcome's work, whose requester is its confirmer, has
+    its text checked as any work's, and a refusal then says the check's own reason
+    (ADR-0402 §2:5, §7's table).
     """
     asked = snapshot.asked_from
     if asked is None or asked.read or place is None:
@@ -705,28 +630,86 @@ def _asked_unread(snapshot: RoundToAuthorize, place: str | None) -> bool:
     return snapshot.places is not None and place in snapshot.places
 
 
-def _for_no_one(made: CallCheck) -> bool:
-    """Whether the check ran for no one alone: a work that carries no one's authority."""
-    return all(one.checked_for.kind is CheckedForKind.NO_ONE for one in made.runs)
+def _unknown_alone(check: AuthorityCheck | None) -> bool:
+    """Whether the check checked Unknown's voice and no other: a work no person requested."""
+    return check is not None and all(isinstance(one.speaker, Unknown) for one in check.voices)
 
 
-def _needs_a_yes(made: CallCheck) -> frozenset[CheckOutcomeKind]:
-    """The outcomes of ``made`` under which its call needs a yes (ADR-0379 §3:1)."""
-    return frozenset(one.outcome.kind for one in made.runs) & CHECK_NEEDS_A_YES
+def _ungranted(check: AuthorityCheck, requesters: Sequence[Speaker]) -> bool:
+    """Whether a requester's voice reads no row: nothing allows it for whom the work acts for."""
+    return any(
+        one.outcome is VoiceOutcome.SHORT_BY_SPEAKER and one.speaker in requesters
+        for one in check.voices
+    )
 
 
-def _rests_on(made: CallCheck) -> str | None:
-    """The made grant an allowed call rests on (ADR-0379 §4:1), or ``None``.
+def _raised_to(addressees: tuple[str, ...], state: _Round) -> str | None:
+    """The person a request would be raised to first: its derived person (ADR-0441 §3:4).
 
-    Named only where the check ran for one: a work of several senders is done only where
-    every one is allowed (ADR-0368 §7:3), and how their outcomes join beyond that is left
-    to a later decision (ADR-0379 §8), so a ruling names no grant for it and ADR-0021
-    §5's floor still asks about a disclosing call.
+    The first of the addressees found for the call, in a person's work alone, since a work
+    that is no person's raises no request (§6:2); ``None`` otherwise.
     """
-    if len(made.runs) != 1:
+    if state.person is None or not addressees:
         return None
-    outcome = made.runs[0].outcome
-    return outcome.line if outcome.kind is CheckOutcomeKind.ALLOWED_ON_MADE_GRANT else None
+    return addressees[0]
+
+
+def _persons_among(requesters: Sequence[Speaker]) -> tuple[str, ...]:
+    """The person requesters, each once, in the requesters' order (ADR-0418 §6:1, §6:4)."""
+    return tuple(
+        one
+        for one in requesters
+        if isinstance(one, str) and identity_kind(one) is IdentityKind.PERSON
+    )
+
+
+def _decided_by(
+    checked: _Checked,
+    state: _Round,
+    *,
+    askable: bool = True,
+    unasked: str = "",
+) -> _Decided:
+    """What ADR-0418 §6's check decides of a call, by ADR-0379 §3:3's table (§6:7).
+
+    Not done where the check did not run, saying why; allowed where it passes, resting on
+    the row it names (§6:14); not done, asking no one, where it is refused (§6:7, §6:8),
+    nothing allowing it for whom the work acts for where a requester's voice reads no row
+    (ADR-0367 §4:2); and where it asks: not done, no one asked, in a work that is no
+    person's (ADR-0441 §6:2, ADR-0368 §7:4); not done with ``unasked`` where no card can
+    carry it (ADR-0397 §3:6, §5:4); and otherwise needing the person (ADR-0361 §2:4), the
+    yes asked as built (ADR-0418 §6's note). A stage that checks nothing allows it. The
+    check decided on its voices alone: a fixed ground is met after the policy
+    (:func:`_repeated`).
+    """
+    bare = checked.bare
+    if bare is None:
+        if checked.unrun is None:
+            return _Decided(Verdict.ALLOWED)
+        return _Decided(Verdict.NOT_DONE, checked.unrun)
+    if bare.verdict is CheckVerdict.PASSES:
+        return _Decided(Verdict.ALLOWED, rests_on=bare.rests_on)
+    requesters = () if state.requesters is None else state.requesters
+    refused = _NOT_GRANTED if _ungranted(bare, requesters) else _NO_ONE_ASKED
+    if bare.verdict is CheckVerdict.REFUSES or state.person is None:
+        return _Decided(Verdict.NOT_DONE, refused)
+    if not askable:
+        return _Decided(Verdict.NOT_DONE, unasked or _NOT_ASKABLE)
+    return _Decided(Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)
+
+
+def _repeated(checked: _Checked, state: _Round) -> _Decided:
+    """What a deliberate repeat makes of a call every other check allows (ADR-0321 §6:1).
+
+    The ground was found before the check and given to it (ADR-0418 §6:5, §6:6), which
+    asks or refuses: where it asks, in a person's work, the call needs the person's yes as
+    built; in a work that is no person's, or where it is refused, it is not done, no one
+    asked (ADR-0441 §6:2). A stage that checks nothing needs the person's yes, as built.
+    """
+    authority = checked.authority
+    if authority is None or (authority.verdict is CheckVerdict.ASKS and state.person is not None):
+        return _Decided(Verdict.NEEDS_YOU, _UNKNOWN_REPEAT)
+    return _Decided(Verdict.NOT_DONE, _NO_ONE_ASKED)
 
 
 # --- the input -----------------------------------------------------------------------
@@ -899,10 +882,6 @@ class RoundToAuthorize:
         shown_places: For a work that keeps no list, each connection it was shown that
             takes a text message, which a ``send_text`` call may go into beside its
             input's (ADR-0364 §9:3).
-        check_for: Whom the check runs for in the work, at what level, and the one
-            connection a condition is met for (ADR-0368 §7), as the work records them:
-            handed in, and decided nowhere here. No one, by default. A call run under a
-            ticket is checked for its tapper instead (ADR-0367 §5:5).
         input_places: Every place one of the work's own inputs came from, its trigger's
             and each joined input's, an absorbed or a taken one's included: a ``text``
             call into one stays outside the check (ADR-0367 §4:7). It widens no place a
@@ -913,12 +892,12 @@ class RoundToAuthorize:
             place list allows is not done, saying so (§4:4). It widens no place a message
             may go into (§2:3). ``None`` for every other work, which nothing here changes.
         check_sink: Where each call's check is written as it is made, by call id, so a
-            round whose authorizing then fails or is cancelled keeps what the check made
-            of the calls it reached (ADR-0379 §3:2); ``None`` where no one keeps them.
-            Written, never read, and handed through by reference.
+            round whose authorizing then fails or is cancelled keeps what the check
+            decided of the calls it reached (ADR-0379 §3:2, ADR-0418 §6:16); ``None`` where
+            no one keeps them. Written, never read, and handed through by reference.
         mark: The mark the work carries when the round is authorized, as the reading
             decision keeps it on the activation's state (ADR-0396 §4:2, ADR-0394 §3:3):
-            handed in, as ``check_for`` is, and decided nowhere here. ``None`` for a work
+            handed in, as the score is, and decided nowhere here. ``None`` for a work
             with no floor, which carries no mark.
         writes_for: The home's people of the records the work writes (ADR-0393 §4:4),
             which the check of a send reads where the work carries no mark (ADR-0396
@@ -929,17 +908,16 @@ class RoundToAuthorize:
             connection's kind, and then every account is read as one that does.
         card_line: The audience of the line's chat a card is posted into (ADR-0396 §3:3);
             ``None`` where it was not read, which reads as anyone, never narrower.
-        requesters: The persons among the activation's stored requesters whom the hub
-            admits (ADR-0418 §5:4), as the round is handed them; ``None`` where it was
-            handed none, and then they are read as the round's check reads its subject.
-        say_check: What the worked-out check reads once for the round (ADR-0397 §2:1): the
-            say, the level of context and the sureness the activation's state holds when
-            authorizing takes it, and whose authority the work would carry (§2:3, §2:7).
-            Handed in, decided nowhere here, and read by no built check; ``None`` where it
-            was not handed in, and then nothing is worked out or counted. Where ADR-0397's
-            mode decides, it is what the check reads in place of ``check_for``'s runs,
-            ``check_for`` still naming the connection a condition is met for; ``None``
-            there leaves every call and message the check reaches not done.
+        requesters: The activation's requesters, whole and in their one order, Unknown and
+            entities among them (ADR-0418 §5:1, §6:1), as the round is handed them; the
+            persons among them whom the hub admits are those a text into a person's own
+            place is sorted for (§4:8, §5:4). ``None`` where the round was handed none, and
+            then every call and message the check reaches is not done, failing closed.
+        score: The score ``check_authority`` is handed for each call of the round (ADR-0441
+            §4:1): the activation's score taken together with its live stamps, read when
+            authorizing takes the round, stored nowhere and handed to no other check
+            (§4:4). ``None`` where it was handed none, and then every call and message the
+            check reaches is not done, failing closed.
         ticket_places: The places a ticket's text among ``call_messages`` goes into that
             stand as the round is authorized: a connection that still takes a text message
             and is neither gone nor disconnected (ADR-0408 §5:3), read by the phases for
@@ -990,16 +968,15 @@ class RoundToAuthorize:
     tickets: frozenset[str] = frozenset()
     taken_places: tuple[str, ...] = ()
     shown_places: tuple[str, ...] = ()
-    check_for: CheckSubject = field(default_factory=CheckSubject)
     input_places: tuple[str, ...] = ()
-    check_sink: MutableMapping[str, CallCheck] | None = None
+    check_sink: MutableMapping[str, AuthorityCheck] | None = None
     asked_from: AskedFrom | None = None
     mark: PeopleSet | None = None
     writes_for: PeopleSet | None = None
     reaching_named: frozenset[str] | None = None
     card_line: PeopleSet | None = None
-    say_check: SayCheckFacts | None = None
-    requesters: frozenset[str] | None = None
+    requesters: tuple[Speaker, ...] | None = None
+    score: Score | None = None
     ticket_places: tuple[str, ...] = ()
     card_places: frozenset[str] = frozenset()
     task_places: tuple[str, ...] = ()
@@ -1044,8 +1021,9 @@ class CallVerdict:
         tool_check: Whether it is not done by the tool's own checks, which code runs here
             before the ruling, as an email's recipients and exact parts are, so planning
             is shown it not done rather than refused (ADR-0364 §6:2, §9:8, §9:13).
-        check: What the check made of it (ADR-0379 §3:2), which decides first (ADR-0367
-            §4:5); ``None`` where it never reached the check.
+        authority: What ADR-0418 §6's check decided of it (§6:16), which decides first
+            (ADR-0367 §4:5); ``None`` where it never reached the check, or the check did
+            not run.
     """
 
     call_id: str
@@ -1054,7 +1032,7 @@ class CallVerdict:
     decision_id: str | None = None
     effect_id: str | None = None
     tool_check: bool = False
-    check: CallCheck | None = None
+    authority: AuthorityCheck | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1077,6 +1055,9 @@ class AllowedCall:
             line, its request waiting on the panel alone, since the line's chat would show
             it beyond the asking work's mark (ADR-0396 §5:3). Set only where the check of a
             send decides; ``False`` on every other call.
+        addressees: For a ``request_approval`` call, whom its request is raised to: the
+            addressees ADR-0418 §6:8 finds for the call it asks about (ADR-0441 §3:4,
+            §7:1), at least one; empty on every other call.
     """
 
     call: ToolCall
@@ -1084,6 +1065,7 @@ class AllowedCall:
     requested: RequestedCall | None = None
     recorded: str | None = None
     off_the_line: bool = False
+    addressees: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1098,9 +1080,9 @@ class MessageVerdict:
         reason: Why it is not allowed; ``None`` where it is.
         call_id: The ``text`` call it rules on, by its id; ``None`` for the round's own
             message (ADR-0356 §7:7).
-        check: For a ``text`` call, what the check made of it (ADR-0367 §4:7, ADR-0379
-            §3:2), which decides beside its place's check; ``None`` for the round's own
-            message, which is no call.
+        authority: For a ``text`` call, what ADR-0418 §6's check decided of it (§6:16),
+            which decides beside its place's check; ``None`` for the round's own message,
+            which is no call, and where the check did not run.
         needs_you: For a ``text`` call not allowed, whether it needs the person's yes,
             and so comes back as a call ruled to need the person does, to be asked about
             through ``request_approval`` (ADR-0408 §2:1, ADR-0361 §2:4).
@@ -1118,7 +1100,7 @@ class MessageVerdict:
     effect_id: str | None = None
     reason: str | None = None
     call_id: str | None = None
-    check: CallCheck | None = None
+    authority: AuthorityCheck | None = None
     needs_you: bool = False
     held: bool = False
     tool_check: bool = False
@@ -1490,10 +1472,6 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         tickets=frozenset(str(one) for one in given.tickets),
         taken_places=tuple(str(one) for one in given.taken_places),
         shown_places=tuple(str(one) for one in given.shown_places),
-        check_for=CheckSubject(
-            runs=tuple(CheckedFor.model_validate(one.model_dump()) for one in given.check_for.runs),
-            met=None if given.check_for.met is None else str(given.check_for.met),
-        ),
         input_places=tuple(str(one) for one in given.input_places),
         check_sink=given.check_sink,
         asked_from=None
@@ -1508,7 +1486,10 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         if given.reaching_named is None
         else frozenset(str(one) for one in given.reaching_named),
         card_line=_detached_people(given.card_line),
-        say_check=None if given.say_check is None else given.say_check.detached(),
+        requesters=None
+        if given.requesters is None
+        else tuple(one if isinstance(one, Unknown) else str(one) for one in given.requesters),
+        score=None if given.score is None else Score.model_validate(given.score.model_dump()),
         ticket_places=tuple(str(one) for one in given.ticket_places),
         card_places=frozenset(str(one) for one in given.card_places),
         task_places=tuple(str(one) for one in given.task_places),
@@ -1531,45 +1512,33 @@ def _marked(snapshot: RoundToAuthorize) -> PeopleSet:
     return PeopleSet.no_one()
 
 
-def _replies_into(snapshot: RoundToAuthorize) -> frozenset[str]:
-    """Every place a message is a reply into, as the count reads it (ADR-0397 §6:3, §6:6).
+def _replies_deciding(snapshot: RoundToAuthorize) -> frozenset[str]:
+    """Every place a message is a reply into (ADR-0397 §6:3, §6:6, ADR-0418 §4:8).
 
-    A place one of the work's own inputs came from; in an approval's work, one an input of
-    the asking activation came from; and in a task's work, one on its place list (ADR-0407
-    §8:5).
+    A place one of the work's own inputs came from, its trigger's and each taken input's
+    as each is handed apart; in an approval's work, one an input of the asking activation
+    came from; and in a task's work, one on its place list (ADR-0407 §8:5).
     """
     asked = () if snapshot.asked_from is None else snapshot.asked_from.places
-    return frozenset((*snapshot.input_places, *asked, *snapshot.task_places))
-
-
-def _replies_deciding(snapshot: RoundToAuthorize) -> frozenset[str]:
-    """Every place a message is a reply into, where ADR-0397's check decides (§6:3, §6:6).
-
-    Each place the built exemption it replaces kept a ``text`` outside the check for
-    (:func:`_outside_the_check`): :func:`_replies_into`'s, and the place the work's input
-    came from and each a taken input came from, as each is handed apart.
-    """
     handed = () if snapshot.input_place is None else (snapshot.input_place,)
-    return _replies_into(snapshot) | frozenset((*handed, *snapshot.taken_places))
+    return frozenset(
+        (
+            *snapshot.input_places,
+            *asked,
+            *snapshot.task_places,
+            *handed,
+            *snapshot.taken_places,
+        )
+    )
 
 
 def _requesters(snapshot: RoundToAuthorize) -> frozenset[str]:
-    """The persons among the activation's requesters, as the round is handed them.
+    """The persons among the activation's requesters whom the hub admits (ADR-0418 §5:4).
 
-    The persons among its stored requesters whom the hub admits, as the round is handed
-    them (ADR-0418 §5:4); where it was handed none, the persons whose authority the work
-    would carry (ADR-0397 §2:3), or, where it was handed nothing it reads, the persons its
-    check runs for.
+    Those a text into a person's own place is sorted for (§4:8, :func:`~ai_assistant.
+    orchestration.work_facts.requesting_persons`); none where the round was handed none.
     """
-    if snapshot.requesters is not None:
-        return snapshot.requesters
-    if snapshot.say_check is not None:
-        return frozenset(snapshot.say_check.carries.persons)
-    return frozenset(
-        one.person
-        for one in snapshot.check_for.runs
-        if one.kind is CheckedForKind.PERSON and one.person is not None
-    )
+    return requesting_persons(snapshot.requesters)
 
 
 def _text_kind(snapshot: RoundToAuthorize, message: RoundMessage) -> CallKind | Broken | None:
@@ -1598,7 +1567,7 @@ def _sorted_text(
     requesters: frozenset[str],
     unread: frozenset[str] = frozenset(),
 ) -> CallKind | Broken | None:
-    """:func:`_text_kind`, from the facts the round holds, read by the count too.
+    """:func:`_text_kind`, from the facts the round holds.
 
     A text that is no reply into a place whose holder could not be read is a broken call
     (ADR-0427 §3:4, ADR-0423 §3:2), never sorted by the place's audience; a reply into it
@@ -1616,30 +1585,6 @@ def _sorted_text(
         audience=message.audience,
     )
     return sorted_kind(TEXT_CALL, {}, text=target)
-
-
-def _say_count(snapshot: RoundToAuthorize, sight: Sight) -> _SayCount | None:
-    """The round's worked-out check, where it is handed what it reads (ADR-0397 §2:1)."""
-    if snapshot.say_check is None:
-        return None
-    return _SayCount(
-        facts=snapshot.say_check,
-        sight=sight,
-        replies_into=_replies_into(snapshot),
-        own=snapshot.own_places,
-    )
-
-
-def _ran(made: CallCheck | None) -> bool:
-    """Whether the built check ran to an outcome for each one it runs for."""
-    return made is not None and made.kind is CallCheckKind.CHECKED
-
-
-def _built(verdict: Verdict) -> BuiltOutcome:
-    """What the built check decided of a call, in §7:3's words."""
-    if verdict is Verdict.ALLOWED:
-        return BuiltOutcome.ALLOWED
-    return BuiltOutcome.NEEDS_A_YES if verdict is Verdict.NEEDS_YOU else BuiltOutcome.NOT_DONE
 
 
 def _detached_people(people: PeopleSet | None) -> PeopleSet | None:
@@ -1684,17 +1629,21 @@ class _Selected:
 class _Ruled:
     """A call ruled on: its request and the decision the trail holds.
 
-    ``yes`` is why the check has the call need a yes (ADR-0379 §3:3), where it does: the
-    call needs the person whatever the policy's other rules allow, unless they deny it.
-    ``worked`` is what ADR-0397's count worked out for the call, ``None`` where it worked
-    nothing out, read by the stand-in's count alone (ADR-0398 §6:4).
+    ``yes`` is why the check has the call need a yes on its voices (ADR-0379 §3:3), where
+    it does: the call needs the person whatever the policy's other rules allow, unless
+    they deny it. ``repeat`` is what its deliberate repeat makes of it once every other
+    check allows it (ADR-0321 §6:1, ADR-0418 §6:5): its yes asked in a person's work, and
+    not done, no one asked, in one that is no person's or where the check found no one to
+    ask (ADR-0441 §6:2); ``None`` where no such repeat was found. ``addressees`` are whom a
+    request asking about the call is raised to (ADR-0418 §6:8, ADR-0441 §7:1).
     """
 
     request: ActionRequest
     decision: PermissionDecision
     effect_id: str | None
     yes: str | None = None
-    worked: WorkedOut | None = None
+    repeat: _Decided | None = None
+    addressees: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1704,8 +1653,8 @@ class _Shown:
     ``request`` is the call rebuilt from the request's, its binding through
     ``EgressBinder.rebind`` (§5:2, ADR-0321 §4:2), and ``approval`` the tap's, whose form
     names the request. ``repeat`` is the deliberate-repeat mark the request recorded.
-    ``tap`` is the request's answer as the plan store holds it, whose person and level the
-    ticket's call is checked for (ADR-0367 §5:5, ADR-0377 §4:2).
+    ``tap`` is the request's answer as the plan store holds it, whose speaker is the
+    ticket's confirmer, for whom its call is checked (ADR-0418 §6:9, §7:4).
     """
 
     approval: Approval
@@ -1713,37 +1662,6 @@ class _Shown:
     tap: ApprovalTap
     repeat: bool = False
     recorded: str | None = None
-
-
-@dataclass
-class _SayCount:
-    """One round's worked-out check, while it counts (ADR-0397 §7:2).
-
-    ``facts`` are what it reads once for the round (§2:1); ``sight`` the work's, whose kind
-    and bounds its events code (§7:3); ``replies_into`` every place a message is a reply into
-    (§6:3, §6:6); ``own`` each place a message goes into that is a person's own, with that
-    person (ADR-0411 §2:2). It reads nothing of its own from any store.
-    """
-
-    facts: SayCheckFacts
-    sight: Sight
-    replies_into: frozenset[str]
-    own: Mapping[str, str] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, slots=True)
-class _Deciding:
-    """One round's check, where ADR-0397's mode decides (§7:6).
-
-    ``facts`` are what it reads once for the round (§2:1), ``None`` where the round was
-    handed none, and then every call and message it checks is not done, failing closed;
-    ``replies_into`` every place a message is a reply into (§6:3, §6:6); ``own`` each place
-    a message goes into that is a person's own, with that person (ADR-0411 §2:2).
-    """
-
-    facts: SayCheckFacts | None
-    replies_into: frozenset[str]
-    own: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -1755,9 +1673,13 @@ class _Round:
     this activation's rounds the working set holds, the one being authorized included;
     ``stories`` are read once, the first time a call needs them.
 
-    ``subject`` is whom the check runs for (ADR-0368 §7); ``unread`` is set where a read
-    of the kinds' tables failed, after which no call of the round reads them again;
-    ``made`` holds, by call id, the call's capability and what the check made of it,
+    ``score`` and ``requesters`` are what ADR-0418 §6's check is handed for every call of
+    the round, as the round was handed them (ADR-0441 §4:1), ``None`` where it was handed
+    none; ``replies_into`` every place a message is a reply into, and ``own`` each place a
+    message goes into that is a person's own, with that person (ADR-0411 §2:2). ``unread``
+    is set where a read of the kinds' tables failed, and ``trust_unread`` where a read of a
+    requester's trust marks did, after which no call of the round reads them again;
+    ``made`` holds, by call id, the call's capability and what the check decided of it,
     which its verdict carries once the round's verdicts are final.
 
     ``plans`` and ``story_store`` are the plan and story stores bound to the sight of
@@ -1769,13 +1691,6 @@ class _Round:
     or no one where neither was handed in. ``reaching_named`` and ``card_line`` are the
     round's, as handed in.
 
-    ``tables`` are the kinds' tables the check last read in the round, and ``holders``
-    whose each thing it read is, by thing, both of which the worked-out check reads beside
-    it; ``say`` is the round's worked-out check, ``None`` where nothing is worked out
-    (ADR-0397 §7:2). No built check reads ``tables``, ``holders`` or ``say``.
-
-    ``deciding`` is the round's check where ADR-0397's mode decides (§7:6), ``None`` where
-    it counts; while it is set, ``say`` is ``None`` and nothing is counted.
     """
 
     activation_id: str
@@ -1789,19 +1704,19 @@ class _Round:
     stories: tuple[str, ...] | None = None
     person: str | None = None
     tickets: frozenset[str] = frozenset()
-    subject: CheckSubject = field(default_factory=CheckSubject)
+    score: Score | None = None
+    requesters: tuple[Speaker, ...] | None = None
+    replies_into: frozenset[str] = frozenset()
+    own: Mapping[str, str] = field(default_factory=dict)
     unread: bool = False
-    made: dict[str, tuple[str, CallCheck]] = field(default_factory=dict)
-    sink: MutableMapping[str, CallCheck] | None = None
+    trust_unread: bool = False
+    made: dict[str, tuple[str, AuthorityCheck]] = field(default_factory=dict)
+    sink: MutableMapping[str, AuthorityCheck] | None = None
     mark: PeopleSet = field(default_factory=PeopleSet.no_one)
     reaching_named: frozenset[str] | None = None
     card_line: PeopleSet | None = None
-    tables: tuple[KindTable, ...] | None = None
-    say: _SayCount | None = None
-    holders: dict[str, str | None] = field(default_factory=dict)
-    deciding: _Deciding | None = None
 
-    def checked(self, call_id: str, capability: str, made: CallCheck) -> None:
+    def checked(self, call_id: str, capability: str, made: AuthorityCheck) -> None:
         """Keep what the check made of a call, and write it to the sink where there is one."""
         self.made[call_id] = (capability, made)
         if self.sink is not None:
@@ -1968,11 +1883,10 @@ class AuthorizingStage:
                 deliberate repeat's claim would match (ADR-0321 §6:1).
             binder: The egress binding seam, or ``None`` where none is wired.
             tables: The table store the check reads the kinds' tables from, for each
-                call's check (ADR-0418 §10:2); ``None`` where none is wired, and then no
+                call's check (ADR-0418 §6:1); ``None`` where none is wired, and then no
                 call is checked, which only a stage built to test the other checks is.
-            things: The store of whose each thing is, which a call covered only by a
-                grant that asks reads for whose yes it needs (ADR-0381 §6:1); ``None``
-                where none is wired, and then every thing reads as no one's (§5:1).
+            things: The store of whose each thing is (ADR-0381 §6:1), kept as wired: no
+                row asks a thing's yes (ADR-0415 §4:11), so no check reads it.
             identities: The identity store each person requester's trusted entities are
                 read from, by ``IdentityStore.trusted_by``, for ADR-0418 §6's check
                 (§6:1, §6:4); ``None`` where none is wired, and then each person requester
@@ -1991,12 +1905,11 @@ class AuthorizingStage:
             send_check: Whether the check of a send decides or only counts (ADR-0396
                 §9:1): fixed here, by the composition root, and read from no setting or
                 running act. Counting, every send runs or asks as it does today.
-            say_check: Whether ADR-0397's check for everyone in a work's say decides or
-                only counts (§7:1): fixed here, by the composition root, read from no
-                setting or running act, and kept as given. Counting, every call and message
-                runs as built, and one whose worked-out outcome differs writes an event
-                (§7:2, §7:3); deciding, the check takes the built one's place outside a
-                ticket and the stand-in's hold is gone (§7:6, ADR-0398 §2:3, §6:6).
+            say_check: ADR-0397's mode (§7:1), fixed here by the composition root and
+                kept as given, for the readers that still read it: the cut's keeping and
+                the engine's one reading of it for each work (ADR-0441 §8:2). **No check
+                here reads it**: ADR-0418 §6's check decides every call whatever it is, the
+                counting arm and the stand-in's hold being gone (§10:3, ADR-0441 §8:1).
         """
         self._registry = registry
         self._policy = policy
@@ -2019,7 +1932,10 @@ class AuthorizingStage:
 
     @property
     def say_check(self) -> SayCheckMode:
-        """The mode ADR-0397's check runs in, fixed at construction (§7:1), as it was given."""
+        """ADR-0397's mode as it was given, which the cut and the engine read (ADR-0441 §8:2).
+
+        Fixed at construction and read by no check here: the check decides whatever it is.
+        """
         return self._say_check
 
     @property
@@ -2091,17 +2007,6 @@ class AuthorizingStage:
             working=replace(held, rounds=(*held.rounds, snapshot.round)),
             grounds=grounds,
         )
-        # ADR-0397 §7:6: the mode, read once for the round; deciding, nothing is counted.
-        deciding = (
-            _Deciding(
-                facts=snapshot.say_check,
-                replies_into=_replies_deciding(snapshot),
-                own=snapshot.own_places,
-            )
-            if self._say_check is SayCheckMode.DECIDE
-            else None
-        )
-        counts = deciding is None and self._tables is not None
         state = _Round(
             activation_id=snapshot.activation_id,
             read_outside=read_outside,
@@ -2111,13 +2016,14 @@ class AuthorizingStage:
             checks={} if noting else None,
             person=snapshot.person,
             tickets=snapshot.tickets,
-            subject=snapshot.check_for,
+            score=snapshot.score,
+            requesters=snapshot.requesters,
+            replies_into=_replies_deciding(snapshot),
+            own=snapshot.own_places,
             sink=snapshot.check_sink,
             mark=_marked(snapshot),
             reaching_named=snapshot.reaching_named,
             card_line=snapshot.card_line,
-            say=_say_count(snapshot, sight) if counts else None,
-            deciding=deciding,
         )
         progress.append(state)
         for one in snapshot.calls:
@@ -2126,25 +2032,13 @@ class AuthorizingStage:
         stories: tuple[str, ...] = ()
         if any(not one.call.request.tool.safe_to_repeat for one in state.allowed):
             stories = await self._stories_of(state)
-        if snapshot.message is not None and deciding is not None:
-            # ADR-0397 §6:4, §3:6: checked as a ``send_text`` into its place, never asked.
-            message: MessageVerdict | None = await self._own_message(
-                snapshot, snapshot.message, state
-            )
-        else:
-            message = (
-                None
-                if snapshot.message is None
-                else self._message_sent(
-                    self._message(snapshot, snapshot.message), snapshot.message, state
-                )
-            )
-        if snapshot.message is not None and deciding is None:
-            # ADR-0397 §6:4, §7:2: the round's own message, which the built check does not
-            # reach, worked out as a ``send_text`` into its place, never asked (§3:6).
-            self._say_counted(
-                state, TEXT_CALL, built=BuiltOutcome.ALLOWED, message=snapshot.message
-            )
+        # ADR-0397 §6:4, §3:6: the round's own message, checked as a ``send_text`` into its
+        # place, never asked.
+        message = (
+            None
+            if snapshot.message is None
+            else await self._own_message(snapshot, snapshot.message, state)
+        )
         call_messages: list[MessageVerdict] = []
         for text in snapshot.call_messages:
             # ADR-0408 §5:1: a ticket's text is checked as a ticket's, every other as built.
@@ -2155,7 +2049,9 @@ class AuthorizingStage:
             )
             call_messages.append(await checking)
         verdicts = tuple(
-            one if one.call_id not in state.made else replace(one, check=state.made[one.call_id][1])
+            one
+            if one.call_id not in state.made
+            else replace(one, authority=state.made[one.call_id][1])
             for one in state.verdicts
         )
         return RoundAuthorization(
@@ -2257,7 +2153,7 @@ class AuthorizingStage:
             state.verdicts.append(selected)
             return
         state.note(one.call, "selection", "passed", None)
-        ruled = await self._ruled(one.call, selected, state)
+        ruled = await self._ruled(one.call, selected, state, repeat=one.deliberate_repeat)
         if isinstance(ruled, CallVerdict):
             state.note(one.call, "request", ruled.verdict.value, ruled.reason)
             state.verdicts.append(ruled)
@@ -2265,16 +2161,16 @@ class AuthorizingStage:
         verdict = await self._after_the_policy(one.call, ruled, state)
         tool = ruled.request.tool
         repeat = one.deliberate_repeat and not tool.safe_to_repeat
-        if (
-            verdict.verdict is Verdict.ALLOWED
-            and repeat
-            and await self._matches_unknown(ruled.request, state)
-        ):
-            # ADR-0321 §6:1: the claim would refuse it as already done; it needs you.
-            state.note(one.call, "repeat", Verdict.NEEDS_YOU.value, _UNKNOWN_REPEAT)
-            verdict = replace(verdict, verdict=Verdict.NEEDS_YOU, reason=_UNKNOWN_REPEAT)
+        held = ruled.repeat
+        if verdict.verdict is Verdict.ALLOWED and held is not None:
+            # ADR-0321 §6:1, ADR-0418 §6:5, §6:6: the claim would refuse it as already done,
+            # so it needs a yes, found before the check and met where it was met as built.
+            state.note(one.call, "repeat", held.verdict.value, held.reason)
+            verdict = replace(verdict, verdict=held.verdict, reason=held.reason)
         if verdict.verdict is not Verdict.NOT_DONE:
-            verdict = await self._needing_you(one.call, verdict, ruled.request, state)
+            verdict = await self._needing_you(
+                one.call, verdict, ruled.request, state, addressees=ruled.addressees
+            )
         # ADR-0396 §4:1: the check of a send, last of the call's checks.
         verdict = self._call_sent(one.call, ruled.request, verdict, state)
         state.verdicts.append(verdict)
@@ -2287,35 +2183,48 @@ class AuthorizingStage:
             )
 
     async def _needing_you(
-        self, call: ProposedCall, verdict: CallVerdict, request: ActionRequest, state: _Round
+        self,
+        call: ProposedCall,
+        verdict: CallVerdict,
+        request: ActionRequest,
+        state: _Round,
+        *,
+        addressees: tuple[str, ...],
     ) -> CallVerdict:
         """A call identical to one a pending request holds waits on its card (ADR-0361 §2:8).
 
         Whether the fresh checks would allow it or need the person: a call allowed now
         that ran while its request waited would run again on the ticket a tap grants
         (ADR-0321 §4:12 as ADR-0361 §11 amends it). A refusal stays a refusal, and a call
-        that runs under a ticket never reaches here.
+        that runs under a ticket never reaches here. The requests read are those of the
+        person a request for the call would be raised to first (ADR-0441 §3:4).
         """
-        if await self._waiting_on_a_card(request, state):
+        if await self._waiting_on_a_card(request, state, addressees=addressees):
             _log.info("authorizing_call_already_requested", stage="authorizing")
             state.note(call, "requested", "waiting", ALREADY_ON_A_CARD)
             return replace(verdict, verdict=Verdict.NEEDS_YOU, reason=ALREADY_ON_A_CARD)
         return verdict
 
-    async def _waiting_on_a_card(self, request: ActionRequest, state: _Round) -> bool:
+    async def _waiting_on_a_card(
+        self, request: ActionRequest, state: _Round, *, addressees: tuple[str, ...]
+    ) -> bool:
         """Whether a pending request for the person holds this very call (ADR-0361 §2:8).
 
-        The same capability, values and binding, not yet expired. A store that cannot
-        be read is no answer that none waits, so the call goes back needing the person.
+        The same capability, values and binding, not yet expired, among the requests of
+        the person a request for it would be raised to first, the derived person of the
+        request concerned (ADR-0441 §3:4). A work that is no person's raises none (§6:2).
+        A store that cannot be read is no answer that none waits, so the call goes back
+        needing the person.
         """
-        if state.person is None:
+        person = _raised_to(addressees, state)
+        if person is None:
             return False
         try:
             asked = RequestedCall(
                 tool=request.tool, values=request.parameters, binding=request.egress_binding
             )
             pending = await state.plans.person_approval_requests(
-                state.person, [ApprovalRequestState.PENDING]
+                person, [ApprovalRequestState.PENDING]
             )
         except ValidationError, ValueError:
             return False
@@ -2381,20 +2290,27 @@ class AuthorizingStage:
         return {key: known[key] for key in keys}
 
     async def _ruled(
-        self, call: ProposedCall, selected: _Selected, state: _Round, *, keep: bool = True
+        self,
+        call: ProposedCall,
+        selected: _Selected,
+        state: _Round,
+        *,
+        keep: bool = True,
+        repeat: bool = False,
     ) -> _Ruled | CallVerdict:
         """Bind the egress, build the request, check it, ask the policy, record the ruling.
 
         **The check runs first** of ADR-0306 §4:1's checks, and decides (ADR-0367 §4:5),
         once the call is bound, since a call's thing may be the account it is bound to
         (ADR-0376 §2:3). A call it leaves not done is not ruled on: no policy is asked and
-        nothing is recorded in the trail (§4:2). One it allows resting on a made grant is
-        ruled on carrying that grant (``ActionRequest.rests_on``, ADR-0379 §4:1); one that
-        needs a yes is ruled on as any call, and needs the person unless the policy denies
+        nothing is recorded in the trail (§4:2). One that passes resting on a speaker's row
+        is ruled on carrying that row (``ActionRequest.rests_on``, ADR-0418 §6:14, §6:15);
+        one that asks is ruled on as any call, and needs the person unless the policy denies
         it. ``keep`` is off for the call a ``request_approval`` asks about, whose check
         decides whether it is asked about while the episode keeps ``request_approval``'s
-        own. Where ADR-0397's mode decides, :meth:`_worked` runs the check for everyone in
-        the work's say at the level of its context and :meth:`_decided_by` decides by it.
+        own. ``repeat`` is whether planning marked the call a deliberate repeat: where its
+        tool is not safe to repeat and its claim would match an effect whose outcome is
+        unknown, the fixed ground is found here, before the check (ADR-0418 §6:5, §6:6).
 
         **The kind's carried fact is written here, as the old path writes it**
         (ADR-0247 §4, ADR-0260 §6): ``closed_loop`` exactly for a call to this
@@ -2434,27 +2350,18 @@ class AuthorizingStage:
             state.note(call, "kind", Verdict.NOT_DONE.value, BROKEN_CALL)
             return _broken(call)
         kind = None if isinstance(kind, Broken) else kind
-        thing = call_thing(str(request.tool.capability), binding=request.egress_binding)
-        worked: WorkedOut | None = None
-        made: CallCheck | None
-        if state.deciding is not None:
-            # ADR-0397 §7:6: the check for everyone in the work's say decides, at the level
-            # of its context, the call a ``request_approval`` asks about included (§2:1).
-            made, worked = await self._worked(call.call_id, request.tool, kind, state, keep=keep)
-            decided = await self._decided_by(made, worked, state, thing=thing)
-        else:
-            made = await self._check_kind(call.call_id, request.tool, kind, state, keep=keep)
-            decided = await self._decided(made, state, thing=thing)
-        if keep and state.deciding is None and _ran(made):
-            # ADR-0397 §7:2: worked out beside the built check, which it changes nothing of.
-            worked = self._say_counted(
-                state,
-                request.tool,
-                built=_built(decided.verdict),
-                kind=kind,
-                thing=thing,
-                mark=self._call_send(request, state) is SendCheckOutcome.BEYOND_THE_MARK,
-            )
+        # ADR-0418 §6:5, §6:6, ADR-0321 §6:1: the deliberate repeat, found before the check.
+        grounds = (
+            (FixedGround.DELIBERATE_REPEAT,)
+            if repeat
+            and not request.tool.safe_to_repeat
+            and await self._matches_unknown(request, state)
+            else ()
+        )
+        checked = await self._authority(
+            call.call_id, str(request.tool.capability), kind, state, grounds=grounds, keep=keep
+        )
+        decided = _decided_by(checked, state)
         if decided.verdict is Verdict.NOT_DONE:
             return _not_done(call, decided.reason or _CHECK_FAILED)
         if decided.rests_on is not None:
@@ -2472,7 +2379,12 @@ class AuthorizingStage:
         decision = await self._recorded(request, ruling, effect_id)
         yes = decided.reason if decided.verdict is Verdict.NEEDS_YOU else None
         return _Ruled(
-            request=request, decision=decision, effect_id=effect_id, yes=yes, worked=worked
+            request=request,
+            decision=decision,
+            effect_id=effect_id,
+            yes=yes,
+            repeat=_repeated(checked, state) if grounds else None,
+            addressees=checked.addressees,
         )
 
     async def _recorded(
@@ -2510,10 +2422,10 @@ class AuthorizingStage:
             raise AuditError(msg)
         return recorded
 
-    async def _after_the_policy(  # noqa: C901 — ADR-0306 §4:1's checks after the policy, in order, each able to end the ruling
+    async def _after_the_policy(
         self, call: ProposedCall, ruled: _Ruled, state: _Round
     ) -> CallVerdict:
-        """The policy's ruling, the check's yes, then the stand-in.
+        """The policy's ruling, the check's yes, then a candidate's own checks.
 
         ADR-0306 §4:1 to §4:9. A deny refuses whatever the check said (ADR-0367 §4:5); a
         call the check has need a yes needs the person, as a confirm does (ADR-0379 §3:3).
@@ -2538,26 +2450,13 @@ class AuthorizingStage:
         if outcome is PermissionOutcome.DENY:
             return verdict(Verdict.NOT_DONE, _DENIED)
         tool = ruled.request.tool
-        # ADR-0398 §2:3, §2:4: where ADR-0397's check decides, the stand-in's hold is gone,
-        # and no rule here reads for a call whether the activation read outside content.
-        standing = state.deciding is None
-        binding = ruled.request.egress_binding
-        carried = isinstance(binding, EgressBinding) and binding.planned_with_external_content
-        if standing and carried and outcome is PermissionOutcome.CONFIRM:
-            # ADR-0398 §6:4: the lineage floor holds it (ADR-0181 §5:2), counted.
-            self._hold_counted(HeldBy.LINEAGE_FLOOR, ruled, state)
+        # ADR-0398 §2:3, §2:4: the stand-in's hold is gone, and no rule here reads for a
+        # call whether the activation read outside content.
         if ruled.yes is not None:
             # ADR-0379 §3:3, ADR-0361 §2:4: the check has it need the person's yes.
             return verdict(Verdict.NEEDS_YOU, ruled.yes)
         if outcome is PermissionOutcome.CONFIRM:
             return verdict(Verdict.NEEDS_YOU, _CONFIRM)
-        if standing and tool.leaves_hub and state.read_outside and not carried:
-            state.note(call, "stand_in", Verdict.NEEDS_YOU.value, _STAND_IN)
-            # ADR-0398 §6:4: the stand-in's hold, counted.
-            self._hold_counted(HeldBy.STAND_IN, ruled, state)
-            return verdict(Verdict.NEEDS_YOU, _STAND_IN)
-        if standing and tool.leaves_hub:
-            state.note(call, "stand_in", "passed", None)
         if tool.capability == REMEMBER_CAPABILITY:
             remembered = self._candidate(ruled, call, state)
             if remembered is not None:
@@ -2665,9 +2564,21 @@ class AuthorizingStage:
                 )
             )
             return
+        if not ruled.addressees and self._checks(state):
+            # ADR-0441 §7:3: a request whose addressees are none is not raised.
+            state.note(call, "request", Verdict.NOT_DONE.value, _NO_ONE_TO_RAISE_TO)
+            state.verdicts.append(
+                CallVerdict(
+                    call.call_id,
+                    Verdict.NOT_DONE,
+                    reason=_not_asked(_NO_ONE_TO_RAISE_TO),
+                    decision_id=verdict.decision_id,
+                )
+            )
+            return
         # ADR-0396 §4:1, §5:3: the call asked about is checked as a send as a call made
         # would be, and the card, before its request is written.
-        asked = self._asked_sent(inner, ruled.request, verdict, state)
+        asked = self._asked_sent(inner, ruled.request, verdict, state, addressees=ruled.addressees)
         if isinstance(asked, CallVerdict):
             state.verdicts.append(
                 CallVerdict(
@@ -2693,7 +2604,9 @@ class AuthorizingStage:
         except ValidationError, ValueError:
             state.verdicts.append(_not_done(call, _MALFORMED))
             return
-        await self._request_allowed(one, own, asking, requested, state, off_the_line=asked)
+        await self._request_allowed(
+            one, own, asking, requested, state, off_the_line=asked, addressees=ruled.addressees
+        )
 
     async def _request_allowed(  # noqa: PLR0913 — the call, its own selection and check, the call it asks about, the round, and its card
         self,
@@ -2704,12 +2617,14 @@ class AuthorizingStage:
         state: _Round,
         *,
         off_the_line: bool,
+        addressees: tuple[str, ...],
     ) -> None:
         """Allow a ``request_approval``, resting on the ruling of the call it asks about.
 
         Its own decision is an allow naming the effect record its write claims, and the
         grant the owner made that its own check rests on, where it rests on one (ADR-0367
-        §4:6); the request it writes records ``requested``.
+        §4:6); the request it writes records ``requested``, raised to ``addressees``
+        (ADR-0441 §3:4, §7:1).
         """
         call = one.call
         try:
@@ -2736,6 +2651,7 @@ class AuthorizingStage:
                 deliberate_repeat=one.deliberate_repeat,
                 requested=requested,
                 off_the_line=off_the_line,
+                addressees=addressees,
             )
         )
 
@@ -2799,12 +2715,18 @@ class AuthorizingStage:
             state.note(call, "request", Verdict.NOT_DONE.value, _REQUEST_NOT_ASKED_THERE)
             state.verdicts.append(_not_done(call, _REQUEST_NOT_ASKED_THERE))
             return
+        if not ruled.addressees and self._checks(state):
+            # ADR-0441 §7:3: a request whose addressees are none is not raised.
+            state.note(call, "request", Verdict.NOT_DONE.value, _NO_ONE_TO_RAISE_TO)
+            state.verdicts.append(_not_done(call, _not_asked(_NO_ONE_TO_RAISE_TO)))
+            return
         # ADR-0396 §5:3: the card, checked as a send before it is posted.
         carded = self._card_checked(
             call,
             CallVerdict(call.call_id, ruled.verdict, reason=ruled.reason),
             state,
             asks_the_marks_yes=ruled.beyond,
+            addressees=ruled.addressees,
         )
         if isinstance(carded, CallVerdict):
             state.verdicts.append(_not_done(call, _not_asked(carded.reason)))
@@ -2814,7 +2736,9 @@ class AuthorizingStage:
         except ValidationError, ValueError:
             state.verdicts.append(_not_done(call, _MALFORMED))
             return
-        await self._request_allowed(one, own, asking, requested, state, off_the_line=carded)
+        await self._request_allowed(
+            one, own, asking, requested, state, off_the_line=carded, addressees=ruled.addressees
+        )
 
     async def _asking(self, call_id: str, tool: ToolDefinition, state: _Round) -> _Decided:
         """``request_approval``'s own check: none, so it is allowed (ADR-0418 §4:2, §4:3).
@@ -2968,12 +2892,13 @@ class AuthorizingStage:
     ) -> None:
         """Rule a ticket's call fresh, and record it (ADR-0361 §5:4, ADR-0321 §4:3-§4:17).
 
-        The check runs first, for its tapper at the tap's level (ADR-0367 §5:5), and a call
-        it does not allow is not done, the policy never asked: a limit, no grant, a tap
-        given less surely than a grant's bar (§5:4), and a grant that asks whose yes the
-        tap is not, being the yes of whoever the call's thing belongs to (§5:6, ADR-0381
-        §6:1), or for a call with no thing the request's person's (ADR-0381 §6:2). The
-        policy is then asked as for every call. A deny refuses it, and is recorded naming
+        The check runs first, :func:`~ai_assistant.orchestration.authority_check.
+        check_confirmed` for its confirmer, the speaker of the approve that settled its
+        request, at ``confirmed`` (ADR-0418 §6:9, §7:4), and a call it refuses is not done,
+        the policy never asked: a confirmer who reads no row, or is Unknown (ADR-0441
+        §10:3). The tap's own sureness is §7:3's to read where the answer lands, and no
+        row asks a thing's yes (ADR-0415 §4:11). The policy is then asked as for every
+        call. A deny refuses it, and is recorded naming
         no approval: a yes never overrides one (§4:12). A confirm, the lineage rule's
         included, is resolved on route (a): the confirm is recorded naming the approval,
         ``ActionPolicy.resolve`` is asked with ``approved=True``, and the resolving
@@ -2985,21 +2910,17 @@ class AuthorizingStage:
         """
         call = one.call
         request = shown.request
-        # ADR-0418 §10:2, §6:9: checked for the person whose tap approved it at confirmed,
-        # whatever the work carries, its run recorded at the level the tap came by
-        # (ADR-0377 §4:2), a tap that arrived below normal falling short.
+        # ADR-0418 §6:9, §7:4: checked for its confirmer alone at confirmed, whatever the
+        # work carries.
         kind = sorted_kind(request.tool, request.parameters)
         if self._checks(state) and isinstance(kind, Broken):
             state.note(call, "kind", Verdict.NOT_DONE.value, BROKEN_CALL)
             state.verdicts.append(_broken(call))
             return
         kind = None if isinstance(kind, Broken) else kind
-        tapper = CheckSubject(runs=(tap_runs_for(shown.tap),))
-        made = await self._check_kind(
-            call.call_id, request.tool, kind, state, subject=tapper, confirmed=True
+        decided, _ = await self._confirmed(
+            call.call_id, str(request.tool.capability), kind, state, confirmer=shown.tap.speaker
         )
-        thing = call_thing(str(request.tool.capability), binding=request.egress_binding)
-        decided = await self._decided(made, state, thing=thing, tap=shown.tap)
         if decided.verdict is not Verdict.ALLOWED:
             reason = decided.reason or _CHECK_FAILED
             state.note(call, "check", Verdict.NOT_DONE.value, reason)
@@ -3107,213 +3028,196 @@ class AuthorizingStage:
         return state.stories
 
     def _checks(self, state: _Round) -> bool:
-        """Whether the round's calls are checked: a table store is wired, or the check decides."""
-        return self._tables is not None or state.deciding is not None
+        """Whether the round's calls are checked: a table store is wired (ADR-0418 §6:1)."""
+        del state
+        return self._tables is not None
 
     async def _tables_now(self, state: _Round) -> tuple[KindTable, ...] | None:
         """The kinds' tables, read for each call's check; ``None`` where they cannot be.
 
         A change to a kind's rows bears on every call the check checks after it is
         recorded, a later call of a round already being authorized included, so each call's
-        check reads the tables as they then stand. What the check made of a call already
+        check reads the tables as they then stand. What the check decided of a call already
         checked is kept as it was.
 
         A read that fails, for any reason, is logged once under a fixed event name with a
         code-owned reason alone, and that call and every later call of the round are then
-        recorded as the check not having run, with no further read: each is not done.
+        not done, the check not having run, with no further read.
         """
         if state.unread or self._tables is None:
             return None
         try:
-            state.tables = tuple(await self._tables.tables())
-            return state.tables
+            return tuple(await self._tables.tables())
         except Exception:  # a fault in the read is the check not having run, never a row
             _log.warning("permission_check_unrun", stage="authorizing", reason="tables_unread")
             state.unread = True
             return None
 
-    async def _check_kind(  # noqa: PLR0913 — the call, its declaration and kind, the round, and whom and how it runs for
+    async def _trusted(
+        self, requesters: Sequence[Speaker], state: _Round
+    ) -> dict[str, tuple[str, ...]] | None:
+        """Each person requester's trusted entities, read for each call's check (§6:1, §6:4).
+
+        As ``IdentityStore.trusted_by`` reads them now, so a mark made or withdrawn while a
+        round is authorized bears on its later calls; none where no identity store is
+        wired. A read that fails, for any reason, is logged once under a fixed event name
+        with a code-owned reason alone, and that call and every later call of the round are
+        then not done, the check not run (ADR-0441 §10:1), with no further read.
+        """
+        persons = _persons_among(requesters)
+        if state.trust_unread:
+            return None
+        identities = self._identities
+        if identities is None:
+            return dict.fromkeys(persons, ())
+        try:
+            return {one: tuple(await identities.trusted_by(one)) for one in persons}
+        except Exception:  # §10:1: trust that cannot be read runs no check, never a row
+            _log.warning("permission_check_unrun", stage="authorizing", reason="trust_unread")
+            state.trust_unread = True
+            return None
+
+    async def _authority(  # noqa: PLR0913 — the call, its capability and kind, the round, its grounds and whether it is kept
         self,
-        call_id: str,
-        tool: ToolDefinition,
+        call_id: str | None,
+        capability: str,
         kind: CallKind | None,
         state: _Round,
         *,
-        subject: CheckSubject | None = None,
-        confirmed: bool = False,
+        grounds: tuple[FixedGround, ...] = (),
         keep: bool = True,
-    ) -> CallCheck | None:
-        """Run the check for one call, and keep its outcome for the call's verdict.
+    ) -> _Checked:
+        """Run ADR-0418 §6's check for one call, and keep its outcome for the call's verdict.
 
-        ADR-0379 §3:2: every call the check checks gets one outcome for each one it runs
-        for (``subject``, or the work's), recorded whole, each read of the call's kind's
-        rows (ADR-0418 §10:2), or for a ticket's call its tapper's at ``confirmed``
-        (``confirmed``). Where the tables cannot be read it records that it did not run, and
-        where it raises, that it failed, logged under a fixed event name; :meth:`_decided`
-        turns either into the call not done. ``keep`` off notes it for the diagnostic
-        record alone, for a call whose verdict records another's check.
+        :func:`~ai_assistant.orchestration.authority_check.check_authority` of the call's
+        kind and its table, the round's score and requesters, each person requester's
+        trusted entities and the fixed grounds found (§6:1); where a ground was found, once
+        more with none, for whether the call needs a yes on its voices alone. Its outcome is
+        the call's record (§6:16). It fails closed: where the round was handed no score or
+        requesters, or the check raises, a requester with no stamp in the score among it
+        (§6:2, ADR-0441 §5:1), it did not run to an outcome; where the tables or the trust
+        marks cannot be read, it did not run (ADR-0441 §10:1); and a call whose declaration
+        names no kind has no table, so nobody may make it (ADR-0418 §4:3), and no outcome
+        is recorded for it. ``keep`` off notes it for the diagnostic record alone, for a
+        call whose verdict records another's check; a message with no call id, the round's
+        own, is neither kept nor noted.
 
         Returns:
-            What the check made of the call; ``None`` where no table store is wired, and
-            then nothing is checked, save where ADR-0397's check decides: there a ticket's
-            call, the one call this still checks, is recorded as the check not having run.
+            What the check decided of the call, or why it did not run.
         """
-        if self._tables is None and state.deciding is None:
-            return None
-        capability = str(tool.capability)
+        checked = await self._checked_now(kind, state, grounds=grounds)
+        if call_id is not None and self._checks(state):
+            if keep and checked.authority is not None:
+                state.checked(call_id, capability, checked.authority)
+            state.note_call(
+                call_id,
+                "check" if keep else "asked_check",
+                _check_word(checked.authority, checked.unrun),
+                checked.unrun,
+            )
+        return checked
+
+    async def _checked_now(  # noqa: PLR0911 — each way the check does not run is a return of its own
+        self, kind: CallKind | None, state: _Round, *, grounds: tuple[FixedGround, ...]
+    ) -> _Checked:
+        """:meth:`_authority`'s check itself, from what the round holds and reads now."""
+        if not self._checks(state):
+            # A stage handed no table store checks nothing (ADR-0418 §6:1): a request about
+            # the call is raised to the person whose work it is, where it is one's.
+            return _Checked(addressees=() if state.person is None else (state.person,))
+        score, requesters = state.score, state.requesters
+        if score is None or requesters is None:
+            # A round handed no score or requesters decides nothing (ADR-0441 §4:1).
+            _log.warning("permission_check_unrun", stage="authorizing", reason="no_voices")
+            return _Checked(unrun=_CHECK_FAILED)
         tables = await self._tables_now(state)
-        made: CallCheck
         if tables is None:
-            made = CallCheck(kind=CallCheckKind.LINES_UNREAD)
+            return _Checked(unrun=_CHECK_UNREAD)
+        trusted = await self._trusted(requesters, state)
+        if trusted is None:
+            return _Checked(unrun=_CHECK_UNREAD)
+        if kind is None:
+            # ADR-0418 §4:3: a declaration naming no kind has no table: nobody may make it.
+            return _Checked(unrun=_NOT_GRANTED)
+        table = table_of(tables, kind)
+        try:
+            authority = check_authority(
+                kind,
+                table,
+                score=score,
+                requesters=requesters,
+                trusted=trusted,
+                fixed_grounds=grounds,
+            )
+            bare = (
+                authority
+                if not grounds
+                else check_authority(
+                    kind,
+                    table,
+                    score=score,
+                    requesters=requesters,
+                    trusted=trusted,
+                    fixed_grounds=(),
+                )
+            )
+            addressees = (
+                authority.addressees
+                if authority.verdict is CheckVerdict.ASKS
+                else addressees_of(table, requesters)
+            )
+        except Exception:  # a check that raises, or is refused its arguments, fails closed
+            _log.warning("permission_check_failed", stage="authorizing", reason="defect")
+            return _Checked(unrun=_CHECK_FAILED)
+        return _Checked(authority=authority, bare=bare, addressees=addressees)
+
+    async def _confirmed(
+        self,
+        call_id: str | None,
+        capability: str,
+        kind: CallKind | None,
+        state: _Round,
+        *,
+        confirmer: Speaker,
+    ) -> tuple[_Decided, AuthorityCheck | None]:
+        """A ticket's call or text, checked for its confirmer alone (ADR-0418 §6:9, §7:4).
+
+        :func:`~ai_assistant.orchestration.authority_check.check_confirmed`, its outcome
+        kept for the call's verdict and record (§6:16): it passes where the confirmer reads
+        a row, resting on the confirmer's own, and is refused otherwise, an Unknown
+        confirmer always (ADR-0441 §10:3). It fails closed as every check does: tables that
+        cannot be read, or a check that raises, leave the call not done; a declaration
+        naming no kind has no table, and nobody may make it. A stage handed no table store
+        checks nothing, and the call passes on it.
+
+        Returns:
+            What the check decides of it, and its outcome, where it ran.
+        """
+        if not self._checks(state):
+            return _Decided(Verdict.ALLOWED), None
+        tables = await self._tables_now(state)
+        authority: AuthorityCheck | None = None
+        if tables is None:
+            decided = _Decided(Verdict.NOT_DONE, _CHECK_UNREAD)
+        elif kind is None:
+            decided = _Decided(Verdict.NOT_DONE, _NOT_GRANTED)
         else:
             try:
-                made = checked(
-                    table_of(tables, kind),
-                    subject=state.subject if subject is None else subject,
-                    confirmed=confirmed,
-                )
+                authority = check_confirmed(kind, table_of(tables, kind), confirmer=confirmer)
             except Exception:  # a check that raises is recorded as such, and fails closed
                 _log.warning("permission_check_failed", stage="authorizing", reason="defect")
-                made = CallCheck(kind=CallCheckKind.FAILED)
-        if keep:
-            state.checked(call_id, capability, made)
-        state.note_call(call_id, "check" if keep else "asked_check", _check_word(made), None)
-        return made
-
-    async def _decided(
-        self,
-        made: CallCheck | None,
-        state: _Round,
-        *,
-        thing: str | None,
-        tap: ApprovalTap | None = None,
-    ) -> _Decided:
-        """What the check's outcome decides of a call (ADR-0379 §3:3).
-
-        Not done where the check did not run, or a limit or no grant covers the call for
-        any one it ran for (ADR-0367 §4:2, ADR-0368 §7:3); needing a yes where a grant
-        would cover it but for its bar, or covers it only with approval
-        (:meth:`_yes_needed`); otherwise allowed, naming the made grant it rests on where it
-        rests on one (ADR-0379 §4:1). ``None`` is no check wired: allowed, resting on none.
-
-        Args:
-            made: What the check made of the call, or ``None``.
-            state: The round.
-            thing: The call's thing, whose record names whose yes a grant that asks needs.
-            tap: For a call run under a ticket, the tap that approved it.
-
-        Returns:
-            The decision.
-        """
-        if made is None:
-            return _Decided(Verdict.ALLOWED)
-        refused = _refused_by(made)
-        if refused is not None:
-            return _Decided(Verdict.NOT_DONE, refused)
-        needs = _needs_a_yes(made)
-        if needs:
-            return await self._yes_needed(needs, state, thing=thing, tap=tap)
-        return _Decided(Verdict.ALLOWED, rests_on=_rests_on(made))
-
-    async def _yes_needed(
-        self,
-        needs: frozenset[CheckOutcomeKind],
-        state: _Round,
-        *,
-        thing: str | None,
-        tap: ApprovalTap | None,
-    ) -> _Decided:
-        """What a call needing a yes comes to (ADR-0367 §5:3 to §5:6, ADR-0381 §5, §6).
-
-        A shortfall's yes is the person's whose authority the work carries; a grant that
-        asks needs the yes of whoever the call's thing belongs to, read from its record,
-        and, for a call with no thing, of the person the work is for. In a person's work
-        the call needs the person, unless that yes is no one's (no record) or someone
-        else's, when no one is asked and it is not done; in a work that is no person's it
-        is not done (ADR-0368 §7:4). Under a ticket, :meth:`_tap_is_the_yes` decides.
-        """
-        if tap is not None:
-            return await self._tap_is_the_yes(needs, state, thing=thing, tap=tap)
-        if state.person is None:
-            return _Decided(Verdict.NOT_DONE, _NO_ONE_ASKED)
-        if CheckOutcomeKind.NEEDS_YES_SHORTFALL in needs:
-            return _Decided(Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)
-        whose = state.person if thing is None else await self._whose(thing)
-        if thing is not None:
-            state.holders[thing] = whose
-        if whose is None:
-            return _Decided(Verdict.NOT_DONE, _NO_ONES_THING)
-        if whose != state.person:
-            return _Decided(Verdict.NOT_DONE, _SOMEONE_ELSES)
-        return _Decided(Verdict.NEEDS_YOU, _THEIR_YES)
-
-    async def _tap_is_the_yes(
-        self,
-        needs: frozenset[CheckOutcomeKind],
-        state: _Round,
-        *,
-        thing: str | None,
-        tap: ApprovalTap,
-    ) -> _Decided:
-        """Whether the tap that approved a ticket's call is the yes the call needs.
-
-        A shortfall for the tapper at the tap's level means the tap was given below the
-        bar, which answers nothing (ADR-0367 §5:4), so the call is not done. A grant that
-        asks is met where the tapper is whoever the call's thing belongs to, or, for a call
-        with no thing, the request's person (§5:6, ADR-0381 §6:1, §6:2); otherwise it is
-        not done.
-        """
-        if CheckOutcomeKind.NEEDS_YES_SHORTFALL in needs:
-            return _Decided(Verdict.NOT_DONE, _TAPPED_SHORT)
-        whose = state.person if thing is None else await self._whose(thing)
-        if whose is None and thing is not None:
-            return _Decided(Verdict.NOT_DONE, _NO_ONES_THING)
-        if whose is None or whose != tap.speaker:
-            return _Decided(Verdict.NOT_DONE, _NOT_THEIR_YES)
-        return _Decided(Verdict.ALLOWED)
-
-    async def _whose(self, thing: str) -> str | None:
-        """The person a connection's record names, or ``None`` (ADR-0381 §5:1, §6:1).
-
-        A thing with no record is no one's, and so is one whose record cannot be read,
-        logged under a fixed event name with a code-owned reason alone.
-        """
-        if self._things is None:
-            return None
-        try:
-            record = await self._things.whose(ThingKey(kind=ThingKind.CONNECTION, identifier=thing))
-        except Exception:  # §5:1: a record the store cannot read is read as none
-            _log.warning("thing_record_unread", stage="authorizing", reason="store")
-            return None
-        return None if record is None else str(record.person)
-
-    async def _message_checked(
-        self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round, *, keep: bool
-    ) -> CallCheck | None:
-        """What the check makes of a ``text`` call (ADR-0367 §4:7).
-
-        A text into a place one of the work's own inputs came from, its trigger's or one
-        that joined it by an absorption or a take, stays outside the check, checked by its
-        place alone (ADR-0306 §4:7); so does one from an approval's work into a place an
-        input of the asking activation came from (ADR-0382 §2:1). A text into any other
-        connection passes the check as every call does, its thing the connection it goes
-        into. The round's own message is no call. ``keep`` off notes it for the diagnostic
-        record alone, for a text a ``request_approval`` asks about, whose verdict records
-        that call's own check.
-        """
-        call_id = message.call_id
-        if call_id is None or self._tables is None:
-            return None
-        if _outside_the_check(snapshot, message.place):
-            outside = CallCheck(kind=CallCheckKind.OUTSIDE)
-            if keep:
-                state.checked(call_id, TEXT_CAPABILITY, outside)
-            state.note_call(call_id, "check" if keep else "asked_check", outside.kind.value, None)
-            return outside
-        kind = _text_kind(snapshot, message)
-        if isinstance(kind, Broken):  # pragma: no cover — _text_ruled sorts it first
-            return CallCheck(kind=CallCheckKind.FAILED)
-        return await self._check_kind(call_id, TEXT_CALL, kind, state, keep=keep)
+                decided = _Decided(Verdict.NOT_DONE, _CHECK_FAILED)
+            else:
+                decided = (
+                    _Decided(Verdict.ALLOWED, rests_on=authority.rests_on)
+                    if authority.verdict is CheckVerdict.PASSES
+                    else _Decided(Verdict.NOT_DONE, _NOT_GRANTED)
+                )
+        if call_id is not None:
+            if authority is not None:
+                state.checked(call_id, capability, authority)
+            state.note_call(call_id, "check", _check_word(authority, decided.reason), None)
+        return decided, authority
 
     async def _call_message(
         self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
@@ -3324,16 +3228,16 @@ class AuthorizingStage:
         needing the person, to be asked about through ``request_approval`` (ADR-0408 §2:1),
         save where its place is one no card can name apart from every other, where it is
         not sent, saying why (§3:6, §3:7); in a work that is no person's no one is asked
-        either way (ADR-0368 §7:4). One allowed, or needing a yes, whose very text into its
-        place a request of this round or a pending one already asks about, waits on that
-        card (ADR-0361 §2:8, as for any call), so a tap never sends it a second time. A
-        ticket's text is :meth:`_ticket_message`'s.
+        either way (ADR-0368 §7:4, ADR-0441 §6:2). One allowed, or needing a yes, whose very
+        text into its place a request of this round or a pending one already asks about,
+        waits on that card (ADR-0361 §2:8, as for any call), so a tap never sends it a
+        second time. A ticket's text is :meth:`_ticket_message`'s.
         """
         ruled = await self._text_ruled(snapshot, message, state, asked=False)
         if ruled.verdict is Verdict.NOT_DONE:
             sent = self._not_sent(message, ruled.reason or _CHECK_FAILED, ruled.check, state)
             return replace(sent, tool_check=ruled.broken)
-        if await self._text_on_a_card(message, state):
+        if await self._text_on_a_card(message, state, addressees=ruled.addressees):
             _log.info("authorizing_call_already_requested", stage="authorizing")
             return self._needs_you(message, ALREADY_ON_A_CARD, ruled.check, state)
         if ruled.verdict is Verdict.NEEDS_YOU:
@@ -3343,10 +3247,6 @@ class AuthorizingStage:
         placed = ruled.placed
         if placed is None:  # pragma: no cover — an allowed text is placed
             return self._not_sent(message, _CHECK_FAILED, ruled.check, state)
-        outside = ruled.check is not None and ruled.check.kind is CallCheckKind.OUTSIDE
-        if outside and _asked_there(snapshot, message.place):
-            # ADR-0382 §2:1: an approval's outcome, told where the request was asked.
-            _log.info("approval_outcome_outside", stage="authorizing")
         return placed
 
     async def _text_ruled(  # noqa: C901, PLR0911, PLR0912 — the check, its place and the check of a send, in order, each able to end the ruling
@@ -3359,21 +3259,19 @@ class AuthorizingStage:
     ) -> _TextRuled:
         """A ``send_text`` call into its place, ruled as a direct one is (ADR-0408 §2:1, §3:2).
 
-        The check first, where it reaches the text (ADR-0367 §4:5, §4:7), or ADR-0397's
-        where that decides (§6:4); then its place (ADR-0306 §4:7); then the check of a send
-        (ADR-0396 §4:1). A text the check leaves not done, or its place does not take, is
-        not done; one the check has need a yes needs the person, under the reason that
-        ground gives a call (ADR-0408 §2:1); one beyond the mark needs the person's yes, as
-        a call does, under the first check's reason where another needs one (ADR-0396 §4:4,
-        §4:8), and one whose work's person is outside it, or in a work that is no person's,
-        is not done (§4:5). ``asked`` is for the text a ``request_approval`` asks about
-        (§3:2): its check is noted, never kept, and the worked-out check is not counted
-        for it, as for any call one asks about, and the check of a send counts a send it
-        would not pass only where deciding would leave it not done, as for any call.
+        The check first (ADR-0367 §4:5), none kept outside it (ADR-0397 §6:4); then its
+        place (ADR-0306 §4:7); then the check of a send (ADR-0396 §4:1). A text the check
+        leaves not done, or its place does not take, is not done; one the check asks about
+        needs the person, under the reason that ground gives a call (ADR-0408 §2:1); one
+        beyond the mark needs the person's yes, as a call does, under the first check's
+        reason where another needs one (ADR-0396 §4:4, §4:8), and one whose work's person is
+        outside it, or in a work that is no person's, is not done (§4:5). ``asked`` is for
+        the text a ``request_approval`` asks about (§3:2): its check is noted, never kept,
+        and the check of a send counts a send it would not pass only where deciding would
+        leave it not done, as for any call.
         """
         keep = not asked
         place = message.place
-        thing = call_thing(TEXT_CAPABILITY, place=place)
         if place is None:
             # A text naming no place its list or its work admits is refused by its place,
             # as built, before anything is sorted (ADR-0350 §6:7).
@@ -3386,26 +3284,10 @@ class AuthorizingStage:
             if message.call_id is not None:
                 state.note_call(message.call_id, "kind", Verdict.NOT_DONE.value, BROKEN_CALL)
             return _TextRuled(Verdict.NOT_DONE, BROKEN_CALL, None, broken=True)
-        made: CallCheck | None
-        if state.deciding is not None:
-            made, decided = await self._message_decided(
-                snapshot, message, state, keep=keep, askable=True
-            )
-        else:
-            made = await self._message_checked(snapshot, message, state, keep=keep)
-            decided = _Decided(Verdict.ALLOWED)
-            if made is not None and made.kind is not CallCheckKind.OUTSIDE:
-                decided = await self._decided(made, state, thing=thing)
-                if (
-                    decided.reason == _NOT_GRANTED
-                    and _for_no_one(made)
-                    and _asked_unread(snapshot, place)
-                ):
-                    decided = _Decided(Verdict.NOT_DONE, _ASKED_UNREAD)
-            if keep and made is not None and (made.kind is CallCheckKind.OUTSIDE or _ran(made)):
-                # ADR-0397 §6:4, §7:2: every ``send_text`` worked out as checked, one kept
-                # outside the built check included.
-                self._say_counted(state, TEXT_CALL, built=_built(decided.verdict), message=message)
+        checked, decided = await self._message_decided(
+            snapshot, message, state, keep=keep, askable=True
+        )
+        made = checked.authority
         if decided.verdict is Verdict.NOT_DONE:
             return _TextRuled(Verdict.NOT_DONE, decided.reason or _CHECK_FAILED, made)
         placed = self._message(snapshot, message)
@@ -3438,20 +3320,35 @@ class AuthorizingStage:
                     state.note_call(message.call_id, "send", Verdict.NOT_DONE.value, reason)
                 return _TextRuled(Verdict.NOT_DONE, reason, made)
         if decided.verdict is Verdict.NEEDS_YOU:
-            return _TextRuled(Verdict.NEEDS_YOU, decided.reason, made, beyond=beyond)
+            return _TextRuled(
+                Verdict.NEEDS_YOU,
+                decided.reason,
+                made,
+                beyond=beyond,
+                addressees=checked.addressees,
+            )
         return _TextRuled(
-            Verdict.ALLOWED, None, made, placed=replace(placed, check=made), beyond=beyond
+            Verdict.ALLOWED,
+            None,
+            made,
+            placed=replace(placed, authority=made),
+            beyond=beyond,
+            addressees=checked.addressees,
         )
 
-    async def _text_on_a_card(self, message: RoundMessage, state: _Round) -> bool:
+    async def _text_on_a_card(
+        self, message: RoundMessage, state: _Round, *, addressees: tuple[str, ...]
+    ) -> bool:
         """Whether a request already asks about this very text (ADR-0361 §2:8, ADR-0408 §3:4).
 
         A ``request_approval`` of this round that was allowed, or a request pending for
-        the work's person and not yet expired, whose ``send_text`` call carries these words
-        into this place, as the send would carry them (:func:`_the_ticket_text`). A store
-        that cannot be read is no answer that none waits, so the text waits on the card.
+        the person a request for it would be raised to first (ADR-0441 §3:4) and not yet
+        expired, whose ``send_text`` call carries these words into this place, as the send
+        would carry them (:func:`_the_ticket_text`). A store that cannot be read is no
+        answer that none waits, so the text waits on the card.
         """
-        if state.person is None or message.call_id is None:
+        person = _raised_to(addressees, state)
+        if person is None or message.call_id is None:
             return False
         if any(
             one.requested is not None and _the_ticket_text(one.requested, message)
@@ -3460,7 +3357,7 @@ class AuthorizingStage:
             return True
         try:
             pending = await state.plans.person_approval_requests(
-                state.person, [ApprovalRequestState.PENDING]
+                person, [ApprovalRequestState.PENDING]
             )
         except PlanningError:
             _log.warning("authorizing_requests_unread", stage="authorizing")
@@ -3479,10 +3376,9 @@ class AuthorizingStage:
         the message being the text that request holds into the place it records, else
         not sent, saying why, and nothing spent. §5:3-§5:5: its place admitted where it
         still stands (``ticket_places``), for this text alone, whatever place list the work
-        holds. §5:6, §5:7: the check for its tapper alone at the level the tap came by,
-        as a ticket's call is checked (ADR-0367 §5:5, ADR-0407 §10:1), so one that needs
-        another yes is not sent; then the mark as a ticket's call meets it (ADR-0396
-        §4:7). No policy rules it: it is a message.
+        holds. §5:6, §5:7: ``check_confirmed`` for its confirmer alone, as a ticket's call
+        is checked (ADR-0418 §6:9, §7:4), so one it refuses is not sent; then the mark as a
+        ticket's call meets it (ADR-0396 §4:7). No policy rules it: it is a message.
         """
         held = await self._ticket_held(message.ticket, state)
         if isinstance(held, str):
@@ -3498,12 +3394,9 @@ class AuthorizingStage:
         if self._checks(state) and isinstance(kind, Broken):
             return self._ticket_not_sent(message, "kind", BROKEN_CALL, state, broken=True)
         kind = None if isinstance(kind, Broken) else kind
-        tapper = CheckSubject(runs=(tap_runs_for(tap),))
-        made = await self._check_kind(
-            message.call_id or "", TEXT_CALL, kind, state, subject=tapper, confirmed=True
+        decided, made = await self._confirmed(
+            message.call_id, TEXT_CAPABILITY, kind, state, confirmer=tap.speaker
         )
-        thing = call_thing(TEXT_CAPABILITY, place=message.place)
-        decided = await self._decided(made, state, thing=thing, tap=tap)
         if decided.verdict is not Verdict.ALLOWED:
             return self._not_sent(message, decided.reason or _CHECK_FAILED, made, state)
         verdict = MessageVerdict(
@@ -3511,7 +3404,7 @@ class AuthorizingStage:
             allowed=True,
             effect_id=self._new_effect_id(),
             call_id=message.call_id,
-            check=made,
+            authority=made,
         )
         if not self._deciding or tap.speaker == state.person:
             # ADR-0396 §4:7: answered by its person, it passes the mark; a call under a
@@ -3564,117 +3457,7 @@ class AuthorizingStage:
             state.note_call(message.call_id, "send", Verdict.NOT_DONE.value, reason)
         return replace(verdict, allowed=False, effect_id=None, reason=reason)
 
-    # --- the check for everyone in a work's say, deciding (ADR-0397 §7:6) ----------------
-
-    async def _worked(  # noqa: PLR0913 — the call, its declaration and kind, the round, and how it is checked
-        self,
-        call_id: str | None,
-        tool: ToolDefinition,
-        kind: CallKind | None,
-        state: _Round,
-        *,
-        reply: bool = False,
-        askable: bool = True,
-        keep: bool = True,
-    ) -> tuple[CallCheck, WorkedOut | None]:
-        """Run ADR-0397's check for one call where it decides, and keep it for its verdict.
-
-        Once for each one §2:2 names, each person at the level of the work's context the
-        round read once (§2:1) and anyone's voice at none (ADR-0407 §3:3), each read of the
-        call's kind's rows (ADR-0418 §10:2); its runs are the call's check, recorded whole
-        (ADR-0379 §3:2). It fails closed as the built check does: where the round was
-        handed nothing it reads, or the check raises, it is recorded as failed, and where
-        the tables cannot be read, or no table store is wired, as not having run;
-        :meth:`_decided_by` turns either into the call not done. ``keep`` off notes it for
-        the diagnostic record alone, as the built check does; a message with no call id,
-        the round's own, is neither kept nor noted.
-
-        Returns:
-            What the check made of the call, and what §2 to §6 make of it, ``None`` where
-            the check did not run.
-        """
-        deciding = state.deciding
-        facts = None if deciding is None else deciding.facts
-        worked: WorkedOut | None = None
-        if facts is None:
-            # Point 5 of the lane: a round that holds no say and level decides nothing.
-            _log.warning("permission_check_unrun", stage="authorizing", reason="no_say")
-            made = CallCheck(kind=CallCheckKind.FAILED)
-        else:
-            tables = await self._tables_now(state)
-            if tables is None:
-                made = CallCheck(kind=CallCheckKind.LINES_UNREAD)
-            else:
-                try:
-                    worked = worked_out(
-                        table_of(tables, kind),
-                        facts=facts,
-                        reply=reply,
-                        person=state.person,
-                        askable=askable,
-                    )
-                    made = CallCheck(kind=CallCheckKind.CHECKED, runs=worked.runs)
-                except Exception:  # a check that raises is recorded as such, and fails closed
-                    _log.warning("permission_check_failed", stage="authorizing", reason="defect")
-                    worked = None
-                    made = CallCheck(kind=CallCheckKind.FAILED)
-        if call_id is not None:
-            if keep:
-                state.checked(call_id, str(tool.capability), made)
-            state.note_call(call_id, "check" if keep else "asked_check", _check_word(made), None)
-        return made, worked
-
-    async def _decided_by(  # noqa: PLR0911 — each of §2:5's limbs, and each refusal, is a return of its own
-        self,
-        made: CallCheck,
-        worked: WorkedOut | None,
-        state: _Round,
-        *,
-        thing: str | None,
-        unasked: str = _NOT_ASKABLE,
-    ) -> _Decided:
-        """What ADR-0397's worked-out outcome decides of a call (§2:5, §2:6, §3).
-
-        In §2:5's order: not done, asking no one, for a limit or no grant for one whose
-        authority the work carries (ADR-0367 §4:2); the first card, needing the person, on
-        the level, on another in the say or on both (§3:1); the second card, the yes of
-        whoever the call's thing belongs to, as :meth:`_yes_needed` builds it (§3:7); and
-        allowed, naming the made grant its run for anyone's voice rested on, whatever other
-        runs it made (ADR-0406 §4:3), or otherwise one only where the check ran for one
-        alone (§2:6). A card
-        in a work that is no person's, or that carries no one's authority but theirs, is
-        not done, no one asked (§3:1, ADR-0368 §7:4); one no card can carry is not done
-        with ``unasked`` (§3:6, §5:4). A check that did not run is not done, as built.
-
-        Args:
-            made: What the check made of the call.
-            worked: What §2 to §6 make of it, ``None`` where the check did not run.
-            state: The round.
-            thing: The call's thing, whose record names whose yes a grant that asks needs.
-            unasked: Why a card no card can carry leaves it not done.
-
-        Returns:
-            The decision.
-        """
-        if worked is None:
-            return _Decided(Verdict.NOT_DONE, _refused_by(made) or _CHECK_FAILED)
-        outcome = worked.outcome
-        if outcome is WorkedOutcome.ALLOWED:
-            return _Decided(Verdict.ALLOWED, rests_on=worked.rests_on)
-        if outcome is WorkedOutcome.NOT_DONE:
-            if worked.refused is CheckOutcomeKind.NOT_DONE_LIMIT:
-                return _Decided(Verdict.NOT_DONE, _LIMITED)
-            if worked.refused is CheckOutcomeKind.NOT_DONE_NO_GRANT:
-                return _Decided(Verdict.NOT_DONE, _NOT_GRANTED)
-            return _Decided(Verdict.NOT_DONE, unasked)
-        if outcome is WorkedOutcome.NOT_DONE_NO_ONE_TO_ASK:
-            return _Decided(Verdict.NOT_DONE, _NO_ONE_ASKED)
-        if outcome is WorkedOutcome.SECOND_CARD:
-            asks = frozenset({CheckOutcomeKind.NEEDS_YES_WITH_APPROVAL})
-            return await self._yes_needed(asks, state, thing=thing, tap=None)
-        # The first card (§3:1): the built reason of a shortfall, the nearest one built for
-        # another in the say, which names no one (§3:3).
-        return _Decided(Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH)
+    # --- the check of a message (ADR-0397 §6:4) --------------------------------------------
 
     async def _message_decided(
         self,
@@ -3684,62 +3467,54 @@ class AuthorizingStage:
         *,
         keep: bool = True,
         askable: bool = False,
-    ) -> tuple[CallCheck, _Decided]:
-        """ADR-0397's check of a message where it decides (§6:3, §6:4, §6:6, §3:6).
+    ) -> tuple[_Checked, _Decided]:
+        """ADR-0418 §6's check of a message (ADR-0397 §6:3, §6:4, §6:6, §3:6).
 
         A ``text`` call or the round's own message, checked as a ``send_text`` into its
         place, none kept outside the check: a reply where its place is one an input of the
         work, or in an approval's work of the asking activation, came from, sorted into
         ``send_text``'s ``reply`` kind, and a text into the own place of a person among the
         requesters into its ``to_self`` kind, that place read through ``whose_own``
-        (ADR-0418 §4:8, ADR-0411 §2:3).
-        A ``text`` call (``askable``) that needs a yes needs the person,
-        as any call does (ADR-0408 §2:1); the round's own message is never asked about, so
-        one that needs a yes is not sent, saying so (§3:6). ADR-0382 §4:4's reason stands
-        where the asking activation could not be read.
+        (ADR-0418 §4:8, ADR-0411 §2:3). A ``text`` call (``askable``) the check asks about
+        needs the person, as any call does (ADR-0408 §2:1); the round's own message is
+        never asked about, so one the check asks about is not sent, saying so (§3:6).
+        ADR-0382 §4:4's reason stands where the asking activation could not be read.
 
         Returns:
-            What the check made of it, and what it decides.
+            What the check decided of it, and what that decides.
         """
-        deciding = state.deciding
         place = message.place
-        reply = deciding is not None and place is not None and place in deciding.replies_into
-        thing = call_thing(TEXT_CAPABILITY, place=place)
         kind = _text_kind(snapshot, message)
-        made, worked = await self._worked(
+        checked = await self._authority(
             message.call_id,
-            TEXT_CALL,
+            TEXT_CAPABILITY,
             None if isinstance(kind, Broken) else kind,
             state,
-            reply=reply,
-            askable=askable,
             keep=keep,
         )
-        decided = await self._decided_by(
-            made, worked, state, thing=thing, unasked=_MESSAGE_NOT_ASKED
-        )
+        decided = _decided_by(checked, state, askable=askable, unasked=_MESSAGE_NOT_ASKED)
         if (
             decided.verdict is Verdict.NOT_DONE
             and decided.reason == _NOT_GRANTED
-            and _for_no_one(made)
+            and _unknown_alone(checked.authority)
             and _asked_unread(snapshot, place)
         ):
-            return made, _Decided(Verdict.NOT_DONE, _ASKED_UNREAD)
-        return made, decided
+            return checked, _Decided(Verdict.NOT_DONE, _ASKED_UNREAD)
+        return checked, decided
 
     async def _own_message(
         self, snapshot: RoundToAuthorize, message: RoundMessage, state: _Round
     ) -> MessageVerdict:
-        """The round's own message, where ADR-0397's check decides (§6:4, §3:6).
+        """The round's own message: the check, then its place and the check of a send.
 
         Checked as a ``send_text`` into the place it names (:meth:`_message_decided`), then
-        by its place and the check of a send, as built. It is no call, so its verdict
-        carries no check (ADR-0306 §4:7).
+        by its place and the check of a send, as built (ADR-0397 §6:4, §3:6). It is no call,
+        so its verdict carries no check (ADR-0306 §4:7).
         """
         if message.place is None:
             # Refused by its place, as built, before anything is sorted (ADR-0350 §6:7).
             return self._message_sent(self._message(snapshot, message), message, state)
-        if isinstance(_text_kind(snapshot, message), Broken):
+        if self._checks(state) and isinstance(_text_kind(snapshot, message), Broken):
             # ADR-0423 §3:2: a broken call, sent nowhere, before any table is read.
             return self._not_sent(message, BROKEN_CALL, None, state)
         _, decided = await self._message_decided(snapshot, message, state)
@@ -3749,7 +3524,7 @@ class AuthorizingStage:
 
     @staticmethod
     def _needs_you(
-        message: RoundMessage, reason: str, made: CallCheck | None, state: _Round
+        message: RoundMessage, reason: str, made: AuthorityCheck | None, state: _Round
     ) -> MessageVerdict:
         """A ``text`` call that needs the person's yes, saying why (ADR-0408 §2:1)."""
         _log.info("authorizing_message_not_allowed", stage="authorizing", verdict="needs_you")
@@ -3760,20 +3535,24 @@ class AuthorizingStage:
             allowed=False,
             reason=reason,
             call_id=message.call_id,
-            check=made,
+            authority=made,
             needs_you=True,
         )
 
     @staticmethod
     def _not_sent(
-        message: RoundMessage, reason: str, made: CallCheck | None, state: _Round
+        message: RoundMessage, reason: str, made: AuthorityCheck | None, state: _Round
     ) -> MessageVerdict:
         """A message the check does not send, saying why, its call's check carried."""
         _log.info("authorizing_message_not_allowed", stage="authorizing")
         if message.call_id is not None:
             state.note_call(message.call_id, "check", Verdict.NOT_DONE.value, reason)
         return MessageVerdict(
-            place=message.place, allowed=False, reason=reason, call_id=message.call_id, check=made
+            place=message.place,
+            allowed=False,
+            reason=reason,
+            call_id=message.call_id,
+            authority=made,
         )
 
     # --- the check of a send (ADR-0396 §4, §5:3, §9) -------------------------------------
@@ -3831,7 +3610,13 @@ class AuthorizingStage:
         return replace(verdict, verdict=kind, reason=reason)
 
     def _asked_sent(
-        self, inner: ProposedCall, request: ActionRequest, verdict: CallVerdict, state: _Round
+        self,
+        inner: ProposedCall,
+        request: ActionRequest,
+        verdict: CallVerdict,
+        state: _Round,
+        *,
+        addressees: tuple[str, ...],
     ) -> CallVerdict | bool:
         """The check of a send for a ``request_approval``: its call, then its card.
 
@@ -3858,6 +3643,7 @@ class AuthorizingStage:
             verdict,
             state,
             asks_the_marks_yes=outcome is SendCheckOutcome.BEYOND_THE_MARK,
+            addressees=addressees,
         )
 
     def _card_checked(
@@ -3867,21 +3653,24 @@ class AuthorizingStage:
         state: _Round,
         *,
         asks_the_marks_yes: bool,
+        addressees: tuple[str, ...],
     ) -> CallVerdict | bool:
         """A request's card, checked as a send before it is posted (ADR-0396 §5:3).
 
         One asking for the mark's yes passes; any other the panel would show beyond the
         mark, its person outside it, is not asked, saying why (§4:5); and one only the
-        line's chat would show beyond it is held off the line. Counting, nothing changes,
-        and a card it would not pass writes one event (§9:2).
+        line's chat would show beyond it is held off the line. The panel is the request's
+        person's, the first of the addressees it is raised to (ADR-0441 §3:4). Counting,
+        nothing changes, and a card it would not pass writes one event (§9:2).
 
         Returns:
             The asked call's verdict where it is not to be asked about; otherwise whether
             the card is held off the line.
         """
+        raised = _raised_to(addressees, state)
         card = card_outcome(
             line=PeopleSet.anyone() if state.card_line is None else state.card_line,
-            panel=None if state.person is None else PeopleSet.named(people=(state.person,)),
+            panel=None if raised is None else PeopleSet.named(people=(raised,)),
             mark=state.mark,
             asks_the_marks_yes=asks_the_marks_yes,
         )
@@ -3938,146 +3727,10 @@ class AuthorizingStage:
             allowed=False,
             reason=reason,
             call_id=verdict.call_id,
-            check=verdict.check,
+            authority=verdict.authority,
             # ADR-0412 §5:3: the round's own message the check holds comes back to planning.
             held=message.call_id is None,
         )
-
-    # --- the check for everyone in a work's say, counted (ADR-0397 §7) -------------------
-
-    def _say_counted(  # noqa: PLR0911, PLR0913 — the round, the call, what the built check made of it, and what else it needs
-        self,
-        state: _Round,
-        tool: ToolDefinition,
-        *,
-        built: BuiltOutcome,
-        kind: CallKind | None = None,
-        thing: str | None = None,
-        message: RoundMessage | None = None,
-        mark: bool = False,
-        askable: bool = True,
-    ) -> WorkedOut | None:
-        """Work out what ADR-0397 §2 and §6 would make of a call, and count a difference.
-
-        A message is a ``send_text`` into its place, sorted into its kind as the deciding
-        check sorts it (ADR-0418 §4:8), a reply where its place is in ``replies_into``
-        (§6:3, §6:6), ``into_input_place`` still saying whether it is a reply; the round's
-        own message is never asked (§3:6). A fault is logged under a fixed event name and
-        never reaches a verdict. Its tables are the built check's last read in the round,
-        or else planning's for the round, so a row made between planning's read and
-        authorizing is not seen by the count of a message-only round (#3872).
-
-        Args:
-            state: The round.
-            tool: The call's declaration; ``send_text``'s for a message.
-            built: What the built check made of it.
-            kind: The call's kind; for a message, sorted from its place.
-            thing: The call's thing; for a message, read from its place.
-            message: For a ``send_text`` call or the round's own message, the message.
-            mark: Whether the check of a send has the call beyond the work's mark.
-            askable: Whether a card can ask about it: never for ``request_approval``.
-
-        Returns:
-            What it worked out, settled, for the stand-in's count to read (ADR-0398 §6:4);
-            ``None`` wherever it works nothing out.
-        """
-        count = state.say
-        if count is None:
-            return None
-        try:
-            # §7:2: the tables the built check last read in the round, or else those its
-            # offer was narrowed by; the count reads none of its own.
-            tables = count.facts.tables if state.tables is None else state.tables
-            if tables is None:
-                return None
-            place = None if message is None else message.place
-            if message is not None:
-                thing = call_thing(TEXT_CAPABILITY, place=place)
-                audience = PeopleSet.anyone() if message.audience is None else message.audience
-                mark = (
-                    send_outcome(audience, state.mark, person=state.person)
-                    is SendCheckOutcome.BEYOND_THE_MARK
-                )
-                askable = message.call_id is not None
-                sorted_into = _sorted_text(
-                    message,
-                    replies=count.replies_into,
-                    own=count.own,
-                    requesters=frozenset(count.facts.carries.persons),
-                )
-                if isinstance(sorted_into, Broken):
-                    return None
-                kind = sorted_into
-            reply = place is not None and place in count.replies_into
-            worked = worked_out(
-                table_of(tables, kind),
-                facts=count.facts,
-                reply=reply,
-                person=state.person,
-                askable=askable,
-            )
-            if worked.outcome is WorkedOutcome.SECOND_CARD:
-                # ADR-0381 §5:2, §6: a call with no thing asks the work's person; a thing's
-                # holder is the one the built check read in the round. The count reads no
-                # record of its own, so a holder no one read leaves the call unworked.
-                if thing is not None and thing not in state.holders:
-                    return None
-                holder = state.person if thing is None else state.holders[thing]
-                worked = second_card_settled(worked, person=state.person, holder=holder)
-            if worked.outcome.built_as is built:
-                return worked
-            say_counted(
-                sight=count.sight,
-                tool=None if message is not None and not askable else str(tool.capability),
-                into_input_place=reply,
-                facts=count.facts,
-                built=built,
-                worked=worked.outcome,
-                also=AlsoNeeded.of(mark=mark, rule=False),
-            )
-        except Exception:  # the count is read beside the check, never in its place
-            _log.warning("say_check_unrun", stage="authorizing", reason="defect")
-            return None
-        return worked
-
-    # --- the stand-in's two rules, counted (ADR-0398 §6:4) -----------------------------
-
-    def _hold_counted(self, held: HeldBy, ruled: _Ruled, state: _Round) -> None:
-        """Write §6:4's one event for a call ``held`` holds, changing nothing (§6:2).
-
-        Each other check that already needs a yes of it is read as the checks after the
-        policy read it, beside them and never in their place: the built check's yes, the
-        mark (the check of a send, counting), and a rule's. For the floor, whether the
-        policy asks on another ground is asked of it once more, over a copy with the fact
-        cleared and given no time (:func:`asks_without_the_floor`); a call the stand-in
-        holds the policy allowed. The two holds that read the plan store, an unknown
-        repeat's and a call already on a card, are not read. A fault is logged under a
-        fixed event name and never reaches a verdict.
-        """
-        try:
-            request = ruled.request
-            also: set[AlsoAsks] = set()
-            if ruled.yes is not None:
-                also.add(AlsoAsks.CHECK)
-            if held is HeldBy.LINEAGE_FLOOR:
-                asks = asks_without_the_floor(self._policy, request)
-                if asks is None:
-                    also.add(AlsoAsks.POLICY_UNKNOWN)
-                elif asks:
-                    also.add(AlsoAsks.POLICY)
-            if self._call_send(request, state) is SendCheckOutcome.BEYOND_THE_MARK:
-                also.add(AlsoAsks.MARK)
-            count = state.say
-            hold_counted(
-                held,
-                tool=str(request.tool.capability),
-                worked=ruled.worked,
-                facts=None if count is None else count.facts,
-                sight=None if count is None else count.sight,
-                also=also,
-            )
-        except Exception:  # the count is read beside the rules, never in their place
-            _log.warning("stand_in_count_unrun", stage="authorizing", reason="defect")
 
     def _message(self, snapshot: RoundToAuthorize, message: RoundMessage) -> MessageVerdict:
         """A message's place, and nothing else, checked (§4:7).

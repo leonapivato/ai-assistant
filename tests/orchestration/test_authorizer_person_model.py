@@ -17,12 +17,12 @@ import pytest
 import test_authorizer as plain
 import test_authorizer_approvals as cards
 from sight_support import SIGHT
+from voices_support import owners
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ApprovalGiver,
     ApprovalTap,
-    CheckedFor,
     PermissionOutcome,
     RequestedCall,
     RiskLevel,
@@ -31,7 +31,6 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import CallToAuthorize, Verdict
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.person_calls import PIN, SET_PROFILE, UNPIN
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import FakeActionPolicy, FakePermissionTableStore
@@ -43,7 +42,7 @@ _CALLS: list[tuple[str, dict[str, Any]]] = [
     ("unpin_memory", {"memory": "m:diet"}),
 ]
 
-_OWNER: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),))
+_OWNER: Final = owners(Sureness.NORMAL)
 
 #: The owner's tap at normal, on the hub's page.
 _OWNERS_TAP: Final = ApprovalTap(
@@ -69,7 +68,7 @@ async def test_each_call_needs_the_persons_yes(name: str, arguments: dict[str, A
     decided = await hub.authorize(
         replace(
             plain._round(plain._call("c1", name, **arguments)),
-            check_for=_OWNER,
+            **_OWNER,
             person=OWNER_PERSON_ID,
         )
     )
@@ -134,7 +133,7 @@ async def test_without_the_ticket_the_same_pin_needs_you_again() -> None:
     decided = await hub.authorize(
         CallToAuthorize(plain._call("c1", "pin_memory", memory="m:diet")),
         person=OWNER_PERSON_ID,
-        check_for=_OWNER,
+        **_OWNER,
     )
 
     assert decided.verdicts[0].verdict is Verdict.NEEDS_YOU

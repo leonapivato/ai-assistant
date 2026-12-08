@@ -17,26 +17,22 @@ from typing import Any, Final
 import test_authorizer as plain
 import test_authorizer_approvals as cards
 from sight_support import SIGHT
+from voices_support import heard, owners
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ApprovalGiver,
     ApprovalTap,
-    CallCheck,
-    CallCheckKind,
     CheckedFor,
-    CheckOutcome,
-    CheckOutcomeKind,
-    CheckRun,
     PermissionOutcome,
     RequestedCall,
     RiskLevel,
     Sureness,
     TapOnCard,
+    VoiceOutcome,
 )
 from ai_assistant.orchestration import authorizer
 from ai_assistant.orchestration.authorizer import CallToAuthorize, RoundToAuthorize, Verdict
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.remembering import (
     EPISODE_ARGUMENT,
     OUTSIDE_CONTENT_ARGUMENT,
@@ -73,7 +69,7 @@ async def _tables() -> FakePermissionTableStore:
 
 def _owners(given: RoundToAuthorize) -> RoundToAuthorize:
     """``given`` in the owner's work, checked for them at normal."""
-    return replace(given, check_for=CheckSubject(runs=(_NORMAL,)), person=OWNER_PERSON_ID)
+    return replace(given, **owners(Sureness.NORMAL), person=OWNER_PERSON_ID)
 
 
 async def test_a_candidate_is_filled_by_the_hub() -> None:
@@ -103,10 +99,9 @@ async def test_a_candidate_with_confirm_set_is_its_own_kind_and_needs_you() -> N
     )
 
     (verdict,) = decided.verdicts
-    shortfall = CheckOutcome(kind=CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.CONFIRMED)
-    assert verdict.check == CallCheck(
-        kind=CallCheckKind.CHECKED, runs=(CheckRun(checked_for=_NORMAL, outcome=shortfall),)
-    )
+    assert heard(verdict.authority) == [
+        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.SHORT_BY_SURENESS, Sureness.CONFIRMED)
+    ]
     assert (verdict.verdict, verdict.reason) == (Verdict.NEEDS_YOU, authorizer._NOT_SURE_ENOUGH)
     assert decided.allowed == ()
 
@@ -192,7 +187,7 @@ async def test_without_the_ticket_the_same_candidate_needs_you_again() -> None:
     decided = await hub.authorize(
         CallToAuthorize(plain._call("c1", "remember_fact", **_candidate(confirm=True))),
         person=OWNER_PERSON_ID,
-        check_for=CheckSubject(runs=(_NORMAL,)),
+        **owners(Sureness.NORMAL),
     )
 
     assert decided.verdicts[0].verdict is not Verdict.ALLOWED

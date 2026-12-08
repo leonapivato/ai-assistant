@@ -342,7 +342,7 @@ async def test_a_second_person_writing_from_their_linked_device_fails_safe() -> 
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(sam.id,), unidentified=True),
         level=Sureness.NONE,
     )
-    runs = check_runs_for(work.facts, own_input=True, relayed=False, decides=True)
+    runs = check_runs_for(work.facts, own_input=True)
     assert CheckedFor.anyone() in runs
     assert all(one.person is None for one in runs), runs
     assert work.record.trigger.parties == (SupportHolder.unknown(),)

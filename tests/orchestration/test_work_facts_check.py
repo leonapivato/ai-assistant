@@ -189,11 +189,13 @@ _ROWS: Final[list[tuple[str, WorkFacts | None, bool, bool, tuple[CheckedFor, ...
         _NO_ONE,
     ),
     (
-        "a relayed input carries none (ADR-0351 §6:5)",
+        # The count mode's reading, a relayed input carrying none (ADR-0351 §6:5), ended
+        # with the check's swap (ADR-0441 §8:1): on ``main`` this row ran for no one.
+        "a relayed input keeps its authority (ADR-0397 §2:7)",
         _facts(Sureness.NORMAL),
         True,
         True,
-        _NO_ONE,
+        (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),),
     ),
     (
         "a person the hub does not admit is read as no one",
@@ -220,11 +222,12 @@ _ROWS.extend(
             (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),),
         ),
         (
-            "in advance, a relayed input carries none (ADR-0351 §6:5)",
+            # As above: on ``main`` this row ran for no one.
+            "in advance, a relayed input keeps its authority (ADR-0397 §2:7)",
             _facts(Sureness.WEAK, kind=AuthorityKind.IN_ADVANCE),
             False,
             True,
-            _NO_ONE,
+            (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),),
         ),
     )
 )
@@ -241,8 +244,10 @@ def test_the_check_runs_for_whom_the_table_names(
     relayed: bool,
     expected: tuple[CheckedFor, ...],
 ) -> None:
-    """ADR-0368 §7:1 to §7:5 and its table, read from what the work records."""
-    assert check_runs_for(facts, own_input=own_input, relayed=relayed) == expected
+    """ADR-0368 §7:1 to §7:5 and its table, read from what the work records, no relay mark
+    taking the authority away (ADR-0397 §2:7, ADR-0441 §8:1)."""
+    del relayed
+    assert check_runs_for(facts, own_input=own_input) == expected
 
 
 @pytest.mark.parametrize(

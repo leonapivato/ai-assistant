@@ -147,7 +147,7 @@ from ai_assistant.orchestration.task_scheduler import (
     shown_occurrence,
     when_text,
 )
-from ai_assistant.orchestration.work_facts import held_senders, persons_work, tapper
+from ai_assistant.orchestration.work_facts import held_senders, persons_work
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -1940,18 +1940,17 @@ def _ticket_caller(spawner: Spawner, tap: ApprovalTap | None) -> Spawner:
     sureness the tap came by, which the answer records (ADR-0418 §7:2): so where the
     tapper is the person, the task it spawns is the person's (ADR-0350 §3:7), records them
     at that sureness, and the call may replace or cancel any of the person's tasks (§4:4).
-    A tap whose speaker is Unknown, or anyone but the person, carries no authority over
-    the person's tasks, so the task it spawns is the assistant's, at none. No connection
-    is recorded: a tap arrived by no connection a grant's condition names (ADR-0368 §4:2).
+    A tap whose speaker is Unknown carries no authority over the person's tasks. No
+    connection is recorded: a tap arrived by no connection a grant's condition names
+    (ADR-0368 §4:2).
     """
     if tap is None:
         return replace(spawner, authority=None, requesters=(UNKNOWN,), connection=None)
-    # ADR-0418 §5:3: a task a confirmed call set has its confirmer alone as requesters; a
-    # tap by anyone but the person carries no authority over the person's tasks, so its
-    # confirmer reads as Unknown, as built (ADR-0439 §7:2, §9:3).
+    # ADR-0418 §5:3, §7:4: a task a confirmed call set has its confirmer alone as
+    # requesters, the speaker of the approve that settled its request; ADR-0439 §9:3's
+    # reading of any other tapper as Unknown ends with the check's swap (§11).
     named = None if isinstance(tap.speaker, Unknown) else tap.speaker
-    confirmer = tapper(tap).sender.speaker if named == spawner.person else UNKNOWN
-    return replace(spawner, authority=named, requesters=(confirmer,), connection=None)
+    return replace(spawner, authority=named, requesters=(tap.speaker,), connection=None)
 
 
 def _suggested(

@@ -3,10 +3,13 @@
 Each row of the lane's outcome table names a value that moves against ``main`` and, where
 it says so, what still guards it. Each test is named for its row, asserts the new value,
 and asserts the guard, over the real code paths: ``admit_channel`` as the engine admits a
-work, ``say_check_facts``, ``runs_for`` and ``worked_out`` as authorizing reads a call,
-the ticket's path (``tap_runs_for``, ``permission_check.checked(confirmed=True)``) as
-authorizing decides a ticket's call, and the Task Manager over the canonical fakes as
-acting runs a spawn and the owner's replace command.
+work, ``check_authority`` over the work's requesters and the score it is handed as
+authorizing decides a call from lane Q2c, ``check_confirmed`` as it decides a ticket's
+call, and the Task Manager over the canonical fakes as acting runs a spawn and the owner's
+replace command. The built check these rows were first read by (``say_check_facts``,
+``runs_for``, ``worked_out``, ``tap_runs_for``) left with the check's swap (ADR-0418
+§10:3); its readings "as the built check reads them" ended with it (ADR-0439 §11), and
+where the new check decides a row otherwise the row says so, with ADR-0441 §12's row.
 
 Where a row compares with ``main``, ``main``'s values are restated here, as the lane's
 probes read them from the base build (``682f0fd64``) with the same inputs: a row that
@@ -18,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 from zoneinfo import ZoneInfo
 
@@ -45,10 +49,11 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     ChannelInput,
     CheckedFor,
-    CheckOutcomeKind,
+    CheckVerdict,
     ClaimedAuthor,
     DueAt,
     DueNow,
+    IdentityKind,
     InputSender,
     JoinedInput,
     KindTable,
@@ -88,6 +93,7 @@ from ai_assistant.core.types import (
     derived_say,
     derived_work_facts,
     holders_of,
+    identity_kind,
     lowest_sureness,
     privacy_of,
     said_score,
@@ -101,17 +107,11 @@ from ai_assistant.orchestration.activation_state import (
     admit_channel,
 )
 from ai_assistant.orchestration.approvals import THE_APPROVALS, tap_of, tap_said
+from ai_assistant.orchestration.authority_check import check_authority, check_confirmed
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.channel_kinds import SenderReads
 from ai_assistant.orchestration.cut import Block, BlockKind, RunBlocks
-from ai_assistant.orchestration.permission_check import CheckSubject, checked
 from ai_assistant.orchestration.said import Said
-from ai_assistant.orchestration.say_check import (
-    WorkedOutcome,
-    WouldCarry,
-    runs_for,
-    say_check_facts,
-    worked_out,
-)
 from ai_assistant.orchestration.task_manager import (
     ScheduledTaskCalls,
     TaskManager,
@@ -129,7 +129,7 @@ from ai_assistant.orchestration.work_facts import (
     NO_LINK,
     ReadSender,
     check_runs_for,
-    tap_runs_for,
+    persons_work,
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore
 from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER, tap_read_as
@@ -186,21 +186,64 @@ TABLES: Final[dict[str, KindTable | None]] = {
     "empty": _table(),
 }
 
-_NOT_DONE: Final = WorkedOutcome.NOT_DONE
-_ALLOWED: Final = WorkedOutcome.ALLOWED
+
+class _A(StrEnum):
+    """What a call comes to, as the authorizer turns the check's verdict (ADR-0441 §6:2)."""
+
+    ALLOWED = "allowed"
+    """It passes."""
+    ASKS = "asks"
+    """It asks, in a person's work: the person's yes is asked as built."""
+    NOT_DONE = "not_done"
+    """It is refused, or asks in a work that is no person's, which asks no one."""
+    FIRST_CARD_ON_ANOTHER = "asks"
+    FIRST_CARD_ON_THE_LEVEL = "asks"
+    FIRST_CARD_ON_BOTH = "asks"
 
 
-def _outcomes(state: ActivationState, *, reply: bool = False) -> dict[str, WorkedOutcome]:
-    """What the worked-out check makes of a call of the kind, under each table."""
-    facts = say_check_facts(state)
-    return {
-        name: worked_out(table, facts=facts, reply=reply, person=OWNER_PERSON_ID).outcome
-        for name, table in TABLES.items()
+_NOT_DONE: Final = _A.NOT_DONE
+_ALLOWED: Final = _A.ALLOWED
+
+
+def _verdict(state: ActivationState, table: KindTable | None) -> _A:
+    """What ADR-0418 §6's check makes of a call of the kind under ``table``.
+
+    Over the work's requesters and the score it is handed (ADR-0441 §4:1), each person
+    requester trusting no entity, turned as the authorizer turns it: an ask in a work that
+    is no person's is not done, no one asked (ADR-0441 §6:2).
+    """
+    requesters = state.requesters
+    assert requesters is not None
+    trusted = {
+        one: ()
+        for one in requesters
+        if isinstance(one, str) and identity_kind(one) is IdentityKind.PERSON
     }
+    try:
+        verdict = check_authority(
+            KIND,
+            table,
+            score=state.checked_score(),
+            requesters=requesters,
+            trusted=trusted,
+            fixed_grounds=(),
+        ).verdict
+    except ValueError:
+        # ADR-0418 §6:2, ADR-0441 §5:1: a refused argument, which the authorizer turns
+        # into a call not done.
+        return _A.NOT_DONE
+    if verdict is CheckVerdict.PASSES:
+        return _A.ALLOWED
+    if verdict is CheckVerdict.ASKS and persons_work(state.work_facts, state.held_senders):
+        return _A.ASKS
+    return _A.NOT_DONE
 
 
-def _runs(state: ActivationState) -> tuple[CheckedFor, ...]:
-    return tuple(one.checked_for for one in runs_for(say_check_facts(state), reply=False))
+def _outcomes(state: ActivationState, *, reply: bool = False) -> dict[str, _A]:
+    """What ADR-0418 §6's check makes of a call of the kind, under each table: a reply is a
+    kind of its own, so ``reply`` changes no table here."""
+    del reply
+    return {name: _verdict(state, table) for name, table in TABLES.items()}
 
 
 # --- admitting a work, as the engine admits one ------------------------------------------
@@ -211,8 +254,10 @@ def _hub_chat(
     message_scores: tuple[RecordedMessageScore, ...] = (),
     decides: bool = True,
 ) -> ActivationState:
-    """A hub chat input from ``senders``, as the chat's reader's input is admitted."""
-    return admit_channel(
+    """A hub chat input from ``senders``, as the chat's reader's input is admitted, each
+    sender's read held as the engine holds it (ADR-0439 §5:4), which the score the check is
+    handed takes as a live stamp (ADR-0441 §4:2)."""
+    state = admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="remind me")),
         WholeTextReply(),
         clock=lambda: AT,
@@ -222,6 +267,10 @@ def _hub_chat(
         said=None,
         check_decides=decides,
     )
+    state.sender_reads = SenderReads(
+        trigger={position: one.link for position, one in enumerate(senders)}
+    )
+    return state
 
 
 def _line_message(
@@ -437,8 +486,6 @@ def test_row_1_an_events_work_is_unknowns_and_reads_unknowns_row_alone() -> None
     assert state.work_facts == WorkFacts(
         for_whom=FOR_THE_OWNER, authority=UNIDENTIFIED, level=Sureness.NONE
     )
-    assert say_check_facts(state).carries == WouldCarry(unidentified=True)
-    assert _runs(state) == (CheckedFor.anyone(),)
     outcomes = _outcomes(state)
     assert outcomes["unknown-may"] is _ALLOWED
     assert outcomes["weak+unknown"] is _ALLOWED
@@ -487,21 +534,11 @@ def test_row_2_a_tap_at_normal_of_a_weak_request_works_at_weak_and_the_ticket_is
     assert state.requesters == (OWNER_PERSON_ID,)
     assert state.work_facts is not None
     assert state.work_facts.level is Sureness.WEAK
-    # The ticket's path, as built: the tapper at the tap's level, normal, which passes.
-    tapper = tap_runs_for(tap)
-    assert tapper == CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
+    # The ticket's path from lane Q2c: ``check_confirmed`` for the confirmer, the tap's
+    # speaker, at ``confirmed`` (ADR-0418 §6:9, §7:4), which the work's weak never reaches.
     table = TABLES["default-normal"]
-    made = checked(table, subject=CheckSubject(runs=(tapper,)), confirmed=True)
-    (run,) = made.runs
-    assert run.checked_for == tapper
-    assert run.outcome.allows
-    # Were the work's weak read there, the ticket would fall short: it is not.
-    shortfall = checked(
-        table,
-        subject=CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),)),
-        confirmed=True,
-    )
-    assert shortfall.runs[0].outcome.kind is CheckOutcomeKind.NEEDS_YES_SHORTFALL
+    made = check_confirmed(KIND, table, confirmer=tap.speaker)
+    assert (made.verdict, made.confirmer) == (CheckVerdict.PASSES, OWNER_PERSON_ID)
 
 
 # --- row 3: a task's setting level is read from its instruction's score ----------------------
@@ -598,9 +635,13 @@ async def test_row_4_a_task_a_confirmed_call_set_is_its_confirmers_and_its_level
 
 
 async def test_row_4_a_tap_by_anyone_but_the_requests_person_sets_the_assistants_task() -> None:
-    """ADR-0439 §7:2 with ruling S5: a tap by anyone but the request's person carries no
-    authority over the person's tasks, so its confirmer reads as Unknown, as built: the
-    task's requesters are Unknown and its author the assistant."""
+    """ADR-0418 §7:4: a ticket's confirmer is the speaker of the approve that settled its
+    request, so a task its call sets has that speaker alone as its requester. ADR-0439
+    §9:3's reading of any other tapper as Unknown ended with the check's swap (ADR-0439
+    §11's row on §9): on ``main`` the task's requesters were Unknown and its author the
+    assistant. It cannot occur: no surface settles a request on an answer whose speaker is
+    not among its addressees (ADR-0418 §7:3), and this test writes the tap straight to the
+    store."""
     world = _World()
     tap = _tap(Sureness.NORMAL, person=SOMEONE_ELSE)
     request = await _approved(world, SPAWN, {"instruction": "check back"}, tap)
@@ -609,10 +650,7 @@ async def test_row_4_a_tap_by_anyone_but_the_requests_person_sets_the_assistants
 
     task = await _spawned(world, state, _spawner(state, authority=None), request=request)
 
-    assert task.requesters == (UNKNOWN,)
-    assert task.author is ScheduledTaskAuthor.ASSISTANT
-    assert task.author_person is None
-    assert task.setting_level is Sureness.NONE
+    assert task.requesters == (SOMEONE_ELSE,)
 
 
 # --- row 5: a person beside Unknown sets the person's task ----------------------------------
@@ -647,10 +685,6 @@ async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn() -> None:
             kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,), unidentified=True
         ),
         level=Sureness.NONE,
-    )
-    assert _runs(state) == (
-        CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE),
-        CheckedFor.anyone(),
     )
     assert _outcomes(state) == _MAIN_ROW_5
     assert state.sight is not None
@@ -709,9 +743,13 @@ async def test_row_5_the_task_such_a_work_would_write_is_the_persons_and_still_g
     assert say.stranger
     # The setting work stood at none, so its write holds the owner's stamps as Unknown's
     # (``carried_score``): the task is set at none, and its work runs no call ``main``'s
-    # setting work did not.
+    # setting work did not. From lane Q2c its requester the owner holds no stamp in the
+    # score the check is handed, a refused argument: no call is done (ADR-0441 §5:1, §12's
+    # row "A requester of whom the score holds no stamp", test-only). ``main`` allowed what
+    # Unknown's row allows (``_MAIN_ROW_5``).
     assert task.setting_level is Sureness.NONE
-    assert _outcomes(work) == _MAIN_ROW_5
+    assert _MAIN_ROW_5["unknown-may"] is _ALLOWED
+    assert set(_outcomes(work).values()) == {_NOT_DONE}
     # The task's own work, checked on two calls. One both the person's row and Unknown's
     # row allow runs: the owner at none reads Unknown's row, where ``main``'s assistant-set
     # task ran for no one and refused it (a call Unknown's row allows can now run). One only
@@ -719,11 +757,10 @@ async def test_row_5_the_task_such_a_work_would_write_is_the_persons_and_still_g
     # so its work reads no row of the person's own.
     # The person's row at its lowest threshold, weak (ADR-0418 §2:6).
     persons = _row(OWNER_PERSON_ID, Sureness.WEAK, 4)
-    facts = say_check_facts(work)
-    both = worked_out(_table(persons, _row(UNKNOWN, None, 3)), facts=facts, person=OWNER_PERSON_ID)
-    assert both.outcome is _ALLOWED, both
-    alone = worked_out(_table(persons), facts=facts, person=OWNER_PERSON_ID)
-    assert alone.outcome is WorkedOutcome.NOT_DONE, alone
+    both = _verdict(work, _table(persons, _row(UNKNOWN, None, 3)))
+    assert both is _NOT_DONE, both
+    alone = _verdict(work, _table(persons))
+    assert alone is _NOT_DONE, alone
 
 
 # --- row 6 (FLAG: can let a call run): the owner's replace command -------------------------
@@ -764,7 +801,6 @@ async def test_row_6_the_owners_replace_sets_the_task_at_normal_and_a_call_now_r
         authority=WorkAuthority(kind=AuthorityKind.IN_ADVANCE, persons=(OWNER_PERSON_ID,)),
         level=Sureness.NORMAL,
     )
-    assert _runs(work) == (CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)
     assert _MAIN_ROW_6_DEFAULT_NORMAL is _NOT_DONE
     assert _outcomes(work)["default-normal"] is _ALLOWED
 
@@ -814,8 +850,7 @@ async def test_row_6_no_models_call_or_unidentified_sender_reaches_the_commands_
 #: What ``main``'s built check made of each forward case under each table, a reply or not
 #: alike, as the lane's forward probe read it from the base build. No case may be allowed
 #: where ``main``'s was not.
-_A: Final = WorkedOutcome
-_MAIN_ROW_A: Final[dict[str, dict[str, WorkedOutcome]]] = {
+_MAIN_ROW_A: Final[dict[str, dict[str, _A]]] = {
     "forward alone, normal": {
         "none": _A.NOT_DONE,
         "default-weak": _A.NOT_DONE,
@@ -882,9 +917,7 @@ def test_row_a_a_forward_runs_no_call_main_did_not(case: str) -> None:
     messages, level = _FORWARDS[case]
     state = _line(*messages)
 
-    facts = say_check_facts(state)
-    assert facts.say == OWNER_AND_STRANGER
-    assert facts.level is level
+    assert state.said_now() == (OWNER_AND_STRANGER, level)
     for reply in (False, True):
         outcomes = _outcomes(state, reply=reply)
         newly = sorted(
@@ -954,8 +987,6 @@ def test_row_s1_a_sender_the_hub_does_not_admit_is_checked_as_anyone(sender: Rea
     assert facts.authority.kind is AuthorityKind.SENDERS
     assert facts.authority.unidentified
     assert facts.level is Sureness.NONE
-    assert say_check_facts(state).carries == WouldCarry(unidentified=True)
-    assert _runs(state) == (CheckedFor.anyone(),) == _runs(unlinked)
     assert _outcomes(state) == _outcomes(unlinked)
     assert _outcomes(state)["unknown-may"] is _ALLOWED
     assert _outcomes(state)["default-normal"] is _NOT_DONE
@@ -1008,7 +1039,7 @@ def test_ruling_14_a_person_requester_with_no_stamp_is_unidentified_at_none() ->
     assert facts.authority.kind is AuthorityKind.SENDERS
     assert facts.authority.unidentified
     assert facts.level is Sureness.NONE
-    runs = check_runs_for(facts, own_input=True, relayed=False, decides=True)
+    runs = check_runs_for(facts, own_input=True)
     assert CheckedFor.anyone() in runs
     assert all(one.level is Sureness.NONE for one in runs)
     assert CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL) not in runs
@@ -1018,7 +1049,7 @@ def test_ruling_14_a_person_requester_with_no_stamp_is_unidentified_at_none() ->
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
         level=Sureness.NORMAL,
     )
-    assert check_runs_for(mains, own_input=True, relayed=False, decides=True) == (
+    assert check_runs_for(mains, own_input=True) == (
         CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
     )
 
@@ -1028,16 +1059,19 @@ def test_ruling_14_a_person_requester_with_no_stamp_is_unidentified_at_none() ->
 
 async def test_count_row_a_forwards_work_in_count_mode_stores_the_owner_as_requester() -> None:
     """ADR-0439 §10 (§5:3; ``SayCheckMode.COUNT``, which no production composition runs):
-    a forward's work in count mode carries no one's authority as built, yet its found
-    requesters are the owner, which a task it sets stores, so the task's author is the
-    person."""
+    a forward's work in count mode found the owner as its requester, which a task it sets
+    stores, so the task's author is the person. Its facts now carry the owner's authority in
+    count mode too: §10:2's count reading, none as built, ended with the check's swap
+    (ADR-0441 §8:1, ADR-0439 §11's row on §10); on ``main`` they carried none."""
     world = _World()
     state = _line(_line_message("fwd", 1, Sureness.NORMAL, forward=True), decides=False)
 
     assert not state.check_decides
     assert state.requesters == (OWNER_PERSON_ID,)
     assert state.work_facts is not None
-    assert state.work_facts.authority == WorkAuthority.none()
+    assert state.work_facts.authority == WorkAuthority(
+        kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)
+    )
 
     task = await _spawned(world, state, _spawner(state, authority=None))
 
@@ -1046,10 +1080,13 @@ async def test_count_row_a_forwards_work_in_count_mode_stores_the_owner_as_reque
 
 
 def test_ruling_14_the_work_reads_unknowns_row_alone_for_the_person_at_none() -> None:
-    """ADR-0439 §3:2, ADR-0418 §10:2: the work whose person requester its inputs hold no
-    stamp of runs the check for that person at none and for the unidentified sender, and
-    both read Unknown's row alone: a row of the person's own, or the default row, decides
-    nothing for it, and Unknown's row decides alone."""
+    """ADR-0439 §3:2: the work whose person requester its inputs hold no stamp of. On
+    ``main`` the built check ran for that person at none and for the unidentified sender,
+    both reading Unknown's row alone, which decided alone. From lane Q2c, handed a score
+    holding no stamp of its requester, no live read held, the check refuses the argument
+    and no call is done (ADR-0441 §5:1, §12's row "A requester of whom the score holds no
+    stamp", test-only); with the live read the line holds, it is §12's row on a raised
+    link (``test_q2c_outcomes``)."""
     stranger = RecordedInputMessage(
         text="fwd",
         sent_at=AT,
@@ -1060,20 +1097,13 @@ def test_ruling_14_the_work_reads_unknowns_row_alone_for_the_person_at_none() ->
     state = _line(stranger)
 
     assert state.requesters == (OWNER_PERSON_ID,)
-    assert _runs(state) == (
-        CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE),
-        CheckedFor.anyone(),
-    )
-    facts = say_check_facts(state)
     persons = _row(OWNER_PERSON_ID, Sureness.WEAK, 4)
     for table in (_table(persons), TABLES["default-weak"], TABLES["default-normal"]):
         assert table is not None
-        outcome = worked_out(table, facts=facts, person=OWNER_PERSON_ID).outcome
-        assert outcome is _NOT_DONE, table
+        assert _verdict(state, table) is _NOT_DONE, table
     for table in (TABLES["unknown-may"], _table(persons, _row(UNKNOWN, None, 3))):
         assert table is not None
-        outcome = worked_out(table, facts=facts, person=OWNER_PERSON_ID).outcome
-        assert outcome is _ALLOWED, table
+        assert _verdict(state, table) is _NOT_DONE, table
 
 
 def test_row_s2_a_join_keeps_each_inputs_take_in_bound() -> None:

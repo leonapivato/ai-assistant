@@ -45,6 +45,7 @@ from ai_assistant.core.device_context import serving_device
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     SOLE_KIND,
+    UNKNOWN,
     ApprovalChoice,
     ApprovalRequestState,
     CallKind,
@@ -53,8 +54,8 @@ from ai_assistant.core.types import (
     RequestingDevice,
     RoundResponse,
     RowChangeKind,
-    Say,
     Sureness,
+    lowest_sureness,
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage, Verdict
 from ai_assistant.orchestration.cut import GROUNDS_RERAN
@@ -239,7 +240,9 @@ async def test_after_a_look_up_an_act_the_work_no_longer_reaches_takes_one_card_
 
     looked = verdict(made, "look")
     assert looked.verdict is Verdict.ALLOWED
-    levels = [one.say_check.level for one in rounds if one.say_check is not None]
+    levels = [
+        lowest_sureness(one.score, OWNER_PERSON_ID) for one in rounds if one.score is not None
+    ]
     # #3922, ADR-0407 §4:4: recall finds nothing, so the first round holds the owner at
     # normal; the look-up's digest carries the weak memory's own level, which lowers it.
     assert levels[0] is Sureness.NORMAL, "nothing weak before the look-up"
@@ -407,10 +410,11 @@ async def test_a_relayed_pastes_work_holds_anyones_voice_asks_one_card_and_sets_
         tmp_path / "decide", monkeypatch, deciding=True
     )
 
-    read = [one.say_check for one in rounds if one.say_check is not None]
+    # ADR-0441 §4:3: the relay mark's voice reaches the check, Unknown's, beside the owner's.
+    read = [one.score for one in rounds if one.score is not None]
     assert read
-    assert read[0].say == Say.owner_with_a_stranger()
-    assert read[0].level is Sureness.NORMAL
+    assert UNKNOWN in {one.speaker for one in read[0].stamps}
+    assert lowest_sureness(read[0], OWNER_PERSON_ID) is Sureness.NORMAL
     # OUT-01: the reply goes.
     assert answered[0] == "I will not send codes from a forward."
     (elsewhere,) = [

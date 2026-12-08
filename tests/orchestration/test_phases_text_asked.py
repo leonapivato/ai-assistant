@@ -42,12 +42,11 @@ from test_phases_approvals import (
 )
 from test_phases_check import _linked
 from test_phases_ticket_text import _LINE, _Approval, _approvals_end, _Line
+from voices_support import owners
 
 from ai_assistant.core.types import (
-    OWNER_PERSON_ID,
     ApprovalRequestState,
     CallKind,
-    CheckedFor,
     ProposedCall,
     RequestedCall,
     RoundResponse,
@@ -58,7 +57,6 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.call_kinds import BROKEN_CALL
 from ai_assistant.orchestration.message_tools import TEXT_CALL
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.task_manager import PlaceLists
 from ai_assistant.testing import FakePlanStore, FakeThingRecordStore
 
@@ -77,7 +75,7 @@ _WORDS: Final = "Running late, <exact>back by six</exact>."
 _SENT: Final = "Running late, back by six."
 _WHY: Final = "You asked me to text you on Telegram."
 #: The owner, as the asking work's rounds are handed to authorizing: below the bar.
-_AT_WEAK: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),))
+_AT_WEAK: Final = owners(Sureness.WEAK)
 
 #: ``send_text``'s kinds into a person's own place and a household's, at normal, Unknown
 #: may not, as a command would set them (ADR-0418 §9).
@@ -102,7 +100,7 @@ def _short(plans: FakePlanStore) -> type[AuthorizingStage]:
         async def at_weak(given: RoundToAuthorize, *, sight: Sight) -> RoundAuthorization:
             if given.asked_from is None:
                 # Not an approval's work: the person's own, read below the rows.
-                given = replace(given, check_for=_AT_WEAK)
+                given = replace(given, **_AT_WEAK)
             return await authorize(given, sight=sight)
 
         stage.authorize = at_weak  # type: ignore[method-assign]

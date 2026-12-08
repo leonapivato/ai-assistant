@@ -292,15 +292,14 @@ SEND_CHECK_MODE: Final = SendCheckMode.DECIDE
 #: writes is scored from it (§3:4, ADR-0393 §4:4).
 CUT_MODE: Final = CutMode.DECIDE
 
-#: **Whether ADR-0397's check for everyone in a work's say decides or only counts** (§7:1):
-#: one value of orchestration's, beside :data:`SIGHT_MODE`, ADR-0393 §7:1's mode,
-#: :data:`CUT_MODE` and :data:`SEND_CHECK_MODE` and apart from each, the one the authorizer is
-#: constructed with, read from no setting and no running act; the phases and the engine read
-#: it from the authorizer, so it is also ADR-0398's, which adds no mode (§6:1). This build
-#: **decides**: §2 to §6 decide together, the stand-in retires, §4's grounds decide and §5
-#: starts, and nothing else changes (ADR-0397 §7:6, ADR-0398 §6:6), in a build whose
-#: :data:`CUT_MODE` decides too. No ``say_check_counted`` event, nor any other of the two
-#: decisions' counts, is written. The build before counted (ADR-0397 §7:2, §7:3).
+#: **ADR-0397's mode** (§7:1): one value of orchestration's, beside :data:`SIGHT_MODE`,
+#: ADR-0393 §7:1's mode, :data:`CUT_MODE` and :data:`SEND_CHECK_MODE` and apart from each,
+#: the one the authorizer is constructed with and carries, read from no setting and no
+#: running act; the phases and the engine read it from the authorizer, so it is also
+#: ADR-0398's, which adds no mode (§6:1). This build **decides**. No check reads it: from
+#: lane Q2c ADR-0418 §6's check decides every call and the authorizer keeps no counting
+#: arm (§10:3, ADR-0441 §8:1); the cut's keeping and the engine's one reading of it for
+#: each work still read it, with this one value, until the last lane (ADR-0441 §8:2).
 SAY_CHECK_MODE: Final = SayCheckMode.DECIDE
 
 #: The composition root's numbers for a memory's situation labels (ADR-0345 §7:3,

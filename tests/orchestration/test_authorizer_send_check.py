@@ -24,6 +24,8 @@ import pytest
 from sight_support import SIGHT, holder
 from structlog.testing import capture_logs
 from test_authorizer import _AT, _call, _episode, _Ids, _now, _round, _tool
+from voices_support import handed as handed_voices
+from voices_support import owners
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -34,7 +36,6 @@ from ai_assistant.core.types import (
     ApprovalRequestState,
     ApprovalTap,
     CallKind,
-    CheckedFor,
     PeopleSet,
     PermissionOutcome,
     PermissionRuling,
@@ -58,7 +59,6 @@ from ai_assistant.orchestration.authorizer import (
     WorkingRecord,
 )
 from ai_assistant.orchestration.message_tools import TEXT_CALL
-from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.send_check import SEND_CHECK_COUNTED, SendCheckMode
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
@@ -170,13 +170,13 @@ def _sends(given: RoundToAuthorize, **facts: Any) -> RoundToAuthorize:
     """``given`` as the phases hand it: the owner's work, its records the owner's, and its
     account known to reach named addresses."""
     handed: dict[str, Any] = {
-        "check_for": CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),)),
+        **owners(Sureness.NORMAL),
         "person": OWNER_PERSON_ID,
         "writes_for": _OWNER,
         "reaching_named": frozenset({_ACCOUNT}),
         "card_line": _OWNER,
     }
-    return replace(given, **{**handed, **facts})
+    return replace(given, **handed_voices({**handed, **facts}))
 
 
 def _email(**facts: Any) -> RoundToAuthorize:

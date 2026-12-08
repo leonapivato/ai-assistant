@@ -93,7 +93,6 @@ from ai_assistant.orchestration.work_facts import (
     held_senders,
     logged_facts,
     record_started,
-    tapped_started,
     tapper_said,
     work_home,
 )
@@ -441,13 +440,9 @@ class ActivationState:
     #: state built without them, which records Unknown, the lowest voice (ADR-0413 §2:3).
     requesters: tuple[Speaker, ...] | None = None
     #: ADR-0402 §2:1, §2:2: for a tap's outcome's work, the facts its tap gives it, its
-    #: tapper's authority at the level the tap came by; ``None`` for every other work, an
-    #: expiry's included, and where deciding them failed. From the check's switch they are
-    #: its :attr:`started_facts` too (:attr:`check_decides`); before it they are kept beside
-    #: them, read for its sureness (:attr:`sureness`), so its say and level and every record
-    #: it writes take them from this build (ADR-0395 §5), and by the check's count
-    #: (:attr:`worked_out_facts`), and by nothing that allows, refuses, asks or shows
-    #: (ADR-0402 §1:2).
+    #: tapper's authority at the level the tap came by, which are its :attr:`started_facts`
+    #: (§1:2, the count mode's reading having left with the check's swap, ADR-0441 §8:1);
+    #: ``None`` for every other work, an expiry's included, and where deciding them failed.
     tapped_facts: WorkFacts | None = None
     #: ADR-0407 §10:2: the tap that answered each ticket this work has held, by its
     #: request, as the round's tickets were read (:meth:`hold_taps`), never by a model:
@@ -456,12 +451,10 @@ class ActivationState:
     ticket_taps: dict[str, ApprovalTap] = field(default_factory=dict, init=False)
     #: ADR-0397 §7:1, §7:6: whether the check's mode decides, the work's **one reading** of
     #: it, handed in by :func:`admit_channel` from the engine's mode at every place the
-    #: engine admits a work, and never changed. ``False`` while the mode counts, and then
-    #: every fact, sight and reader of this work is as built. ``True`` from the switch, and
-    #: then: a tap's facts are its :attr:`started_facts` (ADR-0402 §1:2); a forward's input,
-    #: and one holding words no medium establishes, records its author's authority at its
-    #: start and at a join (ADR-0397 §2:3); and a relay mark takes no authority away
-    #: (§2:7). Its sight takes no bound from its say, whatever the mode (ADR-0407 §7:2).
+    #: engine admits a work, and never changed. Read by the cut's keeping and what a call
+    #: under a ticket writes (ADR-0441 §8:2), and by nothing the check reads: its facts are
+    #: the deciding limb's whatever it is (§8:1). Its sight takes no bound from its say,
+    #: whatever the mode (ADR-0407 §7:2).
     check_decides: bool = False
     #: The trigger's messages, each kept apart and dated, as the pass took them in: what
     #: an absorption or a take brings (ADR-0349 §7:7, §7:21). The line records the same
@@ -1121,40 +1114,20 @@ class ActivationState:
     def tap_lowers(self) -> Sureness | None:
         """The level a take of this work's input lowers the taking work's to (ADR-0402 §3:1).
 
-        The level its tap came by, where it is a tap's outcome's work and its tap's facts
-        decide (:attr:`check_decides`); ``None`` otherwise, so before the check's switch a take
-        of it lowers no fact, as built.
+        The level its tap came by, where it is a tap's outcome's work; ``None`` otherwise.
         """
         tapped = self.tapped_facts
-        return tapped.level if tapped is not None and self.check_decides else None
-
-    @property
-    def worked_out_facts(self) -> WorkFacts | None:
-        """The facts the check's count reads (ADR-0397 §7:2): those the switch would decide by.
-
-        :attr:`work_facts`, save for a tap's outcome's work before its tap's facts decide:
-        then the facts its tap gives it (:attr:`tapped_facts`), each input that joined it
-        joining them as it joined the recorded ones, so the count works out what the
-        switch would make of it. Nothing that decides reads it.
-        """
-        tapped = self.tapped_facts
-        if tapped is None or self.check_decides:
-            return self.work_facts
-        kept = [one for one in self._kept_join_facts() if one is not None]
-        return kept[-1] if kept else tapped
+        return None if tapped is None else tapped.level
 
     def _kept_join_facts(self) -> tuple[WorkFacts | None, ...]:
         """The facts each joined input's step folds at its join, by :attr:`joined`'s order.
 
         The work's facts as they stood once that input joined (:func:`facts_now` over its
-        inputs' scores so far), save in a tap's outcome's work before its tap's facts
-        decide: then from the facts its tap gives it (:attr:`tapped_facts`), so the work's
-        say and level keep the tap's level through every join (ADR-0402 §2:2, ADR-0395
-        §5:1), while the facts it records, which decide, stay as built (§1:2). A work that
-        recorded no facts folds none.
+        inputs' scores so far), a tap's outcome's work's from the facts its tap gives it,
+        which are the facts it records (ADR-0402 §1:2, §2:2). A work that recorded no facts
+        folds none.
         """
-        tapped = self.tapped_facts
-        base = tapped if tapped is not None and not self.check_decides else self.started_facts
+        base = self.started_facts
         if base is None:
             return (None,) * len(self.joined)
         scores = [self.trigger.score]
@@ -2167,18 +2140,16 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
 
     **A tap's outcome** (ADR-0402 §2:1, §2:2): ``tap`` is, for an approval a person's tap
     approved or denied, its request's answer, whose tapper's authority its work carries at
-    the level the tap came by (:attr:`ActivationState.tapped_facts`); ``None`` for every
-    other input, an expiry's included. Nothing it gives decides before the check's switch
-    (§1:2): only where ``check_decides``, the check's mode deciding, are they the facts
-    recorded here; otherwise the facts recorded are as built, and the tap's are kept beside
-    them for the work's say and level and the check's count alone.
+    the level the tap came by (:attr:`ActivationState.tapped_facts`), the facts recorded
+    here (§1:2); ``None`` for every other input, an expiry's included.
 
     **Whether the check's mode decides** (ADR-0397 §7:1, §7:6): ``check_decides``, the
     engine's one reading of its mode, handed in at every place it admits a work and kept
-    on the state as the work's one reading of it (:attr:`ActivationState.check_decides`).
-    ``False``, the default, and everything here is as built. ``True``, and a tap's facts
-    are the ones recorded, and a forward's input records its author's authority (§2:3).
-    The work's sight takes no bound from its say in either (ADR-0407 §7:2).
+    on the state as the work's one reading of it (:attr:`ActivationState.check_decides`),
+    for the readers that keep it (ADR-0441 §8:2). The facts recorded here read none of it:
+    a tap's are the ones recorded, and a forward's input records its author's authority,
+    whatever it is (ADR-0397 §2:3, ADR-0441 §8:1). The work's sight takes no bound from its
+    say in either (ADR-0407 §7:2).
 
     **Through which devices** (ADR-0378 §7:1): ``message_devices`` are, for an input whose
     trigger records no messages, as the hub chat's, each message's device it came through
@@ -2289,16 +2260,12 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
             activation_id=activation_id,
             task=task,
             tap=tap,
-            decides=check_decides,
         ),
         senders,
     )
     if tap is not None:
-        # ADR-0402 §1:2: from the check's switch the tap's facts are the ones recorded;
-        # before it they are kept beside the built ones, which alone decide.
-        state.tapped_facts = (
-            state.started_facts if check_decides else tapped_started(state.trigger, requesters)
-        )
+        # ADR-0402 §1:2: the tap's facts are the ones recorded.
+        state.tapped_facts = state.started_facts
     # ADR-0383 §6:6: the work's sight is made when its facts are first recorded.
     state._see(at="start")
     return state
