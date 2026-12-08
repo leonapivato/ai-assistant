@@ -719,7 +719,7 @@ async def test_an_unpin_under_a_ticket_records_no_act_and_reads_no_request(owner
     "held",
     [
         pytest.param({}, id="not-held"),
-        pytest.param({"person": "person:someone-else"}, id="another-persons"),
+        pytest.param({"addressees": ("person:someone-else",)}, id="another-persons"),
         pytest.param({"call": RequestedCall(tool=PIN, values={"memory": "m:x"})}, id="other-call"),
     ],
 )

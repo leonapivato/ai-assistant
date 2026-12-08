@@ -1208,28 +1208,46 @@ def _tap(level: Sureness | None, person: str | None = OWNER_PERSON_ID) -> Approv
 _TAPPED_SHORT: Final = _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.NORMAL)
 
 
+_OWNER_AT: Final = {
+    level: CheckedFor.for_person(OWNER_PERSON_ID, level)
+    for level in (Sureness.WEAK, Sureness.NORMAL)
+}
+
+
 @pytest.mark.parametrize(
-    ("tap_level", "expected", "verdict", "reason"),
+    ("tap_level", "tapper", "expected", "verdict", "reason"),
     [
-        (Sureness.NORMAL, _NO_ROW, Verdict.ALLOWED, None),
-        (Sureness.STRONG, _NO_ROW, Verdict.ALLOWED, None),
-        (Sureness.WEAK, _TAPPED_SHORT, Verdict.NOT_DONE, authorizer._TAPPED_SHORT),
-        (None, _TAPPED_SHORT, Verdict.NOT_DONE, authorizer._TAPPED_SHORT),
+        (Sureness.NORMAL, _OWNER_AT[Sureness.NORMAL], _NO_ROW, Verdict.ALLOWED, None),
+        # ADR-0418 §7:2, ADR-0417 §2:3: a tap holds no ``strong``, read as ``normal``.
+        (Sureness.STRONG, _OWNER_AT[Sureness.NORMAL], _NO_ROW, Verdict.ALLOWED, None),
+        (
+            Sureness.WEAK,
+            _OWNER_AT[Sureness.WEAK],
+            _TAPPED_SHORT,
+            Verdict.NOT_DONE,
+            authorizer._TAPPED_SHORT,
+        ),
+        # ADR-0418 §7:5: a tap whose level was not recorded is Unknown's, run for anyone
+        # alone, whom no row allows: not done, as it was when it fell short.
+        (None, CheckedFor.anyone(), _NOT_GRANTED, Verdict.NOT_DONE, authorizer._NOT_GRANTED),
     ],
     ids=["tapped-at-normal", "tapped-at-strong", "tapped-at-weak", "level-not-recorded"],
 )
 async def test_a_tickets_call_is_checked_at_confirmed_and_its_tap_at_normal(
-    tap_level: Sureness | None, expected: CheckOutcome, verdict: Verdict, reason: str | None
+    tap_level: Sureness | None,
+    tapper: CheckedFor,
+    expected: CheckOutcome,
+    verdict: Verdict,
+    reason: str | None,
 ) -> None:
     """ADR-0418 §10:2, §6:9: whatever the work carries, the tapper at ``confirmed``, which
-    meets the booking's normal row, the run recorded at the level the tap came by; and the
-    built condition beside it: a tap that arrived below normal answers nothing."""
+    meets the booking's normal row, the run recorded at the sureness the tap came by; and
+    the built condition beside it: a tap that arrived below normal answers nothing."""
     stage, plans = _ticket_hub(await _tables())
 
     decided = await _run_ticket(stage, plans, _tap(tap_level))
 
     (one,) = decided.verdicts
-    tapper = CheckedFor.for_person(OWNER_PERSON_ID, tap_level or Sureness.NONE)
     assert one.check == _ran((tapper, expected))
     assert (one.verdict, one.reason) == (verdict, reason)
 

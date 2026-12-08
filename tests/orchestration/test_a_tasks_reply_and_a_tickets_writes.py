@@ -302,8 +302,9 @@ async def test_a_place_off_a_tasks_list_is_still_not_written_into() -> None:
 async def test_a_tickets_text_into_a_place_on_a_tasks_list_gains_nothing_from_the_reply() -> None:
     """ADR-0408 §5:5: in a task's work holding a ticket whose text goes into the line's chat,
     on its list, the ticket's text is checked for its tapper alone and is no reply, so a
-    tap whose level was not recorded falls short and it is not sent; a direct text of the
-    same round into the same place is a reply and is sent."""
+    tap whose level was not recorded, Unknown's (ADR-0418 §7:5), meets no row and it is
+    not sent; a direct text of the same round into the same place is a reply and is
+    sent."""
     hub = _TicketHub(tables=FakePermissionTableStore(now=lambda: AT))
     hub.stage._say_check = SayCheckMode.DECIDE
     await _text_ticket(hub.plans, tap=_ticket_tap(None))
@@ -323,11 +324,11 @@ async def test_a_tickets_text_into_a_place_on_a_tasks_list_gains_nothing_from_th
     )
 
     ticketed, plain = decided.call_messages
-    assert (ticketed.allowed, ticketed.reason) == (False, authorizer._TAPPED_SHORT)
+    assert (ticketed.allowed, ticketed.reason) == (False, authorizer._NOT_GRANTED)
     assert ticketed.check is not None
     (run,) = ticketed.check.runs
-    assert run.checked_for == CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE)
-    assert run.outcome.kind is CheckOutcomeKind.NEEDS_YES_SHORTFALL
+    assert run.checked_for == CheckedFor.anyone()
+    assert run.outcome.kind is CheckOutcomeKind.NOT_DONE_NO_GRANT
     assert (plain.allowed, plain.reason) == (True, None)
     (held,) = await hub.plans.approval_requests(["approval:1"])
     assert held.ticket is TicketState.HELD, "nothing spent"
