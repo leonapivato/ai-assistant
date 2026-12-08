@@ -469,15 +469,20 @@ def _person_from(row: Sequence[Any]) -> Person:
 def _score_from(value: object) -> Score:
     """A stored score, read strictly: JSON text a :class:`Score` validates from.
 
+    Its stamps are judged as a write's are (:func:`checked_stamps`, ADR-0417 §10:1,
+    §10:2), so a stored score naming a person other than the owner, as a speaker or among
+    a stamp's viewers, is read as a corrupt row, and no later write commits it again.
+
     Raises:
-        ValidationError: If it is missing or is no score, which every caller reads as a
-            corrupt row, never as anyone's.
+        ValueError: If it is missing, is no score (a ``ValidationError``), or holds a
+            stamp :func:`checked_stamps` refuses, which every caller reads as a corrupt
+            row, never as anyone's.
         TypeError: If it is not text.
     """
     if not isinstance(value, str):
         msg = f"a stored score is JSON text, got {describe_untrusted(value)}"
         raise TypeError(msg)
-    return Score.model_validate_json(value)
+    return checked_stamps(Score.model_validate_json(value))
 
 
 def _score_text(score: Score) -> str:
@@ -537,7 +542,7 @@ def _change_from(row: Sequence[Any]) -> ProfileChange:
             suggestion_id=row[6],
             score=_score_from(row[7]),
         )
-    except (ValidationError, TypeError) as exc:
+    except (ValueError, TypeError) as exc:
         raise _corrupt("change-log") from exc
 
 
@@ -552,7 +557,7 @@ def _pin_from(row: Sequence[Any]) -> Pin:
             removed_at=row[5],
             score=_score_from(row[6]),
         )
-    except (ValidationError, TypeError) as exc:
+    except (ValueError, TypeError) as exc:
         raise _corrupt("pin") from exc
 
 
@@ -568,7 +573,7 @@ def _mark_from(row: Sequence[Any]) -> StyleMark:
                 "score": _score_from(row[5]),
             }
         )
-    except (ValidationError, TypeError) as exc:
+    except (ValueError, TypeError) as exc:
         raise _corrupt("style mark") from exc
 
 
@@ -583,7 +588,7 @@ def _suggestion_from(row: Sequence[Any]) -> PersonSuggestion:
             decided_at=row[5],
             score=_score_from(row[6]),
         )
-    except (ValidationError, TypeError) as exc:
+    except (ValueError, TypeError) as exc:
         raise _corrupt("suggestion") from exc
 
 
@@ -1271,7 +1276,7 @@ class SqlitePersonModelStore:
         ).fetchone()
         try:
             return _score_from(None if row is None else row[0])
-        except (ValidationError, TypeError) as exc:
+        except (ValueError, TypeError) as exc:
             raise _corrupt(table) from exc
 
     def _together_into(
