@@ -22,6 +22,7 @@ from test_planning import _episode
 
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
     ActionRequest,
     Attestation,
     CallShowed,
@@ -30,10 +31,14 @@ from ai_assistant.core.types import (
     PermissionOutcome,
     PermissionRuling,
     RoundResponse,
+    Score,
     ShownRecord,
     ShownRecordKind,
+    Stamp,
+    Sureness,
     ToolCall,
     ToolDefinition,
+    Viewers,
 )
 from ai_assistant.orchestration.acting import ActedCall, ActedOutcome, AuthorizedCall, ResultRoute
 from ai_assistant.orchestration.authorizer import CallVerdict, RoundAuthorization, Verdict
@@ -49,6 +54,12 @@ if TYPE_CHECKING:
     from test_engine import Harness
 
 
+def _owners_seen_with(entity: str) -> Score:
+    """The owner's stamp at normal seen by the owner and ``entity``: a score told apart."""
+    viewers = Viewers.named((OWNER_PERSON_ID, f"entity:{entity}"))
+    return Score.of(Stamp(speaker=OWNER_PERSON_ID, viewers=viewers, sureness=Sureness.NORMAL))
+
+
 def _allowed(tool: ToolDefinition, decision: str, **parameters: Any) -> ToolCall:
     request = ActionRequest(tool=tool, parameters=parameters)
     ruling = PermissionRuling(outcome=PermissionOutcome.ALLOW, reason="allowed")
@@ -59,9 +70,17 @@ def _allowed(tool: ToolDefinition, decision: str, **parameters: Any) -> ToolCall
 
 
 def _acted(
-    tool: ToolDefinition, *, output: object, route: ResultRoute = ResultRoute.PLANNING, **args: Any
+    tool: ToolDefinition,
+    *,
+    output: object,
+    route: ResultRoute = ResultRoute.PLANNING,
+    scores: tuple[tuple[str, Score], ...] = (),
+    **args: Any,
 ) -> PhaseWorking:
-    """A working set whose one round's one call acting handed back done."""
+    """A working set whose one round's one call acting handed back done.
+
+    ``scores`` are the records' scores as a memory search read them, by id.
+    """
     working = _working()
     working.planned(_planned(_call("c1", str(tool.capability), **args)))
     working.latest.authorization = RoundAuthorization(
@@ -76,6 +95,7 @@ def _acted(
             output=output,  # type: ignore[arg-type]  # JSON values
             route=route,
             result_id="result:1",
+            scores=scores,
         )
     )
     return working
@@ -95,17 +115,34 @@ def test_a_search_keeps_the_records_planning_was_shown_by_id() -> None:
     (entry,) = working.call_entries(_AT)
 
     assert entry.outcome is CallOutcomeKind.DONE
-    assert entry.showed == CallShowed(parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said"),))
+    # ADR-0417 §6:2 (ruling S1): the record read, by its own score as read.
+    assert entry.showed == CallShowed(
+        parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said", score=said.score),)
+    )
     assert "Dr Rao" not in entry.model_dump_json()
 
 
 def test_a_search_no_round_followed_keeps_the_ids_it_listed() -> None:
-    """§11:2: the records it listed for planning, by id, never fetched."""
-    working = _acted(SEARCH_MEMORY, output={"records": ["said"]}, query="dentist")
+    """§11:2: the records it listed for planning, by id, never fetched; each with its
+    score as the search read it, threaded out beside its id (ADR-0417 §6:2, ruling S3)."""
+    read = _owners_seen_with("search")
+    working = _acted(
+        SEARCH_MEMORY, output={"records": ["said"]}, scores=(("said", read),), query="dentist"
+    )
 
     (entry,) = working.call_entries(_AT, freezing=True)
 
-    assert entry.showed == CallShowed(parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said"),))
+    assert entry.showed == CallShowed(
+        parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said", score=read),)
+    )
+
+
+def test_a_search_no_round_followed_listing_a_record_without_its_score_is_refused() -> None:
+    """ADR-0417 §6:2: no score is made up for a record the search listed without one."""
+    working = _acted(SEARCH_MEMORY, output={"records": ["said"]}, query="dentist")
+
+    with pytest.raises(RuntimeError, match="without the score"):
+        working.call_entries(_AT, freezing=True)
 
 
 def test_a_searchs_entry_waits_for_the_fetch_that_decides_what_planning_is_shown() -> None:
@@ -119,12 +156,13 @@ def test_a_searchs_entry_waits_for_the_fetch_that_decides_what_planning_is_shown
     )
     assert working.call_entries(_AT) == ()
 
-    working.searched["result:1"] = (
-        memory("said", "dentist with Dr Rao", said_support(when=_AT, added_at=_AT)),
-    )
+    said = memory("said", "dentist with Dr Rao", said_support(when=_AT, added_at=_AT))
+    working.searched["result:1"] = (said,)
     (entry,) = working.call_entries(_AT)
 
-    assert entry.showed == CallShowed(parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said"),))
+    assert entry.showed == CallShowed(
+        parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="said", score=said.score),)
+    )
     assert working.call_entries(_AT) == ()
 
 
@@ -142,14 +180,14 @@ def test_a_result_held_for_a_digest_keeps_nothing() -> None:
 def test_an_episode_search_keeps_each_episode_it_showed() -> None:
     """§11:2: the episodes it read, held by the glue under its result, by id."""
     working = _acted(SEARCH_EPISODES, output={"looked_up": "search_episodes"}, query="dentist")
-    working.looked["result:1"] = EpisodesFound(
-        episodes=(EpisodeShown(record=_episode("activation:one")),)
-    )
+    found = _episode("activation:one")
+    working.looked["result:1"] = EpisodesFound(episodes=(EpisodeShown(record=found),))
 
     (entry,) = working.call_entries(_AT)
 
+    # Ruling S1: the episode the result read, by its own score.
     assert entry.showed == CallShowed(
-        parts=(ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:one"),)
+        parts=(ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:one", score=found.score),)
     )
 
 
@@ -161,29 +199,43 @@ def test_a_matter_planning_already_labelled_keeps_no_summary_version() -> None:
 
     working = _acted(SEARCH_EPISODES, output={"looked_up": "search_episodes"}, query="dentist")
     working.labels.add((PlanningLabel(label="S9", kind=LabelKind.STORY, id="story:dentist"),))
-    matter = MatterShown(story_id="story:dentist", summary_version=2, first_line="Version two.")
+    header = _owners_seen_with("story")
+    matter = MatterShown(
+        story_id="story:dentist",
+        summary_version=2,
+        first_line="Version two.",
+        story_score=header,
+    )
+    found = _episode("activation:one")
     working.looked["result:1"] = EpisodesFound(
-        episodes=(EpisodeShown(record=_episode("activation:one"), matters=(matter,)),)
+        episodes=(EpisodeShown(record=found, matters=(matter,)),)
     )
 
     (entry,) = working.call_entries(_AT)
 
+    # Ruling S1: the story header's own score as the look-up read it.
     assert entry.showed == CallShowed(
         parts=(
-            ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:one"),
-            ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist"),
+            ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:one", score=found.score),
+            ShownRecord(kind=ShownRecordKind.STORY, id="story:dentist", score=header),
         )
     )
 
 
 def test_what_an_entry_keeps_is_cut_to_the_bound_and_the_cut_carried() -> None:
     """§11:4: past the composition root's bound the rest is left out, and the entry says so."""
-    working = _acted(SEARCH_MEMORY, output={"records": ["aaaa", "bbbb"]}, query="dentist")
+    read = _owners_seen_with("search")
+    working = _acted(
+        SEARCH_MEMORY,
+        output={"records": ["aaaa", "bbbb"]},
+        scores=(("aaaa", read), ("bbbb", read)),
+        query="dentist",
+    )
 
     (entry,) = working.call_entries(_AT, freezing=True, showed=5)
 
     assert entry.showed == CallShowed(
-        parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="aaaa"),), cut=True
+        parts=(ShownRecord(kind=ShownRecordKind.MEMORY, id="aaaa", score=read),), cut=True
     )
 
 
@@ -245,18 +297,23 @@ def test_a_marked_summary_only_another_page_shows_is_not_read_on_this_one() -> N
 
 # --- review round 7: a done look-up keeps what it showed where acting raised ----------
 
-#: What a search for "dentist" over :func:`_seeded`'s store showed.
+#: The past episode :func:`_seeded` stores.
+_DENTIST: Final = _episode("activation:dentist").model_copy(
+    update={"content": "the dentist moved the cleaning"}
+)
+
+#: What a search for "dentist" over :func:`_seeded`'s store showed: the episode it read,
+#: by its own score (ruling S1).
 _FOUND: Final = CallShowed(
-    parts=(ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:dentist"),)
+    parts=(
+        ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:dentist", score=_DENTIST.score),
+    )
 )
 
 
 async def _seeded(harness: Harness) -> None:
     """A past episode an episode search for "dentist" finds, stored in the harness."""
-    record = _episode("activation:dentist").model_copy(
-        update={"content": "the dentist moved the cleaning"}
-    )
-    await harness.memory.add(record)
+    await harness.memory.add(_DENTIST)
 
 
 async def test_an_episode_search_beside_a_sibling_that_raised_keeps_what_it_showed(

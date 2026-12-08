@@ -96,7 +96,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
@@ -300,10 +300,14 @@ class HeldByIds:
         outside: The ids of the records whose source is outside, in the order read.
             Acting holds them by id, never their contents, and a digest fetches them
             (ADR-0308 §6:2, ADR-0282 §2:3-§2:4).
+        scores: The score each record that goes to planning had when the runner read it,
+            by its id, in the order read, which a call's entry keeps beside the id where
+            no round fetches the record (ADR-0417 §6:2, §4:14).
     """
 
     output: FrozenJsonValue
     outside: tuple[str, ...] = ()
+    scores: tuple[tuple[str, Score], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -572,6 +576,9 @@ class ActedCall:
         effect_id: The effect record the call was claimed under, where it was.
         replaces: For a call that needs you, the assertions its question shows it
             replacing, as stored (ADR-0321 §5:5); empty otherwise.
+        scores: For a read of the assistant's own records routed record by record, the
+            score each record going to planning had when it was read, by its id
+            (:class:`HeldByIds`); empty otherwise.
 
     Raises:
         ValueError: If ``replaces`` names an assertion on a call that does not need
@@ -586,6 +593,7 @@ class ActedCall:
     result_id: str | None = None
     effect_id: str | None = None
     replaces: tuple[Memory, ...] = ()
+    scores: tuple[tuple[str, Score], ...] = ()
 
     def __post_init__(self) -> None:
         """Only a call that needs you shows what it replaces (ADR-0321 §5:5)."""
@@ -1023,7 +1031,9 @@ class ActingStage:
         if plans is not None and effect_id is not None:
             await _finish(plans, effect_id, result)
         if isinstance(answer, HeldByIds):
-            return self._held_by_ids(one, result, outside, effect_id, round_id, held)
+            acted = self._held_by_ids(one, result, outside, effect_id, round_id, held)
+            # ADR-0417 §6:2: each record's score as read, kept beside its id.
+            return replace(acted, scores=answer.scores) if acted.result_id is not None else acted
         return self._acted(one, result, effect_id, round_id, held)
 
     def _held_by_ids(  # noqa: PLR0913 — the call, what goes to planning, the ids held, and acting's three

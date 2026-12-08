@@ -55,9 +55,11 @@ from ai_assistant.testing.scores import OWNERS_STAMPS
 _SHOWED: Final = CallShowed(
     parts=(
         ShownText(text="Two memories match:", score=reach_score(None)),
-        ShownRecord(kind=ShownRecordKind.MEMORY, id=" mem-dentist "),
-        ShownRecord(kind=ShownRecordKind.STORY, id="story-teeth", summary_version=3),
-        ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:earlier"),
+        ShownRecord(kind=ShownRecordKind.MEMORY, id=" mem-dentist ", score=reach_score(None)),
+        ShownRecord(
+            kind=ShownRecordKind.STORY, id="story-teeth", summary_version=3, score=reach_score(None)
+        ),
+        ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:earlier", score=reach_score(None)),
     ),
     cut=True,
 )
@@ -90,6 +92,8 @@ def test_a_done_call_keeps_what_its_result_showed_by_reference() -> None:
         "kind": "memory",
         "id": " mem-dentist ",
         "summary_version": None,
+        # ADR-0417 §6:2: the score it was read at, beside the id.
+        "score": reach_score(None).model_dump(mode="json"),
     }
     assert dumped["cut"] is True
 
@@ -112,9 +116,9 @@ def test_only_a_call_that_was_done_keeps_what_it_showed(outcome: CallOutcomeKind
 
 @pytest.mark.parametrize("kind", [ShownRecordKind.MEMORY, ShownRecordKind.EPISODE])
 def test_only_a_story_is_held_by_a_summary_version(kind: ShownRecordKind) -> None:
-    ShownRecord(kind=ShownRecordKind.STORY, id="story-new")
+    ShownRecord(kind=ShownRecordKind.STORY, id="story-new", score=reach_score(None))
     with pytest.raises(ValidationError, match="only a story"):
-        ShownRecord(kind=kind, id="record", summary_version=1)
+        ShownRecord(kind=kind, id="record", summary_version=1, score=reach_score(None))
 
 
 def test_a_part_of_the_result_is_text_or_a_record_and_text_is_never_blank() -> None:
@@ -122,7 +126,7 @@ def test_a_part_of_the_result_is_text_or_a_record_and_text_is_never_blank() -> N
         {
             "parts": [
                 {"shown": "text", "text": "Done.", "score": reach_score(None)},
-                {"shown": "record", "kind": "episode", "id": "e"},
+                {"shown": "record", "kind": "episode", "id": "e", "score": reach_score(None)},
             ]
         }
     )
@@ -132,6 +136,9 @@ def test_a_part_of_the_result_is_text_or_a_record_and_text_is_never_blank() -> N
     with pytest.raises(ValidationError):
         # ADR-0417 §6:2, §6's first paragraph: a shown text's score is required.
         CallShowed.model_validate({"parts": [{"shown": "text", "text": "Done."}]})
+    with pytest.raises(ValidationError):
+        # ADR-0417 §6:2: a shown record carries the score it was read at, required.
+        CallShowed.model_validate({"parts": [{"shown": "record", "kind": "episode", "id": "e"}]})
     with pytest.raises(ValidationError):
         CallShowed.model_validate({"parts": [{"shown": "copy", "text": "the memory's words"}]})
 
@@ -313,7 +320,8 @@ def test_the_full_view_says_how_many_versions_were_elided_when_recorded() -> Non
 
 def test_the_full_view_carries_what_both_recall_runs_found_by_reference_alone() -> None:
     """§10:3, §10:6: what both runs found, each record by kind and id, never the excerpt
-    the run kept, so a reader reads it again as it is now held."""
+    the run kept, so a reader reads it again as it is now held; each with its recalled
+    item's score, the score the record had when recall read it (ADR-0417 §6:2, §4:14)."""
     projection = project_episode(
         _episode(_full_record()), excerpt_chars=50, owner_records=True, full_view=True
     )
@@ -321,14 +329,18 @@ def test_the_full_view_carries_what_both_recall_runs_found_by_reference_alone() 
         ProjectedRecall(
             outcome=RecallOutcome.FOUND,
             found=(
-                ShownRecord(kind=ShownRecordKind.MEMORY, id=" mem-dentist "),
-                ShownRecord(kind=ShownRecordKind.MEMORY, id="fact"),
+                ShownRecord(kind=ShownRecordKind.MEMORY, id=" mem-dentist ", score=OWNERS_STAMPS),
+                ShownRecord(kind=ShownRecordKind.MEMORY, id="fact", score=OWNERS_STAMPS),
             ),
         ),
         ProjectedRecall(
             second=True,
             outcome=RecallOutcome.FOUND,
-            found=(ShownRecord(kind=ShownRecordKind.EPISODE, id="activation:earlier"),),
+            found=(
+                ShownRecord(
+                    kind=ShownRecordKind.EPISODE, id="activation:earlier", score=OWNERS_STAMPS
+                ),
+            ),
         ),
     )
     assert "the words the run kept" not in projection.model_dump_json()

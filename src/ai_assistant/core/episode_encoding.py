@@ -617,11 +617,18 @@ def _marked_replaced(
 
 
 def _projected_recall(run: ActivationRecall, *, second: bool) -> ProjectedRecall:
-    """What one recall run found, each record by kind and id alone (ADR-0358 §10:6)."""
+    """What one recall run found, each record by kind and id alone (ADR-0358 §10:6).
+
+    Each with its recalled item's score, the score the record had when recall read it
+    (ADR-0417 §6:2, §4:14).
+    """
     return ProjectedRecall(
         second=second,
         outcome=run.outcome,
-        found=tuple(ShownRecord(kind=_RECALLED_KINDS[item.kind], id=item.id) for item in run.items),
+        found=tuple(
+            ShownRecord(kind=_RECALLED_KINDS[item.kind], id=item.id, score=item.score)
+            for item in run.items
+        ),
     )
 
 

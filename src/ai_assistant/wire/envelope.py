@@ -3097,7 +3097,11 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     a device is given and ``DomainExport.conversations``, refused alike;
 #:     ``ConversationExport``'s own label moves from 10 to 11 for it, riding this step too.
 #:     No engine member a frame reaches changes its signature (``ConversationStore``'s
-#:     minting members are reached by no frame).
+#:     minting members are reached by no frame). And wherever a frame carries an
+#:     ``EpisodicMemory``'s processing record, each ``ShownText`` and each ``ShownRecord`` a
+#:     recorded call's ``CallShowed`` holds carries a ``score``, the score of what the text
+#:     was shown from and the score the record had when read or of what named it
+#:     (ADR-0417 §6:2), refused alike.
 PROTOCOL_VERSION: Final[int] = 160
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long

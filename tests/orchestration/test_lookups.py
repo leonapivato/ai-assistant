@@ -207,8 +207,9 @@ async def test_a_search_splits_what_it_found_into_shown_and_held_by_id() -> None
     The user's fact goes to planning by its id; the fact a source reported is held by
     id, for a digest to fetch.
     """
+    said = _fact("said", "dentist with Dr Rao")
     store = await _store(
-        _fact("said", "dentist with Dr Rao"),
+        said,
         _fact("reported", "dentist moved to 3pm", outside=True),
         _fact("other", "the car is red"),
     )
@@ -220,6 +221,8 @@ async def test_a_search_splits_what_it_found_into_shown_and_held_by_id() -> None
     assert isinstance(answer, HeldByIds)
     assert searched_ids(answer.output) == ("said",)
     assert answer.outside == ("reported",)
+    # ADR-0417 §6:2 (ruling S3): each record shown, with its score as this search read it.
+    assert answer.scores == (("said", said.score),)
 
 
 async def test_a_search_applies_the_audience_predicate_at_the_search() -> None:

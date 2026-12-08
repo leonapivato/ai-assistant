@@ -290,7 +290,9 @@ BAR_RECORD_FORMAT: Final[int] = 34
 #: ADR-0417's format step (§8:2; ADR-0431 §5:1): an episode and a memory each store one
 #: score in place of their home, score, say and level, and in an episode each recorded
 #: input and message one score in place of its say, level and labels, and each
-#: understanding version, round and digest one in place of its shown, the processing
+#: understanding version, round and digest one in place of its shown, and each text and
+#: record a recorded call's result showed (``ShownText``, ``ShownRecord``) one beside it
+#: (§6:2), the processing
 #: record holding neither floor nor mark (§6's rows, §9:1), the score in the ``score``
 #: column of a ``records`` row beside the record, where its home columns were. A file at
 #: any earlier label, 12 to 34, loses every record and is left as a store first created,

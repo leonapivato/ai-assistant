@@ -68,6 +68,7 @@ from ai_assistant.orchestration.held_results import HeldResult, HeldResults
 from ai_assistant.orchestration.remembering import NeedsYou
 from ai_assistant.testing import FakePlanStore
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1107,7 +1108,8 @@ async def test_a_read_of_own_records_with_no_outside_record_goes_to_planning() -
     """Nothing outside: nothing is held, and the whole answer goes to planning."""
     held = HeldResults()
 
-    acted = await _acting(HeldByIds(output={"records": ["said"]})).act(
+    read = OWNERS_STAMPS
+    acted = await _acting(HeldByIds(output={"records": ["said"]}, scores=(("said", read),))).act(
         scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
@@ -1121,6 +1123,8 @@ async def test_a_read_of_own_records_with_no_outside_record_goes_to_planning() -
         "result:1",
         {"records": ("said",)},
     )
+    # ADR-0417 §6:2: each record's score as read is carried beside what went to planning.
+    assert one.scores == (("said", read),)
     assert len(held) == 0
 
 

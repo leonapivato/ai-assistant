@@ -119,7 +119,9 @@ def _episode() -> EpisodicMemory:
                 showed=CallShowed(
                     parts=(
                         ShownText(text="One memory matches:", score=reach_score(None)),
-                        ShownRecord(kind=ShownRecordKind.MEMORY, id="mem-riverside"),
+                        ShownRecord(
+                            kind=ShownRecordKind.MEMORY, id="mem-riverside", score=reach_score(None)
+                        ),
                     ),
                     cut=True,
                 ),
@@ -164,7 +166,14 @@ def test_what_a_call_showed_round_trips_through_the_codec() -> None:
                 "text": "One memory matches:",
                 "score": reach_score(None).model_dump(mode="json"),
             },
-            {"shown": "record", "kind": "memory", "id": "mem-riverside", "summary_version": None},
+            # ADR-0417 §6:2: a shown record carries its score as read beside its id.
+            {
+                "shown": "record",
+                "kind": "memory",
+                "id": "mem-riverside",
+                "summary_version": None,
+                "score": reach_score(None).model_dump(mode="json"),
+            },
         ],
         "cut": True,
     }
