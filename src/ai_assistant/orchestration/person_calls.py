@@ -90,7 +90,6 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
     ToolResult,
-    converted_score,
 )
 from ai_assistant.orchestration.activation_state import active_state, work_sight
 from ai_assistant.orchestration.channel_kinds import card_name
@@ -112,14 +111,13 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import (
         FrozenJson,
-        LevelField,
         PersonModelWrite,
         RequestedCall,
-        SayField,
         Score,
         Sight,
         ToolCall,
     )
+    from ai_assistant.orchestration.activation_state import WriteScore
     from ai_assistant.orchestration.person_block import PersonBlocks
 
 __all__ = [
@@ -496,11 +494,11 @@ class PersonModelCalls:
         # ADR-0383 §7:5, §7:7: every read and write is bound to the work's sight.
         sight = work_sight()
         # ADR-0393 §4:4: what a work writes is placed for the home's people of the record
-        # written, the person's domain, at the work's clock, and carries what the call
-        # contributes (ADR-0407 §10:2); the record takes them as one score, by ADR-0417
-        # §9's conversion, until a later lane stamps what a work writes.
+        # written, the person's domain, at the work's clock, and carries the work's say
+        # and level with its tapper's voice beside them, by ADR-0417 §9's conversion,
+        # taken together with the activation's score (ADR-0438 §3:1, §4:1).
         placement = state.score_for(RecordHome.person(person))
-        score = converted_score(*_work_said(call), placement)
+        score = _work_said(call).at(placement)
         capability = str(call.request.tool.capability)
         if capability == UNPIN_CAPABILITY:
             return await self._unpin(person, _memory_id(call.request.parameters), sight, score)
@@ -624,12 +622,14 @@ def _partly(removed: int, showing: int) -> NotDone:
     )
 
 
-def _work_said(call: ToolCall) -> tuple[SayField, LevelField]:
-    """The say and level what ``call`` contributes carries (ADR-0395 §3, ADR-0407 §10:2).
+def _work_said(call: ToolCall) -> WriteScore:
+    """What ``call`` writes is scored from (ADR-0395 §3, ADR-0438 §3:1, §4:1).
 
     Read off the calling work's state as acting runs the call
-    (``ActivationState.call_said``): a field a ``set_profile`` call sets, which runs only
-    under a ticket, carries its tapper's voice alone, at the strength the tap came by.
+    (``ActivationState.call_written``): a field a ``set_profile`` call sets, which runs
+    only under a ticket, carries the work's say and level with its tapper's voice beside
+    them, at the strength the tap came by, and the activation's score, never its tapper's
+    voice alone (ADR-0414 §5:2).
 
     Raises:
         RuntimeError: Where no admitted work is running here, which has no say to write
@@ -639,7 +639,7 @@ def _work_said(call: ToolCall) -> tuple[SayField, LevelField]:
     if state is None:
         msg = "no work is running, so a field has no say to be written with"
         raise RuntimeError(msg)
-    return state.call_said(call)
+    return state.call_written(call)
 
 
 def _memory_id(parameters: Mapping[str, FrozenJson]) -> str:

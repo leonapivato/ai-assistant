@@ -1,4 +1,4 @@
-"""A task's message into its places is a reply; a ticket's call writes under its tapper's voice.
+"""A task's message into its places is a reply; a ticket's call writes its tapper's voice beside.
 
 ADR-0407 §8:5: in a task's work, a message into a place on its place list (ADR-0350 §6:7) is
 a reply, of ``send_text``'s ``reply`` kind whose starting row lets anyone (ADR-0418 §4:8,
@@ -7,11 +7,13 @@ call of the work keeps its bar (§8:3), a place off the list is still not writte
 (ADR-0350 §6:8), and a ticket's text gains nothing from it (ADR-0408 §5:5). Over the
 authorizer with the check deciding, and end to end over the engine and the Task Scheduler.
 
-ADR-0407 §10:2: what a call run under a ticket contributes, a task it sets, a note, a profile
-field, carries its tapper's voice alone, at the strength the tap came by, never the work's
-with anyone's voice in it. Over each runner inside a work holding the owner and anyone's
-voice, and end to end from a tap on a request a work holding anyone's voice wrote. The one
-runner that folded a stored record, ``keep_private``'s, retired with ADR-0414 §5:7.
+ADR-0438 §4:1, ADR-0414 §5:2, in place of ADR-0407 §10:2's tapper alone: what a call run
+under a ticket writes, a task it sets, a note, a profile field, carries the work's say and
+level with its tapper's voice beside them, at the strength the tap came by, never its
+tapper's voice alone: a work holding anyone's voice writes it. Over each runner inside a work
+holding the owner and anyone's voice, and end to end from a tap on a request a work holding
+anyone's voice wrote. The one runner that folded a stored record, ``keep_private``'s,
+retired with ADR-0414 §5:7.
 """
 
 from __future__ import annotations
@@ -408,7 +410,7 @@ async def test_a_task_that_searched_reports_into_its_conversation_end_to_end() -
     assert "send_text" in offered[0]
 
 
-# --- §10:2: what a ticket's call contributes carries its tapper's voice alone ---------------
+# --- ADR-0438 §4:1: what a ticket's call writes carries the work's voices and its tapper's ----
 
 
 def _tap(level: Sureness, *, at: datetime = AT) -> ApprovalTap:
@@ -433,9 +435,11 @@ def _after_a_search(
 
 
 def _written(level: Sureness, *, decides: bool) -> tuple[Say, Sureness]:
-    """What a ticket's call tapped at ``level`` writes: its tapper's voice alone once the
-    check decides (§10:2, switched with it by §16:1); the work's own while it counts."""
-    return (OWNER, level) if decides else (BOTH, Sureness.NORMAL)
+    """What a ticket's call tapped at ``level`` writes: the work's say with its tapper's voice
+    beside, at the lower of the work's level and the tap's, once the check decides (ADR-0438
+    §4:1, §8's first row; §16:1 switches the ticket's voice with the check); the work's own
+    while it counts, as built."""
+    return (BOTH, level) if decides else (BOTH, Sureness.NORMAL)
 
 
 @_TAPS
@@ -470,12 +474,13 @@ async def test_a_tickets_claim_records_the_works_stamps_and_the_hubs(level: Sure
 
 @_MODES
 @_TAPS
-async def test_a_reminder_set_on_a_card_after_a_search_carries_the_owner_alone(
+async def test_a_reminder_set_on_a_card_after_a_search_carries_the_works_voices_and_the_tap(
     level: Sureness, *, decides: bool
 ) -> None:
-    """§15's row: the work that runs it holds anyone's voice; the task its ticket's spawn
-    sets carries the owner alone at the tap's strength, no stranger, so when it fires its
-    work holds the owner alone and sheds nothing. While the check counts, as built."""
+    """ADR-0438 §4:1, §8's first row: the work that runs it holds anyone's voice; the task its
+    ticket's spawn sets carries it with the owner at the tap's strength beside, never the owner
+    alone, so when it fires its work holds both (ADR-0414 §5:2, and its note's cost). While
+    the check counts, as built."""
     world = _World()
     request = await _ticket(world, SPAWN, level=level)
     spawner = _spawner(activation(), authority=None, level=Sureness.NORMAL)
@@ -499,7 +504,7 @@ async def test_a_reminder_set_on_a_card_after_a_search_carries_the_owner_alone(
         said=(task.say, task.level),
         check_decides=True,
     )
-    assert fires.said_now() == (OWNER, level)
+    assert fires.said_now() == (BOTH, level)
     assert not fires.rerun_owed
 
 
@@ -535,10 +540,11 @@ def _ticketed(call: ToolCall, request: ApprovalRequest) -> ToolCall:
 
 @_MODES
 @_TAPS
-async def test_a_note_written_under_a_ticket_carries_its_tapper_alone(
+async def test_a_note_written_under_a_ticket_carries_the_works_voices_and_the_tap(
     level: Sureness, *, decides: bool
 ) -> None:
-    """§10:2: a story note a ticket's call writes carries the owner at the tap's strength."""
+    """ADR-0438 §4:1: a story note a ticket's call writes carries the work's voices with the
+    owner at the tap's strength beside, never the owner alone."""
     world = _World()
     request = await _ticket(world, SPAWN)
     stories, memory_store = await _stores()
@@ -592,12 +598,12 @@ async def _tapped_after_a_search(harness: Harness, level: Sureness) -> ApprovalR
 
 @_MODES
 @_TAPS
-async def test_a_reminder_tapped_after_a_search_is_set_once_under_the_owner_alone(
+async def test_a_reminder_tapped_after_a_search_is_set_once_under_the_works_voices(
     level: Sureness, *, decides: bool
 ) -> None:
-    """§15's rows for a reminder set after a search and a card tapped: the approval's work
-    holds anyone's voice, from its request; the task its ticket sets carries the owner
-    alone at the tap's strength, once."""
+    """ADR-0438 §4:1, §8's first row, for a reminder set after a search and a card tapped: the
+    approval's work holds anyone's voice, from its request; the task its ticket sets carries
+    it, with the owner at the tap's strength beside, once."""
 
     async def person(exchange: Any) -> RoundResponse:
         if exchange.steps:
@@ -618,7 +624,7 @@ async def test_a_reminder_tapped_after_a_search_is_set_once_under_the_owner_alon
         await harness.engine.aclose()
 
     (task,) = tasks
-    assert task.say == (OWNER if decides else BOTH)
+    assert task.say == BOTH, "the work's voices, never its tapper's alone"
     if decides:
         assert task.level is level
     assert approvals.say == BOTH, "the work's own voices hold anyone's, from its request"
@@ -626,11 +632,12 @@ async def test_a_reminder_tapped_after_a_search_is_set_once_under_the_owner_alon
 
 @_MODES
 @_TAPS
-async def test_a_profile_field_set_on_a_card_after_a_search_carries_the_owner_alone(
+async def test_a_profile_field_set_on_a_card_after_a_search_carries_the_works_voices(
     level: Sureness, *, decides: bool
 ) -> None:
-    """§10:2, ADR-0400 §2: the field's change carries its tapper's voice alone, at the tap's
-    strength, which the field then counts at."""
+    """ADR-0438 §4:1, ADR-0400 §2: the field's change carries the work's voices with its
+    tapper's beside, at the tap's strength, which the field then counts at; never its
+    tapper's voice alone (§8's first row)."""
     people = _ApprovalsPeople()
 
     async def person(exchange: Any) -> RoundResponse:
@@ -651,7 +658,7 @@ async def test_a_profile_field_set_on_a_card_after_a_search_carries_the_owner_al
         await harness.engine.aclose()
 
     (change,) = [one for one in model.changes if one.field is ProfileField.ADDRESS]
-    assert change.say == (OWNER if decides else BOTH)
+    assert change.say == BOTH, "the work's voices, never its tapper's alone"
     if decides:
         assert change.level is level
     assert (await _held(harness, str(request.id))).ticket is TicketState.USED

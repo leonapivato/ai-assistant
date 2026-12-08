@@ -25,6 +25,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
+    UNKNOWN,
     ActivationRerun,
     ChannelIdentity,
     ControllerRule,
@@ -42,6 +43,7 @@ from ai_assistant.core.types import (
     Score,
     Sight,
     SpeechChannelPayload,
+    Stamp,
     Sureness,
     TapOnCard,
     UnderstandingOmission,
@@ -169,6 +171,78 @@ class PlacedSaidStep:
     reads_from: int
     step: SaidStep
     rerun_began: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _TakenIn:
+    """One thing the fold takes in after the work's start (:meth:`ActivationState._taken_in`).
+
+    Attributes:
+        at: How many kept runs came before it, for an arrival; its own index, for a run.
+        order: An arrival's order among the work's arrivals; ``-1`` for a run.
+        joined: An arrival's input; ``None`` for a relay mark, and for a run.
+        run: A run's blocks; ``None`` for an arrival.
+    """
+
+    at: int
+    order: int = -1
+    joined: JoinedInput | None = None
+    run: RunBlocks | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WriteScore:
+    """What a record a work writes is scored from, read at one moment (ADR-0438 §3).
+
+    For the length of the build (§1:2): the build's score for the write (§3:2), ADR-0417
+    §9's conversion of the work's say and level at the privacy the write takes, and, for
+    a call run under a ticket, its tapper's voice at the same privacy beside it; taken
+    together with the activation's score as the write takes it in (§3:1, §3:3), and no
+    other stamp.
+
+    Attributes:
+        said: The work's say and level as its state holds them at the write
+            (``ActivationState.said_now``).
+        carried: The activation's score as the write takes it in
+            (``ActivationState.carried_score``).
+        beside: For a call run under a ticket, the say and level the build gives what it
+            writes (``ActivationState.call_said``); ``None`` for every other write.
+    """
+
+    said: tuple[SayField, LevelField]
+    carried: Score
+    beside: tuple[SayField, LevelField] | None = None
+
+    def built(self, placement: Placement) -> Score:
+        """The build's score for the write at ``placement`` (ADR-0438 §3:2), as built.
+
+        The work's say and level converted, taken together with the ticket's voice
+        converted at the same privacy where the write is a ticketed call's (§4:1).
+        """
+        score = converted_score(*self.said, placement)
+        if self.beside is not None:
+            score = scores_together(score, converted_score(*self.beside, placement))
+        return score
+
+    def at(self, placement: Placement) -> Score:
+        """The record's score at ``placement`` (ADR-0438 §3:1).
+
+        The activation's score as the write takes it in, taken together with
+        :meth:`built`.
+        """
+        return scores_together(self.carried, self.built(placement))
+
+
+def _held_as_unknown(stamp: Stamp) -> Stamp:
+    """``stamp`` with its speaker held as Unknown where it is a person's (ADR-0438 §3:3).
+
+    At that stamp's own viewers; an entity's stamp, the hub's among them, and Unknown's
+    stay as they are.
+    """
+    speaker = stamp.speaker
+    if isinstance(speaker, str) and identity_kind(speaker) is IdentityKind.PERSON:
+        return Stamp(speaker=UNKNOWN, viewers=stamp.viewers)
+    return stamp
 
 
 class Commitment(StrEnum):
@@ -1066,6 +1140,28 @@ class ActivationState:
         for placed in self.placed_said_steps():
             yield placed.step
 
+    def _taken_in(self, *, every_run: bool = False) -> Iterator[_TakenIn]:
+        """What the fold takes in after the work's start, in the order it came (§5:1).
+
+        The one walk :meth:`placed_said_steps` and :attr:`activation_score` both read
+        (ADR-0438 §2:2): each arrival, an input that joined or a relay mark, after the runs
+        kept by the time it came; and each run that counts for the say now
+        (:attr:`~ai_assistant.orchestration.cut.RunBlocks.counts_for_said`), from the
+        first not discounted by a re-run (§5:5). Derived each time from what was kept.
+
+        Args:
+            every_run: Whether to walk every kept run, a re-run's first pass's included.
+        """
+        discounted = 0 if every_run else self._runs_discounted
+        for index in range(len(self.run_blocks) + 1):
+            for order, (at, one) in enumerate(self._arrivals):
+                if at == index:
+                    yield _TakenIn(at=index, order=order, joined=one)
+            if index < len(self.run_blocks) and index >= discounted:
+                run = self.run_blocks[index]
+                if run.counts_for_said:
+                    yield _TakenIn(at=index, run=run)
+
     def placed_said_steps(self, *, every_run: bool = False) -> Iterator[PlacedSaidStep]:
         """:meth:`said_steps`, each step with where it came (ADR-0397 §7:4).
 
@@ -1081,7 +1177,6 @@ class ActivationState:
         """
         start = _input_steps(self.trigger.messages, Said.of(self.trigger))
         yield from _placed(start, came=SaidCame.START, reads_from=0)
-        discounted = 0 if every_run else self._runs_discounted
         rerun = self._runs_discounted if self.rerun_replaced is not None else None
         arrivals = self._arrivals_at_rerun
         # Each arrival that is an input, by its arrival's order, with the facts its step
@@ -1089,26 +1184,90 @@ class ActivationState:
         # together, in one order.
         orders = [order for order, (_, one) in enumerate(self._arrivals) if one is not None]
         kept = dict(zip(orders, self._kept_join_facts(), strict=False))
-        for index in range(len(self.run_blocks) + 1):
-            for order, (at, one) in enumerate(self._arrivals):
-                if at == index:
-                    steps = (
-                        (_RELAY,)
-                        if one is None
-                        else _joined_steps(one, facts=kept.get(order, one.facts))
-                    )
-                    began = arrivals is not None and order >= arrivals
-                    yield from _placed(
-                        steps, came=SaidCame.JOIN, reads_from=index, rerun_began=began
-                    )
-            if index < len(self.run_blocks) and index >= discounted:
-                run = self.run_blocks[index]
-                if run.counts_for_said:
-                    blocks = (SaidStep(kind=one.said_as, said=one.said) for one in run.blocks)
-                    began = rerun is not None and index >= rerun
-                    yield from _placed(
-                        blocks, came=SaidCame.RUN, reads_from=index + 1, rerun_began=began
-                    )
+        for taken in self._taken_in(every_run=every_run):
+            index = taken.at
+            run = taken.run
+            if run is None:
+                order = taken.order
+                one = taken.joined
+                steps = (
+                    (_RELAY,)
+                    if one is None
+                    else _joined_steps(one, facts=kept.get(order, one.facts))
+                )
+                began = arrivals is not None and order >= arrivals
+                yield from _placed(steps, came=SaidCame.JOIN, reads_from=index, rerun_began=began)
+                continue
+            blocks = (SaidStep(kind=one.said_as, said=one.said) for one in run.blocks)
+            began = rerun is not None and index >= rerun
+            yield from _placed(blocks, came=SaidCame.RUN, reads_from=index + 1, rerun_began=began)
+
+    @property
+    def activation_score(self) -> Score:
+        """The activation's score as it stands (ADR-0438 §2): the union of what the fold took in.
+
+        One :class:`~ai_assistant.core.types.Score` (§2:1), derived each time from what the
+        state keeps, by the walk :attr:`said_fold` is (:meth:`_taken_in`), so it never
+        drifts from what the fold took in (§2:2): the trigger's score from admission, each
+        joined input's score from its join, and each block of every run that counts for
+        the say from the moment that run is handed its rendering, by its contribution
+        (:attr:`~ai_assistant.orchestration.cut.Block.contribution`, §2:3). What the fold
+        takes in that holds no stamp is not in it (§2:5): the work's sureness when it
+        started, the sureness a joined input's facts record, a tap's level and a relay
+        mark. A re-run counts it afresh as the fold is (§2:6): its trigger and its joins
+        still count, and no run the re-run discounted does; a digest's run contributes
+        nothing, its findings counting where a later run is shown them.
+
+        Taken together as :func:`~ai_assistant.core.types.scores_together` takes two
+        scores, every stamp once. Kept in memory alone; no model is shown or sets it.
+        """
+        stamps = list(self.trigger.score.stamps)
+        for taken in self._taken_in():
+            if taken.run is not None:
+                for block in taken.run.blocks:
+                    stamps.extend(block.contribution.stamps)
+            elif taken.joined is not None:
+                stamps.extend(taken.joined.score.stamps)
+        return Score(stamps=tuple(stamps))
+
+    def carried_score(self) -> Score:
+        """The activation's score as a write the work makes now takes it in (ADR-0438 §3:3).
+
+        :attr:`activation_score` as it stands; at a write at which the work stands at none,
+        the level its state holds being none as the fold keeps it (:meth:`said_now`), never
+        a level derived from a union of stamps, each person's stamp in it held as Unknown at
+        that stamp's viewers (ADR-0417 §2:3), as ADR-0434 §3:1 holds an episode's parts'.
+        A work holding :data:`~ai_assistant.core.types.LOWERS_NOTHING` does not stand at
+        none.
+        """
+        score = self.activation_score
+        if self.said_now()[1] is not Sureness.NONE:
+            return score
+        return Score(stamps=tuple(_held_as_unknown(one) for one in score.stamps))
+
+    def written_now(self) -> WriteScore:
+        """What a record this work writes now is scored from (ADR-0438 §3:1, §3:2).
+
+        Its say and level as its state holds them (:meth:`said_now`), the build's, and the
+        activation's score as the write takes it in (:meth:`carried_score`), read at one
+        moment.
+        """
+        return WriteScore(said=self.said_now(), carried=self.carried_score())
+
+    def call_written(self, call: ToolCall) -> WriteScore:
+        """What a record ``call`` writes now is scored from (ADR-0438 §3:2, §4:1).
+
+        :meth:`written_now`, with, for a call run under a ticket, what the build gives it
+        beside (:meth:`call_said`): its tapper's voice alone at the tap's strength, which
+        the record takes together with the work's say and level, never in their place
+        (ADR-0414 §5:2). For every other call :meth:`call_said` is the work's own, and
+        nothing is held beside.
+        """
+        said = self.said_now()
+        voiced = self.call_said(call)
+        return WriteScore(
+            said=said, carried=self.carried_score(), beside=None if voiced == said else voiced
+        )
 
     @property
     def said_fold(self) -> SaidFold:

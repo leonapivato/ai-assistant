@@ -81,6 +81,7 @@ from ai_assistant.core.types import (
     converted_score,
     derived_home,
     rule_score,
+    scores_together,
 )
 from ai_assistant.orchestration.disclosure import admits_owner_placed, admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
@@ -647,6 +648,11 @@ class StoryLinksDecision:
     error: StoryStoreError | MemoryStoreError | None = None
 
 
+def _started_score(built: Score, carried: Score | None) -> Score:
+    """A story the links stage starts carries (ADR-0438 §3:1): ``built``, with ``carried``."""
+    return built if carried is None else scores_together(carried, built)
+
+
 class StoryLinksStage:
     """Record an understanding's story links in the story store (ADR-0300 §6:12).
 
@@ -700,6 +706,7 @@ class StoryLinksStage:
         home: RecordHome,
         placement: Placement,
         said: tuple[SayField, LevelField],
+        carried: Score | None = None,
     ) -> StoryLinksDecision:
         """Write the links of one activation's latest recorded understanding.
 
@@ -717,6 +724,10 @@ class StoryLinksStage:
             said: The work's say and level when written (``ActivationState.said_now``):
                 a story the run starts carries the work's score, §9's conversion of the
                 two with ``placement`` (ADR-0417 §6's row), its home derived from it.
+            carried: The activation's score as a write the work makes takes it in, read
+                with ``said`` (``ActivationState.carried_score``): a story the run starts
+                and its note carry it beside the work's score (ADR-0438 §3:1). ``None``
+                for a caller holding no work, whose writes are scored as built.
 
         Returns:
             The decision: ``done`` with what was linked, started and refused, or
@@ -729,7 +740,7 @@ class StoryLinksStage:
             self._stores.memory(sight),
             activation_id,
             home,
-            converted_score(*said, placement),
+            _started_score(converted_score(*said, placement), carried),
             rule_score(placement),
         )
         try:

@@ -171,7 +171,6 @@ from ai_assistant.core.types import (
     ToolFailureKind,
     ToolOutcome,
     ToolResult,
-    converted_score,
     derived_home,
     home_may_be_written,
     rule_score,
@@ -186,21 +185,20 @@ from ai_assistant.orchestration.stories import (
 from ai_assistant.orchestration.story_tidy_up import TidyUpResult
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
         FrozenJson,
-        LevelField,
         Placement,
         ProposedCall,
         RecordHome,
-        SayField,
         Score,
         StoryHeader,
         StoryOutcome,
         ToolCall,
     )
+    from ai_assistant.orchestration.activation_state import WriteScore
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
     from ai_assistant.orchestration.story_tidy_up import StoryTidyUp
 
@@ -254,9 +252,17 @@ _TIDY_UP_ASKED_BY: Final[contextvars.ContextVar[Sight | None]] = contextvars.Con
     "tidy_up_asked_by", default=None
 )
 
+#: The asking work's activation's score as a write it makes takes it in, read when the
+#: summary is written (ADR-0438 §6:1), carried beside its sight by :func:`tidy_up_asked_by`.
+_TIDY_UP_CARRIED: Final[contextvars.ContextVar[Callable[[], Score] | None]] = (
+    contextvars.ContextVar("tidy_up_carried", default=None)
+)
+
 
 @contextlib.contextmanager
-def tidy_up_asked_by(sight: Sight | None) -> Iterator[None]:
+def tidy_up_asked_by(
+    sight: Sight | None, carried: Callable[[], Score] | None = None
+) -> Iterator[None]:
     """Run a work's tidy-up calls here under the sight of the work that asked for them.
 
     The phases' glue starts a round's tidy-ups in a task of its own, in a fresh context,
@@ -265,14 +271,23 @@ def tidy_up_asked_by(sight: Sight | None) -> Iterator[None]:
     tidy-up call reads it (ADR-0384 §6:1). It carries the sight and nothing else, and
     makes none (ADR-0383 §9:2).
 
+    It carries beside it ``carried``, how the asking work's activation's score is read as
+    a write the work makes takes it in, which the summary the tidy-up writes carries, as
+    that work's write (ADR-0438 §6:1, ADR-0416 §4:5); it reads the work's state and makes
+    nothing of it.
+
     Args:
         sight: The asking work's sight, or ``None`` where no work was running, where a
             tidy-up call is then not done.
+        carried: The asking work's ``ActivationState.carried_score``, or ``None`` where no
+            work was running.
     """
     token = _TIDY_UP_ASKED_BY.set(sight)
+    carried_token = _TIDY_UP_CARRIED.set(carried)
     try:
         yield
     finally:
+        _TIDY_UP_CARRIED.reset(carried_token)
         _TIDY_UP_ASKED_BY.reset(token)
 
 
@@ -1001,6 +1016,18 @@ class StoryCalls:
         return cls._sight() if carried is None else carried
 
     @staticmethod
+    def _asking_score() -> Callable[[], Score] | None:
+        """How the asking work's activation's score is read for its summary (ADR-0438 §6:1).
+
+        The one carried into the task the tidy-up runs in, beside its sight; where it runs
+        inside a work, that work's (``ActivationState.carried_score``).
+        """
+        if _TIDY_UP_ASKED_BY.get() is not None:
+            return _TIDY_UP_CARRIED.get()
+        state = active_state()
+        return None if state is None else state.carried_score
+
+    @staticmethod
     def _sight() -> Sight:
         """The sight of the work this call runs in, read and never made (ADR-0383 §9:2).
 
@@ -1041,9 +1068,10 @@ class StoryCalls:
         await self._episode_held(held, own)
         # ADR-0417 §6's rows: the story and its first notes, each a record this work
         # writes, carry the work's score when written: what the call contributes, for the
-        # home's people of the story it starts. The story's home is derived from it.
+        # home's people of the story it starts, taken together with the activation's score
+        # (ADR-0438 §3:1, §4:1). The story's home is derived from it.
         placement = self._score(home)
-        score = converted_score(*self._said(call), placement)
+        score = self._said(call).at(placement)
         if home_may_be_written(home):
             # A home no write may carry is the store's to refuse first (ADR-0383 §2:3).
             # ADR-0383 §4:7: the member is of the story's home, the one its score derives
@@ -1092,7 +1120,7 @@ class StoryCalls:
         self,
         held: _Held,
         parameters: Mapping[str, FrozenJson],
-        said: tuple[SayField, LevelField],
+        said: WriteScore,
     ) -> None:
         """Write a note by ``planning`` on a story, with its mark (ADR-0303 §9:3).
 
@@ -1106,9 +1134,9 @@ class StoryCalls:
             note,
             author=StoryNoteAuthor.PLANNING,
             # ADR-0417 §6's row: the work's score when written, for its story's home's
-            # people: what the call contributes, a ticket's call its tapper's alone
-            # (ADR-0407 §10:2).
-            score=converted_score(*said, self._score(header.home)),
+            # people: what the call contributes, a ticket's call its tapper's voice beside
+            # the work's, with the activation's score (ADR-0438 §3:1, §4:1).
+            score=said.at(self._score(header.home)),
             written_during=activation,
             outside=self._mark(parameters),
         )
@@ -1191,7 +1219,9 @@ class StoryCalls:
             )
         # ADR-0383 §6:8: the asking work's sight, with a one-domain bound for the story's.
         sight = Sight.of_tidy_up(asking, header.home)
-        outcome = await self._tidy_up.run(str(header.story_id), sight=sight, tends=tends)
+        outcome = await self._tidy_up.run(
+            str(header.story_id), sight=sight, tends=tends, carried=self._asking_score()
+        )
         if outcome.result not in _TIDIED:
             raise _NotDone(
                 ToolFailureKind.REFUSED,
@@ -1288,7 +1318,7 @@ class StoryCalls:
         self,
         held: _Held,
         parameters: Mapping[str, FrozenJson],
-        said: tuple[SayField, LevelField],
+        said: WriteScore,
     ) -> None:
         """Group stories under a new larger one, then write its first notes (ADR-0303 §9:1).
 
@@ -1309,8 +1339,9 @@ class StoryCalls:
         if not grouped:
             raise _malformed("a group names the stories it groups")
         # ADR-0417 §6's rows: the larger story and its first notes carry the work's score
-        # when written, for its home's people; the story's home is derived from it.
-        score = converted_score(*said, self._score(self._home()))
+        # when written, for its home's people, with the activation's score (ADR-0438
+        # §3:1, §4:1); the story's home is derived from it.
+        score = said.at(self._score(self._home()))
         created = await held.stories.create(
             grouped, score=score, actor=StoryActor.PLANNING, trigger=activation
         )
@@ -1422,13 +1453,14 @@ class StoryCalls:
     # --- the parts ---
 
     @staticmethod
-    def _said(call: ToolCall) -> tuple[SayField, LevelField]:
-        """The say and level a record ``call`` writes now carries (ADR-0395 §5:6).
+    def _said(call: ToolCall) -> WriteScore:
+        """What a record ``call`` writes now is scored from (ADR-0395 §5:6, ADR-0438 §3).
 
         What the call contributes, as its work's state gives it, fixed on the record
-        (§3:1, ``ActivationState.call_said``): the work's own when written, or for a call
-        run under a ticket its tapper's voice alone, at the tap's strength (ADR-0407
-        §10:2).
+        (§3:1, ``ActivationState.call_written``): the work's own say and level when
+        written, for a call run under a ticket with its tapper's voice beside them at the
+        tap's strength, never in their place (ADR-0438 §4:1, ADR-0414 §5:2); and the
+        activation's score as the write takes it in.
         """
         state = active_state()
         if state is None:
@@ -1437,7 +1469,7 @@ class StoryCalls:
                 "no work is running, so a record has no say to be written with",
                 reason="no_work",
             )
-        return state.call_said(call)
+        return state.call_written(call)
 
     @staticmethod
     def _score(home: RecordHome) -> Placement:

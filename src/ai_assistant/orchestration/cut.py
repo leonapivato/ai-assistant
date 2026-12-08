@@ -79,7 +79,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
@@ -88,6 +88,7 @@ import structlog
 from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
+    UNKNOWN,
     CapabilityResult,
     DeletedMessage,
     EpisodicMemory,
@@ -97,13 +98,19 @@ from ai_assistant.core.types import (
     Profile,
     RecordedChannelTrigger,
     Say,
+    Score,
     SemanticMemory,
+    Stamp,
     StoryMemberKind,
     StoryNote,
     Sureness,
     TranscriptMessage,
+    Viewers,
+    converted_score,
     labels_floor,
     people_meet,
+    score_of,
+    scores_together,
 )
 from ai_assistant.orchestration.approvals import Ticket
 from ai_assistant.orchestration.matters import InProgressEntry
@@ -168,6 +175,7 @@ __all__ = [
     "TakenCut",
     "ask_answers",
     "below",
+    "converted_contribution",
     "counted_digest",
     "counted_round",
     "counted_run",
@@ -194,6 +202,7 @@ __all__ = [
     "said_frozen",
     "said_of",
     "say_below",
+    "score_of_block",
     "shown_chosen_by",
     "strength_below",
     "take_cut",
@@ -328,6 +337,13 @@ class Block:
     handed is listed by :class:`BlockList`, which sets both; one built only to decide
     whether it is kept, as :meth:`Keeping.keeps_source` builds it, carries the defaults
     and is never folded.
+
+    ``score`` is its contribution to the activation's score (ADR-0438 §2:3),
+    :func:`score_of_block`'s, set by :class:`BlockList` beside its people and its say. It
+    takes no part in a block's equality, which stays its people's, say's and kinds' as
+    built. A block built with none, as one built only to decide whether it is kept is,
+    contributes the conversion of the people and the say and level it was built with
+    (:attr:`contribution`).
     """
 
     kind: BlockKind
@@ -335,11 +351,22 @@ class Block:
     fetched: bool = False
     said: Said = NOTHING
     lowers: str | None = None
+    score: Score | None = field(default=None, compare=False, repr=False)
 
     @property
     def said_as(self) -> str:
         """The kind ADR-0395 §6:2's event counts the block under: its own, or ``lowers``."""
         return self.kind.value if self.lowers is None else self.lowers
+
+    @property
+    def contribution(self) -> Score:
+        """What the block contributes to the activation's score (ADR-0438 §2:3).
+
+        Its :attr:`score` where it was listed with one; otherwise ADR-0417 §9's conversion
+        of the people and the say and level it holds, as a block rendered from no source
+        holding a score contributes (:func:`converted_contribution`).
+        """
+        return converted_contribution(self.people, self.said) if self.score is None else self.score
 
 
 type HeldSource = (
@@ -724,6 +751,72 @@ def said_of(source: HeldSource) -> Said:  # noqa: PLR0911 — one return per kin
             return _raw_result_said(source.capability)
 
 
+#: What a block contributes where its people and say convert to no stamp, which no built
+#: writer gives a block (a people set naming a group, ADR-0393 §2:3; a level no built
+#: field holds, ADR-0417 §2:2): anyone's voice that no one may see, as a block whose
+#: score could not be read is no one's (:data:`~ai_assistant.orchestration.said.UNREAD`).
+_UNCONVERTED: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+
+
+def converted_contribution(people: PeopleSet, said: Said) -> Score:
+    """ADR-0417 §9's conversion of a block's people, say and level (ADR-0438 §2:3).
+
+    What a block rendered from no source holding a score contributes to the activation's
+    score: its say and level converted with its people as the reach, so a block adding no
+    one is a hold of the hub's at its people. Where they convert to no stamp, which no
+    built writer gives a block, :data:`_UNCONVERTED`, never wider than the block.
+
+    Args:
+        people: The block's people (:func:`people_of`).
+        said: Its say and level (:func:`said_of`).
+
+    Returns:
+        Its contribution.
+    """
+    try:
+        return converted_score(said.say, said.level, score_of(people, at=None))
+    except TypeError, ValueError:
+        _log.warning("block_contribution_unconverted", stage="cut")
+        return _UNCONVERTED
+
+
+def score_of_block(source: BlockSource) -> Score:
+    """A block's contribution to the activation's score (ADR-0438 §2:3): the one place.
+
+    The sibling of :func:`people_of` and :func:`said_of`, decided from the same source:
+    the source's own score where the build reads its people and say from that score, an
+    input or a stored record (``RecordedChannelTrigger``, ``JoinedInput``,
+    ``EpisodicMemory``, ``Memory``, ``TranscriptMessage``, ``StoryNote``, ``Profile``);
+    for every other source, a view, an entry, a ticket, a result, findings, a recorded
+    reading, a minted fact or a deleted message's marker, ADR-0417 §9's conversion of the
+    people and the say and level the build gives it (:func:`converted_contribution`),
+    until a lane gives that source the score its reader read (§2:4). A source that is
+    its people alone, as :func:`people_of` takes one, adds no one and lowers nothing: a
+    hold of the hub's at those people.
+
+    Args:
+        source: The record, input, view or entry the block is rendered from.
+
+    Returns:
+        Its contribution.
+    """
+    match source:
+        case (
+            RecordedChannelTrigger()
+            | JoinedInput()
+            | EpisodicMemory()
+            | Memory()
+            | TranscriptMessage()
+            | StoryNote()
+            | Profile()
+        ):
+            return source.score
+        case PeopleSet():
+            return converted_contribution(source, NOTHING)
+        case _:
+            return converted_contribution(people_of(source), said_of(source))
+
+
 def _lowers(source: HeldSource) -> str | None:
     """The kind §6:2's event counts a block under where it is not its kind of record."""
     if isinstance(source, Findings):
@@ -878,7 +971,8 @@ class BlockList:
         block whose people are the meet of every view's (§2:1, §3:2): what a run put in
         front of its model is never counted as wider than any view of it shown. Its say and
         level are every view's taken together and the lowest, so neither is counted as
-        more than any view of it carried (ADR-0395 §5:3).
+        more than any view of it carried (ADR-0395 §5:3), and its contribution to the
+        activation's score every view's taken together (ADR-0438 §2:3).
 
         Args:
             key: What names the record, the same wherever it is shown.
@@ -888,6 +982,7 @@ class BlockList:
         """
         people = people_of(source)
         said = said_of(source)
+        score = score_of_block(source)
         held = self._held.get(key)
         if held is None:
             self._held[key] = Block(
@@ -896,11 +991,15 @@ class BlockList:
                 fetched=fetched,
                 said=said,
                 lowers=_lowers(source),
+                score=score,
             )
             return
         joined = held.said.taken_with(said)
-        if people != held.people or joined != held.said:
-            self._held[key] = replace(held, people=people_meet(held.people, people), said=joined)
+        scored = scores_together(held.contribution, score)
+        if people != held.people or joined != held.said or scored != held.score:
+            self._held[key] = replace(
+                held, people=people_meet(held.people, people), said=joined, score=scored
+            )
 
     @property
     def blocks(self) -> tuple[Block, ...]:
