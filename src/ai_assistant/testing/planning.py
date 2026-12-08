@@ -306,6 +306,42 @@ def _read_activations(activation_ids: object) -> tuple[str, ...]:
     return tuple(dict.fromkeys(activation_ids))
 
 
+def _read_place_messages(place: object, limit: object) -> tuple[str, int]:
+    """Return the place and the limit ``place_messages`` names, or refuse them (§6:12).
+
+    Re-implemented here rather than imported from ``ai_assistant.planning``, for the
+    reason this module's docstring gives.
+
+    Raises:
+        PlanningError: If ``place`` is not a string with a UTF-8 encoding, or ``limit`` is
+            not a positive integer (a ``bool`` is none).
+    """
+    if not isinstance(place, str):
+        msg = "place_messages reads the messages of one place, named by a string"
+        raise PlanningError(msg)
+    try:
+        encodable_text(place)
+    except ValueError as exc:
+        msg = f"place_messages reads one place, and the one named is not: {exc}"
+        raise PlanningError(msg) from exc
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit < 2**63:
+        msg = f"place_messages reads a positive number of messages, not {limit!r}"
+        raise PlanningError(msg)
+    return place, limit
+
+
+def _done_at(record: ActivationEffect, place: str) -> int | None:
+    """Where ``record`` is a message done into ``place``, its position (ADR-0420 §6:12)."""
+    if (
+        record.is_call
+        or record.place != place
+        or record.outcome is not ToolOutcome.SUCCEEDED
+        or record.position is None
+    ):
+        return None
+    return record.position
+
+
 def _refuses_as_done(held: ActivationEffect, effect: ActivationEffect, *, deliberate: bool) -> bool:
     """Whether ``held`` refuses ``effect`` as already done (ADR-0306 §5:9, §5:11).
 
@@ -816,6 +852,31 @@ class FakePlanStore:
                 if held.part is not None and held.part in named
             )
         self._counted("part_effects", _effects_given(found))
+        return found
+
+    async def place_messages(self, place: str, /, *, limit: int) -> tuple[ActivationEffect, ...]:
+        """Return the newest messages done into ``place``, in position order (ADR-0420 §6:12).
+
+        Read from the records this fake, as bound, holds, so one it does not hold is
+        neither returned nor counted against ``limit`` (ADR-0383 §7:2): the highest
+        positions, two at one position by claim order, given back oldest first.
+
+        Raises:
+            PlanningError: If ``place`` is not a string with a UTF-8 encoding, or ``limit``
+                is not a positive integer.
+        """
+        named, most = _read_place_messages(place, limit)
+        async with self._resource.held():
+            placed = sorted(
+                (
+                    (at, index, held)
+                    for index, held in enumerate(self._held_effects().values())
+                    if (at := _done_at(held, named)) is not None
+                ),
+                key=lambda item: (item[0], item[1]),
+            )
+            found = tuple(held.model_copy(deep=True) for _, _, held in placed[-most:])
+        self._counted("place_messages", _effects_given(found))
         return found
 
     async def write_observation(

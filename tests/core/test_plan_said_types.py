@@ -145,7 +145,7 @@ def test_the_plan_export_carries_the_fields_and_round_trips_them() -> None:
     )
     export = PlanExport(exported_at=_AT, observations=(record,))
 
-    assert export.schema_version == 38
+    assert export.schema_version == 39
     back = PlanExport.model_validate_json(export.model_dump_json())
     assert back == export
     assert (back.observations[0].say, back.observations[0].level) == (

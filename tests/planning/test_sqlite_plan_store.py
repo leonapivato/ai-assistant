@@ -136,6 +136,8 @@ _SYNC_METHODS = {
     "activation_effects": "_activation_effects_sync",
     # ADR-0321 §4:9's read by question part, its own lock site.
     "part_effects": "_part_effects_sync",
+    # ADR-0420 §6:12's read of a place's messages, its own lock site.
+    "place_messages": "_place_messages_sync",
     # ADR-0329 §16:9's three members: the conditional write, and its two reads.
     "write_observation": "_write_observation_sync",
     "observations": "_observations_sync",
@@ -753,7 +755,7 @@ async def test_a_newer_on_disk_schema_is_refused(tmp_path: Path) -> None:
         SqlitePlanStore(path=path, now=_fixed_now)
 
 
-async def test_a_fresh_file_is_labelled_version_29_and_holds_only_its_five_tables(
+async def test_a_fresh_file_is_labelled_version_30_and_holds_only_its_five_tables(
     tmp_path: Path,
 ) -> None:
     """The absolute figure's home, and the shape it labels (ADR-0383 §3, ADR-0386 §5).
@@ -774,13 +776,14 @@ async def test_a_fresh_file_is_labelled_version_29_and_holds_only_its_five_table
     tables lose their two home columns (§9:2); version 28 is ADR-0418 §5's: each task
     stores its requesters in its blob in place of who set it and how sure; version 29 is
     ADR-0418 §7's: each request stores its addressees in place of its person, and each
-    answer its speaker and sureness in place of its tapper's person and level.
+    answer its speaker and sureness in place of its tapper's person and level; version 30
+    is ADR-0420 §6:12's: a message's effect record may carry its words.
     """
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
 
-    assert sqlite_store._SCHEMA_VERSION == 29
-    assert _meta(path, "schema_version") == "29"
+    assert sqlite_store._SCHEMA_VERSION == 30
+    assert _meta(path, "schema_version") == "30"
     assert _tables(path) == {"meta", *_RECORD_TABLES}
 
 

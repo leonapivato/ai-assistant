@@ -121,10 +121,12 @@ from ai_assistant.planning.activation_effects import (
     checked_effect_id,
     confirmed,
     decide_activation_claim,
+    done_at,
     finished,
     matched_activations,
     requested_activations,
     requested_parts,
+    requested_place_messages,
     revalidated_claim,
 )
 from ai_assistant.planning.approvals import (
@@ -238,6 +240,10 @@ _EFFECT_PART: Final = f"plan_effect_part({_DATA})"
 
 #: An effect row's ticket, or ``NULL``.
 _EFFECT_TICKET: Final = f"plan_effect_ticket({_DATA})"
+
+#: Where an effect row is a message done into the place bound last, its position, or
+#: ``NULL`` (ADR-0420 §6:12, :func:`~ai_assistant.planning.activation_effects.done_at`).
+_DONE_AT: Final = f"plan_message_done_at({_DATA}, ?)"
 
 #: A task row one of whose occurrences was pushed to the activation bound last.
 _PUSHED_TO_TASK: Final = f"plan_task_pushed_to({_DATA}, ?)"
@@ -466,7 +472,14 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: one, becoming Unknown, and ``strong`` read as ``normal``; every other byte is kept
 #: (ADR-0326 §4:4). A build reading 28 refuses a request with addressees and no person, so
 #: it must refuse a file at 29 at the open (§5:3).
-_SCHEMA_VERSION = 29
+#:
+#: **Version 30 is ADR-0420 §6:12's**: a message's effect record may carry the words it is
+#: to send (``text``), set by the code that sends it. **A version 29 file is upgraded in
+#: place by the label alone** (ADR-0326 §4:1, §4:4, ADR-0417 §8:9): no stored record holds
+#: words, and a dump leaves ``text`` out where it is unset, so every record reads back as it
+#: was and no row is rewritten. A build reading 29 refuses a message carrying words as
+#: extra, so it must refuse a file at 30 at the open (ADR-0326 §5:3).
+_SCHEMA_VERSION = 30
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
@@ -490,6 +503,7 @@ _UPGRADABLE: tuple[int, ...] = (
     26,
     27,
     28,
+    29,
 )
 
 #: The last label whose tasks store who set them as an author and a level, not as
@@ -640,6 +654,16 @@ _RECORD_SCHEMA = (
 #: :func:`_checked_activation_effect` reconciles them with the record.
 _EFFECT_COLUMNS = "id, activation_id, data, part_round, part_number"
 
+#: The newest rows that are messages done into the place bound after ``{seen}``'s
+#: parameters, at most the limit bound last, newest first (ADR-0420 §6:12). **A row the
+#: store, as bound, does not hold has no position** (ADR-0383 §7:2): ``CASE`` evaluates
+#: ``{seen}`` first, so such a row is neither returned nor counted against the limit.
+_PLACE_MESSAGES = (
+    "SELECT " + _EFFECT_COLUMNS + " FROM (SELECT claimed_seq, " + _EFFECT_COLUMNS + ", "  # noqa: S608 — only constants and placeholders are interpolated
+    "CASE WHEN {seen} THEN " + _DONE_AT + " END AS done_at FROM activation_effects) "
+    "WHERE done_at IS NOT NULL ORDER BY done_at DESC, claimed_seq DESC LIMIT ?"
+)
+
 #: The rows carrying any of ``{keys}``'s question parts, in claim order: matched by the
 #: promoted columns **or** by the record itself, so a row whose columns an outside
 #: writer changed or cleared is still found, and then refused by
@@ -746,6 +770,13 @@ def _effect_ticket(storage: object, raw: object) -> str | None:
     return None if record is None else record.ticket
 
 
+def _message_done_at(storage: object, raw: object, place: object) -> int | None:
+    record = _decoded(ActivationEffect, storage, raw)
+    if record is None or not isinstance(place, str):
+        return None
+    return done_at(record, place)
+
+
 def _task_pushed_to(storage: object, raw: object, activation_id: object) -> int:
     task = _decoded(ScheduledTask, storage, raw)
     return int(task is not None and activation_id in task.activations)
@@ -771,6 +802,7 @@ def _register_key_readers(conn: sqlite3.Connection) -> None:
     """
     conn.create_function("plan_effect_part", 2, _effect_part, deterministic=True)
     conn.create_function("plan_effect_ticket", 2, _effect_ticket, deterministic=True)
+    conn.create_function("plan_message_done_at", 3, _message_done_at, deterministic=True)
     conn.create_function("plan_task_pushed_to", 3, _task_pushed_to, deterministic=True)
     conn.create_function(
         "plan_request_carries_token", 3, _request_carries_token, deterministic=True
@@ -1340,6 +1372,10 @@ class SqlitePlanStore:
         person and level. The step moves the label here, and :meth:`_record_addressees`
         rewrites each request's blob once every earlier step has run, in this same
         transaction.
+
+        **29 → 30** (ADR-0420 §6:12): a message's effect record may carry its words. No
+        stored record holds any, so every record reads back as it was, no row is rewritten,
+        and the step is the label alone.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -2345,6 +2381,35 @@ class SqlitePlanStore:
             immediate=False,
         ) as conn:
             return _part_rows(conn, named, self._effects_seen())
+
+    async def place_messages(self, place: str, /, *, limit: int) -> tuple[ActivationEffect, ...]:
+        """Return the newest messages done into ``place``, in position order (ADR-0420 §6:12).
+
+        One statement: the sight is applied to each row before its position is read, so a
+        row the store, as bound, does not hold is neither returned nor counted against
+        ``limit`` (ADR-0383 §7:2); the rows at the highest positions are taken, and given
+        back oldest first.
+
+        Raises:
+            PlanningError: If ``place`` is not a string with a UTF-8 encoding, ``limit`` is
+                not a positive integer, or the backend fails.
+        """
+        named, most = requested_place_messages(place, limit)
+        async with self._lock:
+            rows = await _run_to_completion(self._place_messages_sync, named, most)
+        found = tuple(_checked_activation_effect(str(self._path), row) for row in rows)
+        self._counted("place_messages", _effects_given(found))
+        return found
+
+    def _place_messages_sync(self, place: str, limit: int) -> list[tuple[Any, ...]]:
+        where, params = self._effects_seen()
+        with transaction(
+            self._conn, "read a place's messages", error=PlanningError, immediate=False
+        ) as conn:
+            rows = conn.execute(
+                _PLACE_MESSAGES.format(seen=where), (*params, place, limit)
+            ).fetchall()
+        return [tuple(row) for row in reversed(rows)]
 
     # --- observation records (ADR-0329 §16) ------------------------------
 

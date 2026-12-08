@@ -170,5 +170,5 @@ def test_the_export_carries_a_requested_text_and_a_texts_record_at_35() -> None:
         exported_at=_AT, activation_effects=(_message(),), approval_requests=(request,)
     )
 
-    assert export.schema_version == 38
+    assert export.schema_version == 39
     assert PlanExport.model_validate_json(export.model_dump_json()) == export
