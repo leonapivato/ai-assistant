@@ -152,8 +152,9 @@ The contribution named for each source:
 
 > **Normative.** The build's score for a write is ADR-0417 §9's conversion of the work's say and
 > level as its state holds them at the write (`ActivationState.said_now`, ADR-0395 §5:6) at the
-> privacy §9's table names for that write, with the hub's stamp where the table adds it, a call
-> run under a ticket taking the work's say and level as any other call does (§4:1).
+> privacy §9's table names for that write, with the hub's stamp where the table adds it; for a
+> write a call run under a ticket makes, that conversion taken together with the score the build
+> gives it as built, its tapper's voice alone at the tap's strength at the same privacy (§4:1).
 
 > **Normative.** At a write at which the work stands at none (ADR-0434 §3:1: the level its state
 > holds at the write being none as the fold keeps it, never as a level derived from a union of
@@ -182,9 +183,10 @@ no stamp (§2:5); and each block's privacy covers the people the build gives it 
 a stored record's placement from the same score, an input's labels are derived from its score,
 and a conversion only adds a speaker to named viewers, ADR-0417 §4:3), so its privacy covers the
 mark the build's score is at. Taken together, the build's score decides each derived value but
-in §8's one case of the privacy. Where the work stands at none, the build's score names no person,
-a person at none being held as Unknown by the conversion (ADR-0417 §2:3), and §3:3 holds the
-activation's persons the same way, as ADR-0434 §3:1 holds an episode's parts'. No stamp the
+in §8's one case of the privacy. Where the work stands at none, the build's score names no person
+but a ticketed write's tapper (§4:1), a person at none being held as Unknown by the conversion
+(ADR-0417 §2:3), and §3:3 holds the activation's persons the same way, as ADR-0434 §3:1 holds an
+episode's parts'. No stamp the
 build's score adds carries a home the activation's score does not (ADR-0431 §2:2): its persons are
 the fold's, which are the activation's.
 
@@ -194,9 +196,9 @@ the mark, and the say and level of a block whose conversion loses them (ADR-0417
 
 ### 4. A confirmed call's writes
 
-> **Normative.** A write a call run under a ticket makes carries what §3:1 gives every write, the
-> activation's score and the work's say and level, never its tapper's voice alone (ADR-0414
-> §5:2), save §4:2's; `ActivationState.call_said`'s arm for a ticket leaves with the writes lane.
+> **Normative.** A write a call run under a ticket makes, save §4:2's, carries what §3:1 gives
+> every write: the activation's score and the work's say and level, beside the tapper's voice the
+> build gives it (§3:2), and never its tapper's voice alone (ADR-0414 §5:2).
 
 > **Normative.** A ticket's text, the `TranscriptMessage` a `send_text` call run under a ticket
 > writes into a place, keeps the build's score as built, its tapper's voice alone at the place's
@@ -207,7 +209,14 @@ stamp, and what the confirmed call writes carries the activation's score". The t
 alone was ADR-0407 §10:2's, which ADR-0413 replaced with the confirmer at normal (its §4:6) and
 ADR-0414 §5:2 replaced in turn. A ticket's call runs in the tap's outcome's work, whose input
 carries its tapper's voice with its request's (`tap_said` in `orchestration/approvals.py`), so the
-fold already holds the tapper. ADR-0414 §5's note records the cost: "a record confirmed after a
+fold already holds the tapper; the tapper's voice is kept beside it (§3:2) because a later join
+at none can leave the work standing at none while its tap stood above it, and §3:3 then holds
+every person of the fold and of the activation's score as Unknown: the tapper's voice, which the
+build's score for that write already is, keeps its derived home the build's, the owner's, so a
+story it starts is not refused as of another home than its work's episode
+(`StoryCalls._same_home`), and keeps its derived level the tap's, as built. It adds no person the
+build's score did not hold, so it carries no home the build's did not (ADR-0431 §2:2). ADR-0414
+§5's note records the cost: "a record confirmed after a
 web search stays lowered, its page's Unknown stamp on it, until someone vouches for it". Every
 person-model call runs under a ticket alone (`PersonModelCalls.run` in
 `orchestration/person_calls.py`), so every profile field and pin a work sets takes §4:1.
@@ -285,7 +294,8 @@ Every other derived value of every record this decision scores is the build's (�
 
 | Case | As built | During the build, by this decision | Rests on |
 | --- | --- | --- | --- |
-| A story started, a note, a grouping story, a task, a profile field or a pin written by a call run under a ticket whose tap stood above none | The tapper alone at the tap's strength; placement and home the build's | The work's say and level: the tapper's voice with its request's and every block the work took in, at the lowest of their levels; placement and home as built | §4:1; ADR-0414 §5:2; ADR-0418 §7's note |
+| A story started, a note, a grouping story, a task, a profile field or a pin written by a call run under a ticket whose tap stood above none, its work not at none | The tapper alone at the tap's strength; placement and home the build's | The work's say and level: the tapper's voice with its request's and every block the work took in, at the lowest of their levels; placement and home as built | §4:1; ADR-0414 §5:2; ADR-0418 §7's note |
+| The same, its work standing at none after a join at none | The tapper alone at the tap's strength | The tapper at the tap's strength with a stranger beside: the say gains a stranger, the level and the home stay the build's | §3:2, §3:3, §4:1 |
 | The same at a tap at none | A stranger at none | The same | §3:3 |
 | A write whose work was shown a stored record whose privacy names no person, the build's score naming the owner alone with the mark no one | The owner alone, ADR-0417 §9's "a person's reach of no one (it comes back that person alone)" | No one, the record's hold of the hub's carried in | §3:1; ADR-0414 §3:3, §5:1; ADR-0436 §2 |
 | A tidy-up's summary | The say and level of what its run read, at the meet of their placements | Those taken together with the activation's: its voices added, its level the lower, its placement met with the activation's privacy | §6:1; ADR-0416 §4:5 |
@@ -369,11 +379,11 @@ Named so the lane can be briefed, and made by none of this decision. One lane, i
   are, by one sibling of `people_of` and `said_of` (§2:3). `ActivationState` gains one read-only
   member giving the activation's score, derived by the same walk as
   `ActivationState.placed_said_steps` (§2:1, §2:2, §2:6). Each write §9's table scores by §3 takes
-  `scores_together` of that score, re-held at none (§3:3), and the score it builds as built. The
-  ticket arm of `ActivationState.call_said` goes, and with it the tapper's voice in
-  `StoryCalls._said`, `_call_said` in `orchestration/task_manager.py` and `_work_said` in
-  `orchestration/person_calls.py` (§4:1); `_ticket_text`'s voice and `Fitted.said` stay for a
-  ticket's text (§4:2). The tidy-up's `_checked` takes the running work's score in (§6:1).
+  `scores_together` of that score, re-held at none (§3:3), and the score it builds as built. A
+  ticketed write, through `StoryCalls._said`, `_call_said` in `orchestration/task_manager.py` and
+  `_work_said` in `orchestration/person_calls.py`, takes `ActivationState.said_now`'s conversion
+  beside `ActivationState.call_said`'s (§3:2, §4:1); `_ticket_text`'s voice and `Fitted.said` stay
+  for a ticket's text (§4:2). The tidy-up's `_checked` takes the running work's score in (§6:1).
 - **What it must not touch**: §7:1's list; `core/`; every store and its guards; the wire; the run
   records' scoring (§5:1).
 - **Contracts.** No Protocol member, `core` type, field, stored shape or wire frame changes
@@ -387,8 +397,9 @@ Named so the lane can be briefed, and made by none of this decision. One lane, i
   below its messages', a digest's run before and after its findings are shown, a re-run, and a
   block converted from derived values; §8's rows asserted as cases; the episode, the runs and
   ADR-0433's later writes asserted unchanged; and the score's moments, a step taken in at the
-  fold's moment and not before. Tests asserting a ticketed write's tapper-alone voice are adapted
-  by the lane.
+  fold's moment and not before; and a ticketed write whose work stands at none after a join at
+  none, its tap above none, keeping the build's home and level. Tests asserting a ticketed write's
+  tapper-alone voice are adapted by the lane.
 
 ### 12. What this decision leaves to others
 
@@ -421,7 +432,7 @@ fold also holds levels above none with no stamp, a relay mark's stranger, and, i
 digest's run was shown (§2:5, Context), so §3:1 takes the build's score in besides, ADR-0437
 §1:2's shape, and keeps §3:3 for none alone. The lean had the lane remove the writes' own
 conversion as a reader of the fold; §3:2 keeps it, so the lane removes no reader of the fold, and
-only `ActivationState.call_said`'s ticket arm goes (§4:1).
+`ActivationState.call_said`'s ticket arm stays, read beside the fold for a ticketed write (§4:1).
 
 **This decision's own:** every wording; §2's contributions and §2:6's re-run; §3's note and its
 argument; §4:2's ticket's text left to PO; §5:1's runs left with their episode; §6:1's reading of
