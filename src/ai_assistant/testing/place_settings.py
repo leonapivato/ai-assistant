@@ -107,8 +107,7 @@ class FakePlaceSettingsStore:
 
         Raises:
             ValueError: If ``place`` is not a place string, or ``viewers`` are not ones a
-                write may store (ADR-0417 §10:1), or would leave the standing audience
-                outside them (ADR-0414 §7:2).
+                write may store (ADR-0417 §10:1).
             PlaceSettingsStoreError: If told to fail; nothing is changed.
         """
         held = _place(place)
@@ -125,9 +124,8 @@ class FakePlaceSettingsStore:
         Where the place has no record, the one written holds ``starting_viewers``.
 
         Raises:
-            ValueError: If ``place`` is not a place string, either viewers are not ones a
-                write may store (ADR-0417 §10:1), or the audience would fall outside the
-                starting viewers the record holds (ADR-0414 §7:2).
+            ValueError: If ``place`` is not a place string, or either viewers are not ones
+                a write may store (ADR-0417 §10:1).
             PlaceSettingsStoreError: If told to fail; nothing is changed.
         """
         held = _place(place)
@@ -139,10 +137,6 @@ class FakePlaceSettingsStore:
         return self._write(held, starting, set_to)
 
     def _write(self, place: str, starting: Viewers, audience: Viewers | None) -> PlaceSettings:
-        try:
-            settings = PlaceSettings(place=place, starting_viewers=starting, audience=audience)
-        except ValidationError as exc:
-            msg = "a place's audience is inside its starting viewers (ADR-0414 §7:2)"
-            raise ValueError(msg) from exc
+        settings = PlaceSettings(place=place, starting_viewers=starting, audience=audience)
         self._settings[place] = settings
         return settings

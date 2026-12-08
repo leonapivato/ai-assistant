@@ -333,18 +333,24 @@ def test_a_places_settings_hold_their_starting_viewers_and_audience() -> None:
         PlaceSettings.model_validate({"place": "conversation:chat-1", "start_level": ANYONE})
 
 
-def test_a_places_audience_is_inside_its_starting_viewers() -> None:
-    """ADR-0414 §7:2, ADR-0417 §6: an audience wider than the starting viewers is refused."""
+def test_a_places_record_holds_the_audience_its_writer_judged() -> None:
+    """ADR-0417 §6, ADR-0420 §2:2, §8:4: the audience is inside the starting viewers as its
+    writer judges it, with the carrier and each group's members, which no record knows, so
+    the record holds either value as written (the review's finding on tree
+    ``313475879153``)."""
     owner = Viewers.named((OWNER_PERSON_ID,))
     held = PlaceSettings(
         place="conversation:chat-1", starting_viewers=Viewers.anyone(), audience=owner
     )
+    grouped = PlaceSettings(
+        place="telegram:line",
+        starting_viewers=Viewers.named((OWNER_PERSON_ID, "group:common-providers")),
+        audience=Viewers.named((OWNER_PERSON_ID, "entity:" + "e" * 32)),
+    )
 
     assert held.audience == owner
-    with pytest.raises(ValidationError):
-        PlaceSettings(
-            place="conversation:chat-1", starting_viewers=owner, audience=Viewers.anyone()
-        )
+    assert grouped.audience is not None
+    assert grouped.audience.entities == ("entity:" + "e" * 32,)
 
 
 @pytest.mark.parametrize(

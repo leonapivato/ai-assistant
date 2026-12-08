@@ -17102,10 +17102,8 @@ class PlaceSettingsStore(Protocol):
     §3:1), writes a lapse (§3:5), says which places the hub has, or judges whether viewers
     cover a place's audience with its carrier once groups are resolved (ADR-0420 §8:4):
     those are its readers' and its writers', the engine's ``set_starting_viewers`` and
-    ``set_place_audience`` among them (ADR-0420 §8:1). Its one rule of its own is the
-    record's: an audience is inside the starting viewers, by identifier where neither names a
-    group (:class:`~ai_assistant.core.types.PlaceSettings`); where either does, its writer
-    judges it with each group resolved (ADR-0420 §2:2).
+    ``set_place_audience`` among them (ADR-0420 §8:1), which judge and write under one
+    exclusion so that no write lands against settings other than those it was judged on.
 
     **A place with no record has none here** (§3:2): :meth:`settings` answers ``None`` for
     it, never a record holding what its reader reads it at. A stored row that is not a
@@ -17172,10 +17170,9 @@ class PlaceSettingsStore(Protocol):
     async def set_starting_viewers(self, place: str, viewers: Viewers) -> PlaceSettings:
         """Set the starting viewers of the place ``place`` names, and nothing else.
 
-        ADR-0420 §8:1, in place of ``set_starting_viewers``. A place's audience, where its
-        record holds one, stands as it was; viewers that would leave it outside them, by
-        identifier, are refused (ADR-0414 §7:2). Where the place has no record, the one
-        written sets no audience.
+        ADR-0420 §8:1, in place of ``set_start_level``. A place's audience, where its
+        record holds one, stands as it was; whether the viewers cover it is the writer's to
+        judge (§8:4). Where the place has no record, the one written sets no audience.
 
         Args:
             place: The place, by its place string.
@@ -17187,8 +17184,7 @@ class PlaceSettingsStore(Protocol):
 
         Raises:
             ValueError: If ``place`` is not a place string, or ``viewers`` are not
-                viewers a write may store, or would leave the standing audience outside
-                them; nothing is written.
+                viewers a write may store; nothing is written.
             PlaceSettingsStoreError: If the store cannot be read or written, or the
                 record that stands is corrupt; the place's settings are then as they
                 stood (§3:5).
@@ -17203,9 +17199,9 @@ class PlaceSettingsStore(Protocol):
         Where the place has a record, its starting viewers stand as they were and
         ``starting_viewers`` is not read. Where it has none, the record written holds
         ``starting_viewers``, the starting viewers its reader reads the place at with no
-        record (ADR-0424 §3:1), so that setting an audience changes nothing else of it. An
-        audience outside the starting viewers the record then holds, as the record judges it,
-        is refused (ADR-0414 §7:2).
+        record (ADR-0424 §3:1), so that setting an audience changes nothing else of it.
+        Whether the starting viewers cover the audience with the place's carrier is the
+        writer's to judge (§8:4).
 
         Args:
             place: The place, by its place string.
@@ -17217,9 +17213,8 @@ class PlaceSettingsStore(Protocol):
             The place's settings as now held.
 
         Raises:
-            ValueError: If ``place`` is not a place string, either viewers are not viewers
-                a write may store, or the audience would fall outside the starting
-                viewers; nothing is written.
+            ValueError: If ``place`` is not a place string, or either viewers are not
+                viewers a write may store; nothing is written.
             PlaceSettingsStoreError: If the store cannot be read or written, or the
                 record that stands is corrupt; the place's settings are then as they
                 stood (§3:5).

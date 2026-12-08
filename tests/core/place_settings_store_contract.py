@@ -316,32 +316,20 @@ class PlaceSettingsStoreContract:
         assert written == PlaceSettings(place=LINE, starting_viewers=ANYONE, audience=OWNER)
         assert await store.settings(LINE) == written
 
-    async def test_starting_viewers_keep_a_set_audience_and_may_not_leave_it_out(
+    async def test_each_write_leaves_the_others_value_and_judges_no_covering(
         self, store: PlaceSettingsStore
     ) -> None:
-        """ADR-0414 §7:2: a write of either leaves the other; none puts it outside."""
+        """ADR-0420 §8:1, §8:4: each write sets its one value; whether the starting viewers
+        cover the audience is the writer's to judge, with the carrier and each group's
+        members, which no record knows."""
         await store.set_audience(MAIL, OWNER, starting_viewers=ANYONE)
 
-        kept = await store.set_starting_viewers(
-            MAIL, Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID))
-        )
-        assert kept.audience == OWNER
-        standing = await store.export()
+        kept = await store.set_starting_viewers(MAIL, Viewers.no_one())
+        assert kept == PlaceSettings(place=MAIL, starting_viewers=Viewers.no_one(), audience=OWNER)
 
-        with pytest.raises(ValueError, match="audience"):
-            await store.set_starting_viewers(MAIL, Viewers.no_one())
-        with pytest.raises(ValueError, match="audience"):
-            await store.set_audience(MAIL, ANYONE, starting_viewers=ANYONE)
-        assert await store.export() == standing
-
-    async def test_an_audience_outside_the_starting_viewers_given_writes_nothing(
-        self, store: PlaceSettingsStore
-    ) -> None:
-        """ADR-0414 §7:2: on a place with no record too."""
-        with pytest.raises(ValueError, match="audience"):
-            await store.set_audience(CHAT, ANYONE, starting_viewers=OWNER)
-
-        assert await store.export() == ()
+        widened = await store.set_audience(MAIL, ANYONE, starting_viewers=OWNER)
+        assert widened.starting_viewers == Viewers.no_one()
+        assert widened.audience == ANYONE
 
     @pytest.mark.parametrize("viewers", REFUSED)
     async def test_an_audience_or_starting_viewers_section_10_2_refuses_write_nothing(

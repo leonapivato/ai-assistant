@@ -2424,6 +2424,10 @@ class Engine:
         self._held_places = place_acts.held_places(held_things)
         # ADR-0420 §8:8: the connections the hub holds, which ``link_entity`` may name.
         self._held_connections = place_acts.held_connections(held_things)
+        # ADR-0420 §8:4: the two place commands judge and write under one exclusion, so no
+        # write lands against settings other than those it was judged on; this engine is
+        # the store's one writer (one hub per data directory).
+        self._place_writes = asyncio.Lock()
         # ADR-0393 §5:1: each line update's label is fixed at the line's first intake of it
         # and kept beside its intake, so an intake retried after its marking failed, a
         # restart between them included, reads it.
@@ -6597,13 +6601,15 @@ class Engine:
             "set_starting_viewers", max_bytes=self._max_payload_bytes, place=named, viewers=checked
         )
         return await self._tracked(
-            place_acts.set_starting_viewers(
-                self._place_settings_store(),
-                self._identities,
-                named,
-                checked,
-                held=self._held_places,
-                conversations=self._stores.conversations(self._owners_sight(None)),
+            self._serialized(
+                place_acts.set_starting_viewers(
+                    self._place_settings_store(),
+                    self._identities,
+                    named,
+                    checked,
+                    held=self._held_places,
+                    conversations=self._stores.conversations(self._owners_sight(None)),
+                )
             ),
             "set_starting_viewers",
             checked=True,
@@ -6636,17 +6642,24 @@ class Engine:
             "set_place_audience", max_bytes=self._max_payload_bytes, place=named, audience=checked
         )
         return await self._tracked(
-            place_acts.set_audience(
-                self._place_settings_store(),
-                self._identities,
-                named,
-                checked,
-                held=self._held_places,
-                conversations=self._stores.conversations(self._owners_sight(None)),
+            self._serialized(
+                place_acts.set_audience(
+                    self._place_settings_store(),
+                    self._identities,
+                    named,
+                    checked,
+                    held=self._held_places,
+                    conversations=self._stores.conversations(self._owners_sight(None)),
+                )
             ),
             "set_place_audience",
             checked=True,
         )
+
+    async def _serialized(self, act: Awaitable[PlaceView]) -> PlaceView:
+        """Run one place command under the place commands' one exclusion (ADR-0420 §8:4)."""
+        async with self._place_writes:
+            return await act
 
     def _place_settings_store(self) -> PlaceSettingsStore:
         """The store of place settings, or a wiring defect where none was handed in.

@@ -77,17 +77,18 @@ async def test_a_malformed_argument_is_refused_before_an_arranged_fault() -> Non
         await store.export()
 
 
-async def test_a_standing_audience_stands_and_bounds_every_later_write() -> None:
-    """ADR-0414 §7:2, ADR-0417 §6: starting viewers that keep the standing audience inside
-    them are written, the audience as it was; ones that would leave it outside are refused
-    with nothing changed. No member sets an audience, so the case plants one."""
+async def test_a_standing_audience_stands_through_every_later_write() -> None:
+    """ADR-0417 §6, ADR-0420 §8:1: starting viewers are written, the audience as it was.
+
+    Whether they cover it is the writer's to judge, with the carrier and each group
+    resolved (ADR-0420 §2:2, §8:4), which the record cannot know (the review's finding on
+    tree ``313475879153``)."""
     store = FakePlaceSettingsStore()
     owner = Viewers.named((OWNER_PERSON_ID,))
     store._settings[CHAT] = PlaceSettings(place=CHAT, starting_viewers=owner, audience=owner)
 
     widened = await store.set_starting_viewers(CHAT, Viewers.anyone())
-    with pytest.raises(ValueError, match="audience"):
-        await store.set_starting_viewers(CHAT, Viewers.no_one())
+    narrowed = await store.set_starting_viewers(CHAT, Viewers.no_one())
 
-    assert widened.audience == owner
-    assert await store.settings(CHAT) == widened
+    assert widened.audience == narrowed.audience == owner
+    assert await store.settings(CHAT) == narrowed

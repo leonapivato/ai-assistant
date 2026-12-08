@@ -4613,10 +4613,11 @@ class PlaceSettings(BaseModel):
     """One place's settings, as the store of place settings keeps them (ADR-0393 §3:1).
 
     Keyed by its place string and holding values, no stamp (ADR-0417 §6's place settings
-    row): its starting viewers, and its audience where one is set, inside them (ADR-0414
-    §7:1, §7:2): by identifier where neither names a group, and, where either does, as its
-    writer judges with each group resolved (ADR-0420 §2:2, §8:4). No lapse, which no
-    build writes (§3:5). What a place with no record is read at, its audience with its
+    row): its starting viewers, and its audience where one is set. That the audience, with
+    the place's carrier, falls inside the starting viewers (ADR-0414 §7:2) is its writer's
+    to judge, with each group resolved and the carrier read (ADR-0420 §2:2, §8:3, §8:4),
+    neither of which a record can know, so the record holds no rule of it. No lapse, which
+    no build writes (§3:5). What a place with no record is read at, its audience with its
     carrier and the common providers (ADR-0424 §3:1), is its reader's, not this
     record's.
 
@@ -4631,30 +4632,12 @@ class PlaceSettings(BaseModel):
             set, the place then having its kind's declared audience (ADR-0420 §8:2); set
             by ``set_place_audience`` (§8:1).
 
-    Raises:
-        ValueError: If, neither naming a group, the audience is not inside the starting
-            viewers.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     place: PlaceString
     starting_viewers: Viewers
     audience: Viewers | None
-
-    @model_validator(mode="after")
-    def _audience_inside_the_starting_viewers(self) -> Self:
-        # ADR-0414 §7:2, read as ADR-0420 §2:1 and §2:2 have it: by identifier where
-        # neither names a group, which is exact; where either does, a group is resolved to
-        # its present members only outside ``core``, so the covering is its writer's
-        # (ADR-0420 §8:4), and the record keeps a group and an explicit member apart.
-        audience = self.audience
-        if audience is None:
-            return self
-        grouped = bool(audience.groups) or bool(self.starting_viewers.groups)
-        if not grouped and viewers_meet(audience, self.starting_viewers) != audience:
-            msg = "a place's audience is inside its starting viewers (ADR-0414 §7:2)"
-            raise ValueError(msg)
-        return self
 
     @property
     def start_level(self) -> PeopleSet:

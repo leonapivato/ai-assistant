@@ -266,7 +266,7 @@ async def test_a_corrupt_row_is_the_seams_error(
 
 
 #: Audiences a row may not hold beside valid starting viewers (#4040): not viewers, another
-#: person (ADR-0417 §10:2), one outside the starting viewers (ADR-0414 §7:2), not text.
+#: person or the owner beside another (ADR-0417 §10:2), not text.
 _CORRUPT_AUDIENCES: Final = (
     pytest.param("'not json'", id="json"),
     pytest.param("""'{"kind":"named","names":["person:sam"]}'""", id="another-person"),
@@ -274,7 +274,6 @@ _CORRUPT_AUDIENCES: Final = (
         """'{"kind":"named","names":["person:owner","person:sam"]}'""",
         id="the-owner-beside-another",
     ),
-    pytest.param("""'{"kind":"anyone","names":[]}'""", id="wider-than-the-starting-viewers"),
     pytest.param("7", id="number"),
 )
 
@@ -417,30 +416,23 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
         store.close()
 
 
-async def test_a_standing_audience_stands_and_bounds_every_later_write(tmp_path: Path) -> None:
-    """ADR-0414 §7:2, ADR-0417 §6: starting viewers that keep the standing audience inside
-    them are written, the audience as it was; ones that would leave it outside are refused
-    with nothing changed. No member sets an audience, so the case writes one into the file."""
+async def test_a_standing_audience_stands_through_every_later_write(tmp_path: Path) -> None:
+    """ADR-0417 §6, ADR-0420 §8:1: starting viewers are written, the audience as it was,
+    across a reopen; whether they cover it is the writer's to judge (ADR-0420 §8:4)."""
     path = tmp_path / "place_settings.db"
     store = SqlitePlaceSettingsStore(path=path)
     try:
-        await store.set_starting_viewers(CHAT, OWNER)
+        await store.set_audience(CHAT, OWNER, starting_viewers=OWNER)
     finally:
         store.close()
-    with contextlib.closing(sqlite3.connect(path)) as conn:
-        conn.execute(
-            "UPDATE settings SET audience = ? WHERE place = ?", (OWNER.model_dump_json(), CHAT)
-        )
-        conn.commit()
 
     store = SqlitePlaceSettingsStore(path=path)
     try:
         widened = await store.set_starting_viewers(CHAT, ANYONE)
-        with pytest.raises(ValueError, match="audience"):
-            await store.set_starting_viewers(CHAT, Viewers.no_one())
+        narrowed = await store.set_starting_viewers(CHAT, Viewers.no_one())
         held = await store.settings(CHAT)
     finally:
         store.close()
 
-    assert widened.audience == OWNER
-    assert held == widened
+    assert widened.audience == narrowed.audience == OWNER
+    assert held == narrowed

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 from base64 import b64encode
 from datetime import UTC, datetime, timedelta
@@ -2829,6 +2830,11 @@ class FakeAssistantEngine:
         )
         return self._checked(DomainExportResult.exported(export), "export_domain")
 
+    @functools.cached_property
+    def _place_writes(self) -> asyncio.Lock:
+        """The two place commands' one exclusion (ADR-0420 §8:4), as the engine's."""
+        return asyncio.Lock()
+
     async def places(self) -> tuple[PlaceView, ...]:
         """List every place, as the engine does, over :attr:`place_settings` (ADR-0420 §8).
 
@@ -2855,14 +2861,15 @@ class FakeAssistantEngine:
             "set_starting_viewers", max_bytes=self._max_payload_bytes, place=named, viewers=checked
         )
         self.calls.append(("set_starting_viewers", {"place": named, "viewers": checked}))
-        view = await place_acts.set_starting_viewers(
-            self.place_settings,
-            self.identities,
-            named,
-            checked,
-            held=place_acts.held_places(self.held_things),
-            conversations=self.chat.bound(Sight.of_owners_act(None)),
-        )
+        async with self._place_writes:
+            view = await place_acts.set_starting_viewers(
+                self.place_settings,
+                self.identities,
+                named,
+                checked,
+                held=place_acts.held_places(self.held_things),
+                conversations=self.chat.bound(Sight.of_owners_act(None)),
+            )
         return self._checked(view, "set_starting_viewers")
 
     async def set_place_audience(self, place: str, *, audience: Viewers) -> PlaceView:
@@ -2875,14 +2882,15 @@ class FakeAssistantEngine:
             "set_place_audience", max_bytes=self._max_payload_bytes, place=named, audience=checked
         )
         self.calls.append(("set_place_audience", {"place": named, "audience": checked}))
-        view = await place_acts.set_audience(
-            self.place_settings,
-            self.identities,
-            named,
-            checked,
-            held=place_acts.held_places(self.held_things),
-            conversations=self.chat.bound(Sight.of_owners_act(None)),
-        )
+        async with self._place_writes:
+            view = await place_acts.set_audience(
+                self.place_settings,
+                self.identities,
+                named,
+                checked,
+                held=place_acts.held_places(self.held_things),
+                conversations=self.chat.bound(Sight.of_owners_act(None)),
+            )
         return self._checked(view, "set_place_audience")
 
     async def spend_totals(self) -> tuple[SpendTotal, ...]:
