@@ -41,10 +41,13 @@ _LEGACY: Final = Path(__file__).parent / "legacy"
 _FIXTURE: Final = _LEGACY / "plans-before-adr-0417.db"
 _READ_BACK: Final = _LEGACY / "plans-before-adr-0417.json"
 
-#: Every plan file an earlier release wrote that the tree keeps, by the label it holds.
+#: Every plan file an earlier release wrote that the tree keeps, by the label it holds,
+#: save the requesters step's, written at the format step's own label 27 and so never
+#: through it (``test_plan_store_upgrade_requesters.py`` opens it).
 _EARLIER: Final = {
     path.name.removeprefix("plans-").removesuffix(".db"): path
     for path in sorted(_LEGACY.glob("plans-before-*.db"))
+    if path.name != "plans-before-requesters.db"
 }
 
 #: The label this build writes, restated rather than imported: a step taken without this

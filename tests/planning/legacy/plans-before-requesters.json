@@ -1,0 +1,620 @@
+{
+ "export": {
+  "activation_effects": [
+   {
+    "activation_id": "act-1",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-person-normal",
+    "id": "spawn-t-person-normal",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "2fc531c7f2c44be310b62fd271f390dc9f464d7c005557ade6899c62a0763da5"
+   },
+   {
+    "activation_id": "act-2",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-person-weak",
+    "id": "spawn-t-person-weak",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "abd0b332f6c156b55f51a1e5d231617f950382fc18b964709eeafbbbe38d809c"
+   },
+   {
+    "activation_id": "act-3",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-person-none",
+    "id": "spawn-t-person-none",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "d2f11f40a515b32d16c0dc231571d6d2a6465360f425c492cc14368960706dd2"
+   },
+   {
+    "activation_id": "act-4",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-assistant",
+    "id": "spawn-t-assistant",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "7a8291b422b24ee3695aa8202ddb28b1d89ab8e94b9b4ab59d6d81a716044718"
+   },
+   {
+    "activation_id": "act-5",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-guest-assistant",
+    "id": "spawn-t-guest-assistant",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "0ad5d157c638f75308d04be01530e7d0a26425ddb150fb7352bd72ed6dde4626"
+   },
+   {
+    "activation_id": "act-6",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-rule",
+    "id": "spawn-t-rule",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "49ba6d104b1492da6405dafa22d1209148b9e8deea56577ea6196930f541b965"
+   },
+   {
+    "activation_id": "act-7",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-replaced",
+    "id": "spawn-t-replaced",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "d10787b29357ec4c14df77e46c803ef0e7035c6db3b3fe63cfd83939151b1963"
+   },
+   {
+    "activation_id": "act-8",
+    "capability": "spawn",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-t-replacement",
+    "id": "spawn-t-replacement",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "a9401b50a0204a0c4582f8e2f2a76ab3d2c6c9f0407c5a4ac80625750de38196"
+   }
+  ],
+  "approval_requests": [],
+  "exported_at": "2026-12-08T09:00:00Z",
+  "observations": [],
+  "scheduled_tasks": [
+   {
+    "author": "person",
+    "author_person": "person:owner",
+    "chain_length": 1,
+    "id": "t-person-normal",
+    "instruction": "do the step t-person-normal",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T10:00:00Z",
+      "ended_at": null,
+      "number": 1,
+      "second_try": false,
+      "state": "pending"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-1",
+    "person": "person:owner",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": null,
+    "setting_level": "normal",
+    "when": {
+     "at": "2026-12-08T10:00:00Z",
+     "kind": "instant"
+    }
+   },
+   {
+    "author": "person",
+    "author_person": "person:owner",
+    "chain_length": 1,
+    "id": "t-person-weak",
+    "instruction": "do the step t-person-weak",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T10:00:00Z",
+      "ended_at": null,
+      "number": 1,
+      "second_try": false,
+      "state": "pending"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-2",
+    "person": "person:owner",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "weak",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": "telegram:line-1",
+    "setting_level": "weak",
+    "when": {
+     "at": "2026-12-08T10:00:00Z",
+     "kind": "instant"
+    }
+   },
+   {
+    "author": "person",
+    "author_person": "person:owner",
+    "chain_length": 1,
+    "id": "t-person-none",
+    "instruction": "do the step t-person-none",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T10:00:00Z",
+      "ended_at": null,
+      "number": 1,
+      "second_try": false,
+      "state": "pending"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-3",
+    "person": "person:owner",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": null,
+    "setting_level": "none",
+    "when": {
+     "at": "2026-12-08T10:00:00Z",
+     "kind": "instant"
+    }
+   },
+   {
+    "author": "assistant",
+    "author_person": null,
+    "chain_length": 1,
+    "id": "t-assistant",
+    "instruction": "do the step t-assistant",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T09:00:00Z",
+      "ended_at": null,
+      "number": 1,
+      "second_try": false,
+      "state": "pending"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-4",
+    "person": "person:owner",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": null,
+    "setting_level": "none",
+    "when": {
+     "kind": "now"
+    }
+   },
+   {
+    "author": "assistant",
+    "author_person": null,
+    "chain_length": 1,
+    "id": "t-guest-assistant",
+    "instruction": "do the step t-guest-assistant",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T10:00:00Z",
+      "ended_at": null,
+      "number": 1,
+      "second_try": false,
+      "state": "pending"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-5",
+    "person": "person:guest",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": null,
+    "setting_level": "none",
+    "when": {
+     "at": "2026-12-08T10:00:00Z",
+     "kind": "instant"
+    }
+   },
+   {
+    "author": "person",
+    "author_person": "person:owner",
+    "chain_length": 1,
+    "id": "t-rule",
+    "instruction": "do the step t-rule",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T16:00:00Z",
+      "ended_at": null,
+      "number": 1,
+      "second_try": false,
+      "state": "pending"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-6",
+    "person": "person:owner",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": null,
+    "setting_level": "normal",
+    "when": {
+     "days": [],
+     "from_date": null,
+     "kind": "rule",
+     "repeats": "daily",
+     "time_of_day": "07:00:00",
+     "until_date": null,
+     "zone": null
+    }
+   },
+   {
+    "author": "person",
+    "author_person": "person:owner",
+    "chain_length": 1,
+    "id": "t-replaced",
+    "instruction": "do the step t-replaced",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T10:00:00Z",
+      "ended_at": "2026-12-08T09:00:00Z",
+      "number": 1,
+      "second_try": false,
+      "state": "cancelled"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-7",
+    "person": "person:owner",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": null,
+    "setting_level": "normal",
+    "when": {
+     "at": "2026-12-08T10:00:00Z",
+     "kind": "instant"
+    }
+   },
+   {
+    "author": "assistant",
+    "author_person": null,
+    "chain_length": 1,
+    "id": "t-replacement",
+    "instruction": "do the step t-replacement",
+    "occurrences": [
+     {
+      "activations": [],
+      "due_at": "2026-12-08T10:00:00Z",
+      "ended_at": null,
+      "number": 1,
+      "second_try": false,
+      "state": "pending"
+     }
+    ],
+    "outside_content": false,
+    "parent": "act-7",
+    "person": "person:owner",
+    "places": [],
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "set_at": "2026-12-08T09:00:00Z",
+    "set_in": {
+     "channel_type": "conversation",
+     "instance_id": "c-1",
+     "kind": "channel"
+    },
+    "setting_connection": null,
+    "setting_level": "none",
+    "when": {
+     "at": "2026-12-08T10:00:00Z",
+     "kind": "instant"
+    }
+   }
+  ],
+  "schema_version": 36,
+  "stopped_activations": [
+   "act-stopped"
+  ]
+ },
+ "written_by": "ef8d6edaa"
+}
