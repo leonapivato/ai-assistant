@@ -1,8 +1,10 @@
 """Shared obligations of the owner's acts on places, providers and trust (ADR-0420 §8).
 
 ``AssistantEngine.places``, ``set_starting_viewers`` and ``set_place_audience`` (§8:1 to
-§8:6, §8:10, §8:11, ADR-0424 §3), and ``create_entity``, ``link_entity``,
-``set_group_members``, ``mark_trusted`` and ``withdraw_trust`` (§8:8, §8:12). Every
+§8:6, §8:10, §8:11, ADR-0424 §3), ``create_entity``, ``link_entity``,
+``set_group_members``, ``mark_trusted`` and ``withdraw_trust`` (§8:8, §8:12), and
+``create_person`` with the place commands' refusal of a person no identity is held for
+(ADR-0429 §3:4, §5:3). Every
 implementation lists the same places with the same kinds, audiences, carriers and
 starting viewers, refuses the same values with ``ValueError`` before any I/O and the same
 acts with ``StartLevelRefusedError`` having written nothing, and answers the identity
@@ -30,6 +32,7 @@ from ai_assistant.core.types import (
     HUB_ENTITY_ID,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     Group,
     LinkAct,
@@ -90,6 +93,10 @@ _SENSOR: Final = "door_sensor:front"
 
 #: The account a connection is linked by (the coordinator's ruling R3 on PR #4085).
 _CONNECTION_KIND: Final = "connection"
+
+#: A person with no access's addresses (ADR-0429 §3:2): an email address, a Telegram id.
+_ROBINS_MAIL: Final = Account(kind="email", identifier="robin@example.invalid")
+_ROBINS_LINE: Final = Account(kind="telegram", identifier="777001")
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +170,14 @@ async def _conversation(subject: PlaceActsSubject) -> str:
 async def _entity(subject: PlaceActsSubject) -> str:
     """Mint one entity through the subject, and give back its identifier."""
     made = await subject.engine.create_entity()
+    assert made.kind is LinkWriteKind.WRITTEN
+    assert made.record_id is not None
+    return made.record_id
+
+
+async def _person(subject: PlaceActsSubject) -> str:
+    """Make one person with no access through the subject, and give back their identifier."""
+    made = await subject.engine.create_person([_ROBINS_MAIL])
     assert made.kind is LinkWriteKind.WRITTEN
     assert made.record_id is not None
     return made.record_id
@@ -573,12 +588,11 @@ class PlaceActsContract:
     async def test_viewers_no_write_may_store_are_a_value_error(
         self, place_acts_subject: PlaceActsSubject
     ) -> None:
-        """ADR-0417 §10:2: viewers naming another person, or not viewers at all."""
+        """ADR-0417 §10:2: what is not viewers at all, or viewers built round validation."""
         subject = place_acts_subject
         for viewers in (
-            Viewers.named(("person:someone-else",)),
-            Viewers.named((OWNER_PERSON_ID, "person:someone-else")),
             PeopleSet.owner(),
+            _OWNER.model_copy(update={"names": ("person:someone-else", OWNER_PERSON_ID)}),
         ):
             with pytest.raises(ValueError, match="viewers"):
                 await subject.engine.set_starting_viewers(LINE, viewers=viewers)  # type: ignore[arg-type]  # a people set among the refused
@@ -586,6 +600,53 @@ class PlaceActsContract:
                 await subject.engine.set_place_audience(LINE, audience=viewers)  # type: ignore[arg-type]  # a people set among the refused
 
         assert await subject.settings.export() == ()
+
+    @pytest.mark.parametrize(
+        "named",
+        [
+            pytest.param(("person:someone-else",), id="another-person"),
+            pytest.param((OWNER_PERSON_ID, "person:someone-else"), id="the-owner-and-another"),
+            pytest.param(
+                (OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID, "person:someone-else"),
+                id="beside-a-group",
+            ),
+        ],
+    )
+    async def test_viewers_naming_a_person_the_store_holds_none_of_are_refused(
+        self, place_acts_subject: PlaceActsSubject, named: tuple[str, ...]
+    ) -> None:
+        """ADR-0429 §5:3: refused before anything is written, by either command."""
+        subject = place_acts_subject
+        place = await _conversation(subject)
+
+        for one in (place, LINE):
+            with pytest.raises(StartLevelRefusedError, match="no person"):
+                await subject.engine.set_starting_viewers(one, viewers=Viewers.named(named))
+            with pytest.raises(StartLevelRefusedError, match="no person"):
+                await subject.engine.set_place_audience(one, audience=Viewers.named(named))
+
+        assert await subject.settings.export() == ()
+
+    async def test_a_person_with_no_access_may_be_named_by_both_commands(
+        self, place_acts_subject: PlaceActsSubject
+    ) -> None:
+        """ADR-0429 §5:1, §6:3: viewers and an audience naming them are set and listed."""
+        subject = place_acts_subject
+        place = await _conversation(subject)
+        person = await _person(subject)
+        starting = Viewers.named((OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID, person))
+        audience = Viewers.named((OWNER_PERSON_ID, person))
+
+        set_viewers = await subject.engine.set_starting_viewers(place, viewers=starting)
+        set_audience = await subject.engine.set_place_audience(place, audience=audience)
+
+        assert set_viewers.starting_viewers == starting
+        assert (set_audience.audience, set_audience.starting_viewers) == (audience, starting)
+        listed = {one.place: one for one in await subject.engine.places()}
+        assert (listed[place].audience, listed[place].starting_viewers) == (audience, starting)
+        assert await subject.settings.settings(place) == PlaceSettings(
+            place=place, starting_viewers=starting, audience=audience
+        )
 
     # --- setting a place's audience (§8:1, §8:2, §8:4) ----------------------------
 
@@ -711,6 +772,68 @@ class PlaceActsContract:
         held = await subject.identities.identity(entity)
         assert held is not None
         assert held.created_by == OWNER_PERSON_ID
+
+    async def test_a_person_with_no_access_is_made_by_the_owner(
+        self, place_acts_subject: PlaceActsSubject
+    ) -> None:
+        """ADR-0429 §3:1, §3:4, §4:1: ``by`` the owner; each address linked and lowered."""
+        subject = place_acts_subject
+
+        made = await subject.engine.create_person([_ROBINS_MAIL, _ROBINS_LINE, _ROBINS_MAIL])
+
+        assert made.kind is LinkWriteKind.WRITTEN
+        assert made.record_id is not None
+        held = await subject.identities.identity(made.record_id)
+        assert held is not None
+        assert held.created_by == OWNER_PERSON_ID
+        assert [one.account for one in held.links] == [_ROBINS_MAIL, _ROBINS_LINE]
+        for link in held.links:
+            assert link.act == LinkAct(how=LinkActHow.COMMAND, by=OWNER_PERSON_ID)
+            assert [(one.level, one.by) for one in link.standing_lowerings] == [
+                (UNKNOWN, OWNER_PERSON_ID)
+            ]
+
+    async def test_a_person_whose_address_is_linked_is_the_stores_refusal(
+        self, place_acts_subject: PlaceActsSubject
+    ) -> None:
+        """ADR-0429 §3:3: ``already_linked``, writing nothing."""
+        subject = place_acts_subject
+        await _person(subject)
+        before = await subject.identities.export()
+
+        again = await subject.engine.create_person([_ROBINS_LINE, _ROBINS_MAIL])
+
+        assert again.kind is LinkWriteKind.REFUSED
+        assert again.refusal is LinkRefusal.ALREADY_LINKED
+        assert await subject.identities.export() == before
+
+    @pytest.mark.parametrize(
+        "accounts",
+        [
+            pytest.param([], id="none"),
+            pytest.param("robin@example.invalid", id="a-str"),
+            pytest.param(_ROBINS_MAIL, id="one-account-bare"),
+            pytest.param(["robin@example.invalid"], id="text-for-an-account"),
+            pytest.param(
+                [Account(kind="conversation", identifier="phone.tailnet.example")], id="a-device"
+            ),
+            pytest.param(
+                [_ROBINS_MAIL, Account(kind="connection", identifier=LINE)], id="a-connection"
+            ),
+            pytest.param([Account.model_construct(kind="email", identifier="")], id="built-round"),
+        ],
+    )
+    async def test_malformed_accounts_are_a_value_error(
+        self, place_acts_subject: PlaceActsSubject, accounts: object
+    ) -> None:
+        """ADR-0429 §3:2, ADR-0085 §9: refused before the store is called."""
+        subject = place_acts_subject
+        before = await subject.identities.export()
+
+        with pytest.raises(ValueError, match="account"):
+            await subject.engine.create_person(accounts)  # type: ignore[arg-type]  # the malformed argument under test
+
+        assert await subject.identities.export() == before
 
     async def test_a_held_connection_is_linked_by_the_owners_command(
         self, place_acts_subject: PlaceActsSubject

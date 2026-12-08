@@ -142,8 +142,8 @@ def test_a_level_that_does_not_convert_refuses_the_file_untouched(legacy: Path) 
     """ADR-0326 §4:3, §5:1: a level the base build never wrote is a damaged file."""
     with contextlib.closing(sqlite3.connect(legacy)) as conn:
         conn.execute(
-            "INSERT INTO settings(place, start_level) VALUES "
-            '(\'conversation:other\', \'{"kind":"named","people":["person:sam"],"groups":[]}\')'
+            "INSERT INTO settings(place, start_level) VALUES ('conversation:other', "
+            '\'{"kind":"named","people":[],"groups":["group:household"]}\')'
         )
         conn.commit()
     before = _rows(legacy)

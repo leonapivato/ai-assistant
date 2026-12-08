@@ -334,9 +334,10 @@ def test_every_set_an_episode_carries_is_read_for_a_writer() -> None:
     assert record_people_sets(episode) == (_OWNER, _ANYONE, _OWNER, _OWNER)
 
 
-def test_a_set_naming_another_person_is_one_no_write_may_carry() -> None:
-    """§2:3 refuses at the writers: the type holds any set, a writer asks."""
-    for allowed in (_ANYONE, _OWNER, _NO_ONE):
+def test_a_set_naming_a_group_is_one_no_write_may_carry() -> None:
+    """§2:3 refuses at the writers: the type holds any set, a writer asks; from ADR-0429's
+    lane PN a set naming another person is admitted (§5:2), and a group's still refused."""
+    for allowed in (_ANYONE, _OWNER, _NO_ONE, _ADA, _BOTH):
         assert people_set_may_be_written(allowed)
-    for refused in (_ADA, _BOTH, PeopleSet.named(groups=("group:house",))):
+    for refused in (PeopleSet.named(groups=("group:house",)),):
         assert not people_set_may_be_written(refused)

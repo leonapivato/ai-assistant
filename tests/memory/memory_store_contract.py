@@ -193,9 +193,9 @@ def _shared[R: EpisodicMemory | Memory](record: R) -> R:
 def _viewed_by(reach: PeopleSet) -> Score:
     """The owner's score at normal, its viewers naming the owner and what ``reach`` names.
 
-    A score no write may carry (ADR-0417 §10): a group among a stamp's viewers is held by
-    a stamp built round its validation (§3:7), and another person among them is refused
-    by ``stamp_may_be_stored`` (§10:2).
+    A score no write may carry (ADR-0417 §10) where ``reach`` names a group: a group among
+    a stamp's viewers is held by a stamp built round its validation (§3:7). Another person
+    among them is a score a write may carry from ADR-0429's lane PN (its §5:1).
     """
     viewers = Viewers.named((OWNER_PERSON_ID, *reach.people, *reach.groups))
     stamp = Stamp.model_construct(
@@ -5188,14 +5188,14 @@ class MemoryStoreContract:
 
     @pytest.mark.parametrize(
         "reach",
-        [PeopleSet.named(groups=("group:household",)), PeopleSet.named(people=("person:sam",))],
-        ids=["group", "another-person"],
+        [PeopleSet.named(groups=("group:household",))],
+        ids=["group"],
     )
     async def test_a_score_no_write_may_carry_is_refused_by_add(
         self, store: MemoryStore, reach: PeopleSet
     ) -> None:
-        """ADR-0393 §2:3: a score naming a group or another person is refused, with nothing
-        written, an episode's and a memory's alike."""
+        """ADR-0393 §2:3: a score naming a group is refused, with nothing written, an
+        episode's and a memory's alike (another person: ADR-0429 §5:1 admits them)."""
         for record in (_semantic("t", "distinctive"), _episode("e", "distinctive episode")):
             with pytest.raises(MemoryStoreError):
                 await store.add(record.model_copy(update={"score": _viewed_by(reach)}))
@@ -5212,7 +5212,7 @@ class MemoryStoreContract:
         held = await store.get("held")
         assert held is not None
         before = await store.export()
-        score = _viewed_by(PeopleSet.named(people=("person:sam",)))
+        score = _viewed_by(PeopleSet.named(groups=("group:household",)))
         refused = (
             held.model_copy(update={"score": score, "content": "distinctive, rewritten"})
             if mode is MemoryWriteMode.IF_UNCHANGED
@@ -5481,14 +5481,15 @@ class MemoryStoreContract:
     @pytest.mark.parametrize("run", ["understanding", "round", "digest"])
     @pytest.mark.parametrize(
         "shown",
-        [PeopleSet.named(groups=("group:household",)), PeopleSet.named(people=("person:sam",))],
-        ids=["group", "another-person"],
+        [PeopleSet.named(groups=("group:household",))],
+        ids=["group"],
     )
     async def test_a_shown_no_write_may_carry_is_refused(
         self, store: MemoryStore, run: str, shown: PeopleSet
     ) -> None:
-        """ADR-0393 §2:3 over ADR-0394 §3:2: a run's shown naming a group or another person
-        is refused with nothing written, by ``add`` and by a batch, as a score is.
+        """ADR-0393 §2:3 over ADR-0394 §3:2: a run's shown naming a group is refused with
+        nothing written, by ``add`` and by a batch, as a score is (another person: ADR-0429
+        §5:1 admits them).
 
         From ADR-0417's format step a run stores its score and derives its shown (§9:2),
         so the run is scored with viewers naming them (:func:`_viewed_by`).

@@ -22,6 +22,7 @@ from ai_assistant.core.types import (
     RecordHome,
     Viewers,
     ViewersKind,
+    home_may_be_written,
     home_people,
     people_meet,
     people_set_may_be_written,
@@ -196,15 +197,33 @@ def test_anyone_the_owner_and_no_one_may_be_written(people: PeopleSet) -> None:
     "people",
     [
         PeopleSet.named(groups=(HOUSEHOLD,)),
-        PeopleSet.named(people=(SAM,)),
-        PeopleSet.named(people=(OWNER_PERSON_ID, SAM)),
         PeopleSet.named(people=(OWNER_PERSON_ID,), groups=(HOUSEHOLD,)),
+        PeopleSet.named(people=(SAM,), groups=(HOUSEHOLD,)),
         PeopleSet.named(people=(f" {OWNER_PERSON_ID}",)),
+        PeopleSet.named(people=("entity:search",)),
+        PeopleSet.named(people=("sam",)),
     ],
-    ids=["a-group", "another-person", "the-owner-and-another", "the-owner-and-a-group", "spaced"],
+    ids=[
+        "a-group",
+        "the-owner-and-a-group",
+        "another-and-a-group",
+        "spaced",
+        "an-entity",
+        "no-scheme",
+    ],
 )
-def test_a_group_or_another_person_may_not_be_written(people: PeopleSet) -> None:
+def test_a_group_or_what_is_no_persons_may_not_be_written(people: PeopleSet) -> None:
     assert not people_set_may_be_written(people)
+
+
+@pytest.mark.parametrize(
+    "people",
+    [PeopleSet.named(people=(SAM,)), PeopleSet.named(people=(OWNER_PERSON_ID, SAM))],
+    ids=["another-person", "the-owner-and-another"],
+)
+def test_a_set_naming_another_person_may_be_written(people: PeopleSet) -> None:
+    """ADR-0429 §5:2: from PN, a set naming any person, as viewers may."""
+    assert people_set_may_be_written(people)
 
 
 class _Owner(str):
@@ -231,7 +250,7 @@ class _Subset(PeopleSet):
         PeopleSet.model_construct(kind="anyone", people=(), groups=()),
         PeopleSet.model_construct(kind=PeopleSetKind.NAMED, people=(_Owner(SAM),), groups=()),
         PeopleSet.model_construct(kind=PeopleSetKind.NAMED, groups=(ANYONE_GROUP_ID,)),
-        OWNER.model_copy(update={"people": (SAM,)}),
+        OWNER.model_copy(update={"people": (SAM, OWNER_PERSON_ID)}),
         OWNER.model_copy(update={"extra": 1}),
         _Subset(kind=PeopleSetKind.ANYONE),
         "anyone",
@@ -264,10 +283,13 @@ def test_a_homes_people_are_written_by_name() -> None:
     assert home_people(RecordHome.group(HOUSEHOLD)) == PeopleSet.named(groups=(HOUSEHOLD,))
 
 
-def test_only_the_owners_domains_people_and_the_shared_things_may_be_written() -> None:
+def test_a_groups_domains_people_may_not_be_written() -> None:
+    """ADR-0429 §5:2: a person's domain's people are a set a write may carry from PN, its
+    home still one no write carries (``home_may_be_written`` refuses as built)."""
     assert people_set_may_be_written(home_people(RecordHome.owners()))
     assert people_set_may_be_written(home_people(RecordHome.shared()))
-    assert not people_set_may_be_written(home_people(RecordHome.person(SAM)))
+    assert people_set_may_be_written(home_people(RecordHome.person(SAM)))
+    assert not home_may_be_written(RecordHome.person(SAM))
     assert not people_set_may_be_written(home_people(RecordHome.group(HOUSEHOLD)))
 
 

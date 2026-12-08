@@ -207,14 +207,15 @@ async def test_a_person_the_system_knows_but_does_not_serve_is_never_named() -> 
     """§5's row for another person's device: an unknown sender's, the person unnamed.
 
     ADR-0383 §2:3, §4:1: the work is for Sam, whose domain no write may carry while the
-    hub admits the owner alone, so its episode is refused with nothing written, and so is
-    its reply into Sam's conversation; what both models were shown is read as before."""
+    hub admits the owner alone, so its reply into Sam's conversation is refused; its
+    episode, whose stamps' viewers may name Sam from ADR-0429's lane PN (§5:1), is stored;
+    what both models were shown is read as before."""
     async with Household(people=await _people()) as home:
         sam = home.person("sam")
         phone = await home.device(sam, "sams-phone")
-        work = await home.say_unstored(phone, "Can I borrow the canoe?")
+        work = await home.say(phone, "Can I borrow the canoe?")
 
-    assert not work.stored
+    assert work.stored
     # ADR-0417 §9's note: the episode's speakers do not include the owner, so the home it
     # derives is the shared things.
     assert work.episode.home == RecordHome.shared()

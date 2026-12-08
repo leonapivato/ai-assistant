@@ -319,20 +319,21 @@ async def test_a_second_person_writing_from_their_linked_device_fails_safe() -> 
     runs as the owner's.
 
     ADR-0383 §2:3, §4:1: a work for Sam would land in Sam's domain, which no write may
-    carry while the hub admits the owner alone, so its episode is refused with nothing
-    written, as a work for a group's is, and so is its reply into Sam's conversation,
-    which comes back not done; the work runs all the same. What follows reads the record
-    it tried to write, which the store never held."""
+    carry while the hub admits the owner alone, so its reply into Sam's conversation is
+    refused and comes back not done; the work runs all the same. Its episode, spoken by
+    Unknown and the hub, holds a stamp whose viewers name Sam, which ADR-0429 §5:1 admits
+    from lane PN, so it is stored, where before PN it was refused with nothing written."""
     async with Household(_replies_and_stops) as home:
         sam = home.person("sam")
         phone = await home.device(sam, "sams-phone")
-        work = await home.say_unstored(phone, "What's on today?")
+        work = await home.say(phone, "What's on today?")
 
-    assert not work.stored
+    assert work.stored
     # ADR-0417 §9's note: the episode's speakers do not include the owner, so the home it
     # derives is the shared things.
     assert work.episode.home == RecordHome.shared()
-    assert {(one["stage"], one["reason"]) for one in work.losses} >= {("episode", "failed")}
+    # ADR-0429 §5:1: the episode is stored, nothing of it lost.
+    assert {(one["stage"], one["reason"]) for one in work.losses} == set()
     assert work.senders == (sam.at(Sureness.NORMAL),)
     # Q1 outcome S1: a person the hub does not admit is read as unidentified, at none, and
     # the check runs for anyone (Unknown's row), nothing of Sam's own.

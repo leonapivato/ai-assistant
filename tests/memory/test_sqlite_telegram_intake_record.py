@@ -49,8 +49,8 @@ pytestmark = pytest.mark.anyio
 #: the fake restates the same figure, so the two cannot drift apart unnoticed.
 _KEPT_CALLS_DEFAULT = 1000
 
-#: Viewers naming a person no write may store (ADR-0417 §10:2), as the store would keep them.
-_ANOTHER = Viewers.named(("person:other",)).model_dump_json()
+#: A label no release wrote: a people set where the viewers stand (ADR-0417 §8:4).
+_CORRUPT_LABEL = '{"kind":"named","people":["person:owner"],"groups":[]}'
 
 #: The owner alone, as viewers (ADR-0417 §6).
 _OWNER = Viewers.named((OWNER_PERSON_ID,))
@@ -232,7 +232,7 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         "INSERT INTO labels(update_id, viewers) VALUES (5, 'owner')",
         "INSERT INTO labels(update_id, viewers) VALUES (5, 7)",
         "INSERT INTO labels(update_id, viewers) VALUES "
-        '(5, \'{"kind":"named","names":["person:other"]}\')',
+        '(5, \'{"kind":"anyone","names":["person:other"]}\')',
         "INSERT INTO labels(update_id, viewers) VALUES "
         '(-1, \'{"kind":"named","names":["person:owner"]}\')',
         "INSERT INTO labels(update_id, viewers) VALUES "
@@ -247,7 +247,7 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         "offset-not-an-int",
         "label-not-a-set",
         "label-not-text",
-        "label-no-write-carries",
+        "label-anyone-naming",
         "label-of-no-update",
         "label-a-people-set",
     ],
@@ -325,7 +325,7 @@ async def test_a_corrupt_label_refuses_the_fix_and_nothing_is_written(tmp_path: 
     path = tmp_path / "telegram.db"
     SqliteTelegramIntakeRecord(path=path).close()
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        conn.execute("INSERT INTO labels(update_id, viewers) VALUES (5, ?)", (_ANOTHER,))
+        conn.execute("INSERT INTO labels(update_id, viewers) VALUES (5, ?)", (_CORRUPT_LABEL,))
         conn.commit()
 
     store = SqliteTelegramIntakeRecord(path=path)

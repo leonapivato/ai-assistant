@@ -530,18 +530,12 @@ async def test_a_corrupt_row_is_the_seams_error(tmp_path: Path, statement: str) 
 #: A person other than the owner, whom ADR-0417 §10:1 and §10:2 keep out of a stored stamp.
 _SAM: Final = "person:sam"
 
-#: Scores that read as scores but hold a stamp §10 refuses: Sam speaking, and Sam among
-#: the viewers of the owner's stamp. Each is written as JSON text, round the write path.
+#: Scores that read as scores but hold a stamp §10 refuses: Sam speaking. Sam among the
+#: viewers of the owner's stamp is a score a write may carry from ADR-0429's lane PN (its
+#: §5:1). Each is written as JSON text, round the write path.
 _FORBIDDEN_SCORES: Final = {
     "a-forbidden-speaker": Score.of(
         Stamp(speaker=_SAM, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
-    ),
-    "a-forbidden-viewer": Score.of(
-        Stamp(
-            speaker=OWNER_PERSON_ID,
-            viewers=Viewers.named((OWNER_PERSON_ID, _SAM)),
-            sureness=Sureness.NORMAL,
-        )
     ),
 }
 

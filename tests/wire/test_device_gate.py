@@ -764,3 +764,31 @@ async def test_each_place_and_provider_command_is_refused_to_a_device_without_th
     assert made.record_id is not None
     assert [name for name, _ in engine.calls] == ["create_entity"]
     assert len((await engine.identities.export()).identities) == len(before.identities) + 1
+
+
+def test_create_person_is_in_the_command_row() -> None:
+    """ADR-0429 §3:4: gated as ``create_entity`` is, pinned independently of the table."""
+    assert route_of("create_person") is Route.COMMAND
+
+
+async def test_create_person_is_refused_to_a_device_without_the_role(tmp_path: Path) -> None:
+    """ADR-0429 §3:4 through a served connection: refused before dispatch, so nothing of
+    the identity store moves; the command role reaches it, ``by`` the owner."""
+    engine = FakeAssistantEngine()
+    engine.identities = FakeIdentityStore()
+    roster = _Roster(devices={"bare": _BARE, "phone": _PHONE})
+    mail = Account(kind="email", identifier="robin@example.invalid")
+    before = await engine.identities.export()
+    async with _client(engine, roster, tmp_path) as client:
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as refused:
+            await client.create_person([mail])
+        assert refused.value.reason is DeviceRefusal.NOT_ALLOWED
+        assert engine.calls == []
+        assert await engine.identities.export() == before
+        with acting_for("phone"):
+            made = await client.create_person([mail])
+    assert made.record_id is not None
+    assert [name for name, _ in engine.calls] == ["create_person"]
+    held = await engine.identities.identity(made.record_id)
+    assert held is not None
+    assert held.created_by == OWNER_PERSON_ID

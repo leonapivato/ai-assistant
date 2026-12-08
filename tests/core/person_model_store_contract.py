@@ -104,13 +104,6 @@ REFUSED_SCORES: Final[dict[str, Score]] = {
     "another-person-speaks": Score.of(
         Stamp(speaker=STRANGER, viewers=Viewers.named((STRANGER,)), sureness=Sureness.NORMAL)
     ),
-    "another-person-views": Score.of(
-        Stamp(
-            speaker=OWNER_PERSON_ID,
-            viewers=Viewers.named((OWNER_PERSON_ID, STRANGER)),
-            sureness=Sureness.NORMAL,
-        )
-    ),
     "a-stamp-built-round-validation": Score.model_construct(
         stamps=(
             Stamp.model_construct(

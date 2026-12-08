@@ -230,7 +230,6 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         ("' conversation:chat-1'", """'{"kind":"anyone","names":[]}'"""),
         ("'no-separator'", """'{"kind":"anyone","names":[]}'"""),
         ("X'00'", """'{"kind":"anyone","names":[]}'"""),
-        ("'conversation:chat-1'", """'{"kind":"named","names":["person:sam"]}'"""),
         ("'conversation:chat-1'", """'{"kind":"anyone","people":[],"groups":[]}'"""),
     ],
     ids=[
@@ -242,7 +241,6 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         "spaced",
         "separator",
         "blob",
-        "another-person",
         "a-people-set",
     ],
 )
@@ -265,15 +263,12 @@ async def test_a_corrupt_row_is_the_seams_error(
         store.close()
 
 
-#: Audiences a row may not hold beside valid starting viewers (#4040): not viewers, another
-#: person or the owner beside another (ADR-0417 §10:2), not text.
+#: Audiences a row may not hold beside valid starting viewers (#4040): not viewers, anyone
+#: naming someone, or not text. Another person is an audience a write may carry from
+#: ADR-0429's lane PN (its §5:1).
 _CORRUPT_AUDIENCES: Final = (
     pytest.param("'not json'", id="json"),
-    pytest.param("""'{"kind":"named","names":["person:sam"]}'""", id="another-person"),
-    pytest.param(
-        """'{"kind":"named","names":["person:owner","person:sam"]}'""",
-        id="the-owner-beside-another",
-    ),
+    pytest.param("""'{"kind":"anyone","names":["person:sam"]}'""", id="anyone-naming"),
     pytest.param("7", id="number"),
 )
 

@@ -61,8 +61,9 @@ OWNER: Final = Viewers.named((OWNER_PERSON_ID,))
 #: The three starting viewers the built start levels convert to (ADR-0417 §8:4).
 WRITABLE: Final = (ANYONE, OWNER, Viewers.no_one())
 
-#: Viewers ADR-0417 §10:2 refuses: another person, the owner beside another.
-REFUSED: Final = (
+#: Viewers ADR-0417 §10:2 refused and ADR-0429 §5:1 admits from PN: another person, the
+#: owner beside another, another beside a group.
+NAMING_ANOTHER: Final = (
     Viewers.named(("person:sam",)),
     Viewers.named((OWNER_PERSON_ID, "person:sam")),
     Viewers.named(("person:sam", "group:household")),
@@ -214,18 +215,17 @@ class PlaceSettingsStoreContract:
 
     # --- what is refused before anything is read (§2:3, §3:1) --------------------------
 
-    @pytest.mark.parametrize("level", REFUSED, ids=["person", "owner-and-person", "person-group"])
-    async def test_viewers_section_10_2_refuses_are_a_value_error_and_write_nothing(
+    @pytest.mark.parametrize(
+        "level", NAMING_ANOTHER, ids=["person", "owner-and-person", "person-group"]
+    )
+    async def test_viewers_naming_another_person_are_stored(
         self, store: PlaceSettingsStore, level: Viewers
     ) -> None:
-        standing = await store.set_starting_viewers(CHAT, OWNER)
+        """ADR-0429 §5:1: from PN; whether the person is held is the writer's (§5:3)."""
+        written = await store.set_starting_viewers(CHAT, level)
 
-        with pytest.raises(ValueError, match="ADR-0417 §10:2"):
-            await store.set_starting_viewers(CHAT, level)
-        with pytest.raises(ValueError, match="ADR-0417 §10:2"):
-            await store.set_starting_viewers(LINE, level)
-
-        assert await store.export() == (standing,)
+        assert written == _settings(CHAT, level)
+        assert await store.settings(CHAT) == written
 
     @pytest.mark.parametrize("level", ADMITTED, ids=["entity", "group"])
     async def test_viewers_naming_an_entity_or_a_group_are_stored(
@@ -245,7 +245,7 @@ class PlaceSettingsStoreContract:
             Viewers.model_construct(kind=ViewersKind.NAMED, names=[OWNER_PERSON_ID]),
             Viewers.model_construct(kind="anyone", names=()),
             Viewers.model_construct(kind=ViewersKind.NAMED, names=(ANYONE_GROUP_ID,)),
-            OWNER.model_copy(update={"names": ("person:sam",)}),
+            OWNER.model_copy(update={"names": ("person:sam", OWNER_PERSON_ID)}),
         ],
         ids=["anyone-naming", "list", "bare-kind", "anyone-group", "copied"],
     )
@@ -331,17 +331,17 @@ class PlaceSettingsStoreContract:
         assert widened.starting_viewers == Viewers.no_one()
         assert widened.audience == ANYONE
 
-    @pytest.mark.parametrize("viewers", REFUSED)
-    async def test_an_audience_or_starting_viewers_section_10_2_refuses_write_nothing(
+    @pytest.mark.parametrize("viewers", NAMING_ANOTHER)
+    async def test_an_audience_or_starting_viewers_naming_another_person_are_written(
         self, store: PlaceSettingsStore, viewers: Viewers
     ) -> None:
-        """ADR-0417 §10:2: either value naming another person, refused before any I/O."""
-        with pytest.raises(ValueError, match="person"):
-            await store.set_audience(CHAT, viewers, starting_viewers=ANYONE)
-        with pytest.raises(ValueError, match="person"):
-            await store.set_audience(CHAT, OWNER, starting_viewers=viewers)
+        """ADR-0429 §5:1: either value naming another person is written from PN."""
+        audience = await store.set_audience(CHAT, viewers, starting_viewers=ANYONE)
+        starting = await store.set_audience(LINE, OWNER, starting_viewers=viewers)
 
-        assert await store.export() == ()
+        assert (audience.audience, audience.starting_viewers) == (viewers, ANYONE)
+        assert (starting.audience, starting.starting_viewers) == (OWNER, viewers)
+        assert await store.export() == (audience, starting)
 
     async def test_a_group_and_its_member_are_kept_apart_and_left_to_the_writer(
         self, store: PlaceSettingsStore
