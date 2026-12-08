@@ -1287,6 +1287,8 @@ class Matters:
                 merged=(*other.merged, other_id),
                 tapped=other.tap_lowers,
                 reads=other.held_reads(),
+                # ADR-0418 §8:3: understanding's lowering of the work comes with its inputs.
+                lowered=other.lowered,
             )
             decision.became = Became.ABSORBED
             absorbed.append(other_id)
@@ -1403,6 +1405,8 @@ class Matters:
             tapped=offering.tap_lowers,
             # ADR-0439 §5:4: its senders as read come with them, for the sender line alone.
             reads=offering.held_reads(),
+            # ADR-0418 §8:3: understanding's lowering of the work comes with its inputs.
+            lowered=offering.lowered,
         )
         older.offers_untaken -= 1
         offer.decision.became = Became.TAKEN

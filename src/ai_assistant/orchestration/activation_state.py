@@ -605,12 +605,13 @@ class ActivationState:
     )
     #: Whether :attr:`_arrivals` holds the trigger's relay mark.
     _relayed: bool = field(default=False, init=False, repr=False)
-    #: ADR-0418 §8:3, ADR-0438 §7:3: every lowering an understanding version recorded, each
-    #: kept once from the version that recorded it, a kept step of :attr:`activation_score`.
-    #: Held on the activation (ADR-0413 §7:5), so a later version's ``none``, an elided
-    #: version and a re-run take none out: a lowering only lowers (§7:2). Added by
-    #: :meth:`understood` alone.
-    _lowerings: frozenset[RequesterDoubt] = field(default=frozenset(), init=False, repr=False)
+    #: ADR-0418 §8:3, ADR-0438 §7:3: the stamps every lowering an understanding version
+    #: recorded adds, each kept once from the version that recorded it, a kept step of
+    #: :attr:`activation_score` (:attr:`lowered`). Held on the activation (ADR-0413 §7:5),
+    #: so a later version's ``none``, an elided version and a re-run take none out: a
+    #: lowering only lowers (§7:2). Added by :meth:`understood`, and by :meth:`take_inputs`
+    #: for a work whose inputs it takes in.
+    _lowered: tuple[Stamp, ...] = field(default=(), init=False, repr=False)
     #: ADR-0397 §7:4: how many of :attr:`_arrivals` were kept when the work's re-run
     #: began, so a count tells a join or a relay mark of the first pass from one of the
     #: second; ``None`` until it re-runs. Set by :meth:`rerun_begins` alone, once.
@@ -814,6 +815,7 @@ class ActivationState:
         merged: Sequence[str],
         tapped: Sureness | None = None,
         reads: Mapping[tuple[ChannelIdentity, int], LinkRead] | None = None,
+        lowered: Sequence[Stamp] = (),
     ) -> None:
         """Take in what a merge brings, in the step that stops the other (§7:7, §7:21).
 
@@ -832,8 +834,13 @@ class ActivationState:
         holds its tapper's stamp at the level the tap came by, which lowers this work's.
         ``reads`` are the inputs' senders as their readers read the links, which the
         sender line names (ADR-0439 §5:4): kept beside its own, never stored.
+        ``lowered`` are the stamps the stopped work's understanding added to its score
+        (:attr:`lowered`, ADR-0418 §8:3): kept as this work's own from here on, since no
+        understanding runs again for what it brings, so a lowered request lowers whatever
+        takes it in (ADR-0413 §7:2).
         """
         self.joined = (*self.joined, *inputs)
+        self._keep_lowered(lowered)
         if reads:
             self.sender_reads = replace(
                 self.sender_reads, joined={**self.sender_reads.joined, **reads}
@@ -991,10 +998,9 @@ class ActivationState:
             # that recorded it is kept by now.
             self._relayed = True
             self._arrivals = (*self._arrivals, (len(self.run_blocks), None))
-        if understanding.unsure_of_requester is not RequesterDoubt.NONE:
-            # ADR-0418 §8:3: from the version that records it, the lowering's stamps stand
-            # in the activation's score; ``none`` adds nothing.
-            self._lowerings |= {understanding.unsure_of_requester}
+        # ADR-0418 §8:3: from the version that records it, the lowering's stamps stand in
+        # the activation's score; ``none`` adds nothing.
+        self._keep_lowered(self._lowering(understanding.unsure_of_requester))
         if self.records_mark:
             # ADR-0394 §3:2, §3:3: once §4:4 has ended, the version records its run's
             # shown, the meet of the people of every block its model was handed.
@@ -1266,7 +1272,8 @@ class ActivationState:
         from the version that records ``weak``, (r, anyone, ``weak``) for each requester r
         that is a person or an entity; from the version that records ``unknown``, (Unknown,
         anyone). Held on the activation (ADR-0413 §7:5) and never taken out, a re-run's
-        included: no run's block is it, so §2:6's discount does not reach it.
+        included: no run's block is it, so §2:6's discount does not reach it. A work that
+        takes another's inputs in takes that work's lowering with them (:meth:`take_inputs`).
 
         Taken together as :func:`~ai_assistant.core.types.scores_together` takes two
         scores, every stamp once. Kept in memory alone; no model is shown or sets it.
@@ -1278,27 +1285,39 @@ class ActivationState:
                     stamps.extend(block.contribution.stamps)
             elif taken.joined is not None:
                 stamps.extend(taken.joined.score.stamps)
-        stamps.extend(self._lowered())
+        stamps.extend(self._lowered)
         return Score(stamps=tuple(stamps))
 
-    def _lowered(self) -> tuple[Stamp, ...]:
+    @property
+    def lowered(self) -> tuple[Stamp, ...]:
         """The stamps understanding's lowerings add to the activation's score (§8:3).
+
+        Its own versions', and those of every work whose inputs it took in
+        (:meth:`take_inputs`), each once; empty where none lowered. Kept in memory alone.
+        """
+        return self._lowered
+
+    def _lowering(self, doubt: RequesterDoubt) -> tuple[Stamp, ...]:
+        """The stamps one doubt adds (ADR-0418 §8:3).
 
         For ``weak``, each requester that is a person or an entity at ``weak``, for anyone;
         Unknown, which holds no sureness, is lowered by nothing. For ``unknown``, Unknown
-        for anyone. No other stamp: the requesters stay the requesters (ADR-0413 §7:2), and
-        the viewers are anyone, so privacy does not move.
+        for anyone. For ``none``, nothing. No other stamp: the requesters stay the
+        requesters (ADR-0413 §7:2), and the viewers are anyone, so privacy does not move.
         """
-        stamps: list[Stamp] = []
-        if RequesterDoubt.WEAK in self._lowerings:
-            stamps.extend(
+        if doubt is RequesterDoubt.WEAK:
+            return tuple(
                 Stamp(speaker=one, viewers=Viewers.anyone(), sureness=Sureness.WEAK)
                 for one in self.requesters or ()
                 if not isinstance(one, Unknown)
             )
-        if RequesterDoubt.UNKNOWN in self._lowerings:
-            stamps.append(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
-        return tuple(stamps)
+        if doubt is RequesterDoubt.UNKNOWN:
+            return (Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),)
+        return ()
+
+    def _keep_lowered(self, stamps: Sequence[Stamp]) -> None:
+        """Keep ``stamps`` among :attr:`lowered`, each once, never taking one out."""
+        self._lowered = (*self._lowered, *(one for one in stamps if one not in self._lowered))
 
     def checked_score(self) -> Score:
         """The score ``check_authority`` is handed for a call this work makes now (ADR-0441 §4).
