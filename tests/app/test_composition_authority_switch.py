@@ -593,15 +593,22 @@ async def test_for_the_owner_in_their_own_chat_nothing_else_changes(
         assert set(counted.offered[at]) < set(decided.offered[at])
         assert set(decided.offered[at]) - {"run_approved"} <= set(decided.offered[0])
     if tapped:
-        # ADR-0402 §2:2: the tap's work carries its tapper's authority at the tap's level.
-        facts = decided.episodes[-1]["processing_record"]["facts"]
-        assert (facts["authority"]["kind"], facts["authority"]["persons"], facts["level"]) == (
-            "senders",
-            [OWNER_PERSON_ID],
-            "normal",
-        )
-        before = counted.episodes[-1]["processing_record"]["facts"]
-        assert (before["authority"]["kind"], before["level"]) == ("none", "none")
+        # ADR-0402 §2:2, ADR-0439 §6:1: the tap's work has its tapper as its requester and
+        # carries their authority at the lowest of their stamps in its trigger's score, the
+        # tap's level here; the record stores the requesters, and the facts are derived.
+        record = decided.episodes[-1]["processing_record"]
+        assert record["requesters"] == [OWNER_PERSON_ID]
+        assert "facts" not in record
+        owners = [
+            one["sureness"]
+            for one in record["trigger"]["score"]["stamps"]
+            if one["speaker"] == OWNER_PERSON_ID
+        ]
+        assert owners
+        assert min(owners, key=lambda one: Sureness(one).rank) == Sureness.NORMAL.value
+        # ADR-0439 §10: counting, the stored requesters are the same; the live work's facts
+        # carry no authority as built, which nothing stores.
+        assert counted.episodes[-1]["processing_record"]["requesters"] == [OWNER_PERSON_ID]
 
     for one in (*decided.checks, *counted.checks):
         assert one, "each round's calls and messages were checked"
