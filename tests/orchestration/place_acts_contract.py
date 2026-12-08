@@ -507,6 +507,33 @@ class PlaceActsContract:
         assert stored is not None
         assert stored.audience == audience
 
+    async def test_an_audience_covered_through_a_group_is_set_on_a_place_with_a_record(
+        self, place_acts_subject: PlaceActsSubject
+    ) -> None:
+        """§8:4, §2:2: covered once the group is resolved; the record keeps the group and
+        the explicit member apart (the review's finding on tree ``259716040ea0``)."""
+        subject = place_acts_subject
+        entity = await _entity(subject)
+        await subject.engine.set_group_members(COMMON_PROVIDERS_GROUP_ID, [entity])
+        await subject.engine.set_starting_viewers(LINE, viewers=_DEFAULT)
+        audience = Viewers.named((OWNER_PERSON_ID, entity))
+
+        answered = await subject.engine.set_place_audience(LINE, audience=audience)
+
+        assert answered.audience == audience
+        stored = await subject.settings.settings(LINE)
+        assert stored is not None
+        assert stored.starting_viewers == _DEFAULT
+        assert stored.audience == audience
+
+        # The same viewers set again keep the audience; ones leaving its member out do not.
+        assert (await subject.engine.set_starting_viewers(LINE, viewers=_DEFAULT)).audience == (
+            audience
+        )
+        await subject.engine.set_group_members(COMMON_PROVIDERS_GROUP_ID, [])
+        with pytest.raises(StartLevelRefusedError):
+            await subject.engine.set_starting_viewers(LINE, viewers=_DEFAULT)
+
     async def test_an_audience_outside_the_starting_viewers_is_refused(
         self, place_acts_subject: PlaceActsSubject
     ) -> None:

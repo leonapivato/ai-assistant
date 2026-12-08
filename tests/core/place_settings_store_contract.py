@@ -354,3 +354,16 @@ class PlaceSettingsStoreContract:
             await store.set_audience(CHAT, OWNER, starting_viewers=viewers)
 
         assert await store.export() == ()
+
+    async def test_a_group_and_its_member_are_kept_apart_and_left_to_the_writer(
+        self, store: PlaceSettingsStore
+    ) -> None:
+        """ADR-0420 §2:2: where either value names a group, the record does not judge the
+        audience by identifier; its writer resolves the group (§8:4)."""
+        grouped = Viewers.named((OWNER_PERSON_ID, "group:common-providers"))
+        member = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID))
+        await store.set_starting_viewers(LINE, grouped)
+
+        written = await store.set_audience(LINE, member, starting_viewers=ANYONE)
+
+        assert written == PlaceSettings(place=LINE, starting_viewers=grouped, audience=member)

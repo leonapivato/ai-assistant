@@ -17103,7 +17103,9 @@ class PlaceSettingsStore(Protocol):
     cover a place's audience with its carrier once groups are resolved (ADR-0420 §8:4):
     those are its readers' and its writers', the engine's ``set_starting_viewers`` and
     ``set_place_audience`` among them (ADR-0420 §8:1). Its one rule of its own is the
-    record's: an audience is inside the starting viewers, by identifier.
+    record's: an audience is inside the starting viewers, by identifier where neither names a
+    group (:class:`~ai_assistant.core.types.PlaceSettings`); where either does, its writer
+    judges it with each group resolved (ADR-0420 §2:2).
 
     **A place with no record has none here** (§3:2): :meth:`settings` answers ``None`` for
     it, never a record holding what its reader reads it at. A stored row that is not a
@@ -17202,8 +17204,8 @@ class PlaceSettingsStore(Protocol):
         ``starting_viewers`` is not read. Where it has none, the record written holds
         ``starting_viewers``, the starting viewers its reader reads the place at with no
         record (ADR-0424 §3:1), so that setting an audience changes nothing else of it. An
-        audience outside the starting viewers the record then holds, by identifier, is
-        refused (ADR-0414 §7:2).
+        audience outside the starting viewers the record then holds, as the record judges it,
+        is refused (ADR-0414 §7:2).
 
         Args:
             place: The place, by its place string.

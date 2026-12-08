@@ -660,16 +660,14 @@ async def _self_stricter() -> _Hub:
 
 
 @pytest.mark.parametrize("read", _ANYONES_VOICE)
-@pytest.mark.parametrize(
-    "why", [pytest.param("missing", id="no-record"), pytest.param("unread", id="unreadable")]
-)
 async def test_a_text_no_reply_into_a_chat_whose_holder_is_unread_is_a_broken_call(
-    why: str, read: SayCheckFacts
+    read: SayCheckFacts,
 ) -> None:
-    """ADR-0427 §3:4, §4's last row: the record missing or unreadable, a text that is no
-    reply into the chat is not done before any table is read, never sorted by the chat's
-    audience into ``to_household``, whose rows here would let it through."""
-    del why  # both reach the sorting as one fact: the holder could not be read (§3:4)
+    """ADR-0427 §3:4, §4's last row, at the authorizer: a record missing or unreadable
+    reaches the sorting as one fact, the holder unread (``unread_holders``), and a text
+    that is no reply into the chat is not done before any table is read, never sorted by
+    the chat's audience into ``to_household``, whose rows here would let it through. The
+    phases' carrying of it, from each cause, is ``test_phases_text_asked``'s."""
     given = _text(_OTHER, input_place=_LINE, own=False, check_for=_OWNER_AT_NORMAL)
     as_built = await (await _self_stricter()).authorize(replace(given, say_check=read))
     unread = await (await _self_stricter()).authorize(

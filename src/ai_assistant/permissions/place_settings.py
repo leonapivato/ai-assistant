@@ -9,9 +9,9 @@ its carrier or its starting viewers where it has no record, writes a lapse (§3:
 which places the hub has, or judges whether viewers cover a place's audience with its
 carrier once groups are resolved (ADR-0420 §8:4). It holds the rules a writer owes: it
 refuses viewers naming a person other than the owner (ADR-0417 §10:2) and a place string
-that is not one, before anything is read, and an audience outside the starting viewers by
-identifier (ADR-0414 §7:2). Each write sets one value and nothing else
-(:meth:`SqlitePlaceSettingsStore.set_starting_viewers`,
+that is not one, before anything is read, and an audience outside the starting viewers as
+the record judges it (ADR-0414 §7:2): by identifier where neither names a group. Each
+write sets one value and nothing else (:meth:`SqlitePlaceSettingsStore.set_starting_viewers`,
 :meth:`SqlitePlaceSettingsStore.set_audience`); nothing here removes a record.
 
 **The house style** of the stores beside this one: one owned connection, an

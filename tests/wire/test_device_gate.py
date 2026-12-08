@@ -37,6 +37,7 @@ from ai_assistant.core.errors import (
     DeviceRefusedError,
 )
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
     HUB_DEVICE_ID,
     HUB_REQUESTING_DEVICE,
     OWNER_PERSON_ID,
@@ -77,7 +78,7 @@ from ai_assistant.wire.codec import ENVELOPE_RESERVE_BYTES, canonical_payload
 from ai_assistant.wire.credential import mint_credential
 from ai_assistant.wire.errors import error_payload, raise_from_payload
 from ai_assistant.wire.framing import read_frame, write_frame
-from ai_assistant.wire.routes import ROWS, check_request
+from ai_assistant.wire.routes import ROWS, Route, check_request, route_of
 from ai_assistant.wire.server import AdmissionRefusal, ConnectionLimits, serve_connection
 
 if TYPE_CHECKING:
@@ -708,3 +709,58 @@ async def test_the_acts_on_a_place_are_refused_to_a_device_without_the_command_r
     assert [one.place for one in listed] == ["telegram:gate-line"]
     assert answered.starting_viewers == Viewers.anyone()
     assert [name for name, _ in engine.calls] == ["places", "set_starting_viewers"]
+
+
+#: ADR-0420 §8:1, §8:8, §8:12's commands, each gated as ``set_start_level`` was: named here
+#: rather than read from ``ROWS``, so moving one out of the command row fails this test.
+_PA_COMMANDS: Final = (
+    "set_starting_viewers",
+    "set_place_audience",
+    "create_entity",
+    "link_entity",
+    "set_group_members",
+    "mark_trusted",
+    "withdraw_trust",
+)
+
+
+@pytest.mark.parametrize("method", _PA_COMMANDS)
+def test_each_place_and_provider_command_is_in_the_command_row(method: str) -> None:
+    """ADR-0420 §8:1, ADR-0376 §6:2, §6:5: pinned independently of the table under test."""
+    assert route_of(method) is Route.COMMAND
+
+
+async def test_each_place_and_provider_command_is_refused_to_a_device_without_the_role(
+    tmp_path: Path,
+) -> None:
+    """ADR-0420 §8:1, §8:8, §8:12 through a served connection: refused before dispatch, so
+    nothing of the place settings or the identity store moves; the command role reaches each."""
+    engine = FakeAssistantEngine()
+    line = "telegram:gate-line"
+    engine.held_things = (ThingKey(kind=ThingKind.CONNECTION, identifier=line),)
+    engine.identities = FakeIdentityStore()
+    entity = "entity:" + "a" * 32
+    roster = _Roster(devices={"bare": _BARE, "phone": _PHONE})
+    owner = Viewers.named((OWNER_PERSON_ID,))
+    async with _client(engine, roster, tmp_path) as client:
+        acts = (
+            lambda: client.set_starting_viewers(line, viewers=Viewers.anyone()),
+            lambda: client.set_place_audience(line, audience=owner),
+            client.create_entity,
+            lambda: client.link_entity(entity, line),
+            lambda: client.set_group_members(COMMON_PROVIDERS_GROUP_ID, [entity]),
+            lambda: client.mark_trusted(entity),
+            lambda: client.withdraw_trust(entity),
+        )
+        for act in acts:
+            with acting_for("bare"), pytest.raises(DeviceRefusedError) as refused:
+                await act()
+            assert refused.value.reason is DeviceRefusal.NOT_ALLOWED
+        assert engine.calls == []
+        assert await engine.place_settings.export() == ()
+        before = await engine.identities.export()
+        with acting_for("phone"):
+            made = await client.create_entity()
+    assert made.record_id is not None
+    assert [name for name, _ in engine.calls] == ["create_entity"]
+    assert len((await engine.identities.export()).identities) == len(before.identities) + 1
