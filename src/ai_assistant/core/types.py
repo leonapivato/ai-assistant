@@ -31485,6 +31485,39 @@ def viewers_meet(first: Viewers, second: Viewers) -> Viewers:
     return Viewers.named(set(one.names) & set(other.names))
 
 
+def viewers_cover(outer: Viewers, inner: Viewers) -> bool:
+    """Whether ``outer`` covers ``inner`` (ADR-0420 §2:1).
+
+    ``outer`` covers ``inner`` where everyone ``inner`` names may see what ``outer`` lets
+    see: anyone covers every viewers; viewers that are not anyone never cover anyone; and
+    otherwise ``outer`` covers ``inner`` exactly where every identifier ``inner`` names is
+    one ``outer`` names, so that ``viewers_meet(outer, inner) == inner``. No one is covered
+    by every viewers.
+
+    A group is compared by its identifier and never resolved here (§2:2): the code that
+    reads an audience or a place's starting viewers names a group's present members in its
+    place before it asks, as the code that fixes a stamp does (ADR-0417 §3:7). A stamp's
+    viewers name no group, so on a privacy this is exact.
+
+    Args:
+        outer: The viewers that would cover.
+        inner: The viewers to be covered.
+
+    Returns:
+        Whether ``outer`` covers ``inner``.
+
+    Raises:
+        TypeError: If either is not :class:`Viewers`, a speaker among them (ADR-0417
+            §3:6).
+    """
+    one, other = _a_viewers(outer), _a_viewers(inner)
+    if one.is_anyone:
+        return True
+    if other.is_anyone:
+        return False
+    return set(other.names) <= set(one.names)
+
+
 #: The surenesses a stamp may hold (ADR-0417 §4:2).
 _STAMP_SURENESSES: Final = frozenset({Sureness.WEAK, Sureness.NORMAL})
 
