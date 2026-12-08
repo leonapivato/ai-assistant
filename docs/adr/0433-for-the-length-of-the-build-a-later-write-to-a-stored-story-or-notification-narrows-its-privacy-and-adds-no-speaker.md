@@ -1,6 +1,6 @@
 # 433. For the length of the build a later write to a stored story or notification narrows its privacy and adds no speaker
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0436 (§2's closing note, in *a split's new story among them*, for the length of the build: a split's new story takes the score of the story it is split from narrowed to the privacy of the score the split is given, and none of that score's speakers)
 - Date: 2026-12-07
 - Scope: one ruling for the story store's and the notification store's moves in ADR-0417's format
   step (#4021), holding for the length of the build alone. It states its status and scope (§1);
@@ -19,6 +19,7 @@
 - **Partially supersedes** ADR-0417 (§6's table, the `StoryHeader` row's *What goes into it* cell,
   in *and of each write since, taken together*), for the length of this decision, as §3 and §5
   record.
+- Partially superseded: 2026-12-07 by [ADR-0436](0436-for-the-length-of-the-build-a-narrowing-is-exact-by-a-hold-of-the-hubs-a-runs-score-is-its-works-say-and-level-with-its-shown-and-a-splits-new-story-keeps-its-sources-speakers.md) — §2's closing note, in *a split's new story among them*, from the format step until the last lane: the story a split mints takes the score of the story it is split from, narrowed to the privacy of the score the split is given by a stamp under each of that story's speakers and, where needed, a hold of the hub's, and none of that score's speakers (ADR-0436 §2, §4:1). A header's score when `create` mints it, a notification's when admitted, and every other clause stand. This replacement takes effect on ratification of ADR-0436. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
