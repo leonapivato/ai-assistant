@@ -327,7 +327,8 @@ async def test_nothing_a_message_says_counts() -> None:
 
 
 #: ADR-0439 §5:1: a work no person sent has Unknown as its requester, so its facts read
-#: "of its senders, unidentified, at none", and no reader reads it as a person's.
+#: "of its senders, unidentified, at none", and no reader reads it as a person's (ADR-0440
+#: §2:1).
 _UNKNOWNS_WORK: Final = WorkFacts(
     for_whom=_OWNERS_WORK,
     authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
@@ -338,7 +339,9 @@ _UNKNOWNS_WORK: Final = WorkFacts(
 @pytest.mark.parametrize(
     ("target", "carries_outside_mark", "facts", "reads"),
     [
-        # ADR-0439 §5:1: an event and an approval's expiry are Unknown's, unidentified.
+        # ADR-0439 §5:1, ADR-0440 §2:1: an event is Unknown's, unidentified, no person's
+        # work; so is an approval's input with no tap, test-only (no expiry starts a work in
+        # production, ADR-0403 §2:1).
         (_EVENT, False, _UNKNOWNS_WORK, _NO_ONES),
         (SCHEDULE, False, None, _FOR_THE_OWNER),
         (SCHEDULE, True, None, _FOR_THE_OWNER),

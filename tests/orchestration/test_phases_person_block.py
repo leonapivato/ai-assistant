@@ -184,11 +184,10 @@ async def test_an_owners_turn_is_given_its_block_in_understanding_and_planning()
 
 
 async def test_a_connected_sources_event_is_given_no_persons_block() -> None:
-    """ADR-0418 §5:1 and its derivation, the coordinator's ruling to be recorded by
-    ADR-0440: an event no person sent has Unknown as its requester and is no person's work,
-    so it is given no person block, where ``main`` gave it the owner's: nothing of the
-    profile is shown (what a work that is no person's reads of whose place it is, ADR-0375
-    §6:3, is the name alone)."""
+    """ADR-0440 §2:1 to §2:3: an event no person sent has Unknown as its requester and is
+    no person's work, so it is given no person block, where ``main`` gave it the owner's:
+    nothing of the profile is shown, the owner's name alone being what a work that is no
+    person's keeps of whose place it is (ADR-0375 §6:3)."""
     memory_store, _, blocks = await _wired()
     model = FakeModelProvider(reply=STATED_PROPOSAL)
     # One round, which takes no message: a later round's news would read the person
