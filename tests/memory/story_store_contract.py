@@ -577,21 +577,51 @@ class StoryStoreContract:
         assert {"placement", "say", "level"}.isdisjoint(note.model_dump())
 
     async def test_a_note_keeps_its_score_wherever_it_is_carried(self, store: StoryStore) -> None:
-        """ADR-0417 §6's row: a merge, a split or a move carries a note's score with it."""
-        source, target = await made(store, act("a1"), act("a2")), await made(store, act("a3"))
-        written = await store.append_note(
-            source, "Kept.", author=_PLANNING, written_during="a1", score=_OWNERS_NOTE
+        """ADR-0417 §6's row: a move, a split and a merge carry each note's score with it.
+
+        Each transfer lands the notes in a story whose privacy differs from one of theirs:
+        a note anyone may see moved into a story the owner alone may see and split off with
+        it, and the owner's own note merged into a story anyone may see. Each note keeps its
+        exact score, never narrowed nor widened to its destination's (#4064).
+        """
+        public = await store.create([act("a1"), act("a2")], actor=_OWNER, score=_OWNERS_ANYONE)
+        assert public.story_id is not None
+        source, target = public.story_id, await made(store, act("a3"), act("a4"))
+        wide = await store.append_note(
+            source, "Anyone's.", author=_PLANNING, written_during="a1", score=_OWNERS_ANYONE
         )
-        assert written.note is not None
-        await store.move(source, target, notes=[written.note.note_id], actor=_OWNER)
-        (carried,) = await notes_of(store, target)
-        assert carried == written.note
-        split = await store.split(
-            target, [act("a3")], score=_HUB, actor=_OWNER, notes=[carried.note_id]
+        narrow = await store.append_note(
+            source, "The owner's.", author=_PLANNING, written_during="a2", score=_OWNERS_NOTE
         )
+        assert wide.note is not None
+        assert narrow.note is not None
+        kept = {wide.note.note_id: _OWNERS_ANYONE, narrow.note.note_id: _OWNERS_NOTE}
+        assert privacy_of(_OWNERS_ANYONE) != privacy_of(_OWNERS_NOTE)
+
+        async def scores_on(story_id: str) -> dict[int, Score]:
+            return {one.note_id: one.score for one in await notes_of(store, story_id)}
+
+        async def privacy_on(story_id: str) -> Viewers:
+            header = await store.header(story_id)
+            assert header is not None
+            return privacy_of(header.score)
+
+        moved = await store.move(source, target, notes=list(kept), actor=_OWNER)
+        assert moved.story_id is not None
+        assert await privacy_on(target) == Viewers.named((OWNER_PERSON_ID,))
+        assert await scores_on(target) == kept
+
+        split = await store.split(target, [act("a4")], score=_HUB, actor=_OWNER, notes=list(kept))
         assert split.story_id is not None
-        (again,) = await notes_of(store, split.story_id)
-        assert again.score == _OWNERS_NOTE
+        assert await privacy_on(split.story_id) == Viewers.named((OWNER_PERSON_ID,))
+        assert await scores_on(split.story_id) == kept
+
+        wider = await store.create([act("a5")], actor=_OWNER, score=_OWNERS_ANYONE)
+        assert wider.story_id is not None
+        merged = await store.merge(split.story_id, wider.story_id, actor=_OWNER)
+        assert merged.story_id is not None
+        assert await scores_on(wider.story_id) == kept
+        assert await scores_on(split.story_id) == {}
 
     async def test_a_split_mints_its_source_s_score_narrowed_and_narrows_the_source(
         self, store: StoryStore
