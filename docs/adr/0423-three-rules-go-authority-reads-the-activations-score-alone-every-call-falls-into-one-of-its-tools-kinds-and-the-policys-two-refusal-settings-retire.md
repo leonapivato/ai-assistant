@@ -1,6 +1,6 @@
 # 423. Three rules go: authority reads the activation's score alone, every call falls into one of its tool's kinds, and the policy's two refusal settings retire
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0441 (§2:1, in *a call is checked for authority on the activation's score*, for the length of the build: the activation's score taken together with live stamps of each sender as taken in and of a relay mark, stored nowhere; its *no stored record's score beside it* stands)
 - Date: 2026-12-06
 - Scope: an amending decision. On 2026-12-06 the owner read where ADR-0415 to ADR-0419 differ
   from what they meant and removed three merged rules. It records the three removals (§2 to §4),
@@ -24,6 +24,7 @@
   §6:19's *and its `deny_at_risk` and `deny_at_reversibility` rules stay as built*, with §6's
   table row on them; §6:22) and ADR-0420 (§3:6's *and a target it cannot read ... stand as they
   are*), each in the scope §5 gives. It amends nothing else.
+- Partially superseded: 2026-12-08 by [ADR-0441](0441-for-the-length-of-the-build-the-checks-swap-is-cut-in-three-and-reads-what-adr-0418s-check-leaves-open.md) — §2:1, in *a call is checked for authority on the activation's score*, for the length of the build alone: lane Q's caller hands `check_authority` the activation's score taken together with live stamps it stores nowhere, one for each sender as read when its input was taken in and one of Unknown where a relay mark stands (ADR-0441 §4). §2:1's *`check_authority` is given no stored record's score beside it* stands, a live stamp being no stored record's score, and every other clause stands. This replacement takes effect on ratification of ADR-0441. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
