@@ -47,8 +47,8 @@ def test_every_older_plan_file_has_its_recorded_rows() -> None:
 #: restated rather than imported.
 _BASE_LABEL: Final = "26"
 # Q1 (ADR-0418 §5): the requesters step takes the format step's 27 to 28; Q2b (§7:5): the
-# addressees step takes it on to 29.
-_LABEL: Final = "29"
+# addressees step takes it on to 29; PI-c (ADR-0420 §6:12): the label alone, to 30.
+_LABEL: Final = "30"
 
 _NOW: Final = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 

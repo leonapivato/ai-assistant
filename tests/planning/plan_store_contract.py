@@ -205,6 +205,22 @@ def _message(effect_id: str, *, activation: str = "act-1") -> ActivationEffect:
     )
 
 
+def _line(
+    effect_id: str,
+    *,
+    activation: str = "act-1",
+    place: str = "telegram:line",
+    text: str | None = "",
+) -> ActivationEffect:
+    """A message into a line's chat as claimed, carrying its words (ADR-0420 §6:12).
+
+    ``text`` left at its default carries words naming the record; ``None`` carries none.
+    """
+    return _message(effect_id, activation=activation).model_copy(
+        update={"place": place, "text": f"The words of {effect_id}." if text == "" else text}
+    )
+
+
 def _observation(
     episode: str = "activation:act-1",
     *,
@@ -397,6 +413,20 @@ class _PartEffectsOp(_ReadOp):
     def second(self, store: PlanStore) -> Coroutine[Any, Any, object]:
         """Read by part again concurrently."""
         return store.part_effects([QuestionPart(round="q-round", part=1)])
+
+
+class _PlaceMessagesOp(_ReadOp):
+    """``place_messages`` — the read of a place's messages, its own lock site (§6:12)."""
+
+    name = "place_messages"
+
+    def first(self, store: PlanStore) -> Coroutine[Any, Any, object]:
+        """Read a place's messages — the call that is cancelled."""
+        return store.place_messages("c-1", limit=5)
+
+    def second(self, store: PlanStore) -> Coroutine[Any, Any, object]:
+        """Read them again concurrently."""
+        return store.place_messages("c-1", limit=5)
 
 
 class _ExportOp(_ReadOp):
@@ -1550,6 +1580,8 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
     _ActivationEffectsOp,
     # ADR-0321 §4:9's read by question part: one more read that acquires the resource.
     _PartEffectsOp,
+    # ADR-0420 §6:12's read of a place's messages: one more read that acquires the resource.
+    _PlaceMessagesOp,
     # ADR-0329 §16:9's three members: the conditional write, and two reads.
     _WriteObservationOp,
     _ObservationsOp,
@@ -1715,7 +1747,7 @@ class PlanStoreContract:
         await store.record_stop("act-1")
 
         export = await store.export()
-        assert export.schema_version == 38
+        assert export.schema_version == 39
         # ADR-0309 §5: the old path's sections left the document.
         assert set(export.model_dump()) == {
             "schema_version",
@@ -2146,6 +2178,123 @@ class PlanStoreContract:
 
         assert exported.part == QuestionPart(round="q-round", part=1)
 
+    # --- a place's messages (ADR-0420 §6:12) ---------------------------------------
+
+    async def test_a_places_newest_messages_done_are_read_in_position_order(
+        self, store: PlanStore
+    ) -> None:
+        """§6:12: the newest messages done into one place, at most the limit, oldest first.
+
+        Newest by position, not by claim: a message claimed later but sent earlier is
+        older. A call, a message not done, unknown or not yet finished, and one into another
+        place are none; a message holding no words is returned as any is.
+        """
+        for effect_id, place, text in (
+            ("m-a", "telegram:line", "first"),
+            ("m-b", "telegram:line", "third"),
+            ("m-c", "telegram:line", "second"),
+            ("m-d", "telegram:line", None),
+            ("m-elsewhere", "c-1", "elsewhere"),
+            ("m-failed", "telegram:line", "failed"),
+            ("m-unknown", "telegram:line", "unknown"),
+            ("m-pending", "telegram:line", "pending"),
+        ):
+            await store.claim_activation_effect(
+                _line(effect_id, place=place, text=text), match=None
+            )
+        await store.claim_activation_effect(_effect("e-call"), match=None)
+        for effect_id, position in (("m-a", 10), ("m-b", 30), ("m-c", 20), ("m-d", 40)):
+            await store.finish_activation_effect(
+                effect_id, ToolOutcome.SUCCEEDED, position=position
+            )
+        await store.finish_activation_effect("m-elsewhere", ToolOutcome.SUCCEEDED, position=50)
+        await store.finish_activation_effect("m-failed", ToolOutcome.FAILED, reason="no")
+        await store.finish_activation_effect("m-unknown", ToolOutcome.INDETERMINATE)
+        await store.finish_activation_effect("e-call", ToolOutcome.SUCCEEDED)
+
+        every = await store.place_messages("telegram:line", limit=10)
+        newest = await store.place_messages("telegram:line", limit=2)
+
+        assert [(one.id, one.position, one.text) for one in every] == [
+            ("m-a", 10, "first"),
+            ("m-c", 20, "second"),
+            ("m-b", 30, "third"),
+            ("m-d", 40, None),
+        ]
+        assert [one.id for one in newest] == ["m-b", "m-d"]
+        assert [one.id for one in await store.place_messages("c-1", limit=1)] == ["m-elsewhere"]
+        assert await store.place_messages("telegram:nowhere", limit=5) == ()
+
+    async def test_a_messages_words_are_kept_from_its_claim_through_its_finish(
+        self, store: PlanStore
+    ) -> None:
+        """§6:12: the words the sending code set on the record it claimed are held whole,
+        read back by every read and carried by the export."""
+        await store.claim_activation_effect(_line("m-1", text="Saturday is free too."), match=None)
+        await store.finish_activation_effect("m-1", ToolOutcome.SUCCEEDED, position=21)
+
+        (read,) = await store.activation_effects(["act-1"])
+        (placed,) = await store.place_messages("telegram:line", limit=1)
+        exported = await store.export()
+
+        assert read.text == placed.text == "Saturday is free too."
+        assert [one.text for one in exported.activation_effects] == ["Saturday is free too."]
+
+    async def test_a_tickets_text_keeps_its_words(self, store: PlanStore) -> None:
+        """§6:12: a ticket's text, claimed with its spend, holds the words it sends too."""
+        await _text_approved(store, "q1")
+        claimed = await store.claim_ticket_message(
+            _ticket_message("m1", "q1").model_copy(update={"text": "The text of q1."})
+        )
+        assert claimed is TicketClaim.CLAIMED
+        await store.finish_activation_effect("m1", ToolOutcome.SUCCEEDED, position=7)
+
+        (placed,) = await store.place_messages(_TEXT_PLACE, limit=3)
+
+        assert (placed.id, placed.text, placed.ticket) == ("m1", "The text of q1.", "q1")
+
+    @pytest.mark.parametrize("limit", [0, -1, True, 1.0, "3", None])
+    async def test_place_messages_refuses_a_limit_that_is_no_positive_integer(
+        self, store: PlanStore, limit: object
+    ) -> None:
+        with pytest.raises(PlanningError):
+            await store.place_messages("telegram:line", limit=limit)  # type: ignore[arg-type]  # refused input
+
+    @pytest.mark.parametrize("place", [None, 7, b"telegram:line", "telegram:\ud800"])
+    async def test_place_messages_refuses_a_place_that_is_no_encodable_string(
+        self, store: PlanStore, place: object
+    ) -> None:
+        with pytest.raises(PlanningError):
+            await store.place_messages(place, limit=1)  # type: ignore[arg-type]  # refused input
+
+    async def test_a_bound_stores_place_messages_neither_return_nor_count_what_it_does_not_hold(
+        self, sight_store_factory: Callable[[SightMode], PlanStore]
+    ) -> None:
+        """ADR-0383 §7:2, §8:2: bound, the read answers as though the store held only what
+        its sight sees, the sight applied before the limit: a newer message it does not
+        hold is not returned, not counted against the limit and named nowhere, so the
+        newest it holds are returned in its place."""
+        store = sight_store_factory(SightMode.WITHHOLD)
+        for effect, position in (
+            (_line("m-owners-old", activation="act-o"), 10),
+            (_line("m-owners", activation="act-o"), 20),
+            (_shared(_line("m-shared-newer", activation="act-s")), 30),
+            (_shared(_line("m-shared-newest", activation="act-s")), 40),
+        ):
+            await store.claim_activation_effect(effect, match=None)
+            await store.finish_activation_effect(
+                effect.id, ToolOutcome.SUCCEEDED, position=position
+            )
+        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+
+        held = await bound.place_messages("telegram:line", limit=2)
+
+        assert [one.id for one in held] == ["m-owners-old", "m-owners"]
+        assert [one.id for one in await store.place_messages("telegram:line", limit=2)] == [
+            "m-shared-newer",
+            "m-shared-newest",
+        ]
+
     async def test_a_finish_writes_the_outcome_once(self, store: PlanStore) -> None:
         """§6:4: the outcome and the reason where not done are written once."""
         await store.claim_activation_effect(_effect("e1"), match=None)
@@ -2344,7 +2493,7 @@ class PlanStoreContract:
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
 
         export = await store.export()
-        assert export.schema_version == 38
+        assert export.schema_version == 39
         assert [one.id for one in export.activation_effects] == ["e1", "m1"]
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -2595,7 +2744,7 @@ class PlanStoreContract:
         await store.record_stop("act-stopped")
 
         export = await store.export()
-        assert export.schema_version == 38
+        assert export.schema_version == 39
         assert export.observations == (a, b)
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -3384,7 +3533,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 38
+        assert exported.schema_version == 39
         assert [one.id for one in exported.scheduled_tasks] == ["t2", "t1"]
         assert removed == 4
         cleared = await store.export()
@@ -3784,7 +3933,7 @@ class PlanStoreContract:
         exported = await store.export()
         await store.clear()
 
-        assert exported.schema_version == 38
+        assert exported.schema_version == 39
         assert exported.scheduled_tasks == (held,)
         assert len(exported.scheduled_tasks[0].occurrences) == 4
         assert (await store.export()).scheduled_tasks == ()
@@ -4803,7 +4952,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 38
+        assert exported.schema_version == 39
         assert exported.approval_requests == held
         # Two requests and their two effect records.
         assert removed == 4
@@ -5669,6 +5818,7 @@ class PlanStoreContract:
             ("activation_effects", _on("activation_effects", ["act-o", "x"])),
             ("activation_effects", _on("activation_effects", [])),
             ("part_effects", _on("part_effects", [QuestionPart(round="q", part=1)])),
+            ("place_messages", _place_messages(_TEXT_PLACE, 10)),
             ("observations", _on("observations", ["activation:act-o"])),
             ("observer_calls_since", _on("observer_calls_since", _WHEN)),
             ("scheduled_tasks", _on("scheduled_tasks", _TASK_IDS)),
@@ -6410,6 +6560,22 @@ async def _sight_history(store: PlanStore) -> None:
     await store.finish_activation_effect("e-owner", ToolOutcome.SUCCEEDED)
     await store.finish_activation_effect("e-shared", ToolOutcome.FAILED, reason="it was full")
     await store.finish_activation_effect("e-own-owner", ToolOutcome.INDETERMINATE)
+    # ADR-0420 §6:12: lines in one place of every home, done at rising positions, one holding
+    # no words and one not done, for ``place_messages`` to read through each sight.
+    for effect, done in (
+        (_line("m-line-old", activation="act-o", text=None), 28),
+        (_line("m-line-owner", activation="act-o"), 30),
+        (_shared(_line("m-line-shared", activation="act-s")), 31),
+        (_shared(_line("m-line-own-shared", activation=OWN_ACTIVATION)), 32),
+        (_line("m-line-own-owner", activation=OWN_ACTIVATION), 33),
+        (_line("m-line-failed", activation="act-o"), None),
+    ):
+        claimed = await store.claim_activation_effect(effect, match=None)
+        assert claimed is ActivationEffectClaim.CLAIMED, effect.id
+        if done is None:
+            await store.finish_activation_effect(effect.id, ToolOutcome.FAILED, reason="not sent")
+        else:
+            await store.finish_activation_effect(effect.id, ToolOutcome.SUCCEEDED, position=done)
 
     owners = await store.write_observation(_observation("activation:act-o"), expected_revision=0)
     await store.write_observation(_shared(_observation("activation:act-s")), expected_revision=0)
@@ -6455,6 +6621,15 @@ def _on(member: str, *args: Any) -> Callable[[PlanStore], Awaitable[object]]:
     return call
 
 
+def _place_messages(place: str, limit: int) -> Callable[[PlanStore], Awaitable[object]]:
+    """A call of ``place_messages``, which takes its limit by keyword (ADR-0420 §6:12)."""
+
+    def call(store: PlanStore) -> Awaitable[object]:
+        return store.place_messages(place, limit=limit)
+
+    return call
+
+
 def _sight_battery() -> list[ReadCall[PlanStore]]:
     """Every read member but the store-wide count, with arguments reaching each answer."""
     activations = ["act-o", "act-s", OWN_ACTIVATION, "act-t1", "act-tb", "act-t3", "act-b", "x"]
@@ -6478,6 +6653,11 @@ def _sight_battery() -> list[ReadCall[PlanStore]]:
             ReadCall(f"scheduled_lineage({one})", _on("scheduled_lineage", one)),
         ]
     calls += [ReadCall(f"part_effects([{one}])", _on("part_effects", [one])) for one in parts]
+    calls += [
+        ReadCall(f"place_messages({place}, {limit})", _place_messages(place, limit))
+        for place in (_TEXT_PLACE, "c-1", "telegram:other")
+        for limit in (1, 2, 3, 10)
+    ]
     calls += [ReadCall(f"observations([{one}])", _on("observations", [one])) for one in episodes]
     for one in _TASK_IDS:
         calls += [

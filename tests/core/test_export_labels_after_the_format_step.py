@@ -55,12 +55,13 @@ def test_the_plan_export_moved_its_label_by_one() -> None:
 
     assert base["schema_version"] == 35
     # Q1 (ADR-0418 §5): a task stores its requesters, so the label moved on from 36 to 37;
-    # Q2b (§7:1, §7:2): a request stores its addressees and a tap its speaker, so to 38.
-    assert PlanExport.model_fields["schema_version"].default == 38
+    # Q2b (§7:1, §7:2): a request stores its addressees and a tap its speaker, so to 38;
+    # PI-c (ADR-0420 §6:12): a message's record may carry its words, so to 39.
+    assert PlanExport.model_fields["schema_version"].default == 39
     with pytest.raises(ValidationError):
         PlanExport.model_validate(base)
     with pytest.raises(ValidationError):
-        PlanExport.model_validate({**base, "schema_version": 38})
+        PlanExport.model_validate({**base, "schema_version": 39})
 
 
 def test_the_conversation_export_moved_its_label_by_one() -> None:

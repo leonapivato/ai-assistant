@@ -68,7 +68,9 @@ _READ_BACK: Final = _LEGACY / "plans-before-addressees.json"
 #: The labels, restated rather than imported: a step taken without this test noticing is
 #: the drift worth failing on.
 _BEFORE: Final = "28"
-_AFTER: Final = "29"
+# The label the open leaves: 29 is this step's, and ADR-0420 §6:12's step, which changes no
+# request, takes the file on to 30.
+_AFTER: Final = "30"
 
 #: The commit whose code wrote the file, as its export records it.
 _WRITTEN_BY: Final = "c619311b8"
@@ -263,7 +265,7 @@ def test_no_answer_the_bases_surfaces_write_becomes_unknown(copied: Path) -> Non
 
 
 async def test_the_export_is_the_bases_carried(copied: Path) -> None:
-    """The base's export, carried as the step carries each request, at the label 38: every
+    """The base's export, carried as the step carries each request, at the label 39: every
     other member reads back as the base exported it."""
     base = json.loads(_READ_BACK.read_text())["export"]
     store = SqlitePlanStore(path=copied, now=lambda: _NOW)
@@ -272,14 +274,14 @@ async def test_the_export_is_the_bases_carried(copied: Path) -> None:
     finally:
         store.close()
 
-    assert exported["schema_version"] == 38
+    assert exported["schema_version"] == 39
     assert exported["approval_requests"] == [_carried(one) for one in base["approval_requests"]]
     for member in set(base) - {"schema_version", "approval_requests", "exported_at"}:
         assert exported[member] == base[member], member
 
 
 def test_the_step_is_taken_once(copied: Path) -> None:
-    """A second open at 29 rewrites nothing."""
+    """A second open at 30 rewrites nothing."""
     SqlitePlanStore(path=copied, now=lambda: _NOW).close()
     first = _dump(copied)
 

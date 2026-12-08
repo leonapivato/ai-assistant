@@ -51,8 +51,10 @@ from ai_assistant.planning.activation_effects import (
     decide_activation_claim,
     finished,
     matched_activations,
+    newest_messages,
     requested_activations,
     requested_parts,
+    requested_place_messages,
     revalidated_claim,
 )
 from ai_assistant.planning.approvals import (
@@ -436,6 +438,24 @@ class InMemoryPlanStore:
             if held.part is not None and held.part in named
         )
         self._counted("part_effects", _effects_given(found))
+        return found
+
+    async def place_messages(self, place: str, /, *, limit: int) -> tuple[ActivationEffect, ...]:
+        """Return the newest messages done into ``place``, in position order (ADR-0420 §6:12).
+
+        Read from the records this store, as bound, holds, so one it does not hold is
+        neither returned nor counted against ``limit`` (ADR-0383 §7:2).
+
+        Raises:
+            PlanningError: If ``place`` is not a string with a UTF-8 encoding, or ``limit``
+                is not a positive integer.
+        """
+        named, most = requested_place_messages(place, limit)
+        found = tuple(
+            held.model_copy(deep=True)
+            for held in newest_messages(self._held_effects().values(), named, most)
+        )
+        self._counted("place_messages", _effects_given(found))
         return found
 
     async def write_observation(

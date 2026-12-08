@@ -315,6 +315,76 @@ def requested_parts(parts: object) -> tuple[QuestionPart, ...]:
     return tuple(dict.fromkeys(detached))
 
 
+#: The largest limit a read takes: a signed 64-bit integer, which SQLite binds.
+_LIMIT_BOUND: Final = 2**63
+
+
+def requested_place_messages(place: object, limit: object) -> tuple[str, int]:
+    """Return the place and the limit ``place_messages`` names, or refuse them (§6:12).
+
+    The place is refused where it is not a string with a UTF-8 encoding, before any
+    store's I/O, as :func:`requested_activations` refuses an id: a SQLite store could not
+    bind it. The message never echoes it.
+
+    Args:
+        place: The place the caller named.
+        limit: How many at most the caller asked for.
+
+    Returns:
+        The place and the limit.
+
+    Raises:
+        PlanningError: If ``place`` is not a string with a UTF-8 encoding, or ``limit`` is
+            not a positive integer (a ``bool`` is none).
+    """
+    if not isinstance(place, str):
+        msg = "place_messages reads the messages of one place, named by a string"
+        raise PlanningError(msg)
+    try:
+        encodable_text(place)
+    except ValueError as exc:
+        msg = f"place_messages reads one place, and the one named is not: {exc}"
+        raise PlanningError(msg) from exc
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit < _LIMIT_BOUND:
+        msg = f"place_messages reads a positive number of messages, not {limit!r}"
+        raise PlanningError(msg)
+    return place, limit
+
+
+def done_at(record: ActivationEffect, place: str) -> int | None:
+    """Where ``record`` is a message done into ``place``, the position it is at (§6:12).
+
+    A message done is a message's record whose outcome is ``succeeded`` and that names the
+    position its medium recorded it at; ``None`` for every other record, a call's among
+    them.
+    """
+    if (
+        record.is_call
+        or record.place != place
+        or record.outcome is not ToolOutcome.SUCCEEDED
+        or record.position is None
+    ):
+        return None
+    return record.position
+
+
+def newest_messages(
+    held: Iterable[ActivationEffect], place: str, limit: int
+) -> tuple[ActivationEffect, ...]:
+    """The newest ``limit`` messages done into ``place`` of ``held``, oldest first (§6:12).
+
+    The newest are those at the highest positions; two at one position, which no medium
+    gives, are ordered by claim, ``held``'s order.
+    """
+    placed = [
+        (at, index, one)
+        for index, one in enumerate(held)
+        if (at := done_at(one, place)) is not None
+    ]
+    placed.sort(key=lambda item: (item[0], item[1]))
+    return tuple(one for _, _, one in placed[-limit:])
+
+
 def _counts_against(held: ActivationEffect, effect: ActivationEffect, *, deliberate: bool) -> bool:
     """Whether one held record refuses ``effect`` as already done (ADR-0306 §5:9, §5:11).
 

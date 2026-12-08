@@ -3155,7 +3155,16 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``sureness`` and no ``person`` or ``level``. ``PlanExport``'s own label moves from 37
 #:     to 38 for it, riding this step. A peer at 164 refuses each as missing its fields and
 #:     extra, so a frame carrying any is invalid for the older peer.
-PROTOCOL_VERSION: Final[int] = 165
+#: 166: ADR-0124 §9:2 advances the version, as ADR-0420 §12:5 has each lane of its build do,
+#:     once, in PI-c's change (ADR-0420 §6:12, as ADR-0442 §3:4 cuts it), on the type limb
+#:     alone; no member a frame reaches changes its signature, and ``PlanStore``'s new
+#:     ``place_messages`` is reached by no frame. On every plan export a frame carries
+#:     (``DomainExport.plans``), an ``ActivationEffect`` that is a message may carry
+#:     ``text``, the words it was to send, left out where it is unset; a peer at 165 refuses
+#:     it as extra, so a frame carrying such a record is invalid for the older peer, while
+#:     one carrying only records claimed before it, or calls, decodes as it did.
+#:     ``PlanExport``'s own label moves from 38 to 39 for it, riding this step.
+PROTOCOL_VERSION: Final[int] = 166
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

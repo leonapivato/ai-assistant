@@ -1,0 +1,385 @@
+{
+ "export": {
+  "activation_effects": [
+   {
+    "activation_id": "act-a",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": null,
+    "id": "m-reply",
+    "outcome": "succeeded",
+    "part": null,
+    "place": "telegram:line",
+    "position": 21,
+    "reason": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-a",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": null,
+    "id": "m-second",
+    "outcome": "succeeded",
+    "part": null,
+    "place": "telegram:line",
+    "position": 22,
+    "reason": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-b",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": null,
+    "id": "m-couldnt",
+    "outcome": "succeeded",
+    "part": null,
+    "place": "telegram:line",
+    "position": 31,
+    "reason": null,
+    "round": null,
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-c",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": null,
+    "id": "m-failed",
+    "outcome": "failed",
+    "part": null,
+    "place": "telegram:line",
+    "position": null,
+    "reason": "not sent",
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-c",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": null,
+    "id": "m-unknown",
+    "outcome": "indeterminate",
+    "part": null,
+    "place": "telegram:line",
+    "position": null,
+    "reason": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-d",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": null,
+    "id": "m-pending",
+    "outcome": null,
+    "part": null,
+    "place": "telegram:line",
+    "position": null,
+    "reason": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-e",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": null,
+    "id": "m-hub",
+    "outcome": "succeeded",
+    "part": null,
+    "place": "conversation:c-1",
+    "position": 4,
+    "reason": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-ask",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": "d-ask-q-text",
+    "id": "ask-q-text",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-text",
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   {
+    "activation_id": "act-approval",
+    "capability": null,
+    "claimed_at": "2026-12-08T19:05:00Z",
+    "decision_id": null,
+    "id": "m-ticket",
+    "outcome": "succeeded",
+    "part": null,
+    "place": "telegram:line",
+    "position": 41,
+    "reason": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "ticket": "q-text",
+    "values_digest": null
+   },
+   {
+    "activation_id": "act-a",
+    "capability": "book_stay",
+    "claimed_at": "2026-12-08T19:00:00Z",
+    "decision_id": "d-c-stay",
+    "id": "c-stay",
+    "outcome": "succeeded",
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  ],
+  "approval_requests": [
+   {
+    "activation_id": "act-ask",
+    "addressees": [
+     "person:owner"
+    ],
+    "answer": {
+     "at": "2026-12-08T19:05:00Z",
+     "speaker": "person:owner",
+     "sureness": "normal",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "place": "telegram:line",
+     "replaces": [],
+     "tool": {
+      "capability": "send_text",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Send a text into a chat.",
+      "discloses": [],
+      "effect": "world",
+      "id": "messages",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "connection": {
+         "pattern": "^L[1-9][0-9]*$",
+         "type": "string"
+        },
+        "words": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "connection",
+        "words"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "medium",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "connection": "L1",
+      "words": "Running late."
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T19:00:00Z",
+    "id": "q-text",
+    "pushed_to": null,
+    "round": "round-1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": "m-ticket",
+    "state": "approved",
+    "ticket": "used",
+    "why": "You asked me to tell them you are late.",
+    "written_at": "2026-12-08T19:00:00Z"
+   }
+  ],
+  "exported_at": "2026-12-08T19:00:00Z",
+  "observations": [],
+  "scheduled_tasks": [],
+  "schema_version": 38,
+  "stopped_activations": [
+   "act-stopped"
+  ]
+ },
+ "written_by": "6eece1639"
+}

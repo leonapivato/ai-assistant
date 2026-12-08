@@ -16165,7 +16165,13 @@ class ScheduledDue(BaseModel):
 class PlanExport(BaseModel):
     """A portable snapshot of planning state (see ADR-0014 §5, ADR-0004 §6).
 
-    **``schema_version`` is 38 because a request stores its addressees and a tap its
+    **``schema_version`` is 39 because a message's effect record may carry its words**
+    (ADR-0420 §6:12): ``text`` on an ``ActivationEffect`` that is a message, left out of a
+    dump where it is unset. No member is added and no record stored before it changes,
+    since it rides inside the records, but a reader of 38 refuses words as extra, so the
+    label moves. The closure rule is extended by nothing: words name no record.
+
+    **It was 38 because a request stores its addressees and a tap its
     speaker** (ADR-0418 §7:1, §7:2, ADR-0441 §3:1): ``addressees`` on every
     ``ApprovalRequest``, required with no default, and no ``person``, derived on read and
     never serialized; and ``speaker`` and ``sureness`` on every ``ApprovalTap``, in place of
@@ -16356,12 +16362,12 @@ class PlanExport(BaseModel):
     # Its approval requests hold the person's call arguments (ADR-0145 §8).
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    schema_version: Literal[38] = Field(
-        default=38,
+    schema_version: Literal[39] = Field(
+        default=39,
         description=(
-            "Shape of this export, pinned to exactly 38 (ADR-0039 §10, ADR-0418 §7:1): an "
+            "Shape of this export, pinned to exactly 39 (ADR-0039 §10, ADR-0420 §6:12): an "
             "export outlives the code that wrote it, so the label must be a fact about "
-            "the document rather than a producer's unchecked claim. ``Literal[38]`` "
+            "the document rather than a producer's unchecked claim. ``Literal[39]`` "
             "refuses every other value — a document of any earlier shape does not "
             "validate against this contract at all — so the advertised version cannot "
             "be mislabelled."
@@ -22951,6 +22957,11 @@ class ActivationEffect(DerivesHome, DerivesPlacement):
             ADR-0408 §6:1). ``None`` on every other record.
         request: For ``request_approval``'s call, the approval request it wrote
             (ADR-0361 §2:9). ``None`` on every other record, and always on a message.
+        text: For a message, the words it is to send, which the code that sends it sets
+            on the record it claims (ADR-0420 §6:12): optional and absent by default, and
+            never on a call. A line chat's window shows the hub's own lines from these
+            words (:meth:`~ai_assistant.core.protocols.PlanStore.place_messages`); a
+            record holding none, one claimed before the field, is not shown there.
 
     **One key at most**: a record carries at most one of ``part``, ``ticket`` and
     ``request``, and a message no question part and no request: a message sent under a
@@ -22976,6 +22987,10 @@ class ActivationEffect(DerivesHome, DerivesPlacement):
     # as it was before ADR-0361 added them.
     ticket: DurableIdentifier | None = Field(default=None, exclude_if=_is_none)
     request: DurableIdentifier | None = Field(default=None, exclude_if=_is_none)
+    # ADR-0420 §6:12: left out of a dump where unset, so a record claimed before it, and
+    # every call's, is stored exactly as it was, and a file at the plan store's earlier
+    # label reads back unchanged.
+    text: EncodableText | None = Field(default=None, exclude_if=_is_none)
 
     @property
     def is_call(self) -> bool:
@@ -22992,11 +23007,11 @@ class ActivationEffect(DerivesHome, DerivesPlacement):
         """Refuse a record that is neither a whole call nor a whole message (ADR-0306 §6).
 
         A message may carry the ticket it is sent under (ADR-0408 §6:1), and nothing else
-        of a call's.
+        of a call's; and only a message carries the words it sends (ADR-0420 §6:12).
 
         Raises:
             ValueError: If a call lacks its values digest or deciding decision, carries a
-                place or a position, or names no round; or a message lacks its place or
+                place, a position or words, or names no round; or a message lacks its place or
                 carries a call's fields, its question part or a request included
                 (ADR-0321 §4:9, ADR-0361 §2:9).
         """
@@ -23014,6 +23029,9 @@ class ActivationEffect(DerivesHome, DerivesPlacement):
                 raise ValueError(msg)
             if self.place is not None or self.position is not None:
                 msg = "a call's effect carries no place and no position"
+                raise ValueError(msg)
+            if self.text is not None:
+                msg = "a call's effect carries no words: only a message sends them (ADR-0420 §6:12)"
                 raise ValueError(msg)
             if self.round is None:
                 msg = "a call's effect names the round that proposed it (ADR-0307 §10)"

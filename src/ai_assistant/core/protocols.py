@@ -3642,6 +3642,10 @@ class PlanStore(Protocol):
     snapshot**, on ADR-0014 §5's argument: each names the change it makes, and none
     takes a stored record back in order to write it.
 
+    **One more is a line chat's window's** (ADR-0420 §6:12): :meth:`place_messages` reads
+    the newest messages done into one place, each carrying the words the code that sent it
+    set on its record, so the window shows the hub's own lines from them.
+
     **Three more are the observer's** (ADR-0329 §16:9): :meth:`write_observation`
     writes an episode's observation record, :meth:`observations` reads records by
     episode id, and :meth:`observer_calls_since` counts the model calls they record
@@ -3832,7 +3836,8 @@ class PlanStore(Protocol):
         Args:
             effect: The record to write. It carries no outcome, no reason and no
                 position; its ``part`` is the claim's part key where the call runs
-                under an approval, and ``None`` otherwise.
+                under an approval, and ``None`` otherwise. A message's carries the words
+                it is to send, set by the code that sends it (``text``, ADR-0420 §6:12).
             match: The activations whose effects this claim is matched against, or
                 ``None``.
             deliberate_repeat: Whether planning marked the call a deliberate repeat,
@@ -3930,6 +3935,37 @@ class PlanStore(Protocol):
         Raises:
             PlanningError: If ``parts`` holds anything but a ``QuestionPart``, or the
                 backend fails.
+        """
+        ...
+
+    async def place_messages(self, place: str, /, *, limit: int) -> tuple[ActivationEffect, ...]:
+        """Return the newest messages done into ``place``, at most ``limit`` (ADR-0420 §6:12).
+
+        A line chat's window shows the hub's own lines from these records, each read as a
+        record of its own on its own score, and the words each carries (``text``), which
+        the code that sent it set on the record it claimed. **A message done** is a
+        message's effect record whose outcome is ``succeeded`` and that names the position
+        the medium recorded it at; a call's record, and a message not done, unknown or not
+        yet finished, is none. **The newest** are those at the highest positions, and they
+        are returned **in position order**, the oldest first, as a page of a place is. A
+        record holding no words, one claimed before the field, is returned as any is: the
+        window, not the store, leaves it out.
+
+        **Bound to a sight** (ADR-0383 §7:2, §8:2), it answers as though it held only the
+        records it holds, the sight applied before it orders or limits: a record it does
+        not hold is not returned, not counted against ``limit``, and named nowhere, so the
+        newest ``limit`` it holds are returned whatever newer records it does not.
+
+        Args:
+            place: The place the messages went into, as their records name it.
+            limit: How many at most; at least one.
+
+        Returns:
+            The records, in position order.
+
+        Raises:
+            PlanningError: If ``place`` is not a string with a UTF-8 encoding, ``limit``
+                is not a positive integer, or the backend fails.
         """
         ...
 
@@ -4686,7 +4722,8 @@ class PlanStore(Protocol):
         Args:
             effect: The message's record to write: a message, naming its place and the
                 request whose ticket it spends (``ticket``), with no outcome, no reason
-                and no position.
+                and no position, and carrying the words it is to send, set by the code
+                that sends it (``text``, ADR-0420 §6:12).
 
         Returns:
             ``claimed`` where the record was written and the ticket spent; otherwise
@@ -4779,8 +4816,9 @@ class PlanStore(Protocol):
         applied before it orders, matches or counts, and a record it does not hold answers
         as one never written:
 
-        - :meth:`activation_effects`, :meth:`part_effects`, :meth:`observations`,
-          :meth:`scheduled_tasks`, :meth:`person_scheduled_tasks`, :meth:`spawned_tasks`,
+        - :meth:`activation_effects`, :meth:`part_effects`, :meth:`place_messages`,
+          :meth:`observations`, :meth:`scheduled_tasks`, :meth:`person_scheduled_tasks`,
+          :meth:`spawned_tasks`,
           :meth:`approval_requests`, :meth:`person_approval_requests` and
           :meth:`pushed_approval_outcomes` give back only records it holds, in their
           order; :meth:`approval_request_by_token` ``None`` for a request it does not hold.
