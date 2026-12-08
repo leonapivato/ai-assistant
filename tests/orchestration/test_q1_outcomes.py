@@ -630,12 +630,13 @@ _MAIN_ROW_5: Final = {
 
 
 async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn() -> None:
-    """ADR-0439 §7:3, as found: a work whose requesters are the owner and Unknown is decided
-    as ``main`` decides it (its facts, its runs and its outcome under every table as
-    ``main``'s), and the Task Manager refuses its spawn before anything is written: the
-    work's sight, bounded by anyone for its unidentified sender, does not see the owner's
-    home (ADR-0388 §6:2, ``_NotOffered``). No work with Unknown among its requesters sets a
-    task through the Task Manager, so the row's author is reached by no production path."""
+    """ADR-0440 §3:1 (ADR-0439 §7:3): a work a sender's input starts whose requesters are
+    the owner and Unknown is decided as ``main`` decides it (its facts, its runs and its
+    outcome under every table as ``main``'s), and the Task Manager refuses its spawn before
+    anything is written: the work's sight, bounded by anyone for its unidentified sender,
+    does not see the owner's home (ADR-0388 §6:2, ``_NotOffered``). No work a sender's
+    input starts with Unknown among its requesters sets a task through the Task Manager, so
+    the row's author is reached by no production path."""
     world = _World()
     state = _hub_chat(OWNER_READ, NO_LINK)
     assert state.requesters == (OWNER_PERSON_ID, UNKNOWN)
@@ -666,7 +667,7 @@ async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn() -> None:
 
 
 async def test_row_5_the_task_such_a_work_would_write_is_the_persons_and_still_guarded() -> None:
-    """ADR-0439 §7:3's derivation, the write made as ``TaskManager._spawned`` makes it but
+    """ADR-0440 §3:2 (ADR-0439 §7:3): the write made as ``TaskManager._spawned`` makes it but
     straight to the plan store: the spawn the work's requesters and its score at the owner's
     home give is the owner's (author the person), and the task's work, in advance for the
     owner, takes the instruction's score in, Unknown's stamp among it, its say holding the

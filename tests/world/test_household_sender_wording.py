@@ -397,11 +397,11 @@ _EVENTS_TOOLS_ON_MAIN: Final = (
 
 
 async def test_a_work_no_person_sent_is_given_no_persons_block_and_offered_no_more() -> None:
-    """ADR-0418 §5:1 and its derivation, the coordinator's ruling recorded by ADR-0440: a
-    work no person sent is no person's work. Both models are given no person block,
-    profile or pinned memory, no zone of the person's, no last stimulus of theirs and no
-    running work, where ``main`` gave the owner's; it is offered exactly the tools ``main``
-    offered it, and its episode's home is the shared things, as built."""
+    """ADR-0440 §2:1 to §2:3: a work no person sent is no person's work. Both models are
+    given no person block, profile or pinned memory, no zone of the person's and no last
+    stimulus of theirs, where ``main`` gave the owner's; its running-work note says it is
+    not one person's (``main`` showed it no running work either, only in other words); it
+    is offered exactly the tools ``main`` offered it, and its episode's home is as built."""
     async with Household(people=await _people()) as home:
         work = await home.report("The thermostat entered eco mode at 18:00.")
 
