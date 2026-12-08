@@ -3129,7 +3129,13 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     ``setting_level`` (§5:5, §5:7); ``PlanExport``'s own label moves from 36 to 37 for it,
 #:     riding this step. A peer at 161 refuses each as missing its fields and extra, so a
 #:     frame carrying any is invalid for the older peer.
-PROTOCOL_VERSION: Final[int] = 162
+#: 163: ADR-0124 §9:2 advances the version, as ADR-0429 §9:4 has lane PN do, on the
+#:     method-set limb alone: ``AssistantEngine`` gains ``create_person`` (§3:4), which a
+#:     hub at 162 does not serve. No type a frame carries changes its shape (§10): an
+#:     ``Account`` of the kind ``email``, a ``LinkWrite`` naming a person and viewers
+#:     naming a person other than the owner are each a value a peer at 162 reads, its
+#:     place commands refusing such viewers as a hub at 162 always has.
+PROTOCOL_VERSION: Final[int] = 163
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

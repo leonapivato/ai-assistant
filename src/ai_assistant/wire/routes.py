@@ -145,6 +145,9 @@ class Route(StrEnum):
 #: command-or-query row, so a request from a device without the command role is refused
 #: before dispatch (ADR-0376 §6:2, §6:5). ADR-0422 replaces this gate in its own build (its
 #: §1:3).
+#:
+#: ADR-0429 §3:4 gates ``create_person``, the owner's command that makes a person with no
+#: access, as ``create_entity`` is gated: in the command-or-query row.
 ROWS: Final[Mapping[Route, frozenset[str]]] = {
     Route.COMMAND: frozenset(
         {
@@ -159,6 +162,7 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "accept_person_suggestion",
             "add_row",
             "create_entity",
+            "create_person",
             "create_story",
             "dismiss_person_suggestion",
             "disconnect_account",

@@ -25,6 +25,12 @@ over that no standing link holds is tied to the owner's identity by the owner's
 starts, without the owner doing anything (#3642), and a setting changed or cleared ends
 the link it named. A link recorded from any other act is left as it is.
 
+**A person with no access** (ADR-0429 §3, §8:1) is a row of the identities table like the
+owner's, made by ``create_person`` with a ``command`` link per account and a lowering to
+Unknown on each, all in one transaction. Version 3's tables hold each of those records
+already, its kind read from its identifier and no column checking a link's kind or act,
+so the schema does not change for it.
+
 **The house style** of the stores beside this one: one owned connection, an
 :class:`asyncio.Lock` around SQL run in a worker thread that the lock outlives
 (ADR-0054), every member that writes one ``BEGIN IMMEDIATE`` transaction — which is how
@@ -134,6 +140,9 @@ _MARK_COLUMNS: Final = "person_id, entity_id, made_at, withdrawn_at"
 
 #: The act every configured account is linked by: the owner's own configuration.
 _CONFIGURED: Final = LinkAct(how=LinkActHow.CONFIGURED, by=OWNER_PERSON_ID)
+
+#: The kinds of account a person with no access is linked by (ADR-0429 §3:2).
+_PERSON_ACCOUNT_KINDS: Final = frozenset({"email", "telegram"})
 
 
 async def _run_to_completion[T](fn: Callable[..., T], /, *args: object) -> T:
@@ -283,6 +292,34 @@ def _members(value: object) -> tuple[str, ...]:
     return tuple(sorted(named))
 
 
+def _person_accounts(value: object) -> tuple[Account, ...]:
+    """``create_person``'s accounts, each once in the order first named (ADR-0429 §3:2).
+
+    Raises:
+        ValueError: Before any I/O, if ``value`` is a ``str``, no collection or empty, or
+            an account in it is no valid ``Account`` or of a kind but ``email`` and
+            ``telegram``.
+    """
+    if isinstance(value, str | bytes) or not isinstance(value, Collection):
+        msg = f"accounts must be a collection of accounts, got {describe_untrusted(value)}"
+        raise ValueError(msg)
+    held: list[Account] = []
+    for one in value:
+        account = _validated(one, Account, name="an account")
+        if account.kind not in _PERSON_ACCOUNT_KINDS:
+            msg = (
+                "a person with no access is linked by an email address or a Telegram "
+                f"account (ADR-0429 §3:2), not by a {describe_untrusted(account.kind)} one"
+            )
+            raise ValueError(msg)
+        if account not in held:
+            held.append(account)
+    if not held:
+        msg = "accounts must name one account at least (ADR-0429 §3:2)"
+        raise ValueError(msg)
+    return tuple(held)
+
+
 def _refused(refusal: LinkRefusal) -> LinkWrite:
     return LinkWrite(kind=LinkWriteKind.REFUSED, refusal=refusal)
 
@@ -395,9 +432,10 @@ class SqliteIdentityStore:
                 hub's start, such as a tool reading the file, follows nothing and leaves
                 every link as it is; only the composition root hands the configuration.
             now: The clock every instant the store records is read from.
-            new_id: Mints a record's id from its kind (``link``, ``lowering`` or
-                ``entity``). An id a held record already carries is minted again; an
-                entity's is refused as a store fault unless it is ``entity:<name>``.
+            new_id: Mints a record's id from its kind (``link``, ``lowering``,
+                ``entity`` or ``person``). An id a held record already carries is minted
+                again; an entity's is refused as a store fault unless it is
+                ``entity:<name>``, and a person's unless it is ``person:<name>``.
 
         Raises:
             ValueError: If an entry of ``configured`` is not a valid ``Account``.
@@ -976,6 +1014,54 @@ class SqliteIdentityStore:
                 (entity_id, _instant(self._now()), by),
             )
         return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=entity_id)
+
+    async def create_person(self, accounts: Collection[Account], *, by: str) -> LinkWrite:
+        """Make a person with no access, their accounts linked and lowered, in one step.
+
+        ADR-0429 §3:1 to §3:3: the identity, a ``command`` link per account and a lowering
+        to Unknown on each, at one reading of the clock, in the one ``IMMEDIATE``
+        transaction, so no reading finds such a link standing unlowered (§4:1). The
+        lowering is inserted here rather than through :meth:`lower`, which refuses one on a
+        kind that declares no most (§4's note).
+
+        Raises:
+            ValueError: If an argument is malformed.
+            IdentityStoreError: If the store cannot be read or written, or mints an id
+                that is not a person's.
+        """
+        held = _person_accounts(accounts)
+        maker = _person(by, name="by")
+        return await self._run(self._create_person_sync, held, maker)
+
+    def _create_person_sync(self, accounts: tuple[Account, ...], by: str) -> LinkWrite:
+        with self._transaction("create a person") as conn:
+            if not self._holds(conn, by):
+                return _refused(LinkRefusal.UNKNOWN_PERSON)
+            if any(self._held_link_row(conn, one) is not None for one in accounts):
+                return _refused(LinkRefusal.ALREADY_LINKED)
+            person_id = self._mint(conn, "person")
+            try:
+                minted_kind = identity_kind(person_id)
+            except ValueError:
+                minted_kind = None
+            if minted_kind is not IdentityKind.PERSON:
+                msg = "the identity store minted a person's id that is not one"
+                raise IdentityStoreError(msg)
+            at = self._now()
+            conn.execute(
+                "INSERT INTO identities(id, created_at, created_by) VALUES (?, ?, ?)",
+                (person_id, _instant(at), by),
+            )
+            act = LinkAct(how=LinkActHow.COMMAND, by=by)
+            for account in accounts:
+                link_id = self._insert_link(conn, person_id, account, act, at)
+                lowering_id = self._mint(conn, "lowering")
+                conn.execute(
+                    "INSERT INTO lowerings(id, link_id, level, made_by, made_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (lowering_id, link_id, UNKNOWN.value, by, _instant(at)),
+                )
+        return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=person_id)
 
     async def set_group_members(
         self, group_id: str, members: Collection[str], *, by: str

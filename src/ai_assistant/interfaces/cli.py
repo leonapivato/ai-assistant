@@ -256,6 +256,7 @@ from ai_assistant.core.types import (
     SECRET_VALUE_MAX_BYTES,
     TRANSCRIPT_MESSAGE_MAX_CHARS,
     UNKNOWN,
+    Account,
     ActivationEnding,
     ActivationStop,
     ApprovalEnd,
@@ -3527,8 +3528,8 @@ _PLACE_VIEWERS_OPTION = typer.Option(
     ...,
     "--viewers",
     help=(
-        "Comma-separated: 'me', 'providers' for the common providers, an entity's or a "
-        "group's identifier, or 'anyone' alone."
+        "Comma-separated: 'me', 'providers' for the common providers, a person's, an "
+        "entity's or a group's identifier, or 'anyone' alone."
     ),
 )
 
@@ -3536,9 +3537,9 @@ _PLACE_VIEWERS_OPTION = typer.Option(
 async def _places(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
     """Open the engine and run one act on a place, inside one error boundary.
 
-    An argument the hub's own check refuses before anything is read, such as viewers
-    naming another person or the hub's own entity, is a ``ValueError``: said as a refusal
-    in the command's words, with a non-zero exit, changing nothing.
+    An argument the hub's own check refuses before anything is read, such as an identifier
+    that is no one's or the hub's own entity, is a ``ValueError``: said as a refusal in the
+    command's words, with a non-zero exit, changing nothing.
     """
     try:
         engine = await _open_engine()
@@ -3690,9 +3691,9 @@ def _render_link_write(write: LinkWrite, done: str) -> int:
 async def _providers(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
     """Open the engine and run one provider act, inside one error boundary.
 
-    An argument the hub's own check refuses before anything is read, such as viewers
-    naming another person or the hub's own entity, is a ``ValueError``: said as a refusal
-    in the command's words, with a non-zero exit, changing nothing.
+    An argument the hub's own check refuses before anything is read, such as an identifier
+    that is no one's or the hub's own entity, is a ``ValueError``: said as a refusal in the
+    command's words, with a non-zero exit, changing nothing.
     """
     try:
         engine = await _open_engine()
@@ -3789,6 +3790,66 @@ def provider_untrust(
     async def write(engine: AssistantEngine) -> int:
         withdrawn = await engine.withdraw_trust(entity)
         return _render_link_write(withdrawn, f"Done. You no longer mark {_safe(entity)} trusted.")
+
+    raise typer.Exit(asyncio.run(_providers(write)))
+
+
+# --- people in your life with no access (ADR-0429 §3:4) ---------------------------
+#
+# The owner's command that makes one, sent with what the owner typed and nothing else;
+# every outcome and refusal is the hub's.
+
+person_app = typer.Typer(
+    name="person",
+    help=(
+        "People in your life who have no access to the assistant: make one with their "
+        "email addresses or Telegram accounts, so a message to them names them."
+    ),
+    no_args_is_help=True,
+)
+app.add_typer(person_app, name="person")
+
+#: The account kinds ``person create`` names, one option each (ADR-0429 §3:2).
+_PERSON_EMAIL: Final = "email"
+_PERSON_TELEGRAM: Final = "telegram"
+
+#: ``person create``'s options, hoisted to module scope for the reason the ``beliefs``
+#: enum options are (ruff's B008).
+_PERSON_EMAIL_OPTION = typer.Option(
+    None, "--email", help="An email address of theirs, exactly as you write it. Repeatable."
+)
+_PERSON_TELEGRAM_OPTION = typer.Option(
+    None, "--telegram", help="Their Telegram user id, a number. Repeatable."
+)
+
+
+@person_app.command("create")
+def person_create(
+    email: list[str] | None = _PERSON_EMAIL_OPTION,
+    telegram: list[str] | None = _PERSON_TELEGRAM_OPTION,
+) -> None:
+    """Make a person in your life who has no access to the assistant.
+
+    Each address you name is linked to them, so a message sent to it is recorded as going
+    to them, and anything that arrives from it counts as an unknown sender's. Name one
+    address at least; one already linked to anyone is refused.
+    """
+    typed = [
+        *((_PERSON_EMAIL, one) for one in email or ()),
+        *((_PERSON_TELEGRAM, one) for one in telegram or ()),
+    ]
+
+    async def write(engine: AssistantEngine) -> int:
+        if any(not one.strip() for _, one in typed):
+            _print("Refused: an address is blank. Nothing was changed.")
+            return _EXIT_ERROR
+        made = await engine.create_person(
+            [Account(kind=kind, identifier=one) for kind, one in typed]
+        )
+        if made.refusal is LinkRefusal.ALREADY_LINKED:
+            _print("Refused: an address you named is already linked. Nothing was changed.")
+            return _EXIT_ERROR
+        return _render_link_write(made, f"Done. The new person is {_safe(made.record_id or '')}.")
 
     raise typer.Exit(asyncio.run(_providers(write)))
 

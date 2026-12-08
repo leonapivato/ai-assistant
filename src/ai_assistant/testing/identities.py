@@ -23,9 +23,10 @@ changes.
 **What only a test can ask of it.** :meth:`FakeIdentityStore.fail_next` makes the next
 member called raise :class:`~ai_assistant.core.errors.IdentityStoreError` before it
 reads or writes anything, as a store fault would. :meth:`FakeIdentityStore.hold_identity`
-gives it a second identity, which no member of the contract adds before a later decision
-provides for one (§1:3, §2:4), so that a test can reach the rules that name someone other
-than the owner: who may lower a link and who may withdraw a lowering (§5:5).
+gives it a second identity with no link and no maker, which no member of the contract adds:
+``create_person`` makes a person with no access only with their accounts linked and lowered
+(ADR-0429 §3:1). So a test can reach the rules that name someone other than the owner: who
+may lower a link and who may withdraw a lowering (§5:5).
 
 Every member runs to its end without awaiting, so on one event loop each is one
 indivisible step, which is the exclusion the contract asks of it.
@@ -170,6 +171,38 @@ def _members(value: object) -> tuple[str, ...]:
     return tuple(sorted({_speaker(one, name="members") for one in value}))
 
 
+#: The kinds of account a person with no access is linked by (ADR-0429 §3:2).
+_PERSON_ACCOUNT_KINDS: Final = frozenset({"email", "telegram"})
+
+
+def _person_accounts(value: object) -> tuple[Account, ...]:
+    """``create_person``'s accounts, each once in the order first named (ADR-0429 §3:2).
+
+    Raises:
+        ValueError: Before anything is read, if ``value`` is a ``str``, no collection or
+            empty, or an account in it is no valid ``Account`` or of a kind but ``email``
+            and ``telegram``.
+    """
+    if isinstance(value, str | bytes) or not isinstance(value, Collection):
+        msg = f"accounts must be a collection of accounts, got {describe_untrusted(value)}"
+        raise ValueError(msg)
+    held: list[Account] = []
+    for one in value:
+        account = _validated(one, Account, name="an account")
+        if account.kind not in _PERSON_ACCOUNT_KINDS:
+            msg = (
+                "a person with no access is linked by an email address or a Telegram "
+                f"account (ADR-0429 §3:2), not by a {describe_untrusted(account.kind)} one"
+            )
+            raise ValueError(msg)
+        if account not in held:
+            held.append(account)
+    if not held:
+        msg = "accounts must name one account at least (ADR-0429 §3:2)"
+        raise ValueError(msg)
+    return tuple(held)
+
+
 def _configured(configured: Sequence[Account]) -> tuple[Account, ...]:
     return tuple(_validated(one, Account, name="a configured account") for one in configured)
 
@@ -192,10 +225,11 @@ class FakeIdentityStore:
                 owner by a ``configured`` act of the owner's, in the order given; one
                 named twice is linked once.
             now: The clock every instant the store records is read from.
-            new_id: Mints a record's id from its kind (``link``, ``lowering`` or
-                ``entity``); sequential per kind where ``None``. An id it mints that a
-                held record carries, or an entity's that is not ``entity:<name>``, is
-                refused as a store fault.
+            new_id: Mints a record's id from its kind (``link``, ``lowering``,
+                ``entity`` or ``person``); sequential per kind where ``None``. An id it
+                mints that a held record carries, an entity's that is not
+                ``entity:<name>`` or a person's that is not ``person:<name>``, is refused
+                as a store fault.
 
         Raises:
             ValueError: If an entry of ``configured`` is not a valid ``Account``.
@@ -253,8 +287,9 @@ class FakeIdentityStore:
     def hold_identity(self, person_id: str) -> None:
         """Hold a second person's identity, for a test of a rule naming someone but the owner.
 
-        No member of the contract adds a person (ADR-0366 §1:3, §2:4); this stands in for
-        the later decision that will, so a test can reach §5:5's refusals.
+        No member of the contract adds a person with no link: ``create_person`` links and
+        lowers each of their accounts in the same step (ADR-0429 §3:1). This holds one
+        bare, so a test can reach §5:5's refusals with a link of its own choosing.
 
         Args:
             person_id: The identity's id, a person's; one already held is left as it is.
@@ -504,6 +539,65 @@ class FakeIdentityStore:
         written = LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=entity_id)
         self._identities[entity_id] = (created, maker)
         return written
+
+    async def create_person(self, accounts: Collection[Account], *, by: str) -> LinkWrite:
+        """Make a person with no access, each account linked and lowered (ADR-0429 §3).
+
+        One indivisible step: every id is minted and the clock read before anything held
+        changes, so a fault changes nothing and no reading finds a link standing unlowered.
+        """
+        held = _person_accounts(accounts)
+        maker = _person(by, name="by")
+        self._fault()
+        if maker not in self._identities:
+            return _refused(LinkRefusal.UNKNOWN_PERSON)
+        if any(self._standing_link(one) is not None for one in held):
+            return _refused(LinkRefusal.ALREADY_LINKED)
+        person_id = self._mint("person")
+        try:
+            minted_kind = identity_kind(person_id)
+        except ValueError:
+            minted_kind = None
+        if minted_kind is not IdentityKind.PERSON:
+            msg = "the identity store minted a person's id that is not one"
+            raise IdentityStoreError(msg)
+        at = self._now()
+        act = LinkAct(how=LinkActHow.COMMAND, by=maker)
+        minted: set[str] = {person_id}
+        made: list[Link] = []
+        for account in held:
+            link_id = self._mint_beside("link", minted)
+            lowering = Lowering(
+                id=self._mint_beside("lowering", minted), level=UNKNOWN, by=maker, made_at=at
+            )
+            made.append(
+                Link(
+                    id=link_id,
+                    person_id=person_id,
+                    account=account,
+                    act=act,
+                    made_at=at,
+                    lowerings=(lowering,),
+                )
+            )
+        self._identities[person_id] = (at, maker)
+        for link in made:
+            self._links[link.id] = link
+        return LinkWrite(kind=LinkWriteKind.WRITTEN, record_id=person_id)
+
+    def _mint_beside(self, kind: str, minted: set[str]) -> str:
+        """A new id, never a held record's nor one this step has minted already.
+
+        Raises:
+            IdentityStoreError: As :meth:`_mint` does, or where the id is one this step
+                minted already.
+        """
+        one = self._mint(kind)
+        if one in minted:
+            msg = f"the identity store minted an id a record already carries: {kind}"
+            raise IdentityStoreError(msg)
+        minted.add(one)
+        return one
 
     async def set_group_members(
         self, group_id: str, members: Collection[str], *, by: str
