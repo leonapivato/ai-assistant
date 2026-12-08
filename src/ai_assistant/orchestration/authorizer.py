@@ -104,7 +104,8 @@ place list, came from; a text into the own place of a person among the requester
 ``to_self`` kind (ADR-0411 §2:3). A text that asks runs nothing and comes back needing the
 person, asked about through ``request_approval`` (ADR-0408 §2:1), where its place is one a
 card can name (§3:6); the round's own message is never asked about (§3:6). A stage handed
-no table store checks nothing, so the composition root always hands it one. Every reason
+no table store has no table to read, so every call it is handed is not done, the check not
+having run, as ADR-0397's deciding check left it (ADR-0441 §8:1). Every reason
 is code's own and names no row and no threshold (ADR-0367 §3:7). No counting arm remains,
 and no stand-in's hold (ADR-0418 §10:3, ADR-0398 §2:3, §2:4, ADR-0441 §8:1): no rule here
 reads, for a call, whether the activation read outside content.
@@ -173,6 +174,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
+    UNKNOWN,
     ActionRequest,
     ActivationDigest,
     Approval,
@@ -202,6 +204,7 @@ from ai_assistant.core.types import (
     RequestedCall,
     Score,
     SpanCoverage,
+    Stamp,
     StoryMember,
     StoryMemberKind,
     StoryNote,
@@ -210,6 +213,7 @@ from ai_assistant.core.types import (
     ToolCall,
     ToolOutcome,
     Unknown,
+    Viewers,
     VoiceOutcome,
     canonical_json_bytes,
     identity_kind,
@@ -241,6 +245,7 @@ from ai_assistant.orchestration.message_tools import (
     EMAIL_CAPABILITY,
     FROM_ARGUMENT,
     FROM_THE_PERSONS_ACCOUNT,
+    REPLY_KIND,
     TEXT_CALL,
     TEXT_CAPABILITY,
     TO_ARGUMENT,
@@ -615,6 +620,16 @@ class _Checked:
     addressees: tuple[str, ...] = ()
 
 
+#: The score a reply in a work whose facts could not be decided is checked on: Unknown's
+#: stamp alone, its viewers anyone, stored nowhere (``RoundToAuthorize.undecided``).
+_UNKNOWN_ALONE: Final = Score(stamps=(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),))
+
+
+def _a_reply(kind: CallKind | None) -> bool:
+    """Whether ``kind`` is ``send_text``'s ``reply`` kind (ADR-0418 §4:8)."""
+    return kind is not None and kind.capability == TEXT_CAPABILITY and kind.name == REPLY_KIND
+
+
 def _asked_unread(snapshot: RoundToAuthorize, place: str | None) -> bool:
     """Whether a text no row allows goes where §4:4 of ADR-0382 says why it is not done.
 
@@ -678,15 +693,13 @@ def _decided_by(
     (ADR-0367 §4:2); and where it asks: not done, no one asked, in a work that is no
     person's (ADR-0441 §6:2, ADR-0368 §7:4); not done with ``unasked`` where no card can
     carry it (ADR-0397 §3:6, §5:4); and otherwise needing the person (ADR-0361 §2:4), the
-    yes asked as built (ADR-0418 §6's note). A stage that checks nothing allows it. The
+    yes asked as built (ADR-0418 §6's note). The
     check decided on its voices alone: a fixed ground is met after the policy
     (:func:`_repeated`).
     """
     bare = checked.bare
     if bare is None:
-        if checked.unrun is None:
-            return _Decided(Verdict.ALLOWED)
-        return _Decided(Verdict.NOT_DONE, checked.unrun)
+        return _Decided(Verdict.NOT_DONE, checked.unrun or _CHECK_FAILED)
     if bare.verdict is CheckVerdict.PASSES:
         return _Decided(Verdict.ALLOWED, rests_on=bare.rests_on)
     requesters = () if state.requesters is None else state.requesters
@@ -704,10 +717,14 @@ def _repeated(checked: _Checked, state: _Round) -> _Decided:
     The ground was found before the check and given to it (ADR-0418 §6:5, §6:6), which
     asks or refuses: where it asks, in a person's work, the call needs the person's yes as
     built; in a work that is no person's, or where it is refused, it is not done, no one
-    asked (ADR-0441 §6:2). A stage that checks nothing needs the person's yes, as built.
+    asked (ADR-0441 §6:2).
     """
     authority = checked.authority
-    if authority is None or (authority.verdict is CheckVerdict.ASKS and state.person is not None):
+    if (
+        authority is not None
+        and authority.verdict is CheckVerdict.ASKS
+        and state.person is not None
+    ):
         return _Decided(Verdict.NEEDS_YOU, _UNKNOWN_REPEAT)
     return _Decided(Verdict.NOT_DONE, _NO_ONE_ASKED)
 
@@ -918,6 +935,11 @@ class RoundToAuthorize:
             authorizing takes the round, stored nowhere and handed to no other check
             (§4:4). ``None`` where it was handed none, and then every call and message the
             check reaches is not done, failing closed.
+        undecided: Whether the work's facts could not be decided (``record_started``):
+            it is then handed no ``requesters`` and no ``score``, and a reply in it is
+            checked for Unknown alone while every other call and message is not done, as
+            ``main``'s deciding check left a work carrying no one's authority (a reply run
+            for a member of anyone at none, every other call for no one).
         ticket_places: The places a ticket's text among ``call_messages`` goes into that
             stand as the round is authorized: a connection that still takes a text message
             and is neither gone nor disconnected (ADR-0408 §5:3), read by the phases for
@@ -977,6 +999,7 @@ class RoundToAuthorize:
     card_line: PeopleSet | None = None
     requesters: tuple[Speaker, ...] | None = None
     score: Score | None = None
+    undecided: bool = False
     ticket_places: tuple[str, ...] = ()
     card_places: frozenset[str] = frozenset()
     task_places: tuple[str, ...] = ()
@@ -1490,6 +1513,7 @@ def _detached_round(given: RoundToAuthorize) -> RoundToAuthorize:
         if given.requesters is None
         else tuple(one if isinstance(one, Unknown) else str(one) for one in given.requesters),
         score=None if given.score is None else Score.model_validate(given.score.model_dump()),
+        undecided=bool(given.undecided),
         ticket_places=tuple(str(one) for one in given.ticket_places),
         card_places=frozenset(str(one) for one in given.card_places),
         task_places=tuple(str(one) for one in given.task_places),
@@ -1675,7 +1699,8 @@ class _Round:
 
     ``score`` and ``requesters`` are what ADR-0418 §6's check is handed for every call of
     the round, as the round was handed them (ADR-0441 §4:1), ``None`` where it was handed
-    none; ``replies_into`` every place a message is a reply into, and ``own`` each place a
+    none, and ``undecided`` whether that is because the work's facts could not be
+    decided; ``replies_into`` every place a message is a reply into, and ``own`` each place a
     message goes into that is a person's own, with that person (ADR-0411 §2:2). ``unread``
     is set where a read of the kinds' tables failed, and ``trust_unread`` where a read of a
     requester's trust marks did, after which no call of the round reads them again;
@@ -1706,6 +1731,7 @@ class _Round:
     tickets: frozenset[str] = frozenset()
     score: Score | None = None
     requesters: tuple[Speaker, ...] | None = None
+    undecided: bool = False
     replies_into: frozenset[str] = frozenset()
     own: Mapping[str, str] = field(default_factory=dict)
     unread: bool = False
@@ -2018,6 +2044,7 @@ class AuthorizingStage:
             tickets=snapshot.tickets,
             score=snapshot.score,
             requesters=snapshot.requesters,
+            undecided=snapshot.undecided,
             replies_into=_replies_deciding(snapshot),
             own=snapshot.own_places,
             sink=snapshot.check_sink,
@@ -2346,7 +2373,7 @@ class AuthorizingStage:
             return _not_done(call, _MALFORMED)
         # ADR-0418 §4:5, ADR-0423 §3:2, §3:3: sorted into its kind before any table is read.
         kind = sorted_kind(request.tool, request.parameters)
-        if self._checks(state) and isinstance(kind, Broken):
+        if isinstance(kind, Broken):
             state.note(call, "kind", Verdict.NOT_DONE.value, BROKEN_CALL)
             return _broken(call)
         kind = None if isinstance(kind, Broken) else kind
@@ -2568,7 +2595,7 @@ class AuthorizingStage:
                 )
             )
             return
-        if not ruled.addressees and self._checks(state):
+        if not ruled.addressees:
             # ADR-0441 §7:3: a request whose addressees are none is not raised.
             state.note(call, "request", Verdict.NOT_DONE.value, _NO_ONE_TO_RAISE_TO)
             state.verdicts.append(
@@ -2719,7 +2746,7 @@ class AuthorizingStage:
             state.note(call, "request", Verdict.NOT_DONE.value, _REQUEST_NOT_ASKED_THERE)
             state.verdicts.append(_not_done(call, _REQUEST_NOT_ASKED_THERE))
             return
-        if not ruled.addressees and self._checks(state):
+        if not ruled.addressees:
             # ADR-0441 §7:3: a request whose addressees are none is not raised.
             state.note(call, "request", Verdict.NOT_DONE.value, _NO_ONE_TO_RAISE_TO)
             state.verdicts.append(_not_done(call, _not_asked(_NO_ONE_TO_RAISE_TO)))
@@ -2917,7 +2944,7 @@ class AuthorizingStage:
         # ADR-0418 §6:9, §7:4: checked for its confirmer alone at confirmed, whatever the
         # work carries.
         kind = sorted_kind(request.tool, request.parameters)
-        if self._checks(state) and isinstance(kind, Broken):
+        if isinstance(kind, Broken):
             state.note(call, "kind", Verdict.NOT_DONE.value, BROKEN_CALL)
             state.verdicts.append(_broken(call))
             return
@@ -3031,11 +3058,6 @@ class AuthorizingStage:
             state.stories = await _story_activations(state.story_store, state.activation_id)
         return state.stories
 
-    def _checks(self, state: _Round) -> bool:
-        """Whether the round's calls are checked: a table store is wired (ADR-0418 §6:1)."""
-        del state
-        return self._tables is not None
-
     async def _tables_now(self, state: _Round) -> tuple[KindTable, ...] | None:
         """The kinds' tables, read for each call's check; ``None`` where they cannot be.
 
@@ -3046,7 +3068,9 @@ class AuthorizingStage:
 
         A read that fails, for any reason, is logged once under a fixed event name with a
         code-owned reason alone, and that call and every later call of the round are then
-        not done, the check not having run, with no further read.
+        not done, the check not having run, with no further read. Where no table store is
+        wired there is nothing to read, and each call is not done the same way (ADR-0441
+        §8:1, the deciding limb).
         """
         if state.unread or self._tables is None:
             return None
@@ -3100,7 +3124,8 @@ class AuthorizingStage:
         the call's record (§6:16). It fails closed: where the round was handed no score or
         requesters, or the check raises, a requester with no stamp in the score among it
         (§6:2, ADR-0441 §5:1), it did not run to an outcome; where the tables or the trust
-        marks cannot be read, it did not run (ADR-0441 §10:1); and a call whose declaration
+        marks cannot be read, or no table store is wired, it did not run (ADR-0441 §10:1,
+        §8:1); and a call whose declaration
         names no kind has no table, so nobody may make it (ADR-0418 §4:3), and no outcome
         is recorded for it. ``keep`` off notes it for the diagnostic record alone, for a
         call whose verdict records another's check; a message with no call id, the round's
@@ -3110,7 +3135,7 @@ class AuthorizingStage:
             What the check decided of the call, or why it did not run.
         """
         checked = await self._checked_now(kind, state, grounds=grounds)
-        if call_id is not None and self._checks(state):
+        if call_id is not None:
             if keep and checked.authority is not None:
                 state.checked(call_id, capability, checked.authority)
             state.note_call(
@@ -3121,15 +3146,17 @@ class AuthorizingStage:
             )
         return checked
 
-    async def _checked_now(  # noqa: PLR0911 — each way the check does not run is a return of its own
+    async def _checked_now(
         self, kind: CallKind | None, state: _Round, *, grounds: tuple[FixedGround, ...]
     ) -> _Checked:
         """:meth:`_authority`'s check itself, from what the round holds and reads now."""
-        if not self._checks(state):
-            # A stage handed no table store checks nothing (ADR-0418 §6:1): a request about
-            # the call is raised to the person whose work it is, where it is one's.
-            return _Checked(addressees=() if state.person is None else (state.person,))
         score, requesters = state.score, state.requesters
+        if (score is None or requesters is None) and state.undecided and _a_reply(kind):
+            # A work whose facts could not be decided carries no one's authority, and
+            # ``main``'s deciding check ran a reply in it for a member of anyone at none and
+            # every other call for no one: the reply is checked for Unknown alone, so no
+            # outcome moves against ``main`` (ADR-0441 §12 lists none here).
+            score, requesters = _UNKNOWN_ALONE, (UNKNOWN,)
         if score is None or requesters is None:
             # A round handed no score or requesters decides nothing (ADR-0441 §4:1).
             _log.warning("permission_check_unrun", stage="authorizing", reason="no_voices")
@@ -3192,13 +3219,12 @@ class AuthorizingStage:
         confirmer always (ADR-0441 §10:3). It fails closed as every check does: tables that
         cannot be read, or a check that raises, leave the call not done; a declaration
         naming no kind has no table, and nobody may make it. A stage handed no table store
-        checks nothing, and the call passes on it.
+        has no table to read, so the call is not done, as ADR-0397's deciding check left it
+        (ADR-0441 §8:1).
 
         Returns:
             What the check decides of it, and its outcome, where it ran.
         """
-        if not self._checks(state):
-            return _Decided(Verdict.ALLOWED), None
         tables = await self._tables_now(state)
         authority: AuthorityCheck | None = None
         if tables is None:
@@ -3281,10 +3307,9 @@ class AuthorizingStage:
             # as built, before anything is sorted (ADR-0350 §6:7).
             placed = self._message(snapshot, message)
             return _TextRuled(Verdict.NOT_DONE, placed.reason or _ELSEWHERE, None)
-        if self._checks(state) and isinstance(_text_kind(snapshot, message), Broken):
+        if isinstance(_text_kind(snapshot, message), Broken):
             # ADR-0423 §3:2: a text whose target cannot be read is a broken call, not done
-            # before any table is read, as a call its tool's own checks stop. A stage that
-            # checks nothing sorts nothing.
+            # before any table is read, as a call its tool's own checks stop.
             if message.call_id is not None:
                 state.note_call(message.call_id, "kind", Verdict.NOT_DONE.value, BROKEN_CALL)
             return _TextRuled(Verdict.NOT_DONE, BROKEN_CALL, None, broken=True)
@@ -3395,7 +3420,7 @@ class AuthorizingStage:
         if message.place is None or message.place not in snapshot.ticket_places:
             return self._ticket_not_sent(message, "place", _TICKET_PLACE_GONE, state)
         kind = _text_kind(snapshot, message)
-        if self._checks(state) and isinstance(kind, Broken):
+        if isinstance(kind, Broken):
             return self._ticket_not_sent(message, "kind", BROKEN_CALL, state, broken=True)
         kind = None if isinstance(kind, Broken) else kind
         decided, made = await self._confirmed(
@@ -3518,7 +3543,7 @@ class AuthorizingStage:
         if message.place is None:
             # Refused by its place, as built, before anything is sorted (ADR-0350 §6:7).
             return self._message_sent(self._message(snapshot, message), message, state)
-        if self._checks(state) and isinstance(_text_kind(snapshot, message), Broken):
+        if isinstance(_text_kind(snapshot, message), Broken):
             # ADR-0423 §3:2: a broken call, sent nowhere, before any table is read.
             return self._not_sent(message, BROKEN_CALL, None, state)
         _, decided = await self._message_decided(snapshot, message, state)

@@ -16,11 +16,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from sight_support import SIGHT, a_works_scoring, holder
+from tables_support import open_tables
 from test_tool_descriptions_build import _old_email
+from voices_support import owners
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     UNKNOWN,
     ActionRequest,
     ActivationEffect,
@@ -28,7 +31,6 @@ from ai_assistant.core.types import (
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
-    ApprovalTap,
     CapabilityEffect,
     CapabilityResult,
     CarriedProvenance,
@@ -57,6 +59,7 @@ from ai_assistant.core.types import (
     Reversibility,
     RiskLevel,
     SpanCoverage,
+    Sureness,
     TapOnCard,
     ToolCall,
     ToolCost,
@@ -94,7 +97,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
-from ai_assistant.testing.parties import OWNERS_WORDS
+from ai_assistant.testing.parties import OWNERS_WORDS, tap_read_as
 from ai_assistant.testing.scores import (
     OWNERS_SAY,
     message_score,
@@ -154,6 +157,8 @@ def _tool(name: str, **overrides: Any) -> ToolDefinition:
         "writes": (),
         "discloses": (),
         "cost": ToolCost(basis=CostBasis.FREE),
+        # Its one kind (ADR-0423 §3:4): a declaration naming none has no table.
+        "kinds": (SOLE_KIND,),
         "parameters_schema": {
             "type": "object",
             "properties": {"q": {"type": "string"}},
@@ -253,6 +258,9 @@ class _Hub:
             policy=self.policy,
             trail=self.trail,
             binder=binder,
+            # Tables open to anyone (``tables_support``): from lane Q2c a stage with none
+            # leaves every call not done, and these cases test the ticket's rules.
+            tables=open_tables(registry=self.registry),
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -286,7 +294,14 @@ class _Hub:
         step = await self.plans.answer_approval_request(
             request.id,
             ApprovalRequestState.APPROVED,
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),
+            # The owner's tap at normal: from lane Q2c a ticket's call is checked for its
+            # confirmer, and Unknown confirms nothing (ADR-0418 §6:9, ADR-0441 §10:3).
+            tap_read_as(
+                ApprovalGiver.USER_TAP_ON_HUB_PANEL,
+                _AT,
+                person=OWNER_PERSON_ID,
+                level=Sureness.NORMAL,
+            ),
         )
         return step.request
 
@@ -322,6 +337,8 @@ def _round(
         input_place=_PLACE,
         person=OWNER_PERSON_ID,
         tickets=frozenset({_REQUEST}),
+        # The owner's work at normal, as the phases hand its voices (ADR-0441 §4:1).
+        **owners(Sureness.NORMAL),
     )
 
 
@@ -701,7 +718,9 @@ async def test_a_ticket_from_before_the_renames_is_claimed_and_runs() -> None:
     from ai_assistant.orchestration.held_results import HeldResults  # noqa: PLC0415
     from ai_assistant.orchestration.phase_path import authorized_round  # noqa: PLC0415
 
-    current = _tool("book", id="spawn", capability="spawn_task")
+    # ``spawn_task``'s kinds (ADR-0418 §4:6): from lane Q2c a call is sorted before it is
+    # checked, and a kind its declaration does not name is a broken call.
+    current = _tool("book", id="spawn", capability="spawn_task", kinds=("one_off", "with_rule"))
     hub = _Hub(current, policy=FakeActionPolicy())
     before = current.model_copy(update={"capability": "spawn"})
     await hub.approved(RequestedCall(tool=before, values={"q": "remind me at 9"}))

@@ -427,7 +427,10 @@ async def test_a_strangers_work_is_checked_for_anyone_alone_the_owners_row_bindi
     requester being there to ask, is refused (ADR-0441 §12's row on a work Unknown alone
     requests whose score holds a person's stamp below that person's row: only lowers; on
     ``main`` allowed). A call only the owner's own row lets is not done, and no one is
-    asked."""
+    asked. §12's fifth row names an informational event's work; it is read as covering any
+    work Unknown alone requests whose score holds a person's stamp below a row that person
+    has, as this one, the coordinator's ruling accepting the reading: the same clause,
+    ADR-0418 §6:2, decides both, and it only lowers."""
     keeping_the_owners = _read(
         say=Say.owner_with_a_stranger(),
         level=Sureness.NORMAL,
@@ -786,22 +789,20 @@ async def test_a_round_handed_nothing_it_reads_fails_closed() -> None:
     ]
 
 
-async def test_a_stage_handed_no_table_store_checks_nothing() -> None:
-    """A stage built with no table store checks nothing, as every stage built to test the
-    other checks is (the composition root always hands one). On ``main`` a stage set
-    deciding by hand read a missing store as the check not having run, not done; the lane
-    keeps one reading for every stage, the built stage's, its check deciding whatever the
-    mode (ADR-0441 §8:1; the lane's FLAG on the seam)."""
+async def test_a_stage_handed_no_table_store_fails_closed() -> None:
+    """No table store is the check not having run: not done, never allowed (ADR-0441
+    §8:1, the deciding limb, as ``main``'s deciding stage read it)."""
     decided = await _Hub(tables=False).authorize(
         _calls("lookup", **_OWNER_AT_NORMAL, say_check=_OWN_WORDS)
     )
-    assert _said(decided) == [("c1", Verdict.ALLOWED, None)]
+    assert _said(decided) == [("c1", Verdict.NOT_DONE, authorizer._CHECK_UNREAD)]
+    assert [one.authority for one in decided.verdicts] == [None]
+    assert decided.allowed == ()
 
 
-async def test_a_ticket_on_a_stage_handed_no_table_store_is_checked_by_nothing() -> None:
-    """A ticket's call on a stage with no table store is checked by nothing, as every call
-    there is; on ``main``, set deciding by hand, it ran nothing (the lane's FLAG on the
-    seam)."""
+async def test_a_ticket_on_a_stage_handed_no_table_store_fails_closed() -> None:
+    """A ticket's call is still checked, for its confirmer (ADR-0418 §6:9): with no table
+    store the check has not run, so even a tap at normal runs nothing."""
     asker = _Hub()
     await asker.own_row(_BOOK_KIND, Sureness.NORMAL)
     hub = _Hub(tables=False)
@@ -809,8 +810,9 @@ async def test_a_ticket_on_a_stage_handed_no_table_store_is_checked_by_nothing()
         hub, _ASK_BOOK, tapped_at=Sureness.NORMAL, facts=_OWN_WORDS, asker=asker
     )
     decided = await hub.authorize(given)
-    assert _said(decided) == [("run-1", Verdict.ALLOWED, None)]
+    assert _said(decided) == [("run-1", Verdict.NOT_DONE, authorizer._CHECK_UNREAD)]
     assert [one.authority for one in decided.verdicts] == [None]
+    assert decided.allowed == ()
 
 
 # --- every path a call that leaves the hub takes (ADR-0398 §2:2, §2:3) -------------------------

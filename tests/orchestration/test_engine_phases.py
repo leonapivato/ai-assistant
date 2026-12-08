@@ -34,6 +34,7 @@ from sight_support import sight_of
 from story_support import episode, owners_work
 from structlog.testing import capture_logs
 from structured_support import structured
+from tables_support import open_tables
 from test_activation_state import _admitted as _admitted_unsent
 from test_authorizer import _ACTIVATION, _episode
 from test_engine import AT, Harness
@@ -62,6 +63,7 @@ from ai_assistant.core.types import (
     HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    SOLE_KIND,
     ActivationDigest,
     ActivationEffect,
     ActivationEnding,
@@ -300,6 +302,7 @@ _CONFIGURED_FORECAST: Final = ConfiguredForecastDestination(
 _BOOK: Final = ToolDefinition(
     id="book",
     capability="book",
+    kinds=(SOLE_KIND,),
     description="Book a table for a date.",
     risk_level=RiskLevel.HIGH,
     reversibility=Reversibility.RECOVERABLE,
@@ -523,7 +526,10 @@ def _phases(  # noqa: PLR0913 — one knob per seam a case varies
                 binder=binder,
                 registered_search=registered_search,
                 registered_forecast=registered_forecast,
-                tables=tables,
+                # From lane Q2c a stage with no table store leaves every call not done
+                # (ADR-0441 §8:1): a case that names none is handed tables open to anyone,
+                # so the check passes each call on its voices and the case's rule decides.
+                tables=tables if tables is not None else open_tables(registry=tools),
                 things=things,
                 now=lambda: AT,
                 diagnostics=diagnostics,
@@ -2881,6 +2887,7 @@ async def test_a_later_round_is_handed_the_story_views_its_work_was_first_shown(
 _LOOKUP: Final = ToolDefinition(
     id="lookup",
     capability="lookup",
+    kinds=(SOLE_KIND,),
     description="Look up the weather for a place.",
     risk_level=RiskLevel.LOW,
     reversibility=Reversibility.REVERSIBLE,

@@ -13,11 +13,13 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from sight_support import SIGHT, holder
+from tables_support import open_tables
+from voices_support import owners
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
-    UNKNOWN,
+    SOLE_KIND,
     ActionRequest,
     ActivationEffect,
     ApprovalGiver,
@@ -38,6 +40,7 @@ from ai_assistant.core.types import (
     RequestedCall,
     Reversibility,
     RiskLevel,
+    Sureness,
     TapOnCard,
     ToolCost,
     ToolDefinition,
@@ -60,6 +63,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -74,6 +78,7 @@ _ASKER: Final = "act-asker"
 _BOOK: Final = ToolDefinition(
     id="book",
     capability="book",
+    kinds=(SOLE_KIND,),
     description="Book a table for a date.",
     risk_level=RiskLevel.HIGH,
     reversibility=Reversibility.RECOVERABLE,
@@ -154,7 +159,13 @@ class _Hub:
             registry=FakeToolRegistry((_BOOK, _ALLOWED, REQUEST_APPROVAL, *tools)),
             policy=_Policy() if policy is None else policy,
             trail=self.trail,
-            tables=tables,
+            # A case naming no table store tests another rule over tables open to anyone
+            # (``tables_support``): from lane Q2c none leaves every call not done.
+            tables=(
+                tables
+                if tables is not None
+                else open_tables(_BOOK, _ALLOWED, REQUEST_APPROVAL, *tools)
+            ),
             now=lambda: self.at,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -174,7 +185,9 @@ class _Hub:
                 working=WorkingRecord(),
                 calls=calls,
                 input_place="conversation:c-1",
-                **round_,
+                # The owner's work at normal, as the phases hand its voices (ADR-0441 §4:1),
+                # where a case names none.
+                **{**owners(Sureness.NORMAL), **round_},
             ),
             sight=SIGHT,
         )
@@ -274,7 +287,11 @@ async def _approved(
     step = await plans.answer_approval_request(
         request.id,
         state,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN)
+        # The owner's tap at normal: from lane Q2c a ticket's call is checked for its
+        # confirmer, and Unknown confirms nothing (ADR-0418 §6:9, ADR-0441 §10:3).
+        tap_read_as(
+            ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=OWNER_PERSON_ID, level=Sureness.NORMAL
+        )
         if tap is None
         else tap,
     )
@@ -396,6 +413,7 @@ def _ticket_round(
         input_place="approvals:approvals",
         person=OWNER_PERSON_ID,
         tickets=tickets,
+        **owners(Sureness.NORMAL),
     )
 
 
@@ -439,6 +457,7 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
             calls=(call,),
             input_place="conversation:c-1",
             person=OWNER_PERSON_ID,
+            **owners(Sureness.NORMAL),
         ),
         sight=SIGHT,
     )
@@ -519,6 +538,7 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
             calls=(call,),
             input_place="conversation:c-1",
             person=OWNER_PERSON_ID,
+            **owners(Sureness.NORMAL),
         ),
         sight=SIGHT,
     )

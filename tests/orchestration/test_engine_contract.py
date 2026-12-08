@@ -110,6 +110,7 @@ from ai_assistant.core.protocols import (
     StoryStore,
 )
 from ai_assistant.core.types import (
+    SOLE_KIND,
     CapabilityEffect,
     CapabilityResult,
     ChatDevice,
@@ -271,6 +272,9 @@ def _confirmable() -> ToolDefinition:
         writes=(),
         discloses=(DataTier.PERSONAL,),
         cost=ToolCost(basis=CostBasis.FREE),
+        # Its one kind (ADR-0423 §3:4): a declaration naming none has no table, and from
+        # lane Q2c the phases' check refuses its calls (ADR-0418 §4:3).
+        kinds=(SOLE_KIND,),
         idempotency=Idempotency.NATURAL,
         parameters_schema=_EGRESS_SCHEMA,
     )

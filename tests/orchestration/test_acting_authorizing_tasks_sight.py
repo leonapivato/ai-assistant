@@ -21,6 +21,7 @@ import pytest
 from phases_support import chat_turn
 from sight_support import OWNER_WEAK, UNIDENTIFIED, a_works_scoring, holder, in_a_work, sight_of
 from structlog.testing import capture_logs
+from tables_support import open_tables
 from task_support import CHAT, LIMITS, OWNERS_SIGHT, activation, pushed, write_task
 from test_authorizer_ticket_rules import (
     _PLACE,
@@ -37,14 +38,12 @@ from test_engine import Harness
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
-    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     ApprovalCard,
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
-    ApprovalTap,
     CapabilityEffect,
     CapabilityResult,
     ChannelInput,
@@ -58,6 +57,7 @@ from ai_assistant.core.types import (
     Reversibility,
     RiskLevel,
     SightMode,
+    Sureness,
     TextChannelPayload,
     TicketState,
     ToolCall,
@@ -96,6 +96,7 @@ from ai_assistant.testing import (
     FakePlanStore,
     FakeStoryStore,
 )
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -166,6 +167,9 @@ class _Withholding(_Hub):
             registry=self.registry,
             policy=self.policy,
             trail=self.trail,
+            # Tables open to anyone (``tables_support``), as the base harness's: from lane
+            # Q2c a stage with none leaves every call not done.
+            tables=open_tables(registry=self.registry),
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -204,7 +208,14 @@ class _Withholding(_Hub):
         step = await self.plans.answer_approval_request(
             request.id,
             ApprovalRequestState.APPROVED,
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),
+            # The owner's own tap at normal: a ticket's call is checked for its confirmer,
+            # and Unknown confirms nothing (ADR-0418 §6:9, ADR-0441 §10:3).
+            tap_read_as(
+                ApprovalGiver.USER_TAP_ON_HUB_PANEL,
+                _AT,
+                person=OWNER_PERSON_ID,
+                level=Sureness.NORMAL,
+            ),
         )
         return step.request
 

@@ -30,7 +30,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from exchange_support import reported, says, text_call
-from phases_support import chat_turn, open_conversation, phases_harness, processing, written
+from phases_support import (
+    chat_turn,
+    open_conversation,
+    owners_things,
+    phases_harness,
+    processing,
+    written,
+)
 from test_authorizer_send_check import _CHAT, _Hub, _messages
 
 from ai_assistant.core.types import (
@@ -110,7 +117,15 @@ def _hub(
     phases: dict[str, Any] = {"authorizing": _deciding(), "round_limit": round_limit}
     if allowing:
         phases["policy"] = _Allowing()
-    return phases_harness(completer, phases=phases, place_settings=FakePlaceSettingsStore())
+    # The system's own chat's connection recorded the owner's, as a hub's start records
+    # it, so whose own each chat is reads from its record (ADR-0427 §3:2): from lane Q2c a
+    # text is sorted before it is checked, and one whose holder cannot be read is broken.
+    return phases_harness(
+        completer,
+        phases=phases,
+        place_settings=FakePlaceSettingsStore(),
+        things=owners_things(),
+    )
 
 
 def _audiences(harness: Harness, wide: str, audience: PeopleSet = GROUP) -> None:

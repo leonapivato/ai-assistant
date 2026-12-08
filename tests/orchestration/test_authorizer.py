@@ -14,11 +14,14 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 from remember_support import RememberRunner
 from sight_support import SIGHT, a_works_scoring, holder
+from tables_support import open_tables
+from voices_support import owners
 
 from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.errors import AuditError, MemoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    SOLE_KIND,
     UNKNOWN,
     ActivationDigest,
     ActivationUnderstanding,
@@ -58,6 +61,7 @@ from ai_assistant.core.types import (
     StoryNote,
     StoryNoteAuthor,
     SupportHolder,
+    Sureness,
     ToolCall,
     ToolCost,
     ToolDefinition,
@@ -161,6 +165,9 @@ def _tool(name: str, **overrides: Any) -> ToolDefinition:
         "writes": (),
         "discloses": (),
         "cost": ToolCost(basis=CostBasis.FREE),
+        # Its one kind (ADR-0423 §3:4): a declaration naming none has no table, and no one
+        # may make its calls (ADR-0418 §4:3).
+        "kinds": (SOLE_KIND,),
         "parameters_schema": {
             "type": "object",
             "properties": {"q": {"type": "string"}},
@@ -242,7 +249,11 @@ def _round(
     working: WorkingRecord | None = None,
     notes_marked: bool = False,
 ) -> RoundToAuthorize:
-    """A recorded round proposing ``calls``, each handed on as planning judged it."""
+    """A recorded round proposing ``calls``, each handed on as planning judged it.
+
+    The owner's work at normal, its requesters and score as the phases hand them (ADR-0441
+    §4:1), so the check reads the owner's voice; a case varies them by ``replace``.
+    """
     planning_round = PlanningRound(
         id="round:1",
         recorded_at=_AT,
@@ -260,6 +271,7 @@ def _round(
         ),
         input_place=_PLACE,
         message=message,
+        **owners(Sureness.NORMAL),
     )
 
 
@@ -302,7 +314,10 @@ class _Hub:
             policy=self.policy,
             trail=self.trail,
             binder=binder,
-            tables=tables,
+            # From lane Q2c a stage with no table store leaves every call not done
+            # (ADR-0441 §8:1): a case that names none tests another rule, over tables open
+            # to anyone, so the check passes each call on its voices.
+            tables=tables if tables is not None else open_tables(registry=self.registry),
             now=_now,
             new_decision_id=_Ids("decision"),
             new_effect_id=_Ids("effect"),
@@ -893,6 +908,10 @@ async def test_a_scheduled_activations_text_call_goes_only_into_a_place_on_its_l
         ),
         input_place=None,
         places=("conversation:c-1", "telegram:ref/42"),
+        # A task's work is handed its place list as its replies' places, as the phases
+        # hand it (ADR-0407 §8:5): from lane Q2c a text is sorted before its place is
+        # checked, and one into a place whose audience was not looked up is broken.
+        task_places=("conversation:c-1", "telegram:ref/42"),
         gone=("conversation:c-1",),
     )
 
@@ -926,6 +945,10 @@ async def test_a_scheduled_activations_message_goes_only_into_a_place_on_its_lis
             _round(message=RoundMessage("Time for the pills.", place)),
             input_place=None,
             places=places,
+            # A task's work is handed its place list as its replies' places, as the phases
+            # hand it (ADR-0407 §8:5): from lane Q2c a text is sorted before its place is
+            # checked, and one into a place whose audience was not looked up is broken.
+            task_places=places,
         )
 
     on_it = await hub.authorize(scheduled("telegram:ref/42"))
@@ -949,6 +972,10 @@ async def test_a_scheduled_activations_message_to_a_place_gone_since_its_list_is
         _round(message=RoundMessage("Time to move the car.", "conversation:c-1")),
         input_place=None,
         places=places,
+        # A task's work is handed its place list as its replies' places, as the phases
+        # hand it (ADR-0407 §8:5): from lane Q2c a text is sorted before its place is
+        # checked, and one into a place whose audience was not looked up is broken.
+        task_places=places,
         gone=("conversation:c-1",),
     )
 
@@ -1104,7 +1131,9 @@ async def test_each_call_is_written_with_every_check_it_reached() -> None:
     (entry,) = sink.of(DiagnosticSource.AUTHORIZING, DiagnosticKind.RETURNED)
     body = entry.model_dump(mode="json")["body"]
     calls = {one["call_id"]: one for one in body["calls"]}
-    assert [one["check"] for one in calls["c1"]["checks"]] == ["selection", "policy"]
+    # The check is reached and noted for every call (ADR-0441 §8:1): on ``main`` a stage
+    # with no table store checked nothing, and noted none.
+    assert [one["check"] for one in calls["c1"]["checks"]] == ["selection", "check", "policy"]
     assert calls["c1"]["verdict"] == "allowed"
     policy = calls["c2"]["checks"][-1]
     assert (policy["check"], policy["verdict"]) == ("policy", "deny")
@@ -1144,7 +1173,9 @@ async def test_every_ground_that_held_is_written() -> None:
         {"ground": "notes_marked", "record": "round:0"},
     ]
     (call,) = body["calls"]
-    assert [one["check"] for one in call["checks"]] == ["selection", "policy"]
+    # The check is reached and noted (ADR-0441 §8:1); on ``main`` a stage with no table
+    # store checked nothing.
+    assert [one["check"] for one in call["checks"]] == ["selection", "check", "policy"]
 
 
 async def test_a_round_whose_checking_fails_is_written_as_far_as_it_got() -> None:
@@ -1161,6 +1192,9 @@ async def test_a_round_whose_checking_fails_is_written_as_far_as_it_got() -> Non
     (call,) = body["calls"]
     assert [(one["check"], one["verdict"]) for one in call["checks"]] == [
         ("selection", "passed"),
+        # The check, reached and noted (ADR-0441 §8:1); on ``main`` none was, no table
+        # store wired.
+        ("check", "passes"),
         ("policy", "allow"),
     ]
     assert call["verdict"] is None
