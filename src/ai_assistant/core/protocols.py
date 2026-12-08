@@ -16041,8 +16041,10 @@ class PersonModelStore(Protocol):
     writes it (§6's rows; ADR-0414 §5:1, §5:3). Each member that changes a held record
     takes the score of the write that changes it as an optional ``score`` and gives that
     record its score and that one taken together
-    (:func:`~ai_assistant.core.types.scores_together`, ADR-0417 §4:5); ``None`` adds
-    nothing. The change an accepted field suggestion makes names that suggestion, so it
+    (:func:`~ai_assistant.core.types.scores_together`, ADR-0417 §4:5), save a suggestion
+    a member decides, which narrows to that score's privacy instead, as each deciding
+    member says (ADR-0443 §8:1); ``None`` adds nothing. The change an accepted field
+    suggestion makes names that suggestion, so it
     carries the suggestion's score as recorded (ADR-0390 §5:5, ADR-0417 §4:14), accepting
     being no review (ADR-0395 §3:6); no write changes a decided suggestion. A pin and a
     style mark name a memory, which bounds neither (ADR-0392 §7:1).
@@ -16113,7 +16115,9 @@ class PersonModelStore(Protocol):
         instant and ``score``; the field's part takes ``score``, or is unset where the
         field is cleared, and the profile's score is its parts' as they then stand
         (ADR-0419 §2:2 to §2:4); and every pending field suggestion of that field and
-        value is marked accepted (§8:9), each taking its score and ``score`` together.
+        value is marked accepted (§8:9), each narrowing to the privacy of ``score`` as
+        ADR-0436 §2:1 and §2:2 have it and taking in no stamp of ``score`` (ADR-0443
+        §4:1, §8:1), so its persons, Unknown and their sureness stay as they were.
         A value equal to the one held changes and logs nothing (§3:3), and still marks
         such a suggestion accepted.
 
@@ -16147,8 +16151,10 @@ class PersonModelStore(Protocol):
         The caller has checked that the memory is current and that the slot's budget
         holds it (§4:2, §6:3). Pinning a memory the person already has a standing pin
         on changes nothing (§4:2). A pin marks every pending pin suggestion of that
-        memory accepted in the same step (§8:9), each taking its score and ``score``
-        together (ADR-0417 §4:5).
+        memory accepted in the same step (§8:9), each narrowing to the privacy of
+        ``score`` as ADR-0436 §2:1 and §2:2 have it and taking in no stamp of ``score``
+        (ADR-0443 §4:1, §8:1), so its persons, Unknown and their sureness stay as they
+        were.
 
         Args:
             person_id: Whose pin.
@@ -16286,13 +16292,16 @@ class PersonModelStore(Protocol):
         In one step. A field suggestion writes its field as an accepted suggestion,
         naming the episode it rests on, and logs the change; a pin suggestion pins its
         memory as made on the panel (ADR-0338 §4:1). Either marks the suggestion, and
-        every pending one equal to it, accepted (§8:9), each taking its score and
-        ``score`` together (ADR-0417 §4:5); the change a field suggestion makes names it
-        and so carries its score as it was recorded (ADR-0417 §4:14), taken together with
-        the hub's stamp whose viewers are the privacy of ``score``, which the field's part
-        takes too (ADR-0419 §2:2): the change narrows with the suggestion in the same step
-        (ADR-0390 §5:5), and, accepting being no review (ADR-0395 §3:6), no speaker but the
-        hub is added to it. The pin a pin suggestion makes takes ``score``.
+        every pending one equal to it, accepted (§8:9), each narrowing to the privacy of
+        ``score`` as ADR-0436 §2:1 and §2:2 have it and taking in no stamp of ``score``
+        (ADR-0443 §4:1, §8:1), so its persons, Unknown and their sureness stay as they
+        were; the change a field suggestion makes names it and so carries its score as it
+        was recorded (ADR-0417 §4:14), narrowed the same way to the privacy of ``score``,
+        which the field's part takes too (ADR-0419 §2:2; ADR-0443 §4:2): the change
+        narrows with the suggestion in the same step (ADR-0390 §5:5), and, accepting being
+        no review (ADR-0395 §3:6), no speaker but the hub is added to it. The pin a pin
+        suggestion makes takes ``score``, as a pin :meth:`add_pin` makes does (ADR-0443
+        §4:3).
         The caller has checked a pin's
         memory as :meth:`add_pin` requires. A field suggestion's value is validated
         again, as every field write is (§3:2), against the bound the store holds now,
@@ -16325,12 +16334,14 @@ class PersonModelStore(Protocol):
     ) -> PersonModelWrite:
         """Dismiss a pending suggestion, so an equal one is never recorded again (§9:2).
 
-        The suggestion dismissed takes its score and ``score`` together (ADR-0417 §4:5).
+        The suggestion dismissed narrows to the privacy of ``score`` as ADR-0436 §2:1 and
+        §2:2 have it and takes in no stamp of ``score`` (ADR-0443 §4:1, §8:1), so its
+        persons, Unknown and their sureness stay as they were.
 
         Args:
             person_id: Whose.
             suggestion_id: The suggestion.
-            score: The dismissing write's score, or ``None`` for nothing added.
+            score: The dismissing write's score, or ``None`` for nothing narrowed.
 
         Returns:
             ``written``; or ``refused`` with ``unknown_person``, ``unknown_record`` or

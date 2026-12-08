@@ -14,10 +14,12 @@ composition root makes it.
 
 **Every record carries one score** (ADR-0417 §6, ADR-0419 §2), as the contract says: a
 minting member records the score it is handed, a changing one the score held and the one
-handed together (:func:`~ai_assistant.core.types.scores_together`), a field's write gives
-the field's part its change's score and the profile its parts' with the hub's stamp, and
-the change an accepted field suggestion makes carries the suggestion's as recorded with
-the hub's stamp whose viewers are the acceptance's privacy. Every
+handed together (:func:`~ai_assistant.core.types.scores_together`), save a suggestion a
+write decides, which narrows to the privacy of the score handed and takes in no stamp of
+it (:func:`~ai_assistant.core.types.narrowed_to_the_meet`, ADR-0443 §4:1), a field's
+write gives the field's part its change's score and the profile its parts' with the hub's
+stamp, and the change an accepted field suggestion makes carries the suggestion's as
+recorded, narrowed the same way (ADR-0443 §4:2). Every
 built placement, say and level is derived from a score (§9:2). A score
 :func:`~ai_assistant.core.types.checked_stamps` refuses is a ``ValueError``, and one that
 is no score a ``TypeError``, before anything is read.
@@ -203,6 +205,16 @@ def _rule_score(score: object) -> Score | None:
 def _together(held: Score, score: Score | None) -> Score:
     """A changed record's score: the one it had and ``score`` together (ADR-0417 §4:5)."""
     return held if score is None else scores_together(held, score)
+
+
+def _decided(held: Score, score: Score | None) -> Score:
+    """A decided suggestion's score: ``held`` narrowed to the privacy of ``score``.
+
+    ADR-0443 §4:1 and §8:1: as ADR-0436 §2:1 and §2:2 have it (:func:`narrowed_to_the_meet`),
+    taking in no stamp of ``score``, so its persons, Unknown and their sureness stay as
+    they were; ``None`` narrows nothing.
+    """
+    return held if score is None else narrowed_to_the_meet(held, privacy_of(score))
 
 
 def _checked(value: object, *, name: str) -> str:
@@ -500,7 +512,8 @@ class FakePersonModelStore:
     ) -> None:
         """Mark every pending suggestion ``matches`` holds accepted (ADR-0338 §8:9).
 
-        Each takes its score and ``score``, the accepting write's, together (§4:5).
+        Each narrows to the privacy of ``score``, the accepting write's, and takes in no
+        stamp of it (ADR-0443 §4:1, :func:`_decided`).
         """
         for index, one in enumerate(held.suggestions):
             if one.state is SuggestionState.PENDING and matches(one.proposed):
@@ -508,7 +521,7 @@ class FakePersonModelStore:
                     update={
                         "state": SuggestionState.ACCEPTED,
                         "decided_at": at,
-                        "score": _together(one.score, score),
+                        "score": _decided(one.score, score),
                     }
                 )
 
@@ -700,8 +713,9 @@ class FakePersonModelStore:
         # The change a field's acceptance makes names the suggestion, so it takes the
         # suggestion's score as recorded (ADR-0417 §4:14, ADR-0395 §3:6), narrowed exactly
         # to the acceptance's privacy (`narrowed_to_the_meet`, ADR-0436 §2): it narrows with the
-        # suggestion in the same
-        # step (ADR-0390 §5:5), and no voice is added.
+        # suggestion, which narrows the same way in the same step (ADR-0390 §5:5, ADR-0443
+        # §4:1, §4:2), and no voice is added. A pin suggestion's pin takes ``score``, as
+        # `add_pin`'s does (ADR-0443 §4:3).
         named = narrowed_to_the_meet(found.score, privacy_of(score))
         if proposed.kind is SuggestionKind.FIELD:
             assert proposed.field is not None  # noqa: S101 — the type requires it
@@ -730,7 +744,7 @@ class FakePersonModelStore:
     async def dismiss_suggestion(
         self, person_id: str, suggestion_id: str, *, score: Score | None = None
     ) -> PersonModelWrite:
-        """Dismiss a pending suggestion (§9:2), taking ``score`` in (§4:5)."""
+        """Dismiss a pending suggestion (§9:2), narrowed to ``score``'s privacy (ADR-0443 §4:1)."""
         held_score = _rule_score(score)
         _checked(person_id, name="person_id")
         _checked(suggestion_id, name="suggestion_id")
@@ -746,7 +760,7 @@ class FakePersonModelStore:
             update={
                 "state": SuggestionState.DISMISSED,
                 "decided_at": self._now(),
-                "score": _together(found.score, held_score),
+                "score": _decided(found.score, held_score),
             }
         )
         return PersonModelWrite(kind=_WRITTEN, record_id=found.id)

@@ -267,6 +267,79 @@ async def owner(store: PersonModelStore) -> PersonModel:
     return model
 
 
+#: A score whose privacy is no one, its one voice Unknown's.
+NO_ONES: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+
+#: The hub's hold §2:2 of ADR-0436 adds where a suggestion's own speakers cannot carry a
+#: privacy of no one: the hub's stamp at the handed viewers, ``entity:hub`` added.
+HUBS_HOLD_AT_NO_ONE: Final = Stamp(
+    speaker=HUB_ENTITY_ID, viewers=Viewers.named((HUB_ENTITY_ID,)), sureness=Sureness.NORMAL
+)
+
+#: Each write that decides a pending suggestion (ADR-0443 §4:1, §8:1), by name, with the
+#: kind of suggestion it decides.
+DECISIONS: Final[dict[str, SuggestionKind]] = {
+    "dismiss-a-field": SuggestionKind.FIELD,
+    "dismiss-a-pin": SuggestionKind.PIN,
+    "accept-a-field": SuggestionKind.FIELD,
+    "accept-a-pin": SuggestionKind.PIN,
+    "set-the-field": SuggestionKind.FIELD,
+    "add-the-pin": SuggestionKind.PIN,
+}
+
+
+async def decided(store: PersonModelStore, decision: str, suggested: Score, score: Score) -> Score:
+    """Record a suggestion scored ``suggested``, decide it by ``decision`` handed ``score``.
+
+    Args:
+        store: The subject.
+        decision: One of :data:`DECISIONS`.
+        suggested: The suggestion's score as recorded.
+        score: The deciding write's score.
+
+    Returns:
+        The decided suggestion's score.
+    """
+    kind = DECISIONS[decision]
+    proposed = (
+        field_suggestion(ProfileField.ADDRESS, "Rob")
+        if kind is SuggestionKind.FIELD
+        else pin_suggestion(MEMORY)
+    )
+    recorded = await store.record_suggestion(OWNER_PERSON_ID, proposed, score=suggested)
+    assert recorded.record_id is not None
+    if decision.startswith("dismiss"):
+        write = await store.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id, score=score)
+    elif decision.startswith("accept"):
+        write = await store.accept_suggestion(
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=score
+        )
+    elif kind is SuggestionKind.FIELD:
+        write = await store.set_field(
+            OWNER_PERSON_ID, ProfileField.ADDRESS, "Rob", act=PANEL, score=score
+        )
+    else:
+        write = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=score)
+    assert write.kind is WRITTEN
+    (suggestion,) = (await store.export()).suggestions
+    assert suggestion.state is not SuggestionState.PENDING
+    return suggestion.score
+
+
+def voices(score: Score) -> set[tuple[str, Sureness | None]]:
+    """Each speaker ``score`` holds but the hub, with each sureness it holds them at.
+
+    Args:
+        score: The score.
+
+    Returns:
+        The persons and Unknown, each with its surenesses.
+    """
+    return {
+        (str(one.speaker), one.sureness) for one in score.stamps if one.speaker != HUB_ENTITY_ID
+    }
+
+
 class SightStoreFactory(Protocol):
     """Builds a subject as first created, whose bindings withhold or count as ``mode`` says.
 
@@ -1153,10 +1226,12 @@ class PersonModelStoreContract:
 
         assert [one.score for one in (await owner(store)).pins] == [A_STRANGERS]
 
-    async def test_a_dismissal_takes_its_score_into_the_suggestion_s(
+    async def test_a_dismissal_narrows_the_suggestion_and_takes_no_stamp_of_its_score(
         self, store: PersonModelStore
     ) -> None:
-        """ADR-0417 §4:5: the suggestion dismissed takes the two together."""
+        """ADR-0443 §4:1, §8:1, ADR-0436 §2:1: the suggestion dismissed keeps every stamp it
+        held and takes one under its own speaker at the dismissal's privacy, and none of
+        the dismissal's speakers."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, pin_suggestion(MEMORY), score=A_STRANGERS
         )
@@ -1165,7 +1240,108 @@ class PersonModelStoreContract:
         await store.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id, score=OWNERS_STAMPS)
 
         (dismissed,) = (await store.export()).suggestions
-        assert dismissed.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
+        assert dismissed.score == Score.of(
+            Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
+            Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,))),
+        )
+
+    async def test_a_dismissal_handed_no_score_keeps_the_suggestion_s(
+        self, store: PersonModelStore
+    ) -> None:
+        """ADR-0443 §8:1: ``None`` narrows nothing."""
+        recorded = await store.record_suggestion(
+            OWNER_PERSON_ID, pin_suggestion(MEMORY), score=A_STRANGERS
+        )
+        assert recorded.record_id is not None
+
+        await store.dismiss_suggestion(OWNER_PERSON_ID, recorded.record_id)
+
+        (dismissed,) = (await store.export()).suggestions
+        assert dismissed.score == A_STRANGERS
+
+    @pytest.mark.parametrize("decision", list(DECISIONS), ids=list(DECISIONS))
+    async def test_a_stranger_s_suggestion_decided_by_the_owner_stays_a_stranger_s(
+        self, store: PersonModelStore, decision: str
+    ) -> None:
+        """Issue #4079, ADR-0443 §4:1: a suggestion only Unknown spoke, decided by any
+        route with a score holding the owner at ``normal``, takes in no stamp of that
+        score: its derived say stays a stranger's and its level none, where taking the two
+        together would raise it to ``normal``; it narrows to the deciding privacy."""
+        before = A_STRANGERS
+
+        after = await decided(store, decision, before, OWNERS_STAMPS)
+
+        assert voices(after) == voices(before)
+        assert OWNER_PERSON_ID not in holders_of(after)
+        assert derived_say(after) == derived_say(before) == A_STRANGER
+        assert derived_level(after) == derived_level(before)
+        assert derived_level(after) is not Sureness.NORMAL
+        assert set(before.stamps) <= set(after.stamps)
+        assert privacy_of(after) == Viewers.named((OWNER_PERSON_ID,))
+
+    @pytest.mark.parametrize("decision", list(DECISIONS), ids=list(DECISIONS))
+    async def test_a_suggestion_a_person_spoke_at_weak_keeps_that_sureness(
+        self, store: PersonModelStore, decision: str
+    ) -> None:
+        """ADR-0443 §4:1, ADR-0436 §2:1: the stamp the narrowing adds under the owner is at
+        the owner's lowest sureness in the suggestion, ``weak``, and no stamp of the
+        deciding score at ``normal`` is taken in."""
+        before = Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.WEAK)
+        )
+
+        after = await decided(store, decision, before, OWNERS_STAMPS)
+
+        assert voices(after) == {(OWNER_PERSON_ID, Sureness.WEAK)}
+        assert after == Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.WEAK),
+            Stamp(
+                speaker=OWNER_PERSON_ID,
+                viewers=Viewers.named((OWNER_PERSON_ID,)),
+                sureness=Sureness.WEAK,
+            ),
+        )
+        assert derived_level(after) is Sureness.WEAK
+        assert privacy_of(after) == Viewers.named((OWNER_PERSON_ID,))
+
+    @pytest.mark.parametrize("decision", list(DECISIONS), ids=list(DECISIONS))
+    async def test_a_decision_wider_than_its_suggestion_widens_nothing(
+        self, store: PersonModelStore, decision: str
+    ) -> None:
+        """ADR-0417 §4:5, ADR-0436 §2:1: a suggestion seen by the owner alone, decided with
+        a privacy of anyone, keeps every stamp it held and its privacy, say, level and
+        reach; it takes no stamp of the deciding score's."""
+        before = OWNERS_STAMPS
+
+        after = await decided(store, decision, before, OWNERS_SCORE_ANYONE)
+
+        assert set(before.stamps) <= set(after.stamps)
+        assert voices(after) == voices(before)
+        assert privacy_of(after) == privacy_of(before) == Viewers.named((OWNER_PERSON_ID,))
+        assert derived_reach(after) == derived_reach(before)
+        assert derived_say(after) == derived_say(before)
+        assert derived_level(after) == derived_level(before)
+
+    @pytest.mark.parametrize("decision", list(DECISIONS), ids=list(DECISIONS))
+    async def test_a_decision_its_suggestion_s_speakers_cannot_carry_takes_the_hub_s_hold(
+        self, store: PersonModelStore, decision: str
+    ) -> None:
+        """ADR-0436 §2:2, ADR-0443 §4:1: a suggestion the owner alone speaks in, decided
+        with a privacy of no one, cannot narrow there under the owner's stamp, which keeps
+        the owner among its viewers (ADR-0417 §4:3); the decision adds the hub's hold at
+        that privacy, and the derived say, level and home stay the suggestion's."""
+        before = OWNERS_STAMPS
+
+        after = await decided(store, decision, before, NO_ONES)
+
+        assert HUBS_HOLD_AT_NO_ONE in after.stamps
+        assert holders_of(after) == holders_of(before) | {HUB_ENTITY_ID}
+        assert voices(after) == voices(before)
+        assert set(before.stamps) <= set(after.stamps)
+        assert privacy_of(after) == Viewers.no_one()
+        assert derived_say(after) == derived_say(before)
+        assert derived_level(after) == derived_level(before)
+        assert derived_home(after) == derived_home(before)
 
     async def test_a_change_an_acceptance_makes_carries_the_suggestion_s_score(
         self, store: PersonModelStore
@@ -1173,8 +1349,9 @@ class PersonModelStoreContract:
         """ADR-0417 §4:14, ADR-0395 §3:6, ADR-0390 §5:5, ADR-0419 §2:2: the change names the
         suggestion, so it carries the suggestion's score as recorded, accepting being no
         review, narrowed to the acceptance's privacy under the suggestion's own speakers
-        (ruling A1), and so does the field's part; the suggestion takes the acceptance's.
-        Their privacy is the owner alone: the hub is not added beside them."""
+        (ruling A1), and so does the field's part; the suggestion narrows the same way,
+        taking in no stamp of the acceptance's (ADR-0443 §4:1, §4:2). Their privacy is the
+        owner alone: the hub is not added beside them."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=A_STRANGERS
         )
@@ -1192,7 +1369,7 @@ class PersonModelStoreContract:
             Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,))),
         )
         assert change.suggestion_id == accepted.id
-        assert accepted.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
+        assert accepted.score == named
         assert change.score == named
         assert privacy_of(change.score) == Viewers.named((OWNER_PERSON_ID,))
         assert model.profile.part(ProfileField.ADDRESS) == ProfilePart(
@@ -1335,7 +1512,9 @@ class PersonModelStoreContract:
     async def test_a_pin_an_acceptance_makes_takes_the_acceptance_s_score(
         self, store: PersonModelStore
     ) -> None:
-        """The pin names no suggestion; the suggestion accepted takes the two together."""
+        """ADR-0443 §4:3: the pin names no suggestion and is scored as :meth:`add_pin`
+        scores a pin, by the score handed; the suggestion accepted narrows to that score's
+        privacy and takes in no stamp of it (§4:1)."""
         recorded = await store.record_suggestion(
             OWNER_PERSON_ID, pin_suggestion(MEMORY), score=A_STRANGERS
         )
@@ -1348,12 +1527,19 @@ class PersonModelStoreContract:
         (pin,) = (await owner(store)).pins
         (accepted,) = (await store.export()).suggestions
         assert pin.score == OWNERS_STAMPS
-        assert accepted.score == scores_together(A_STRANGERS, OWNERS_STAMPS)
+        assert accepted.score == Score.of(
+            Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
+            Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,))),
+        )
 
-    async def test_a_write_that_takes_up_a_suggestion_takes_its_score_into_it(
+    async def test_a_write_that_takes_up_a_suggestion_narrows_it_to_its_score(
         self, store: PersonModelStore
     ) -> None:
-        """§8:9, ADR-0417 §4:5: a field's write and a pin accept what they take up."""
+        """§8:9, ADR-0443 §4:1, §8:1: a field's write and a pin accept what they take up,
+        each narrowing it to the write's privacy and taking in no stamp of the write's: the
+        hub's suggestion narrowed to the owner alone takes a stamp of its own speaker, the
+        hub, there (``entity:hub`` added, ADR-0417 §4:3), and narrowed to anyone is as it
+        was."""
         await store.record_suggestion(
             OWNER_PERSON_ID, field_suggestion(ProfileField.ADDRESS, "Rob"), score=HUB_SCORE
         )
@@ -1366,8 +1552,18 @@ class PersonModelStoreContract:
 
         decided = (await store.export()).suggestions
         assert [(one.state, one.score) for one in decided] == [
-            (SuggestionState.ACCEPTED, scores_together(HUB_SCORE, OWNERS_STAMPS)),
-            (SuggestionState.ACCEPTED, scores_together(HUB_SCORE, A_STRANGERS)),
+            (
+                SuggestionState.ACCEPTED,
+                Score.of(
+                    HUB_STAMP,
+                    Stamp(
+                        speaker=HUB_ENTITY_ID,
+                        viewers=Viewers.named((HUB_ENTITY_ID, OWNER_PERSON_ID)),
+                        sureness=Sureness.NORMAL,
+                    ),
+                ),
+            ),
+            (SuggestionState.ACCEPTED, HUB_SCORE),
         ]
 
     @pytest.mark.parametrize("score", list(REFUSED_SCORES), ids=list(REFUSED_SCORES))
