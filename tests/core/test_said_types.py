@@ -8,7 +8,7 @@ writer makes of them (§2:5), and the fold no write takes anyone out of or raise
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 import pytest
 from pydantic import ValidationError
@@ -513,6 +513,63 @@ def test_a_trigger_copied_round_its_message_scores_is_refused_inside_any_episode
         **dict(bypassed) | {"processing_record": _processing(honest)}
     )
     assert said_may_be_written(written)
+
+
+def _episode_holding(processing: EpisodeProcessingRecord) -> EpisodicMemory:
+    """An owner-only episode of ``processing``, its score holding every stamp of its parts."""
+    score = episode_taken_with_its_parts(
+        with_hubs_stamp(_owners_own(_OWNER_ALONE)), processing, at_none=False, **_EVERY_RUN
+    )
+    return EpisodicMemory.model_validate(_scored_episode(score, processing))
+
+
+def _with_processing(episode: EpisodicMemory, **update: object) -> EpisodicMemory:
+    """``episode`` with its processing record's fields updated round the validators."""
+    assert episode.processing_record is not None
+    record = episode.processing_record.model_copy(update=update)
+    return episode.model_copy(update={"processing_record": record})
+
+
+@pytest.mark.parametrize("kind", ["episode", "memory", "story", "running"])
+def test_a_referent_copied_round_its_required_score_is_refused(
+    kind: Literal["episode", "memory", "story", "running"],
+) -> None:
+    """ADR-0417 §6:2 (the last round's adversarial 2 on tree ``44ed76ddc7f4``): a
+    referent whose kind requires a score, copied to none round its validator inside an
+    otherwise writable episode, is refused by the write guard, as its decoder refuses
+    the episode; a ``channel_item`` storing none stays optional and is written."""
+    read = Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
+    message = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
+    trigger = _owners_trigger(message, message.score)
+
+    def understood(referent: UnderstandingReferent) -> ActivationUnderstanding:
+        return ActivationUnderstanding(
+            version=1,
+            recorded_at=_AT,
+            producer=UnderstandingProducer.INTERPRETATION,
+            meaning="hi",
+            meaning_referents=(referent,),
+            score=message.score,
+        )
+
+    held = UnderstandingReferent(kind=kind, id="m1", source="x", excerpt="", score=read)
+    episode = _episode_holding(
+        _processing(trigger, understanding=(understood(held),), understanding_omitted=None)
+    )
+    assert said_may_be_written(episode)
+    copied = understood(held).model_copy(
+        update={"meaning_referents": (held.model_copy(update={"score": None}),)}
+    )
+    bypassed = _with_processing(episode, understanding=(copied,))
+
+    assert not said_may_be_written(bypassed)
+    with pytest.raises(ValidationError, match="carries"):
+        EpisodicMemory.model_validate_json(bypassed.model_dump_json())
+    supplied = UnderstandingReferent(kind="channel_item", source="x", excerpt="")
+    optional = _episode_holding(
+        _processing(trigger, understanding=(understood(supplied),), understanding_omitted=None)
+    )
+    assert said_may_be_written(optional)
 
 
 def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> None:
