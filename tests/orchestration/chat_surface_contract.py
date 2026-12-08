@@ -30,6 +30,7 @@ from ai_assistant.core.errors import OversizedValueError, UnknownConversationErr
 from ai_assistant.core.streams import closing_stream
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNKNOWN,
@@ -219,6 +220,18 @@ def said(device: ChatDevice, message_id: str, text: str, **more: int) -> UserMes
 def _voices(message: TranscriptMessage) -> set[tuple[str | Unknown, Sureness | None]]:
     """Who speaks in ``message``'s score, each at its sureness, its viewers left out."""
     return {(one.speaker, one.sureness) for one in message.score.stamps}
+
+
+def _speakers(message: TranscriptMessage) -> set[tuple[str | Unknown, Sureness | None]]:
+    """:func:`_voices`, the hub's stamp left out where another speaks beside it.
+
+    ADR-0417 §9's derivation gives the hub's stamp no voice beside another: a work's reply
+    takes in the activation's score (ADR-0438 §3:1), which holds the hub's stamp where a
+    record the work was shown held it, and that names no one.
+    """
+    voices = _voices(message)
+    others = {one for one in voices if one[0] != HUB_ENTITY_ID}
+    return others or voices
 
 
 #: The owner's voice, at the level a standing link that was never lowered gives the chat.
@@ -882,7 +895,9 @@ class ChatReaderContract:
         §9:2, ADR-0431 §2:1): the owner's linked phone's message is the owner's, and so is
         the reply of the work it starts, which carries that work's say (ADR-0395 §5:6); the
         unlinked laptop's message is an unidentified sender's, and so is its work's reply,
-        each in the shared things, none given the owner's voice to carry a home (§2:2).
+        each in the shared things, none given the owner's voice to carry a home (§2:2). Who
+        speaks is read without the hub's stamp, which a reply holds where something its
+        work was shown held it (ADR-0438 §3:1) and which gives no voice beside another.
         """
         engine, chat = chat_reader_surface.engine, chat_reader_surface.chat
         expected = {
@@ -902,7 +917,7 @@ class ChatReaderContract:
                 MessageAuthor.USER,
                 MessageAuthor.ASSISTANT,
             ]
-            assert [_voices(one) for one in written] == [voices, voices], device.device_id
+            assert [_speakers(one) for one in written] == [voices, voices], device.device_id
             assert [one.home for one in written] == [home, home], device.device_id
 
     async def test_a_message_written_while_one_runs_is_taken_in_at_once_by_its_own(

@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from chat_surface_contract import _LAPTOP, _PHONE, _answered, chat_identities
 from exchange_support import says
 from sight_support import holder
 from story_support import activation as story_activation
@@ -28,9 +29,12 @@ from task_support import activation, spawn_effect
 from test_approval_calls import _DAY, _asker
 from test_approval_calls import _call as _approval_call
 from test_approval_calls import _effect as _approval_effect
+from test_engine import Harness
 from test_engine_phases import (
+    _BOOK,
     _SAID,
     _conversation,
+    _phases,
     _say,
     _searching_harness,
     _settled,
@@ -50,7 +54,7 @@ from test_story_tidy_up import _reply as _tidy_reply_text
 from test_story_tidy_up import _tidy_up, _trip
 from test_task_manager import _spawned_task, _spawner, _ticket, _under, _World
 from test_written_at_the_works_privacy import _Transcript
-from understanding_support import OWNERS_SIGHT, bound_stores
+from understanding_support import OWNERS_SIGHT, bound_stores, understanding_stage
 
 from ai_assistant.core.types import (
     HUB_ENTITY_ID,
@@ -84,6 +88,7 @@ from ai_assistant.core.types import (
     ToolResult,
     TranscriptMessage,
     UnderstandingProducer,
+    UserMessage,
     Viewers,
     WholeTextReply,
     converted_score,
@@ -942,3 +947,47 @@ async def test_a_later_write_to_a_stored_story_stays_as_built() -> None:
     header = await stories.header(trip)
     assert header is not None
     assert not set(SHOWN_SCORE.stamps) - {HUB_STAMP} & set(header.score.stamps)
+
+
+async def test_a_reply_at_none_holds_the_re_held_stamps_and_the_hubs_of_an_episode_it_saw() -> None:
+    """§3:1, §3:3 on the engine's path, exactly (the coordinator's ruling on this lane's
+    STOP): an unlinked device's work stands at none and is shown the owner's earlier
+    episode; its reply holds that episode's owner stamps as Unknown at their viewers and the
+    hub's stamp the episode carried, beside the build's, and no other. Its say, level and
+    home are the build's: a stranger, none, the shared things. A work's own message holds
+    the hub's stamp where something it saw held it; §9's "No" for that row is what the
+    build's score adds."""
+    completer = FakeToolCallingCompleter.scripted(
+        says("Hi."), RoundResponse(), says("Hi."), RoundResponse()
+    )
+    harness = Harness(
+        understanding=understanding_stage(),
+        tools=(_BOOK,),
+        phases=_phases(completer),
+        identities=chat_identities(),
+    )
+    await harness.engine.set_my_devices([_PHONE, _LAPTOP])
+    owners = (await harness.engine.start_conversation()).id
+    await harness.engine.write_message(
+        owners, message=UserMessage(device_id=_PHONE.device_id, message_id="m-1", text="hello")
+    )
+    earlier = await _settled(harness, owners)
+    assert HUB_STAMP in earlier.score.stamps, "the premise: the episode holds the hub's stamp"
+    assert OWNER_PERSON_ID in holders_of(earlier.score)
+
+    unlinked = (await harness.engine.start_conversation()).id
+    await harness.engine.write_message(
+        unlinked, message=UserMessage(device_id=_LAPTOP.device_id, message_id="m-1", text="hello")
+    )
+    (_, reply) = await _answered(harness.engine, unlinked, 1)
+
+    assert reply.author is MessageAuthor.ASSISTANT
+    assert reply.score == Score.of(
+        # The build's, and the input's own: Unknown for anyone and for the owner.
+        Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
+        Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE),
+        # The episode's hold of the hub's, carried in (§3:1).
+        HUB_STAMP,
+    )
+    assert (derived_say(reply.score), derived_level(reply.score)) == (STRANGERS, Sureness.NONE)
+    assert reply.home == RecordHome.shared()
