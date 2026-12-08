@@ -28,6 +28,7 @@ from telegram_support import (
     text,
 )
 from test_engine import AT as ENGINE_AT
+from test_telegram_reader import _Line as _ReaderLine
 
 from ai_assistant.core.errors import ModelError, TelegramIntakeRecordError
 from ai_assistant.core.types import (
@@ -58,6 +59,7 @@ from ai_assistant.core.types import (
     said_score,
     scores_together,
 )
+from ai_assistant.orchestration.channel_kinds import place_of
 from ai_assistant.orchestration.chat import COULDNT_FINISH
 from ai_assistant.orchestration.telegram import (
     INTERRUPTED_LINE,
@@ -608,6 +610,43 @@ async def test_the_window_carries_the_earlier_exchange_and_a_reply_links_to_it()
     (said,) = tags(section(briefing, "# The stimulus"), "said")
     assert said.text == "Thanks"
     assert processing(first).activation_id
+
+
+async def test_a_line_the_phases_sent_holds_its_words_and_a_later_window_shows_it() -> None:
+    """ADR-0420 §6:12: the code that sends a message sets the words it is to send on the
+    record it claims, and a later input's window, quoting nothing, shows the hub's line
+    from that record, linked to the activation that sent it."""
+    line = _Line()
+    line.fake.hold(text(1, "What's on today?", message_id=50))
+    harness = _harness(
+        line, FakeToolCallingCompleter.scripted(says("Lunch at noon."), RoundResponse())
+    )
+    await harness.engine.start()
+    (first,) = await _settled(harness)
+    await _sent(line, 1)
+    await harness.engine.aclose()
+    (position, words) = line.fake.messages[0]
+    activation_id = processing(first).activation_id
+
+    (record,) = await harness.plans.place_messages(place_of(line_channel(REFERENCE, CHAT)), limit=5)
+    assert (record.activation_id, record.position, record.text) == (
+        activation_id,
+        position,
+        "Lunch at noon.",
+    )
+    assert words == "Lunch at noon."
+
+    later = _ReaderLine(memory=harness.memory, plans=harness.plans)
+    later.fake.hold(text(60, "and then?", message_id=position + 10))
+    later.start()
+    await later.until(lambda: bool(later.windows), what="the later window was read")
+    await later.stop()
+    (window,) = later.windows
+    assert [(one.position, one.text) for one in window.messages] == [
+        (50, "What's on today?"),
+        (position, "Lunch at noon."),
+    ]
+    assert window.links[position] == activation_id
 
 
 async def test_a_reply_to_an_old_forward_never_shows_planning_its_text() -> None:

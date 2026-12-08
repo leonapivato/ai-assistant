@@ -241,8 +241,9 @@ _EFFECT_PART: Final = f"plan_effect_part({_DATA})"
 #: An effect row's ticket, or ``NULL``.
 _EFFECT_TICKET: Final = f"plan_effect_ticket({_DATA})"
 
-#: Where an effect row is a message done into the place bound last, its position, or
-#: ``NULL`` (ADR-0420 §6:12, :func:`~ai_assistant.planning.activation_effects.done_at`).
+#: Where an effect row is a message done into the place bound last, its position as text
+#: that orders as the number does (:func:`_position_key`), or ``NULL`` (ADR-0420 §6:12,
+#: :func:`~ai_assistant.planning.activation_effects.done_at`).
 _DONE_AT: Final = f"plan_message_done_at({_DATA}, ?)"
 
 #: A task row one of whose occurrences was pushed to the activation bound last.
@@ -770,11 +771,24 @@ def _effect_ticket(storage: object, raw: object) -> str | None:
     return None if record is None else record.ticket
 
 
-def _message_done_at(storage: object, raw: object, place: object) -> int | None:
+def _position_key(position: int) -> str:
+    """``position`` as text that orders as the number does.
+
+    Its hexadecimal digits' count, at a fixed width, then the digits. A record's position
+    has no upper bound, and SQLite holds no integer past a signed 64-bit one, so a position
+    is handed back to the statement as text it can order (review of PR #4104); in
+    hexadecimal, since a decimal rendering of a very long integer is refused.
+    """
+    digits = format(position, "x")
+    return f"{len(digits):016x}{digits}"
+
+
+def _message_done_at(storage: object, raw: object, place: object) -> str | None:
     record = _decoded(ActivationEffect, storage, raw)
     if record is None or not isinstance(place, str):
         return None
-    return done_at(record, place)
+    position = done_at(record, place)
+    return None if position is None else _position_key(position)
 
 
 def _task_pushed_to(storage: object, raw: object, activation_id: object) -> int:
