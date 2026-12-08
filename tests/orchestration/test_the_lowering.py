@@ -28,6 +28,10 @@ import itertools
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from test_matters import _AT as _MATTERS_AT
+from test_matters import _IDS as _MATTERS_IDS
+from test_matters import _matters
+from test_matters import _running as _running_on
 from test_q2c_outcomes import _booked, _hub
 from test_writes_carry_the_activations_score import (
     AT,
@@ -259,6 +263,61 @@ def test_every_reader_of_the_score_takes_the_lowering(doubt: RequesterDoubt) -> 
     assert added <= set(state.carried_score().stamps)
     assert added <= set(state.written_now().carried.stamps)
     assert added <= set(state.written_now().at(state.score_at(OWNERS_HOME, AT)).stamps)
+
+
+# --- a hand-over: the lowering comes with the inputs ------------------------------------------
+
+
+def _lowering_version(doubt: RequesterDoubt, *continues: str) -> ActivationUnderstanding:
+    return _version(1, doubt).model_copy(update={"continues": continues})
+
+
+@pytest.mark.parametrize("doubt", _DOUBTS[1:], ids=_IDS[1:])
+def test_an_absorption_brings_the_absorbed_works_lowering(doubt: RequesterDoubt) -> None:
+    """§8:3: a work its understanding lowered, absorbed by a newer one that names it, lowers
+    the absorber: no understanding runs again for what it brings (ADR-0349 §7:9), so the
+    lowering comes with its inputs, as its senders as read do."""
+    older = _running_on("a", _MATTERS_IDS[0], order=1)
+    older.understood(_version(1, doubt), limit=4)
+    newer = _running_on("b", _MATTERS_IDS[1], order=2, text="for two")
+    newer.understood(_lowering_version(RequesterDoubt.NONE, _MATTERS_IDS[0]), limit=4)
+    assert not newer.lowered, "the premise: the absorber's own understanding doubts nothing"
+
+    _, absorbed = _matters([older, newer]).merge(newer, newer.understanding[-1], at=_MATTERS_AT)
+
+    assert absorbed == [_MATTERS_IDS[0]]
+    assert newer.lowered == older.lowered
+    assert set(older.lowered) <= set(newer.activation_score.stamps)
+    assert set(older.lowered) <= set(newer.carried_score().stamps)
+
+
+@pytest.mark.parametrize("doubt", _DOUBTS[1:], ids=_IDS[1:])
+async def test_a_take_brings_the_offering_works_lowering_and_still_asks(
+    doubt: RequesterDoubt,
+) -> None:
+    """§8:3, §8:4: a newer work whose understanding lowered it, meant for an older one that
+    has acted, is offered and taken: the older work's check reads the lowering, so a
+    booking the default row lets at normal still asks, as it did in the newer work."""
+    older = _running_on("a", _MATTERS_IDS[0], order=1)
+    older.committed = True
+    newer = _running_on("a", _MATTERS_IDS[1], order=2, text="only two bedrooms")
+    matters = _matters([older, newer])
+    version = _lowering_version(doubt, _MATTERS_IDS[0])
+    newer.understood(version, limit=4)
+    matters.merge(newer, version, at=_MATTERS_AT)
+    hub = await _hub(("default", Sureness.NORMAL))
+    before = await _booked(
+        hub, person=OWNER_PERSON_ID, requesters=older.requesters, score=older.checked_score()
+    )
+    assert before.verdict is Verdict.ALLOWED, "the premise: the older work runs it"
+
+    matters.answer(older, _MATTERS_IDS[1], take=True, reason=None)
+
+    assert older.lowered == newer.lowered != ()
+    after = await _booked(
+        hub, person=OWNER_PERSON_ID, requesters=older.requesters, score=older.checked_score()
+    )
+    assert after.verdict is Verdict.NEEDS_YOU
 
 
 # --- ADR-0413 §7:2: a lowering never raises anything ----------------------------------------
