@@ -305,3 +305,40 @@ def test_provider_trust_of_an_entity_the_hub_holds_none_of_is_refused(
 
     assert result.exit_code != 0
     assert result.output.startswith("Refused:")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["provider", "trust", "entity:hub"], id="trust-the-hub"),
+        pytest.param(["provider", "untrust", "person:owner"], id="untrust-a-person"),
+        pytest.param(["provider", "members", "typo"], id="a-member-of-no-scheme"),
+        pytest.param(["provider", "link", "typo", "telegram:x"], id="link-no-entity"),
+        pytest.param(["provider", "link", "entity:hub", "telegram:x"], id="link-the-hub"),
+        pytest.param(
+            ["place", "set", "telegram:cli-line", "--viewers", "me,person:" + "c" * 32],
+            id="another-person",
+        ),
+        pytest.param(
+            ["place", "audience", "telegram:cli-line", "--viewers", "person:" + "c" * 32],
+            id="an-audience-of-another-person",
+        ),
+    ],
+)
+def test_an_argument_the_hub_refuses_before_any_read_is_said_as_a_refusal(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    """The review's finding on tree ``259716040ea0``: no traceback, a refusal, no change."""
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+    assert engine.identities is not None
+    before = asyncio.run(engine.identities.export())
+
+    result = CliRunner().invoke(cli.app, argv)
+
+    assert result.exit_code != 0
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert _flat(result.output).startswith("Refused:")
+    assert "Nothing was changed." in _flat(result.output)
+    assert asyncio.run(engine.identities.export()) == before
+    assert _stored(engine) == {}

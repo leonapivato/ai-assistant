@@ -20,6 +20,7 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final, cast
 
+import pytest
 from exchange_support import section, tags
 from phases_support import owners_things, phases_harness, until
 from tables_support import BOOK_STARTS, started_tables
@@ -55,10 +56,11 @@ from ai_assistant.core.types import (
     TicketState,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.call_kinds import BROKEN_CALL
 from ai_assistant.orchestration.message_tools import TEXT_CALL
 from ai_assistant.orchestration.permission_check import CheckSubject
 from ai_assistant.orchestration.task_manager import PlaceLists
-from ai_assistant.testing import FakePlanStore
+from ai_assistant.testing import FakePlanStore, FakeThingRecordStore
 
 if TYPE_CHECKING:
     from test_engine import Harness
@@ -146,7 +148,13 @@ class _Texting:
         return RoundResponse(calls=(ask,))
 
 
-def _hub(line: _Line, person: _Texting, approval: _Approval) -> Harness:
+def _hub(
+    line: _Line,
+    person: _Texting,
+    approval: _Approval,
+    *,
+    things: FakeThingRecordStore | None = None,
+) -> Harness:
     plans = FakePlanStore(now=lambda: AT)
     harness = phases_harness(
         _Planner(person, approval),
@@ -154,7 +162,7 @@ def _hub(line: _Line, person: _Texting, approval: _Approval) -> Harness:
         plans=plans,
         telegram=line.seams,
         identities=_linked(),
-        things=owners_things(_LINE),
+        things=owners_things(_LINE) if things is None else things,
         phases={
             "policy": _Policy(),
             "round_limit": 8,
@@ -333,3 +341,36 @@ async def test_a_text_asked_into_a_place_gone_since_the_list_was_built_is_not_as
     assert asked["outcome"] == "refused"
     assert "gone since it was shown" in asked["because"]
     assert [one.id for one in requests] == [request.id], "no request for the text"
+
+
+@pytest.mark.parametrize(
+    "why", [pytest.param("missing", id="no-record"), pytest.param("failing", id="unreadable")]
+)
+async def test_a_text_into_a_chat_whose_holder_cannot_be_read_is_never_sent(why: str) -> None:
+    """ADR-0427 §3:4 through the phases (the review's finding on tree ``259716040ea0``):
+    the line's chat with no record of its connection, or a store of records that fails,
+    makes the owner's text into it, no reply, a broken call: it runs nothing, nothing is
+    asked on a card and nothing is sent, where read as no person's own the household's
+    rows would have let it through."""
+    line = _Line()
+    person = _Texting()
+    things = owners_things()  # the system's own chat alone: no record of the line's
+    if why == "failing":
+        things = owners_things(_LINE)
+        things.fail_next()  # the first read, the text's holder as its round is authorized
+    harness = _hub(line, person, _Approval(), things=things)
+    await harness.engine.start()
+    try:
+        await _start(harness, "text me that I'm running late")
+        await _asked(person)
+        requests = await _requests(harness)
+    finally:
+        await harness.engine.aclose()
+
+    (texted,) = person.results[1]
+    assert texted["outcome"] == "refused"  # a broken call comes back as a refused call does
+    assert BROKEN_CALL in texted["because"]
+    assert line.sent() == []
+    if why == "missing":
+        # The request's asked text reads the same missing record: nothing to ask about.
+        assert requests == ()

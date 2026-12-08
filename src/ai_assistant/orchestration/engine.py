@@ -5147,8 +5147,8 @@ class Engine:
         """An event's label: its place's start level when it arrived (ADR-0393 §5:2).
 
         Read within the event's own budget, as its place's record is written: a read the
-        deadline cuts short reads the place's audience, the narrowest its level can be
-        (ADR-0372 §2:1), and the event then ends as one whose deadline passed does.
+        deadline cuts short reads as no one, never wider than the place could be, and the
+        event then ends as one whose deadline passed does.
         """
         if not isinstance(target, ChannelIdentity):
             return ()
@@ -5158,7 +5158,9 @@ class Engine:
                 return (await place_acts.start_level_now(self._place_settings, place),)
         except TimeoutError:
             _log.warning("start_level_unread", stage="receive", reason="deadline")
-            return (place_acts.audience_of(place),)
+            # No one, never wider than the place could be: its audience may have been set
+            # narrower than its kind declares (ADR-0420 §8:1).
+            return (PeopleSet.no_one(),)
 
     async def _line_labels_fixed(self, taken: TelegramInput) -> Mapping[int, Viewers]:
         """Each line update's label: fixed at its first intake, and kept beside it (§5:1).

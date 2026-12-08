@@ -3534,10 +3534,18 @@ _PLACE_VIEWERS_OPTION = typer.Option(
 
 
 async def _places(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
-    """Open the engine and run one act on a place, inside one error boundary."""
+    """Open the engine and run one act on a place, inside one error boundary.
+
+    An argument the hub's own check refuses before anything is read, such as viewers
+    naming another person or the hub's own entity, is a ``ValueError``: said as a refusal
+    in the command's words, with a non-zero exit, changing nothing.
+    """
     try:
         engine = await _open_engine()
         return await act(engine)
+    except ValueError as exc:
+        _print(f"Refused: {_safe(str(exc))}. Nothing was changed.")
+        return _EXIT_ERROR
     except (AssistantError, TransportError) as exc:
         _render_error(exc)
         return _EXIT_ERROR
@@ -3680,10 +3688,18 @@ def _render_link_write(write: LinkWrite, done: str) -> int:
 
 
 async def _providers(act: Callable[[AssistantEngine], Awaitable[int]]) -> int:
-    """Open the engine and run one provider act, inside one error boundary."""
+    """Open the engine and run one provider act, inside one error boundary.
+
+    An argument the hub's own check refuses before anything is read, such as viewers
+    naming another person or the hub's own entity, is a ``ValueError``: said as a refusal
+    in the command's words, with a non-zero exit, changing nothing.
+    """
     try:
         engine = await _open_engine()
         return await act(engine)
+    except ValueError as exc:
+        _print(f"Refused: {_safe(str(exc))}. Nothing was changed.")
+        return _EXIT_ERROR
     except (AssistantError, TransportError) as exc:
         _render_error(exc)
         return _EXIT_ERROR

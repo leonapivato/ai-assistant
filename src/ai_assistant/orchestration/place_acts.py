@@ -34,7 +34,8 @@ here, and resolved to their present members by the code that reads them
 line update's stamps are fixed from the place's starting viewers as they stand when the
 hub first takes it in (:func:`starting_viewers_now`), every group resolved; an event's
 label is the start level they give (:func:`start_level_now`), the persons they name. A
-fault reading the store reads the place at its audience alone, the narrowest it can be.
+fault reading the store reads the place at no one: once an audience can be set narrower
+than its kind declares, the declared audience is no longer the narrowest it can be.
 
 **A person's own place** (ADR-0427 §3, :func:`whose_own`) is read from the record of the
 place's connection (ADR-0381 §3:3), never from its audience or its starting viewers: the
@@ -448,9 +449,9 @@ async def starting_viewers_now(
     takes each in (ADR-0393 §5:1, ADR-0417 §6), the fixing code naming each group's
     members in its place (:func:`viewers_resolved`). As :func:`starting_viewers_of` reads
     them; a store not wired reads as a place with no record. A fault reading the store, or
-    a place string it refuses, reads the place at its audience alone, and a fault reading
-    its carrier reads it as naming no one: each the narrowest the place can be, never
-    wider. Each fault is logged.
+    a place string it refuses, reads the place at no one, and a fault reading its carrier
+    reads it as naming no one: never wider than the place could be, since its audience may
+    have been set narrower than its kind declares (§8:1). Each fault is logged.
 
     Args:
         store: The store of place settings, or ``None`` where none is wired.
@@ -462,7 +463,7 @@ async def starting_viewers_now(
     """
     settings, read = await _settings_or_fault(store, place, stage="intake")
     if not read:
-        return declared_audience(place)
+        return Viewers.no_one()
     try:
         carrier = await carrier_of(identities, place)
     except IdentityStoreError:
@@ -479,7 +480,8 @@ async def start_level_now(store: PlaceSettingsStore | None, place: str) -> Peopl
     groups left out, so a place with no record reads at its audience's persons, as it did
     before ADR-0424 §3:1 gave it the common providers. Read once, when the hub first takes
     an input in, and recorded. A fault reading the store, or a place string the store
-    refuses, reads as its audience, the narrowest it can be; the fault is logged.
+    refuses, reads as no one, never wider than the place could be (its audience may have
+    been set narrower than its kind declares); the fault is logged.
 
     Args:
         store: The store of place settings, or ``None`` where none is wired.
@@ -490,7 +492,7 @@ async def start_level_now(store: PlaceSettingsStore | None, place: str) -> Peopl
     """
     settings, read = await _settings_or_fault(store, place, stage="intake")
     if not read:
-        return audience_of(place)
+        return PeopleSet.no_one()
     return derived_people(starting_viewers_of(place, settings, PlaceCarrier.unidentified()))
 
 
@@ -669,11 +671,10 @@ async def set_starting_viewers(  # noqa: PLR0913 — the act's two arguments and
     (:func:`~ai_assistant.core.types.place_viewers_arguments`). The place is one the hub
     has, or it is refused having written nothing; the viewers cover its audience with its
     carrier, each group resolved to its present members, or they are refused (§8:4, §2:2).
-    The store's one step then writes the record, changing no audience: where a set audience
-    falls inside the viewers only once a group is resolved, its own names are written beside
-    them, as §8:11 reads the two together. Where the store refuses the viewers as leaving the
-    standing audience outside them, a write between the read and the write having changed
-    it, the act is refused the same way.
+    The store's one step then writes the record, changing no audience; a group and an
+    explicit member are kept apart as named. Where the store refuses the viewers as leaving
+    the standing audience outside them, a write between the read and the write having
+    changed it, the act is refused the same way.
 
     Args:
         store: The store of place settings.
@@ -703,13 +704,8 @@ async def set_starting_viewers(  # noqa: PLR0913 — the act's two arguments and
             "with its carrier (ADR-0420 §8:4)"
         )
         raise StartLevelRefusedError(msg)
-    # A set audience is kept inside the viewers by identifier as the record holds it
-    # (ADR-0414 §7:2): where the viewers cover it only once a group is resolved, the
-    # audience's own names are written beside them, which is how §8:11 reads the two.
-    standing = None if settings is None else settings.audience
-    stored = viewers if standing is None else _viewers_of_both(viewers, standing)
     try:
-        written = await store.set_starting_viewers(place, stored)
+        written = await store.set_starting_viewers(place, viewers)
     except ValueError as exc:
         msg = (
             f"the starting viewers of {describe_untrusted(place)} must name its audience as "
@@ -735,11 +731,9 @@ async def set_audience(  # noqa: PLR0913 — the act's two arguments and what it
     inside the place's starting viewers as they are read now, each group resolved to its
     present members, or it is refused (§8:4, §2:2, ADR-0414 §7:2). The store's one step
     then writes it; a place with no record gets one holding the starting viewers it was
-    read at with none (ADR-0424 §3:1), the audience's own names beside them, so nothing
-    else of it moves. Where the store refuses the audience as outside the starting viewers
-    its record holds by identifier, the act is refused the same way: with a record, its
-    starting viewers stand as they are, so an audience they cover only once a group is
-    resolved is refused until they name it.
+    read at with none (ADR-0424 §3:1), so nothing else of it moves. Where the store
+    refuses the audience as outside the starting viewers its record holds, a write between
+    the read and the write having changed them, the act is refused the same way.
 
     Args:
         store: The store of place settings.
@@ -770,12 +764,9 @@ async def set_audience(  # noqa: PLR0913 — the act's two arguments and what it
         )
         raise StartLevelRefusedError(msg)
     try:
-        # A place with no record gets one holding the starting viewers it was read at,
-        # with the audience's own names beside them where they fall inside only once a
-        # group is resolved (ADR-0414 §7:2, §8:11): nothing else of it moves.
-        written = await store.set_audience(
-            place, audience, starting_viewers=_viewers_of_both(starting, audience)
-        )
+        # A place with no record gets one holding the starting viewers it was read at, so
+        # nothing else of it moves (ADR-0424 §3:1).
+        written = await store.set_audience(place, audience, starting_viewers=starting)
     except ValueError as exc:
         msg = (
             f"the audience of {describe_untrusted(place)} must fall inside the starting "

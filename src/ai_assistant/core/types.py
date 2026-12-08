@@ -4614,9 +4614,11 @@ class PlaceSettings(BaseModel):
 
     Keyed by its place string and holding values, no stamp (ADR-0417 §6's place settings
     row): its starting viewers, and its audience where one is set, inside them (ADR-0414
-    §7:1, §7:2). No lapse, which no build writes (§3:5). What a place with no record is
-    read at, its audience with its carrier and the common providers (ADR-0424 §3:1), is
-    its reader's, not this record's.
+    §7:1, §7:2): by identifier where neither names a group, and, where either does, as its
+    writer judges with each group resolved (ADR-0420 §2:2, §8:4). No lapse, which no
+    build writes (§3:5). What a place with no record is read at, its audience with its
+    carrier and the common providers (ADR-0424 §3:1), is its reader's, not this
+    record's.
 
     For the length of the build (ADR-0417 §9:2) the built ``start_level`` is a read-only
     value derived from the starting viewers (:func:`derived_people`), never stored or
@@ -4630,7 +4632,8 @@ class PlaceSettings(BaseModel):
             by ``set_place_audience`` (§8:1).
 
     Raises:
-        ValueError: If the audience is not inside the starting viewers.
+        ValueError: If, neither naming a group, the audience is not inside the starting
+            viewers.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -4640,8 +4643,15 @@ class PlaceSettings(BaseModel):
 
     @model_validator(mode="after")
     def _audience_inside_the_starting_viewers(self) -> Self:
+        # ADR-0414 §7:2, read as ADR-0420 §2:1 and §2:2 have it: by identifier where
+        # neither names a group, which is exact; where either does, a group is resolved to
+        # its present members only outside ``core``, so the covering is its writer's
+        # (ADR-0420 §8:4), and the record keeps a group and an explicit member apart.
         audience = self.audience
-        if audience is not None and viewers_meet(audience, self.starting_viewers) != audience:
+        if audience is None:
+            return self
+        grouped = bool(audience.groups) or bool(self.starting_viewers.groups)
+        if not grouped and viewers_meet(audience, self.starting_viewers) != audience:
             msg = "a place's audience is inside its starting viewers (ADR-0414 §7:2)"
             raise ValueError(msg)
         return self

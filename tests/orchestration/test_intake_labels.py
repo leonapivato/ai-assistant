@@ -106,11 +106,27 @@ async def test_a_place_set_to_anyone_reads_anyone() -> None:
     assert await start_level_now(store, "conversation:chat-1") == _ANYONE
 
 
-async def test_no_store_and_a_failing_store_read_as_the_audience() -> None:
-    """The narrowest a place's level can be (ADR-0372 §2:1): a label is never wider."""
+async def test_no_store_reads_as_no_record_and_a_failing_store_as_no_one() -> None:
+    """A label is never wider than the place could be: a store that fails reads no one,
+    since an audience may have been set narrower than its kind declares (ADR-0420 §8:1)."""
     assert await start_level_now(None, "conversation:chat-1") == _OWNER
-    assert await start_level_now(_failing(), "conversation:chat-1") == _OWNER
-    assert await start_level_now(_failing(), "informational_event:feed") == _ANYONE
+    assert await start_level_now(_failing(), "conversation:chat-1") == PeopleSet.no_one()
+    assert await start_level_now(_failing(), "informational_event:feed") == PeopleSet.no_one()
+
+
+async def test_a_failing_store_never_widens_a_place_whose_audience_was_set_narrower() -> None:
+    """The review's finding on tree ``259716040ea0``: a place set to the owner alone, its
+    kind declaring anyone, reads no one when its store fails, never anyone."""
+    store = FakePlaceSettingsStore()
+    owner = Viewers.named((OWNER_PERSON_ID,))
+    await store.set_audience("door_sensor:front", owner, starting_viewers=owner)
+    assert await start_level_now(store, "door_sensor:front") == _OWNER
+    assert await starting_viewers_now(store, None, "door_sensor:front") == owner
+
+    store.fail_next()
+    assert await start_level_now(store, "door_sensor:front") == PeopleSet.no_one()
+    store.fail_next()
+    assert await starting_viewers_now(store, None, "door_sensor:front") == Viewers.no_one()
 
 
 async def test_a_group_among_viewers_is_replaced_by_its_members_as_the_store_holds_them() -> None:
@@ -143,8 +159,8 @@ async def test_a_group_among_viewers_is_replaced_by_its_members_as_the_store_hol
 async def test_the_starting_viewers_now_keep_what_the_record_holds() -> None:
     """ADR-0417 §6, ADR-0424 §3:1: an update's viewers are the place's starting viewers
     themselves, an entity and a group kept, with its audience (ADR-0372 §2:2); with no
-    record, or no store wired, its audience with the common providers; its audience alone
-    where the store fails, the narrowest it can be."""
+    record, or no store wired, its audience with the common providers; no one where the
+    store fails, never wider than the place could be."""
     store = FakePlaceSettingsStore()
     held = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, COMMON_PROVIDERS_GROUP_ID))
     await store.set_starting_viewers("telegram:line-1", held)
@@ -154,9 +170,7 @@ async def test_the_starting_viewers_now_keep_what_the_record_holds() -> None:
     assert await starting_viewers_now(store, None, "conversation:chat-1") == default
     assert await starting_viewers_now(None, None, "conversation:chat-1") == default
     assert await starting_viewers_now(None, None, "informational_event:feed") == Viewers.anyone()
-    assert await starting_viewers_now(_failing(), None, "conversation:chat-1") == Viewers.named(
-        (OWNER_PERSON_ID,)
-    )
+    assert await starting_viewers_now(_failing(), None, "conversation:chat-1") == (Viewers.no_one())
 
 
 def _joined(label: PeopleSet) -> JoinedInput:
@@ -373,7 +387,8 @@ async def test_an_event_records_its_places_start_level_when_it_arrived() -> None
 
 async def test_a_stalled_read_of_an_events_level_keeps_the_events_budget() -> None:
     """The read is bounded by the event's own deadline: a read that does not answer ends
-    the event as one whose budget ran out, its label the place's audience."""
+    the event as one whose budget ran out, its label no one: never wider than the place
+    could be, since its audience may have been set narrower than its kind declares."""
     harness = phases_harness(place_settings=cast("PlaceSettingsStore", _StalledStore()))
 
     result = await asyncio.wait_for(
@@ -387,7 +402,7 @@ async def test_a_stalled_read_of_an_events_level_keeps_the_events_budget() -> No
     episode = await harness.memory.get(result.capture.episode_id)
     assert isinstance(episode, EpisodicMemory)
     assert episode.processing_record is not None
-    assert episode.processing_record.trigger.labels == (_ANYONE,)
+    assert episode.processing_record.trigger.labels == (PeopleSet.no_one(),)
 
 
 async def test_a_message_is_taken_in_at_the_label_its_write_stored(
