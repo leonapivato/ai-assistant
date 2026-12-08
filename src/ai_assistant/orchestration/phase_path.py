@@ -257,6 +257,7 @@ from ai_assistant.core.errors import (
     ConversationStoreError,
     MemoryStoreError,
     ModelTimeoutError,
+    OversizedValueError,
     PersonModelStoreError,
     PlanningError,
     StoryStoreError,
@@ -1087,13 +1088,24 @@ class _ConversationWriter:
             score = converted_score(say, level, placement)
         else:
             score = _work_written().at(placement)
-        message = NewMessage(
-            author=MessageAuthor.ASSISTANT,
-            score=score,
-            text=fitted.text,
-            cut_off=fitted.cut_off,
-            effect_id=effect_id,
-        )
+        try:
+            # Fitted again with the score it is written with: a score carrying the
+            # activation's (ADR-0438 §3:1) can cost more than the widest the first fit
+            # measured, so what is reported written is what the transcript holds.
+            message = self.writer.fitted(
+                self.conversation_id,
+                NewMessage(
+                    author=MessageAuthor.ASSISTANT,
+                    score=score,
+                    text=fitted.text,
+                    cut_off=fitted.cut_off,
+                    effect_id=effect_id,
+                ),
+            )
+        except OversizedValueError:
+            # No prefix fits beside that score: nothing is written, so not done.
+            _log.info("phase_message_unwritten", stage="acting", reason="oversized")
+            return Delivery(ToolOutcome.FAILED, reason=_GONE)
         try:
             receipt = await self.writer.send(self.conversation_id, message)
         except ConversationStoreError:
