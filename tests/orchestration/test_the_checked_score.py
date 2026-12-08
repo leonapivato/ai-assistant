@@ -10,11 +10,12 @@ keeps or writes (§4:4).
 
 from __future__ import annotations
 
-from test_said import _version, _work
+from test_said import _joined, _version, _work
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     UNKNOWN,
+    Say,
     Score,
     Stamp,
     Sureness,
@@ -78,3 +79,14 @@ def test_a_live_stamp_changes_no_score_the_work_keeps() -> None:
     work.checked_score()
     assert work.activation_score == score
     assert work.carried_score() == carried
+
+
+def test_a_relay_mark_a_joined_input_carries_adds_unknowns_live_stamp() -> None:
+    """§4:3: an input taken in that was marked relayed where it came from is a relay mark
+    standing in the work too; the stored scores are unchanged."""
+    work = _work()
+    joined = _joined(Say.owner(), Sureness.NORMAL, relayed=True)
+    work.take_inputs((joined,), merged=("act-other",))
+    assert _live(None, None) in work.checked_score().stamps
+    assert joined.score == work.joined[0].score
+    assert _live(None, None) not in work.activation_score.stamps

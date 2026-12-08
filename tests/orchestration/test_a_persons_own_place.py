@@ -675,11 +675,19 @@ async def test_a_chat_its_person_holds_stays_their_own_whatever_its_audience(
     """ADR-0427 §4:1, §4's rows two and three: the record names the owner, so a text that
     is no reply into the owner's chat whose audience is widened sorts ``to_self``, in a work
     the owner requested; read through its audience it sorted by the audience. In a work at
-    none both are now refused before any row is read (ADR-0441 §5:1, §12's row on a
-    requester with no stamp, test-only); on ``main`` the record's sort was sent."""
+    none it is refused before any row is read (ADR-0441 §5:1, §12's row on a requester
+    with no stamp, test-only); so the sort is read here in a forward's work, the owner and
+    Unknown's voice, whose text the record sorts ``to_self`` and sends."""
     given = _text(_OTHER, input_place=_LINE, own=True, audience=audience, **_OWNER_AT_NORMAL)
-    by_audience = await (await _hub()).authorize(replace(given, **_AT_NONE, own_places={}))
-    by_record = await (await _hub()).authorize(replace(given, **_AT_NONE))
+    by_audience = await (await _hub()).authorize(replace(given, **_FORWARD, own_places={}))
+    by_record = await (await _hub()).authorize(replace(given, **_FORWARD))
 
-    assert _outcome(_sent(by_audience)) == _REFUSED_ARGUMENT
-    assert _outcome(_sent(by_record)) == _REFUSED_ARGUMENT
+    sorted_by_audience = _sent(by_audience).authority
+    sorted_by_record = _sent(by_record).authority
+    assert sorted_by_record is not None
+    assert sorted_by_record.kind.name == "to_self"
+    assert sorted_by_audience is None or sorted_by_audience.kind.name != "to_self"
+    assert _outcome(_sent(by_record)) == _SENT
+    assert _outcome(_sent(by_audience)) != _SENT
+    at_none = await (await _hub()).authorize(replace(given, **_AT_NONE))
+    assert _outcome(_sent(at_none)) == _REFUSED_ARGUMENT
