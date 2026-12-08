@@ -517,6 +517,17 @@ input[type="checkbox"] {
 }
 
 /*
+ * A radio of a section's "Who can see what I save here" (ADR-0443 §6:1), sized and kept
+ * as the box above is, beside its own words in its own `<label>`.
+ */
+input[type="radio"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+}
+
+/*
  * A `select` is built by the script (the reach levels, ADR-0177 §10). It gets the
  * field's font and the touch floor and not its width: a chooser is as wide as its
  * longest option.

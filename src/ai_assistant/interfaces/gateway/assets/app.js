@@ -5345,6 +5345,90 @@ function controls(parent, made) {
   parent.appendChild(row);
 }
 
+// --- who can see what a section saves (ADR-0443 §6, ADR-0420 §9:2) --------------------
+//
+// **Each section that saves by a person's command holds one pick, of three, on this
+// device** (§6:1, the owner's ruling): "About you" and "What I believe". Nothing is
+// preselected; the section's save controls stay disabled until one is picked, and the pick
+// applies to every save in that section until it is changed. It is sent with each
+// command, as the viewers themselves, and the hub stores none and fills none in (§6:3):
+// "me and the common providers" is the owner with the group by its identifier, which the
+// hub resolves to its present members when the save is made (§5:2, §6:2).
+//
+// **Held in `localStorage`, one key per section**, so a pick made on this device is shown
+// again after a reload. Storage that throws, or holds anything but one of the three,
+// leaves the section with no pick, never a default.
+const VIEWERS_KEY = "assistant.viewers.";
+const COMMON_PROVIDERS_GROUP = "group:common-providers";
+const VIEWERS_CHOICES = {
+  me: { kind: "named", names: [OWNER_PERSON_ID] },
+  providers: { kind: "named", names: [OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP] },
+  anyone: { kind: "anyone" },
+};
+const viewersPick = { about: null, beliefs: null };
+const VIEWERS_UNPICKED =
+  "Pick who can see what you save here first; nothing was sent.";
+
+function storedViewersPick(section) {
+  try {
+    const held = window.localStorage.getItem(VIEWERS_KEY + section);
+    return held !== null && Object.hasOwn(VIEWERS_CHOICES, held) ? held : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function rememberViewersPick(section, pick) {
+  try {
+    window.localStorage.setItem(VIEWERS_KEY + section, pick);
+  } catch (_) {
+    // A browser that will not store keeps the pick until it reloads, and then asks again.
+  }
+}
+
+// The viewers a save from `section` sends, or `null` where nothing is picked.
+function sectionViewers(section) {
+  const pick = viewersPick[section];
+  return pick === null ? null : VIEWERS_CHOICES[pick];
+}
+
+// Every save control of `section` enabled exactly where a pick is held, and the line
+// saying why they are not shown while none is.
+function gateSaves(section) {
+  const unpicked = viewersPick[section] === null;
+  document.querySelectorAll(`[data-saves="${section}"]`).forEach((one) => {
+    one.disabled = unpicked;
+  });
+  el(`${section}-viewers-unpicked`).hidden = !unpicked;
+}
+
+// A control that saves by a command from `section`: disabled while nothing is picked.
+function savingControl(section, text, act) {
+  return savesFrom(section, control(text, act));
+}
+
+function savesFrom(section, made) {
+  made.dataset.saves = section;
+  made.disabled = viewersPick[section] === null;
+  return made;
+}
+
+function setUpViewersPick(section) {
+  viewersPick[section] = storedViewersPick(section);
+  document.querySelectorAll(`input[name="${section}-viewers"]`).forEach((choice) => {
+    choice.checked = choice.value === viewersPick[section];
+    choice.addEventListener("change", () => {
+      if (!choice.checked || !Object.hasOwn(VIEWERS_CHOICES, choice.value)) {
+        return;
+      }
+      viewersPick[section] = choice.value;
+      rememberViewersPick(section, choice.value);
+      gateSaves(section);
+    });
+  });
+  gateSaves(section);
+}
+
 function aboutRow(list) {
   const item = document.createElement("div");
   item.className = "about-row";
@@ -5625,11 +5709,11 @@ function renderField(fields, spec, value, draft) {
   const save = document.createElement("button");
   save.type = "submit";
   save.textContent = "Save";
-  const made = [save];
+  const made = [savesFrom("about", save)];
   // Clearing is its own act, offered where there is something to clear: an empty box
   // saved is a value the store refuses, never a clear by another name.
   if (value !== null) {
-    made.push(control("Clear", () => setField(spec.field, null)));
+    made.push(savingControl("about", "Clear", () => setField(spec.field, null)));
   }
   controls(form, made);
   form.addEventListener("submit", (event) => {
@@ -5646,7 +5730,7 @@ function renderKept(list, kept) {
   line(item, kept.pinned ? "Pinned" : "How you like me to speak", "hint");
   line(item, kept.content, "reply");
   if (kept.pinned) {
-    controls(item, [control("Unpin", () => unpinFromAbout(kept.memory_id))]);
+    controls(item, [savingControl("about", "Unpin", () => unpinFromAbout(kept.memory_id))]);
   }
 }
 
@@ -5657,7 +5741,7 @@ function renderLeftOut(list, left) {
   line(item, left.content, "reply");
   line(item, LEFT_OUT_WORDS[left.reason] || left.reason, "hint");
   if (left.pinned) {
-    controls(item, [control("Unpin", () => unpinFromAbout(left.memory_id))]);
+    controls(item, [savingControl("about", "Unpin", () => unpinFromAbout(left.memory_id))]);
   }
 }
 
@@ -5670,7 +5754,7 @@ function renderStalePin(list, stale) {
   if (stale.rests_on_outside_content) {
     line(item, "It rested on outside content rather than on what you told me.", "hint");
   }
-  controls(item, [control("Unpin", () => unpinFromAbout(stale.memory_id))]);
+  controls(item, [savingControl("about", "Unpin", () => unpinFromAbout(stale.memory_id))]);
 }
 
 // A style memory (§5:3), with its remove control.
@@ -5680,7 +5764,7 @@ function renderStyleMark(list, mark) {
   if (mark.shows === null) {
     line(item, "No longer current, so I keep it in mind no more.", "hint");
   }
-  controls(item, [control("Remove", () => removeStyleMark(mark.mark_id))]);
+  controls(item, [savingControl("about", "Remove", () => removeStyleMark(mark.mark_id))]);
 }
 
 // A pending suggestion (§9:2, §9:5), to accept or dismiss, marked where it rests on
@@ -5700,8 +5784,12 @@ function renderSuggestion(list, suggestion) {
     line(item, "This rests on outside content rather than on what you told me.", "hint");
   }
   controls(item, [
-    control("Accept", () => decideSuggestion(suggestion.suggestion_id, "accept")),
-    control("Dismiss", () => decideSuggestion(suggestion.suggestion_id, "dismiss")),
+    savingControl("about", "Accept", () =>
+      decideSuggestion(suggestion.suggestion_id, "accept")
+    ),
+    savingControl("about", "Dismiss", () =>
+      decideSuggestion(suggestion.suggestion_id, "dismiss")
+    ),
   ]);
 }
 
@@ -5775,6 +5863,13 @@ async function aboutEdit(path, payload, act, landed) {
     el("about-outcome").textContent = ABOUT_BUSY;
     return;
   }
+  // **Nothing is sent without a pick** (ADR-0443 §6:1): the controls are disabled while
+  // none is held, and a form submitted from the keyboard meets this.
+  const viewers = sectionViewers("about");
+  if (viewers === null) {
+    el("about-outcome").textContent = VIEWERS_UNPICKED;
+    return;
+  }
   fault(null, "about");
   const half = headerHalf();
   if (half === null) {
@@ -5784,7 +5879,7 @@ async function aboutEdit(path, payload, act, landed) {
   const era = sessionEra;
   const lock = takeWriteLock(half, era, true);
   try {
-    const asked = Object.assign({ person_id: OWNER_PERSON_ID }, payload);
+    const asked = Object.assign({ person_id: OWNER_PERSON_ID, viewers: viewers }, payload);
     let body;
     try {
       body = await relay(half, path, asked, "about");
@@ -5859,7 +5954,7 @@ function editLanded(edit) {
 // One pin or unpin from the belief panel, said on its outcome line. The listing is not
 // read again: a pin changes no row's standing until the observer has recorded it
 // (ADR-0338 §9:6), and a listing re-read would lose the page the person had reached.
-async function beliefEdit(path, payload, act) {
+async function beliefEdit(path, payload, act, viewers) {
   fault(null, "beliefs");
   const half = headerHalf();
   if (half === null) {
@@ -5868,7 +5963,7 @@ async function beliefEdit(path, payload, act) {
   }
   const era = sessionEra;
   try {
-    const asked = Object.assign({ person_id: OWNER_PERSON_ID }, payload);
+    const asked = Object.assign({ person_id: OWNER_PERSON_ID, viewers: viewers }, payload);
     const body = await relay(half, path, asked, "beliefs");
     // Not this session's answer (#2404).
     if (!sameSession(half, era)) {
@@ -5942,6 +6037,13 @@ async function checkedBeliefEdit(belief, path, act) {
     el("belief-outcome").textContent = ABOUT_BUSY;
     return;
   }
+  // Nothing is read or sent without a pick (ADR-0443 §6:1), the pick as it stands when
+  // the act is pressed.
+  const viewers = sectionViewers("beliefs");
+  if (viewers === null) {
+    el("belief-outcome").textContent = VIEWERS_UNPICKED;
+    return;
+  }
   fault(null, "beliefs");
   const half = headerHalf();
   if (half === null) {
@@ -5964,7 +6066,7 @@ async function checkedBeliefEdit(belief, path, act) {
       return;
     }
     lock.sent = true;
-    await beliefEdit(path, { memory_id: belief.id }, act);
+    await beliefEdit(path, { memory_id: belief.id }, act, viewers);
   } catch (_) {
     // Not this session's condition to report (#2404).
     if (!sameSession(half, era)) {
@@ -5983,6 +6085,7 @@ const pinning = { on: false };
 
 async function readPinning() {
   pinning.on = false;
+  el("beliefs-viewers").hidden = true;
   const half = headerHalf();
   if (half === null) {
     return;
@@ -6002,6 +6105,7 @@ async function readPinning() {
       return;
     }
     pinning.on = body.off !== true && body.person_model !== null;
+    el("beliefs-viewers").hidden = !pinning.on;
     el("belief-pin-state").textContent = body.off === true ? PINNING_OFF : PINNING_SAYS;
   } catch (_) {
     // Not this session's condition to report (#2404).
@@ -6025,10 +6129,16 @@ function offerPinning(item, belief) {
     return;
   }
   controls(item, [
-    control("Pin: confirms this wording", () =>
-      checkedBeliefEdit(belief, "/person/pin", "pin")
+    savesFrom(
+      "beliefs",
+      control("Pin: confirms this wording", () =>
+        checkedBeliefEdit(belief, "/person/pin", "pin")
+      )
     ),
-    control("Unpin", () => checkedBeliefEdit(belief, "/person/unpin", "unpin")),
+    savesFrom(
+      "beliefs",
+      control("Unpin", () => checkedBeliefEdit(belief, "/person/unpin", "unpin"))
+    ),
   ]);
 }
 
@@ -7545,6 +7655,9 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("online", () => rearm(NETWORK_BACK));
+
+setUpViewersPick("about");
+setUpViewersPick("beliefs");
 
 stopWatching();
 if (HOSTED) {
