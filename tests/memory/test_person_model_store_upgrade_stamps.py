@@ -199,18 +199,27 @@ def _every_row(path: Path) -> dict[str, list[tuple[Any, ...]]]:
         }
 
 
+#: Tables no build of the store made: an ordinary one, and a virtual table whose shadow
+#: tables go with it (the review's adversarial 3 on tree ``15fa636afaf0``).
+_EXTRA_TABLES: Final = {
+    "a-table": "CREATE TABLE retired_records(id TEXT PRIMARY KEY, data TEXT)",
+    "a-virtual-table": "CREATE VIRTUAL TABLE retired_records USING fts5(id, data)",
+}
+
+
+@pytest.mark.parametrize("extra", list(_EXTRA_TABLES), ids=list(_EXTRA_TABLES))
 @pytest.mark.parametrize("earlier", list(_EARLIER), ids=list(_EARLIER))
 async def test_a_file_holding_a_table_no_build_made_is_left_as_first_created(
-    tmp_path: Path, earlier: str
+    tmp_path: Path, earlier: str, extra: str
 ) -> None:
     """§8:3: the step drops every record the file holds, those of a populated table the
-    store never made among them, and leaves exactly a new store's schema and rows, the
-    owner kept as created."""
+    store never made among them, a virtual table's and its shadow tables' included, and
+    leaves exactly a new store's schema and rows, the owner kept as created."""
     source, _ = _EARLIER[earlier]
     path = _copy(tmp_path, source)
     created = _owner_created(path)
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        conn.execute("CREATE TABLE retired_records(id TEXT PRIMARY KEY, data TEXT)")
+        conn.execute(_EXTRA_TABLES[extra])
         conn.execute("INSERT INTO retired_records VALUES ('r-1', 'a record no build reads')")
         conn.commit()
     fresh = tmp_path / "fresh.db"

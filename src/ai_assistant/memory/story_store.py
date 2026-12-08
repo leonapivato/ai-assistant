@@ -3215,10 +3215,19 @@ def _summary_from(row: Sequence[Any]) -> StorySummary:
 
 
 def _version_from(row: Sequence[Any]) -> StorySummaryVersion:
-    """Decode one stored version: its number, instant and identity record."""
+    """Decode one stored version: its number, instant and identity record.
+
+    **The stored shape is required first** (ADR-0417 §9:1, §9:3): the record holds a
+    score and none of the built fields its type derives, so a record altered to hold a
+    say, a level and a placement in place of its score is refused rather than converted
+    by the constructor, and no later write takes in stamps rebuilt from it.
+    """
     record = _json_from(row[2])
     if not isinstance(record, dict):
         msg = "a stored summary version is not a record"
+        raise ValueError(msg)
+    if "score" not in record or StorySummaryVersion.derived_fields().intersection(record):
+        msg = "a stored summary version holds no score, or a built field, where it stores one"
         raise ValueError(msg)
     version = StorySummaryVersion.model_validate(
         {**record, "version": row[0], "written_at": _instant_from(row[1])}

@@ -1078,12 +1078,16 @@ class SqlitePersonModelStore:
             "SELECT created_at FROM persons WHERE id = ?", (OWNER_PERSON_ID,)
         ).fetchone()
         dropped = 0
-        for (name,) in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' "
-            "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
-        ).fetchall():
+        # Every table and virtual table the file lists, a virtual table's shadow tables
+        # left out: dropping the virtual table drops them with it, and they hold its rows.
+        names = [
+            str(row[1])
+            for row in conn.execute("PRAGMA main.table_list").fetchall()
+            if row[2] in {"table", "virtual"} and not str(row[1]).startswith("sqlite_")
+        ]
+        for name in names:
             # A quoted identifier, its own quotes doubled, so any name SQLite holds drops.
-            table = '"' + str(name).replace('"', '""') + '"'
+            table = '"' + name.replace('"', '""') + '"'
             dropped += conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]  # noqa: S608 — a name the file itself lists, quoted
             conn.execute(f"DROP TABLE {table}")
         if owner is None:

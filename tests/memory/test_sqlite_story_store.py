@@ -18,6 +18,7 @@ summary a store error; its upgrade over a file the previous release wrote is
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import stat
 from itertools import count
@@ -49,6 +50,7 @@ from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     RecordHome,
+    Say,
     Sight,
     SightMode,
     StoryActor,
@@ -59,6 +61,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StoryOutcome,
     StoryRefusalReason,
+    StorySummaryVersion,
     converted_score,
     rule_score,
 )
@@ -651,6 +654,53 @@ async def test_a_corrupt_summary_record_is_a_story_store_error(
     try:
         with pytest.raises(StoryStoreError):
             await reads[read]()
+    finally:
+        reopened.close()
+
+
+async def test_a_version_whose_score_is_replaced_by_built_fields_is_a_story_store_error(
+    tmp_path: Path,
+) -> None:
+    """ADR-0417 §9:1, §9:3 (the review's adversarial 2 on tree ``15fa636afaf0``): a stored
+    version altered to hold a say, a level and a placement in place of its score is
+    refused on every read, never converted by the constructor into a score a later write
+    takes in."""
+    path = tmp_path / "stories.db"
+    store = SqliteStoryStore(path=path, now=lambda: STORY_AT)
+    story_id = await made(store, act("a1"))
+    await noted(store, story_id, "Note.")
+    version = await written(
+        store,
+        story_id,
+        draft(line("Line.")),
+        as_of=(await state_of(store, story_id)).as_of,
+    )
+    store.close()
+    conn = sqlite3.connect(path)
+    conn.execute("DROP TRIGGER versions_never_rewritten")
+    (text,) = conn.execute("SELECT record FROM versions").fetchone()
+    record = json.loads(text)
+    del record["score"]
+    assert isinstance(version.say, Say)
+    built = {
+        "say": version.say.model_dump(mode="json"),
+        "level": version.level.value,
+        "placement": version.placement.model_dump(mode="json"),
+    }
+    # The constructor alone would convert it: what the read must refuse first.
+    StorySummaryVersion.model_validate(
+        {**record, **built, "version": version.version, "written_at": version.written_at}
+    )
+    conn.execute("UPDATE versions SET record = ?", (json.dumps({**record, **built}),))
+    conn.commit()
+    conn.close()
+    reopened = SqliteStoryStore(path=path, now=lambda: STORY_AT)
+    try:
+        with pytest.raises(StoryStoreError):
+            await reopened.summary_versions(story_id)
+        as_of = (await state_of(reopened, story_id)).as_of
+        with pytest.raises(StoryStoreError):
+            await written(reopened, story_id, draft(line("Again.")), as_of=as_of)
     finally:
         reopened.close()
 
