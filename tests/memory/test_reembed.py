@@ -295,7 +295,9 @@ async def test_every_home_survives_a_re_embed_and_still_bounds_a_read(tmp_path: 
     )
     try:
         for record in records:
-            found = await opened.bound(Sight.of_run(record.home)).export()
+            # ``export_domain``'s sight sees one each, by the home a score derives
+            # (ADR-0442 §8:4); a run's sees both from PI-a (§8:3).
+            found = await opened.bound(Sight.of_owners_act(record.home)).export()
             assert [one.id for one in found] == [record.id]
     finally:
         opened.close()

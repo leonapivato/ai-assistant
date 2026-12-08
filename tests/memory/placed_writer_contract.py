@@ -130,7 +130,7 @@ from ai_assistant.testing.scores import (
     recall_as_recorded,
     rescored,
 )
-from sight_equivalence import OWN_ACTIVATION, SIGHTS
+from sight_equivalence import AN_ENTITY, OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -1890,11 +1890,12 @@ class PlacedWriterContract:
     ) -> None:
         """ADR-0383 §4:8: refused as a placement naming a memory never written is.
 
-        Through a writer bound to the owner's domain alone, a placement against a memory
-        of the shared things is not refused across homes: the policy rules on the
-        memories it holds alone and the result names the unseen memory stale, nothing
-        written. Bound to the owner's work, which sees both homes, the same placement is
-        refused across homes before any ruling (§4:7).
+        Through a writer bound to a run over the owner's domain, which does not see the
+        entity's alone (ADR-0420 §6:7), a placement against a memory of the shared things
+        so scored is not refused across homes: the policy rules on the memories it holds
+        alone and the result names the unseen memory stale, nothing written. Bound to the
+        entity's work, which sees both, the same placement is refused across homes before
+        any ruling (§4:7).
         """
         world = await _sight_world()
         held = await _all(world)
@@ -1908,7 +1909,7 @@ class PlacedWriterContract:
 
         result = await writer.bound(SIGHTS["run-over-the-owners-domain"]).ingest(placed)
         with pytest.raises(CrossHomeWriteError):
-            await writer.bound(SIGHTS["owners-work"]).ingest(placed)
+            await writer.bound(SIGHTS["entitys-work"]).ingest(placed)
 
         assert (result.record_id, result.conflicts, result.stale) == (None, (), ("m-theirs",))
         assert [list(call.conflicts) for call in unseen_policy.calls] == [[]]
@@ -3118,30 +3119,41 @@ def _made_by(record: MemoryRecord) -> str | None:
     return None
 
 
+#: A score whose privacy is an entity's alone, of the shared things: names neither the owner
+#: nor anyone (ADR-0442 §14's row A4), seen by the entity's work (row A3) and by no other.
+_ENTITYS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
+
+
+def _entitys[R: (EpisodicMemory, Memory)](record: R) -> R:
+    """``record`` of the shared things, scored the entity's alone (:data:`_ENTITYS`)."""
+    return record.model_copy(update={"score": _ENTITYS})
+
+
 async def _sight_world(mode: SightMode = SightMode.WITHHOLD) -> FakeMemoryStore:
     """One history of two homes, each episode on :data:`_LINE` so the store numbers it.
 
-    ``owner`` and ``later`` are the owner's episodes and ``m-ours`` the owner's memory;
-    ``theirs`` and ``m-theirs`` are the shared things'; the episode of the activation
-    whose work's sights :data:`SIGHTS` holds is the owner's.
+    ``owner`` and ``later`` are the owner's episodes and ``m-ours`` the owner's memory,
+    scored anyone; ``theirs`` and ``m-theirs`` are the shared things', the memory scored
+    the entity's alone (ADR-0420 §6:7), so the owner's work does not see it and the
+    entity's work sees both memories; the episode of the activation whose work's sights
+    :data:`SIGHTS` holds is the owner's.
     """
     store = FakeMemoryStore(now=lambda: _AT, sight_mode=mode)
-    shared = RecordHome.shared()
     await store.add(_on_line("owner"))
-    await store.add(rescored(_on_line("theirs"), home=shared))
+    await store.add(rescored(_on_line("theirs"), home=RecordHome.shared()))
     await store.add(_on_line(OWN_ACTIVATION))
     await store.add(_on_line("later"))
     await store.add(memory("m-ours", "Ana lives in Lisbon", _said("owner")))
-    await store.add(
-        rescored(memory("m-theirs", "Ana lives in Lisbon", _said("theirs")), home=shared)
-    )
+    await store.add(_entitys(memory("m-theirs", "Ana lives in Lisbon", _said("theirs"))))
     return store
 
 
 async def _keep_only_what_it_sees(store: MemoryStore, sight: Sight) -> None:
     """Delete from ``store`` every record ``sight`` does not see, by the one predicate."""
     for record in await store.export():
-        if not sight.sees(record.home, made_by=_made_by(record)):
+        if not sight.sees(record.score, made_by=_made_by(record)):
             assert await store.delete(record.id) is True
 
 
@@ -3174,9 +3186,7 @@ def _bound_call(name: str, held: Mapping[str, Memory]) -> _BoundCall:
         )
         return _BoundCall(lambda writer: writer.write_labels(change))
 
-    shared_porto = rescored(
-        memory("m-porto", "Ana lives in Porto", _said("theirs")), home=RecordHome.shared()
-    )
+    shared_porto = _entitys(memory("m-porto", "Ana lives in Porto", _said("theirs")))
     two = memory("m-porto", "Ana lives in Porto", _said("later"), _said(OWN_ACTIVATION))
     calls = {
         "placed-against-ours": ingest(_placed(porto, _pair(ours, ended))),

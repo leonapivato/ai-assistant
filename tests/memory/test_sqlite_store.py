@@ -57,6 +57,7 @@ from ai_assistant.core.protocols import MemoryStore
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Attestation,
     BeliefBand,
     EpisodicMemory,
@@ -68,14 +69,19 @@ from ai_assistant.core.types import (
     MemoryWrite,
     MemoryWriteMode,
     MemoryWriterName,
+    PeopleSet,
     Placement,
+    PlacementSetter,
     Provenance,
     RecordHome,
     Say,
+    Score,
     Sight,
     SightMode,
     SituationLabel,
+    Stamp,
     Validity,
+    Viewers,
     band_of,
 )
 from ai_assistant.memory import SqliteMemoryStore
@@ -107,7 +113,6 @@ from ai_assistant.testing.scores import (
     STRANGERS_STAMPS,
     message_score,
     rescored,
-    stored_home_stamps,
 )
 from sight_equivalence import SIGHTS
 
@@ -3580,6 +3585,14 @@ _PLANTED_HOMES: Final[dict[str, tuple[str, RecordHome | None]]] = {
 }
 
 
+#: A placement of the owner alone: a record so placed has a privacy naming the owner alone.
+_OWNERS_PLACEMENT: Final = Placement(
+    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_WHEN
+)
+#: A score whose privacy is anyone: Unknown's stamp at anyone.
+_ANYONES_SCORE: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+
+
 def _fill_score_column(store: SqliteMemoryStore, record_id: str) -> None:
     """Set the row's score column to the score its record decodes to, or ``NULL``.
 
@@ -3656,31 +3669,41 @@ async def test_the_decoder_reads_each_planted_home_as_the_table_says(
         assert decoded.home == expected
 
 
+def _decoded_score(store: SqliteMemoryStore, record_id: str) -> Score | None:
+    """The score the row's record decodes to, or ``None`` where it decodes to none."""
+    try:
+        row = store._conn.execute("SELECT data FROM records WHERE id = ?", (record_id,)).fetchone()
+        return SqliteMemoryStore._decode(str(row[0])).score
+    except MemoryStoreError, sqlite3.OperationalError:
+        return None
+
+
 @pytest.mark.parametrize("planted", list(_PLANTED_HOMES))
 @pytest.mark.parametrize("sight_name", list(SIGHTS))
-async def test_a_bound_store_reads_a_planted_home_as_the_decoder_and_the_predicate_do(
+async def test_a_bound_store_reads_a_planted_score_as_the_decoder_and_the_predicate_do(
     make_store: Callable[..., SqliteMemoryStore], planted: str, sight_name: str
 ) -> None:
-    """§7:3: the statement's answer equals the predicate's over the decoded home, on
-    every row planted, a key given twice or in another order included; §5:3:
-    a row with no home the decoder could read is held by no bound store.
+    """§7:3: the statement's answer equals the predicate's over the decoded score, on
+    every row planted, a key given twice or in another order included; §5:3: a row with
+    no score the decoder could read is held by no bound store (ADR-0420 §6:7).
 
-    Withholding, the row is given back, named and counted exactly where the sight sees
-    the decoded home; a row it does not hold is refused to a conditional write and to
-    an upsert as one the store does not hold (§7:5), deleted by nothing and cleared by
-    nothing. Counting, ``channel_episode_ids`` classifies it by that same home.
+    The row is given back, named and counted exactly where the sight sees the decoded
+    score's stamps; a row it does not hold is refused to a conditional write and to an
+    upsert as one the store does not hold (§7:5), deleted by nothing and cleared by
+    nothing.
     """
     sight = SIGHTS[sight_name]
-    home = _PLANTED_HOMES[planted][1]
-    sees = sight.sees(home)
     store, stored = await _planted(make_store, planted, SightMode.WITHHOLD)
+    score = _decoded_score(store, "activation:planted")
+    assert (score is None) == (_PLANTED_HOMES[planted][1] is None)
+    sees = sight.sees(score)
     bound = store.bound(sight)
     held = [one.episode_id for one in await bound.channel_episode_ids(_CHANNEL_A, limit=10)]
     assert held == (["activation:planted"] if sees else [])
     if sees:
         found = await bound.get("activation:planted")
         assert found is not None
-        assert found.home == home
+        assert found.score == score
         assert (await bound.channel_episodes(_CHANNEL_A, limit=10)).total == 1
     else:
         assert await bound.get("activation:planted") is None
@@ -3702,13 +3725,6 @@ async def test_a_bound_store_reads_a_planted_home_as_the_decoder_and_the_predica
         assert await bound.delete("activation:planted") is False
         assert await bound.clear() == 0
         assert len(await store.channel_episode_ids(_CHANNEL_A, limit=10)) == 1
-    counting, _ = await _planted(make_store, planted, SightMode.COUNT)
-    with structlog.testing.capture_logs() as events:
-        await counting.bound(sight).channel_episode_ids(_CHANNEL_A, limit=10)
-    (event,) = [one for one in events if one["event"] == "sight_counted"]
-    withheld = event["other_home"] + event["no_home"] + event["sees_nothing"]
-    assert (event["given"], withheld) == (1, 0 if sees else 1)
-    assert event["no_home"] == (1 if home is None else 0)
 
 
 async def test_a_works_own_episode_with_no_home_is_held_by_no_bound_store(
@@ -3811,7 +3827,7 @@ async def test_no_sequence_of_writes_leaves_a_row_whose_columns_and_record_disag
     Every door, both homes, overwrites, a refused change of home (§4:6), a batch that
     rolls back, a delete and a purge: after each, every row's columns name its decoded
     record's home, and each sight's withholding store gives back exactly the records
-    whose decoded home it sees.
+    whose decoded score it sees by its stamps (ADR-0420 §6:7).
     """
     store = make_store(sight_mode=SightMode.WITHHOLD)
     await store.add(_on_channel("activation:own"))
@@ -3866,54 +3882,54 @@ async def test_no_sequence_of_writes_leaves_a_row_whose_columns_and_record_disag
         assert {record.id for record in given} == {
             record.id
             for record in everything.values()
-            if sight.sees(record.home, made_by=made_by(record))
+            if sight.sees(record.score, made_by=made_by(record))
         }, name
 
 
 async def test_a_row_altered_outside_the_store_is_never_read_wider_than_it_is(
     make_store: Callable[..., SqliteMemoryStore],
 ) -> None:
-    """§5:3's rule for a row whose record and columns were made to disagree by hand.
+    """§5:3's rule for a row whose record and score column were made to disagree by hand.
 
-    A row whose columns name a home the sight does not see is withheld, whatever its
-    record says. A row whose columns name a home the sight sees but whose record
-    carries one it does not is refused as a row that does not decode is, never given
-    back. A row whose record and columns name two homes the sight both sees is given
-    back, as it is: nothing wider. The unbound store reads the record as it is stored.
+    A row whose column the sight does not see is withheld, whatever its record says. A
+    row whose column the sight sees but whose record carries a score it does not is
+    refused as a row that does not decode is, never given back. A row whose record and
+    column the sight both sees is given back, as it is: nothing wider. The unbound store
+    reads the record as it is stored. By stamps (ADR-0420 §6:7): an unidentified sender's
+    work sees anyone's alone, the owner's work the owner's too.
     """
     store = make_store(sight_mode=SightMode.WITHHOLD)
-    await store.add(memory("m-record-moved", "the record moved"))
-    await store.add(memory("m-columns-moved", "the columns moved"))
+    owners = rescored(memory("m-record-moved", "the record moved"), placement=_OWNERS_PLACEMENT)
+    await store.add(owners)
+    await store.add(
+        rescored(memory("m-columns-moved", "the columns moved"), placement=_OWNERS_PLACEMENT)
+    )
     store._conn.execute(
         "UPDATE records SET data = json_set(data, '$.score', json(?)) WHERE id = ?",
-        (STRANGERS_STAMPS.model_dump_json(), "m-record-moved"),
+        (_ANYONES_SCORE.model_dump_json(), "m-record-moved"),
     )
     store._conn.execute(
         "UPDATE records SET score = ? WHERE id = ?",
-        (stored_home_stamps("shared", None), "m-columns-moved"),
+        (_ANYONES_SCORE.model_dump_json(), "m-columns-moved"),
     )
-    owners_run = store.bound(SIGHTS["run-over-the-owners-domain"])
-    shared_run = store.bound(SIGHTS["run-over-the-shared-things"])
+    unidentified = store.bound(SIGHTS["unidentified-senders-work"])
     owners_work = store.bound(SIGHTS["owners-work"])
 
-    # Columns the sight does not see: withheld, as a record never written.
-    assert await shared_run.get("m-record-moved") is None
-    assert await owners_run.get("m-columns-moved") is None
-    # Columns it sees over a record it does not: refused, never given back.
+    # A column the sight does not see: withheld, as a record never written.
+    assert await unidentified.get("m-record-moved") is None
+    # A column it sees over a record it does not: refused, never given back.
     with pytest.raises(MemoryStoreError):
-        await owners_run.get("m-record-moved")
+        await unidentified.get("m-columns-moved")
     with pytest.raises(MemoryStoreError):
-        await shared_run.get("m-columns-moved")
-    with pytest.raises(MemoryStoreError):
-        await shared_run.export()
-    # Both homes seen: given back as the record carries it.
+        await unidentified.export()
+    # Both seen: given back as the record carries it.
     moved = await owners_work.get("m-record-moved")
     assert moved is not None
-    assert moved.home == RecordHome.shared()
+    assert moved.score == _ANYONES_SCORE
     # The unbound store reads each record as stored.
     unbound = await store.get("m-columns-moved")
     assert unbound is not None
-    assert unbound.home == RecordHome.owners()
+    assert unbound.score == owners.score
 
 
 @pytest.mark.parametrize("mode", list(SightMode))
@@ -3962,15 +3978,17 @@ async def test_a_file_in_another_text_encoding_reads_and_fills_its_homes(
     )
     try:
         assert store._conn.execute("PRAGMA encoding").fetchone()[0] == encoding
-        await store.add(_on_channel("activation:owners"))
+        await store.add(rescored(_on_channel("activation:owners"), placement=_OWNERS_PLACEMENT))
         await store.add(_shared(_on_channel("activation:shared")))
 
         assert _home_columns(store, "activation:owners") == ("person", OWNER_PERSON_ID)
         assert _home_columns(store, "activation:shared") == ("shared", None)
-        owners_run = store.bound(SIGHTS["run-over-the-owners-domain"])
-        held = await owners_run.channel_episode_ids(_CHANNEL_A, limit=10)
-        assert [one.episode_id for one in held] == ["activation:owners"]
-        assert await owners_run.get("activation:owners") is not None
-        assert await owners_run.get("activation:shared") is None
+        # By stamps (ADR-0420 §6:7): an anyone bound sees the shared episode, whose
+        # privacy is anyone, and not the owner's alone.
+        unidentified = store.bound(SIGHTS["unidentified-senders-work"])
+        held = await unidentified.channel_episode_ids(_CHANNEL_A, limit=10)
+        assert [one.episode_id for one in held] == ["activation:shared"]
+        assert await unidentified.get("activation:shared") is not None
+        assert await unidentified.get("activation:owners") is None
     finally:
         store.close()

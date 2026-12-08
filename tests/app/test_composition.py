@@ -69,7 +69,6 @@ from ai_assistant.core.types import (
     RecordHome,
     Reversibility,
     RiskLevel,
-    SightMode,
     StoryMember,
     StoryMemberKind,
     StoryRefusalReason,
@@ -285,7 +284,7 @@ async def test_build_engine_wires_the_hashing_embedder_when_selected(tmp_path: P
 async def test_build_engine_builds_a_memory_store_whose_bindings_withhold(
     tmp_path: Path,
 ) -> None:
-    """ADR-0383 §7:10, §7:2: the composition root fixes the mode, to withholding, here.
+    """ADR-0383 §7:2, ADR-0420 §6:10: a store bound to a sight withholds, whatever mode.
 
     A store bound to a sight answers as though it held only what that sight sees; every
     reader binds it through the holder, so the engine holds it unbound.
@@ -294,7 +293,6 @@ async def test_build_engine_builds_a_memory_store_whose_bindings_withhold(
     try:
         memory = engine._memory
         assert isinstance(memory, SqliteMemoryStore)  # narrows the Protocol-typed seam
-        assert memory._sight_mode is SightMode.WITHHOLD
         assert memory._sight is None
     finally:
         await engine.aclose()
@@ -303,7 +301,7 @@ async def test_build_engine_builds_a_memory_store_whose_bindings_withhold(
 async def test_build_engine_builds_story_and_notification_stores_whose_bindings_withhold(
     tmp_path: Path,
 ) -> None:
-    """ADR-0383 §7:10: each store's mode is fixed at its construction, to withholding.
+    """ADR-0420 §6:10: a binding of each withholds, whatever mode it was built in.
 
     Every reader binds them through the holder, so the engine holds both unbound.
     """
@@ -313,8 +311,6 @@ async def test_build_engine_builds_story_and_notification_stores_whose_bindings_
         notifications = engine._notifications
         assert isinstance(stories, SqliteStoryStore)  # narrows the Protocol-typed seam
         assert isinstance(notifications, SqliteNotificationStore)
-        assert stories._sight_mode is SightMode.WITHHOLD
-        assert notifications._sight_mode is SightMode.WITHHOLD
         assert stories._sight is None
         assert notifications._sight is None
     finally:
@@ -324,7 +320,7 @@ async def test_build_engine_builds_story_and_notification_stores_whose_bindings_
 async def test_build_engine_builds_a_conversation_store_whose_bindings_withhold(
     tmp_path: Path,
 ) -> None:
-    """ADR-0383 §7:10: the root fixes the conversation store's mode, to withholding.
+    """ADR-0420 §6:10: a binding of the conversation store withholds, whatever its mode.
 
     Every reader binds it through the holder, so the engine holds it unbound.
     """
@@ -332,7 +328,6 @@ async def test_build_engine_builds_a_conversation_store_whose_bindings_withhold(
     try:
         conversations = engine._conversations.chat_space
         assert isinstance(conversations, SqliteConversationStore)  # narrows the Protocol seam
-        assert conversations._sight_mode is SightMode.WITHHOLD
         assert conversations._sight is None
     finally:
         await engine.aclose()
@@ -341,7 +336,7 @@ async def test_build_engine_builds_a_conversation_store_whose_bindings_withhold(
 async def test_build_engine_builds_a_plan_store_whose_bindings_withhold(
     tmp_path: Path,
 ) -> None:
-    """ADR-0383 §7:10: the plan store's mode is fixed at its construction, to withholding.
+    """ADR-0420 §6:10: a binding of the plan store withholds, whatever its mode.
 
     Every reader binds it through the holder, so the engine holds it unbound.
     """
@@ -349,7 +344,6 @@ async def test_build_engine_builds_a_plan_store_whose_bindings_withhold(
     try:
         plans = engine._plans
         assert isinstance(plans, SqlitePlanStore)  # narrows the Protocol-typed seam
-        assert plans._sight_mode is SightMode.WITHHOLD
         assert plans._sight is None
     finally:
         await engine.aclose()

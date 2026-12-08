@@ -129,9 +129,10 @@ own that inherits no work's state (ADR-0307 §7:2), so the phases' glue carries 
 asking work's sight into that task (:func:`tidy_up_asked_by`), and the call reads the
 story it names and this activation's episode through the stores bound to that sight. A
 story the work does not see is not there, as for every other call. The tidy-up itself
-reads by the sight made here, once, from the work's and the story's home
-(:meth:`~ai_assistant.core.types.Sight.of_tidy_up`): as every read of the work does, and
-of that only records of the story's domain.
+reads by the sight made here, once, from the work's
+(:meth:`~ai_assistant.core.types.Sight.of_tidy_up`): that work's sight whole, as every
+read of the work does, with no one-domain bound for the story's home (ADR-0416 §4:5,
+ADR-0442 §8:1).
 
 **It logs stage and code-owned reason only**, never a note or a story (ADR-0275 §8).
 """
@@ -1188,9 +1189,10 @@ class StoryCalls:
         (:func:`tidy_up_asked_by`); where it runs inside a work, it is that work's. The
         story named is read through the story store bound to it, so a story the work
         does not see is not there, as for every other call (ADR-0383 §8:2); and the
-        tidy-up's own sight is made here, once, from that sight and the story's home
-        (:meth:`~ai_assistant.core.types.Sight.of_tidy_up`): every read of the run is
-        bound by it. A tidy-up asked for outside any work is not done, reading nothing.
+        tidy-up's own sight is made here, once, from that sight
+        (:meth:`~ai_assistant.core.types.Sight.of_tidy_up`, that sight whole, ADR-0442
+        §8:1): every read of the run is bound by it. A tidy-up asked for outside any
+        work is not done, reading nothing.
 
         **Only on a story of the domain this work's records land in** (ADR-0384 §6:2).
         A story of another domain is not tidied, answered as ``no_story``, before the run
@@ -1217,8 +1219,8 @@ class StoryCalls:
                 f"the tidy-up wrote nothing: {TidyUpResult.NO_STORY.value}",
                 reason=f"tidy_up_{TidyUpResult.NO_STORY.value}",
             )
-        # ADR-0383 §6:8: the asking work's sight, with a one-domain bound for the story's.
-        sight = Sight.of_tidy_up(asking, header.home)
+        # ADR-0416 §4:5, ADR-0442 §8:1: the asking work's sight, and no one-domain bound.
+        sight = Sight.of_tidy_up(asking)
         outcome = await self._tidy_up.run(
             str(header.story_id), sight=sight, tends=tends, carried=self._asking_score()
         )

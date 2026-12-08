@@ -49,7 +49,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.scores import OWNERS_SAY
-from sight_equivalence import OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
+from sight_equivalence import AN_ENTITY, OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
@@ -146,6 +146,7 @@ from ai_assistant.core.types import (
     converted_score,
     derived_level,
     episode_taken_with_its_parts,
+    privacy_of,
     reach_score,
     record_transaction_time,
     said_score,
@@ -188,6 +189,27 @@ def _shared[R: EpisodicMemory | Memory](record: R) -> R:
     derivations), so the copy's say is a stranger's at ``none`` (§9's note).
     """
     return rescored(record, home=RecordHome.shared())
+
+
+def _owners_alone[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` scored the owner's alone: its privacy names the owner and no one else.
+
+    What the owner's sight and a run see and an ``anyone`` bound does not (ADR-0420 §6:7).
+    """
+    return rescored(record, placement=_ADMITTED_PLACEMENT)
+
+
+def _entitys[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` scored by an entity alone, its viewers naming that entity.
+
+    A privacy that names neither the owner nor anyone (ADR-0442 §14's row A4): the
+    entity's work sees it, and the owner's sight does not; its derived home is the shared
+    things, no person speaking in it.
+    """
+    stamp = Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+    copied: object = record.model_copy(update={"score": Score.of(stamp)})
+    assert isinstance(copied, type(record))
+    return copied
 
 
 def _viewed_by(reach: PeopleSet) -> Score:
@@ -1398,9 +1420,14 @@ _THEIRS: Final = "activation:act-theirs"
 
 
 async def _two_homes(store: MemoryStore) -> None:
-    """Store :data:`_OURS`, the owner's, and :data:`_THEIRS`, the shared things'."""
+    """Store :data:`_OURS`, the owner's, and :data:`_THEIRS`, the shared things'.
+
+    :data:`_THEIRS` is scored by an entity alone (:func:`_entitys`): from ADR-0420's PI-a a
+    sight sees by stamps, so the owner's sight and a run do not see it, and the entity's
+    work sees both.
+    """
     await store.add(_episode(_OURS, "distinctive, ours"))
-    await store.add(_shared(_episode(_THEIRS, "distinctive, theirs")))
+    await store.add(_entitys(_episode(_THEIRS, "distinctive, theirs")))
 
 
 def _naming_episode(pointer: str, episode: str) -> Memory:
@@ -1603,7 +1630,7 @@ class MemoryStoreContract:
         """
         raise NotImplementedError
 
-    # --- a store bound to a sight (ADR-0383 §7, §8, §9:3, §11) ---------------------
+    # --- a store bound to a sight (ADR-0383 §7, §8, §9:3; ADR-0420 §6:7, §6:10) ----
 
     @pytest.mark.parametrize("sight_name", list(SIGHTS))
     async def test_a_bound_store_answers_as_the_same_store_holding_only_what_its_sight_sees(
@@ -1612,11 +1639,11 @@ class MemoryStoreContract:
         """§9:3's shared obligation, for every read member (§7:2, §8:1, §8:2).
 
         Two stores take one history; from the second every record the sight does not see
-        is deleted, which leaves every number, revision and key the rest carry as they
-        are (§8:5). The first, bound to the sight and withholding, answers every call in
-        the battery as the second does: the same records in the same order, totals,
-        pages and whether more follow, walks, and "not found" for a record it does not
-        hold. The sight's own activation's open episode is held (§7:4).
+        by its stamps is deleted, which leaves every number, revision and key the rest
+        carry as they are (§8:5). The first, bound to the sight, answers every call in the
+        battery as the second does: the same records in the same order, totals, pages and
+        whether more follow, walks, and "not found" for a record it does not hold. The
+        sight's own activation's open episode is held (§7:4).
         """
         sight = SIGHTS[sight_name]
         bound_store = sight_store_factory(SightMode.WITHHOLD)
@@ -1626,18 +1653,21 @@ class MemoryStoreContract:
             for record in history:
                 await store.add(record)
         for record in history:
-            if not sight.sees(record.home, made_by=_made_by(record)):
+            if not sight.sees(record.score, made_by=_made_by(record)):
                 assert await holding_only.delete(record.id) is True
         await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
 
     async def test_the_sights_withhold_what_they_do_not_see(
         self, sight_store_factory: Callable[[SightMode], MemoryStore]
     ) -> None:
-        """The obligation above has something to bite on: each sight's held set.
+        """The obligation above has something to bite on: each sight's held set, by stamps.
 
-        The owner's work holds every record; one for no one, the shared things alone;
-        an unidentified sender's, its own episode alone; a producer with no facts,
-        nothing (§6, §7:4, §5:3). Exported, so the expired records drop out as they do
+        ADR-0420 §6:7: the owner's work and a run hold every record whose privacy is anyone
+        or names the owner, and not the entity's alone; an unidentified sender's and an
+        event's with Unknown requesting, what anyone may see and their own episode; the
+        entity's, what anyone may see or names it, and its own episode; a producer with no
+        requesters, what anyone may see (ADR-0442 §8:2). Read off each record's privacy,
+        not off the predicate. Exported, so the expired records drop out as they do
         unbound.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
@@ -1647,47 +1677,54 @@ class MemoryStoreContract:
             name: {r.id for r in await store.bound(sight).export()}
             for name, sight in SIGHTS.items()
         }
-        everything = {r.id for r in await store.export()}
-        shared = {r.id for r in await store.export() if r.home == RecordHome.shared()}
-        assert held["owners-work"] == everything
-        assert held["run-over-the-owners-domain"] == everything - shared
-        assert held["run-over-the-shared-things"] == shared
-        assert held["work-for-no-one"] == shared | {_OWN_EPISODE}
-        assert held["unidentified-senders-work"] == {_OWN_EPISODE}
-        assert held["producer-with-no-facts"] == set()
+        exported = await store.export()
+        privacies = {r.id: privacy_of(r.score) for r in exported}
+        anyones = {name for name, one in privacies.items() if one.is_anyone}
+        owners = anyones | {n for n, one in privacies.items() if OWNER_PERSON_ID in one.names}
+        entitys = anyones | {n for n, one in privacies.items() if AN_ENTITY in one.names}
+        assert "m-owner-1" in owners - anyones
+        assert {r.id for r in exported} - owners == {"m-entity-1"}
+        assert "m-entity-1" in entitys
+        assert anyones
+        assert held["owners-work"] == owners
+        assert held["run-over-the-owners-domain"] == owners
+        assert held["run-over-the-shared-things"] == owners
+        assert held["unidentified-senders-work"] == anyones | {_OWN_EPISODE}
+        assert held["unknowns-work-with-no-sender"] == anyones | {_OWN_EPISODE}
+        assert held["entitys-work"] == entitys | {_OWN_EPISODE}
+        assert held["producer-with-no-facts"] == anyones
 
-    async def test_a_record_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+    async def test_a_record_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(
         self, sight_store_factory: Callable[[SightMode], MemoryStore]
     ) -> None:
-        """ADR-0393 §6:3: an episode and a memory are seen by their home alone.
+        """ADR-0420 §6:7 (ADR-0442 §14's row A1): an episode and a memory by their stamps.
 
-        A frozen episode of the owner's and a memory of the owner's, each scored anyone
-        and neither the sight's own activation's, are withheld from a work for no one,
-        which sees the shared things by home: by id, in the export and in the channel's
-        episodes. The unbound store holds both with that score.
+        A frozen episode and a memory each scored anyone, neither the sight's own
+        activation's, are held by an unidentified sender's work, by id, in the export and
+        in the channel's episodes; the same two scored the owner's alone are not.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         episode = rescored(_on_channel("activation:ep-anyone"), placement=Placement())
         memory = rescored(_semantic("m-anyone", "coffee anyone"), placement=Placement())
-        for record in (episode, memory):
+        narrow_episode = _owners_alone(_on_channel("activation:ep-owners"))
+        narrow_memory = _owners_alone(_semantic("m-owners", "coffee owners"))
+        for record in (episode, memory, narrow_episode, narrow_memory):
             await store.add(record)
-        held = await store.get_many([episode.id, memory.id])
-        assert all(one.placement.reach.is_anyone for one in held.values())
-        assert set(held) == {episode.id, memory.id}
-        bound = store.bound(SIGHTS["work-for-no-one"])
-        assert await bound.get_many([episode.id, memory.id]) == {}
-        assert await bound.get(episode.id) is None
-        assert await bound.export() == []
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        assert set(await bound.get_many([episode.id, memory.id])) == {episode.id, memory.id}
+        assert await bound.get(narrow_episode.id) is None
+        assert await bound.get(narrow_memory.id) is None
+        assert {r.id for r in await bound.export()} == {episode.id, memory.id}
 
-    async def test_a_work_with_no_facts_holds_its_own_episode_and_nothing_else(
+    async def test_a_work_with_no_facts_holds_its_own_episode_and_what_anyone_may_see(
         self, sight_store_factory: Callable[[SightMode], MemoryStore]
     ) -> None:
         """ADR-0388 §5:1, §5:3: a work's sight of an anyone bound alone and its activation.
 
-        Withholding, it holds its own activation's episode and no other record, as an
-        unidentified sender's work does, and answers every call in the battery as the
-        same store holding only that episode (ADR-0383 §9:3); the producer's sight of the
-        same episode holds nothing (§6:7).
+        It holds its own activation's episode and every record whose privacy is anyone
+        (ADR-0420 §6:7), as an unidentified sender's work does, and answers every call in
+        the battery as the same store holding only those (ADR-0383 §9:3); the producer's
+        sight of the same history holds what anyone may see alone (ADR-0442 §8:2).
         """
         sight = Sight.of_work(None, (), activation=OWN_ACTIVATION)
         bound_store = sight_store_factory(SightMode.WITHHOLD)
@@ -1697,12 +1734,14 @@ class MemoryStoreContract:
             for record in history:
                 await store.add(record)
         held = {r.id for r in await bound_store.bound(sight).export()}
-        assert held == {_OWN_EPISODE}
         unidentified = SIGHTS["unidentified-senders-work"]
         assert held == {r.id for r in await bound_store.bound(unidentified).export()}
-        assert await bound_store.bound(SIGHTS["producer-with-no-facts"]).export() == []
+        producer = {
+            r.id for r in await bound_store.bound(SIGHTS["producer-with-no-facts"]).export()
+        }
+        assert held == producer | {_OWN_EPISODE}
         for record in history:
-            if not sight.sees(record.home, made_by=_made_by(record)):
+            if not sight.sees(record.score, made_by=_made_by(record)):
                 assert await holding_only.delete(record.id) is True
         await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
 
@@ -1711,16 +1750,17 @@ class MemoryStoreContract:
     ) -> None:
         """§7:5 and §7:11: a write changing a record the sight does not see is refused.
 
-        An upsert by either door is refused as an id already taken, and a conditional
-        write as one to a record never written; an ``INSERT_IF_ABSENT`` collides with it
-        as with any stored id, a write's own check; a delete answers ``False``. Nothing
-        is written, and the record stands unbound. A write of a record it holds, and of
-        a new one, lands.
+        Through an unidentified sender's work, which does not see the owner's alone: an
+        upsert by either door is refused as an id already taken, and a conditional write
+        as one to a record never written; an ``INSERT_IF_ABSENT`` collides with it as with
+        any stored id, a write's own check; a delete answers ``False``. Nothing is written,
+        and the record stands unbound. A write of a record it holds, and of a new one,
+        lands.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         for record in _sight_history():
             await store.add(record)
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
         unheld = await store.get("m-owner-1")
         assert unheld is not None
         with pytest.raises(MemoryStoreConflictError):
@@ -1778,7 +1818,7 @@ class MemoryStoreContract:
         )
 
         with pytest.raises(MemoryStoreStaleError) as withheld:
-            await store.bound(SIGHTS["run-over-the-shared-things"]).write_atomic([write])
+            await store.bound(SIGHTS["unidentified-senders-work"]).write_atomic([write])
         with pytest.raises(MemoryStoreStaleError) as never_written:
             await holding_only.write_atomic([write])
 
@@ -1792,100 +1832,37 @@ class MemoryStoreContract:
         history = _sight_history()
         for record in history:
             await store.add(record)
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        sight = SIGHTS["producer-with-no-facts"]
+        bound = store.bound(sight)
         assert await bound.purge_expired() == 1
         assert {r.id for r in await store.export()} == {
             r.id for r in history if r.expires_at is None
         }
-        shared_left = [
-            r.id for r in history if r.home == RecordHome.shared() and r.expires_at is None
-        ]
-        assert await bound.clear() == len(shared_left)
-        assert await store.get_many(shared_left) == {}
+        held_left = [r.id for r in history if r.expires_at is None and sight.sees(r.score)]
+        assert await bound.clear() == len(held_left)
+        assert await store.get_many(held_left) == {}
         assert await store.get("m-owner-1") is not None
         assert await store.purge_expired() == 1
 
-    async def test_a_store_bound_in_the_counting_mode_answers_as_unbound_and_counts(
+    async def test_a_store_built_to_count_withholds_all_the_same(
         self, sight_store_factory: Callable[[SightMode], MemoryStore]
     ) -> None:
-        """§7:10, §11:1 to §11:3: counting changes no answer and writes one event a read.
+        """ADR-0420 §6:10: ``SightMode`` is read by nothing from PI-a.
 
-        Every call in the battery answers through a counting binding exactly as the
-        unbound store does. Each read member writes one ``sight_counted`` event carrying
-        the store, the member, how many records it gave back, how many the sight would
-        have withheld by reason, and the reader and bounds as codes, and nothing else:
-        no id and no text.
+        A store built in the counting mode and bound to a sight answers every call in the
+        battery as one built to withhold, and writes no ``sight_counted`` event.
         """
-        store, twin = sight_store_factory(SightMode.COUNT), sight_store_factory(SightMode.COUNT)
-        for one in (store, twin):
+        sight = SIGHTS["unidentified-senders-work"]
+        counting = sight_store_factory(SightMode.COUNT)
+        withholding = sight_store_factory(SightMode.WITHHOLD)
+        for one in (counting, withholding):
             for record in _sight_history():
                 await one.add(record)
-        sight = SIGHTS["unidentified-senders-work"]
-        # Against a twin of one history, since a walk advances the store it walks.
-        await assert_answers_alike(store.bound(sight), twin, _sight_battery())
         with structlog.testing.capture_logs() as events:
-            found = await store.bound(sight).get_many(["m-owner-1", "m-shared-1", _OWN_EPISODE])
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert set(found) == {"m-owner-1", "m-shared-1", _OWN_EPISODE}
-        assert counted == [
-            {
-                "event": "sight_counted",
-                "log_level": "info",
-                "store": "memory",
-                "member": "get_many",
-                "given": 3,
-                "other_home": 0,
-                "no_home": 0,
-                "sees_nothing": 2,
-                "reader": "work",
-                "bounds": ["anyone", "person_owner"],
-            }
-        ]
-
-    async def test_every_read_member_writes_one_count_event_when_counting(
-        self, sight_store_factory: Callable[[SightMode], MemoryStore]
-    ) -> None:
-        """§11:1: one event for each read, named by its member; the writes write none."""
-        store = sight_store_factory(SightMode.COUNT)
-        for record in _sight_history():
-            await store.add(record)
-        bound = store.bound(SIGHTS["owners-work"])
-        for call in _one_call_per_member():
-            with structlog.testing.capture_logs() as events:
-                await call.call(bound)
-            counted = [event for event in events if event["event"] == "sight_counted"]
-            assert [event["member"] for event in counted] == [call.name], call.name
-            assert counted[0]["other_home"] == counted[0]["no_home"] == 0
-        with structlog.testing.capture_logs() as events:
-            await bound.add(_semantic("m-later", "coffee later"))
-            await bound.delete("m-later")
+            await assert_answers_alike(
+                counting.bound(sight), withholding.bound(sight), _sight_battery()
+            )
         assert not [event for event in events if event["event"] == "sight_counted"]
-
-    async def test_a_read_answered_without_reaching_the_records_is_counted_too(
-        self, sight_store_factory: Callable[[SightMode], MemoryStore]
-    ) -> None:
-        """§11:1: one event for every read, those a store answers by construction included.
-
-        An empty id list, a zero page, an axis selecting nothing and a query with no
-        terms each answer without reaching a record; each still writes its event, of
-        nothing given back.
-        """
-        store = sight_store_factory(SightMode.COUNT)
-        bound = store.bound(SIGHTS["owners-work"])
-        empty: list[ReadCall[MemoryStore]] = [
-            ReadCall("get_many", _on("get_many", [])),
-            ReadCall("get_history", _on("get_history", [])),
-            ReadCall("list_beliefs", _on("list_beliefs", limit=0)),
-            ReadCall("list_beliefs", _on("list_beliefs", kinds=[])),
-            ReadCall("search", _on("search", "   ", limit=3)),
-            ReadCall("search", _on("search", _ANY, limit=0)),
-            ReadCall("search", _on("search", _ANY, bands=[])),
-        ]
-        for call in empty:
-            with structlog.testing.capture_logs() as events:
-                await call.call(bound)
-            counted = [event for event in events if event["event"] == "sight_counted"]
-            assert [(event["member"], event["given"]) for event in counted] == [(call.name, 0)]
 
     async def test_a_store_bound_twice_is_bound_to_the_meet_of_the_two_sights(
         self, sight_store_factory: Callable[[SightMode], MemoryStore]
@@ -1895,8 +1872,11 @@ class MemoryStoreContract:
         for record in _sight_history():
             await store.add(record)
         owners = SIGHTS["owners-work"]
-        twice = store.bound(owners).bound(SIGHTS["unidentified-senders-work"])
-        assert {r.id for r in await twice.export()} == {_OWN_EPISODE}
+        unidentified = SIGHTS["unidentified-senders-work"]
+        twice = store.bound(owners).bound(unidentified)
+        once = {r.id for r in await store.bound(unidentified).export()}
+        assert {r.id for r in await twice.export()} == once
+        assert once < {r.id for r in await store.bound(owners).export()} | {_OWN_EPISODE}
         with pytest.raises(ValueError, match="meet"):
             store.bound(owners).bound(SIGHTS["run-over-the-shared-things"])
 
@@ -1911,18 +1891,18 @@ class MemoryStoreContract:
         assert await bound.delete("later") is True
         assert await store.get("later") is None
 
-    # --- a store bound to the owner's sight (ADR-0385 §3:3 to §3:5) ----------------
+    # --- a store bound to the owner's sight (ADR-0420 §6:9; ADR-0442 §8:4) ----------
 
     @pytest.mark.parametrize("mode", list(SightMode))
     @pytest.mark.parametrize("act", list(_OWNERS_ACTS))
     async def test_the_owners_sight_is_withheld_for_in_either_mode_and_counts_nothing(
         self, sight_store_factory: Callable[[SightMode], MemoryStore], act: str, mode: SightMode
     ) -> None:
-        """ADR-0385 §3:5: bound to the owner's sight, a store withholds in either mode.
+        """ADR-0385 §3:5, ADR-0420 §6:10: bound to the owner's sight, a store withholds.
 
-        §9:3's obligation, with the bound store built in ``mode``: it answers every call
-        in the battery as the same store holding only what the owner's sight sees, in
-        the counting build too, and writes no ``sight_counted`` event (ADR-0383 §11:1).
+        §9:3's obligation, with the bound store built in ``mode``: it answers every call in
+        the battery as the same store holding only what the owner's sight sees, in the
+        counting build too, and writes no ``sight_counted`` event (ADR-0383 §11:1).
         """
         sight = _OWNERS_ACTS[act]
         bound_store = sight_store_factory(mode)
@@ -1932,7 +1912,7 @@ class MemoryStoreContract:
             for record in history:
                 await store.add(record)
         for record in history:
-            if not sight.sees(record.home, made_by=_made_by(record)):
+            if not sight.sees(record.score, made_by=_made_by(record)):
                 assert await holding_only.delete(record.id) is True
         with structlog.testing.capture_logs() as events:
             await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
@@ -1942,25 +1922,34 @@ class MemoryStoreContract:
     async def test_the_owners_sight_holds_the_domain_it_names_and_from_none_both(
         self, sight_store_factory: Callable[[SightMode], MemoryStore], mode: SightMode
     ) -> None:
-        """ADR-0385 §3:3, §3:4: from none both homes; from a domain that domain alone.
+        """ADR-0420 §6:9, ADR-0442 §8:4: from none what the owner may see; from a domain,
+        of that, the records whose score derives that domain (``export_domain``'s).
 
-        The owner's act carries no activation, so the episode of the activation the
-        work sights call their own is held by its home alone (ADR-0383 §7:4).
+        The owner's act carries no activation, so the episode of the activation the work
+        sights call their own is held by its stamps alone (ADR-0383 §7:4); and a record of
+        the shared things whose privacy names neither the owner nor anyone is held by none
+        of them (§14's row A4).
         """
         store = sight_store_factory(mode)
         for record in _sight_history():
             await store.add(record)
-        everything = {r.id for r in await store.export()}
-        shared = {r.id for r in await store.export() if r.home == RecordHome.shared()}
+        exported = await store.export()
+        owners = {
+            r.id
+            for r in exported
+            if privacy_of(r.score).is_anyone or OWNER_PERSON_ID in privacy_of(r.score).names
+        }
+        shared = {r.id for r in exported if r.home == RecordHome.shared()}
         held = {
             name: {r.id for r in await store.bound(sight).export()}
             for name, sight in _OWNERS_ACTS.items()
         }
-        assert shared
-        assert _OWN_EPISODE in everything - shared
-        assert held["from-none"] == everything
-        assert held["from-the-owners-domain"] == everything - shared
-        assert held["from-the-shared-things"] == shared
+        assert owners & shared
+        assert "m-entity-1" in shared - owners
+        assert _OWN_EPISODE in owners - shared
+        assert held["from-none"] == owners
+        assert held["from-the-owners-domain"] == owners - shared
+        assert held["from-the-shared-things"] == owners & shared
 
     @pytest.mark.parametrize("mode", list(SightMode))
     async def test_the_owners_sight_refuses_a_write_to_a_record_it_does_not_see(
@@ -1998,28 +1987,6 @@ class MemoryStoreContract:
             assert await bound.delete(unseen_id) is False
             assert await bound.get(unseen_id) is None
             assert await store.get(unseen_id) == unseen
-
-    async def test_a_counting_store_bound_to_a_works_sight_still_counts(
-        self, sight_store_factory: Callable[[SightMode], MemoryStore]
-    ) -> None:
-        """ADR-0383 §7:10, §11:1 stand for every other reader of a store built to count.
-
-        Bound to the owner's sight, the store withholds and counts nothing; the same
-        store bound to a run's sight answers as unbound and counts, as before.
-        """
-        store = sight_store_factory(SightMode.COUNT)
-        for record in _sight_history():
-            await store.add(record)
-        named = ["m-owner-1", "m-shared-1"]
-        with structlog.testing.capture_logs() as events:
-            owners = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).get_many(named)
-            runs = await store.bound(SIGHTS["run-over-the-shared-things"]).get_many(named)
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert set(owners) == {"m-shared-1"}
-        assert set(runs) == set(named)
-        assert [(event["member"], event["reader"], event["other_home"]) for event in counted] == [
-            ("get_many", "run", 1)
-        ]
 
     async def test_episode_inspection_orders_exact_ids_and_binds_cursors(
         self, store: MemoryStore
@@ -5921,15 +5888,15 @@ class MemoryStoreContract:
     ) -> None:
         """ADR-0388 §2:3: a name resolving to a held record of another home crosses homes.
 
-        Through the owner's work, which sees both homes, the name of an episode of the
-        shared things is refused with ``CrossHomeWriteError``, nothing written, as the
-        unbound store refuses it.
+        Through the entity's work, which sees both (:func:`_two_homes`), the name of an
+        episode of the shared things is refused with ``CrossHomeWriteError``, nothing
+        written, as the unbound store refuses it.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         await _named_homes(store)
         before = await store.export()
 
-        for one in (store.bound(SIGHTS["owners-work"]), store):
+        for one in (store.bound(SIGHTS["entitys-work"]), store):
             with pytest.raises(CrossHomeWriteError):
                 await _written(one, _ADDED_NAMES[pointer](_THEIRS), door)
         assert await store.export() == before
@@ -5945,7 +5912,8 @@ class MemoryStoreContract:
         activation that took it over or one a joined input was taken from, an activation
         whose episode was deleted lands, the capture kept. The same lineage on an episode
         that is not the work's own is refused, and on its own episode a name resolving
-        to a held episode of another home is still refused across homes.
+        to a held episode of another home is still refused across homes, through the
+        entity's work, which sees it (:func:`_two_homes`).
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         await _named_homes(store)
@@ -5970,18 +5938,18 @@ class MemoryStoreContract:
         await crossed.add(own)
         with pytest.raises(CrossHomeWriteError):
             await _replace(
-                crossed.bound(SIGHTS["owners-work"]), _taken_over(own, lineage, _THEIRS), door
+                crossed.bound(SIGHTS["entitys-work"]), _taken_over(own, lineage, _THEIRS), door
             )
         assert _unstamped_or_none(await crossed.get(_OWN_EPISODE)) == own
 
+    @pytest.mark.parametrize("mode", list(SightMode))
     async def test_the_owners_sight_judges_a_name_a_write_adds_in_either_build(
-        self, sight_store_factory: Callable[[SightMode], MemoryStore]
+        self, sight_store_factory: Callable[[SightMode], MemoryStore], mode: SightMode
     ) -> None:
-        """ADR-0385 §3:5 with ADR-0388 §2:1: bound to the owner's sight, a store built to
-        count withholds, so a name of a record that sight does not see is refused as one
-        never written; a name it sees lands, and the same store bound to a run counts, so
-        there a name never written is not judged."""
-        store = sight_store_factory(SightMode.COUNT)
+        """ADR-0388 §2:1 with ADR-0420 §6:10: every bound store withholds, so a name of a
+        record its sight does not see is refused as one never written, and a name it sees
+        lands, whatever mode the store was built in."""
+        store = sight_store_factory(mode)
         await _named_homes(store)
         owners = store.bound(_OWNERS_ACTS["from-the-owners-domain"])
 
@@ -5991,46 +5959,6 @@ class MemoryStoreContract:
         assert await store.get("m") is None
         await owners.add(_naming_episode("support", _OURS))
         assert await store.get("m") is not None
-        await store.bound(_OWNERS_RUN).add(
-            memory("counted", "distinctive, counted", said_support(_GONE))
-        )
-        assert await store.get("counted") is not None
-
-    async def test_a_counting_store_judges_no_name_a_write_adds(
-        self, sight_store_factory: Callable[[SightMode], MemoryStore]
-    ) -> None:
-        """ADR-0388 §1:2: bound in the counting mode, each write answers as unbound.
-
-        Every write the cases above make, through a store built to count and bound to the
-        same sight, gives the same outcome, the same error and message where refused, and
-        leaves the same records as the same write to an unbound twin; and no write writes
-        a ``sight_counted`` event.
-        """
-        bound_store = sight_store_factory(SightMode.COUNT)
-        twin = sight_store_factory(SightMode.COUNT)
-        for one in (bound_store, twin):
-            await _named_homes(one)
-            await one.add(_open_episode(_OWN_EPISODE, channel=_CONVERSATION_A))
-            await one.add(_open_episode("activation:another-work", channel=_CONVERSATION_A))
-        own = _open_episode(_OWN_EPISODE, channel=_CONVERSATION_A)
-        other = _open_episode("activation:another-work", channel=_CONVERSATION_A)
-        writes: list[tuple[Sight, MemoryRecord]] = [
-            *((_OWNERS_RUN, make(_THEIRS)) for make in _ADDED_NAMES.values()),
-            *((_OWNERS_RUN, make(_GONE)) for make in _ADDED_NAMES.values()),
-            *((SIGHTS["owners-work"], make(_THEIRS)) for make in _ADDED_NAMES.values()),
-            (SIGHTS["owners-work"], _taken_over(own, "taker", _GONE)),
-            (SIGHTS["owners-work"], _taken_over(other, "joined", _GONE)),
-        ]
-
-        with structlog.testing.capture_logs() as events:
-            bound = [await _outcome(bound_store.bound(sight), record) for sight, record in writes]
-        unbound = [await _outcome(twin, record) for _, record in writes]
-
-        assert bound == unbound
-        assert "written" in bound
-        assert any(outcome.startswith("CrossHomeWriteError") for outcome in bound)
-        assert not [event for event in events if event["event"] == "sight_counted"]
-        assert await bound_store.export() == await twin.export()
 
     async def test_the_two_refusals_stay_distinguishable(self, store: MemoryStore) -> None:
         # ADR-0219 §3 and §7: an INSERT_IF_ABSENT collision and a stale IF_UNCHANGED
@@ -8090,22 +8018,24 @@ def _made_by(record: MemoryRecord) -> str | None:
 
 
 def _sight_history() -> list[MemoryRecord]:
-    """Records of both homes, memories and episodes, live, expired and open.
+    """Records of every privacy a sight reads, memories and episodes, live, expired and open.
 
-    Interleaved, so a number, a key and a page boundary each fall between homes, and
-    the sight's own activation's open episode stands late, so a walk examines records
-    of both homes before it waits there.
+    Anyone's, the owner's alone and an entity's alone (ADR-0420 §6:7), of both derived
+    homes, interleaved, so a number, a key and a page boundary each fall between them, and
+    the sight's own activation's open episode stands late, so a walk examines records of
+    each before it waits there.
     """
     return [
-        _semantic("m-owner-1", "coffee alpha", subjects=("Leo",)),
+        _owners_alone(_semantic("m-owner-1", "coffee alpha", subjects=("Leo",))),
         _shared(_semantic("m-shared-1", "coffee beta", subjects=("Leo",))),
         _on_channel("activation:ep-owner-1"),
         _shared(_on_channel("activation:ep-shared-1")),
-        _semantic("m-owner-2", "coffee gamma", last_updated=_RESTAMPED),
+        _owners_alone(_semantic("m-owner-2", "coffee gamma", last_updated=_RESTAMPED)),
+        _entitys(_semantic("m-entity-1", "coffee epsilon")),
         _on_channel("activation:ep-owner-2"),
         _shared(_on_channel("activation:ep-shared-2", channel=_CHANNEL_B)),
         _shared(_semantic("m-shared-expired", "coffee expired", expires_at=_LONG_AGO)),
-        _semantic("m-owner-expired", "coffee expired", expires_at=_LONG_AGO),
+        _owners_alone(_semantic("m-owner-expired", "coffee expired", expires_at=_LONG_AGO)),
         _open_episode(_OWN_EPISODE),
         _shared(_open_episode("activation:open-shared", channel=_CHANNEL_B)),
         _shared(_semantic("m-shared-2", "coffee delta")),

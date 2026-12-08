@@ -92,7 +92,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_STAMPS
-from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
+from sight_equivalence import AN_ENTITY, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -102,7 +102,6 @@ if TYPE_CHECKING:
         NotificationStore,
         NotificationWriter,
     )
-    from ai_assistant.core.types import HeldNotification
 
 #: The instant every case below is anchored on. Midday UTC, so a quiet window
 #: placed on either side of it does not accidentally wrap a day boundary.
@@ -187,6 +186,22 @@ CANDIDATE_SCORES: Final[dict[str, Score]] = {
     "a-stranger-s-at-none": A_STRANGERS_STAMPS,
     "both-at-weak": converted_score(Say.owner_with_a_stranger(), Sureness.WEAK, OWNERS_SCORE),
     "the-hub-s": converted_score(ADDS_NO_ONE, LOWERS_NOTHING, OWNERS_SCORE),
+}
+
+#: A candidate's score of an entity's voice, its viewers that entity alone: a record holding
+#: it, its rule at anyone, has a privacy naming neither the owner nor anyone (ADR-0442 §14's
+#: row A4), and derives the shared things as its home, no person speaking in it.
+AN_ENTITYS_STAMPS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
+
+#: Each privacy a sight history's record takes (ADR-0420 §6:7), as the candidate's score and
+#: the rule's placement that make it: the owner's alone, deriving the owner's domain; anyone,
+#: a stranger's, deriving the shared things; and an entity's alone, deriving them too.
+PRIVACY_OFFERS: Final[dict[str, tuple[Score, Placement]]] = {
+    "owners": (OWNERS_STAMPS, OWNERS_SCORE),
+    "anyones": (_STRANGERS_AT_ANYONE, ANYONE_SCORE),
+    "entitys": (AN_ENTITYS_STAMPS, ANYONE_SCORE),
 }
 
 #: The candidate score that makes a record of each home (ADR-0417 §9's derivations).
@@ -2479,16 +2494,16 @@ class NotificationStoreContract(ABC):
 
         assert await store.export() == []
 
-    # --- a store bound to a sight (ADR-0383 §7, §8, §9:3, §11) ---------------------
+    # --- a store bound to a sight (ADR-0383 §7, §8, §9:3; ADR-0420 §6:7, §6:10) ----
 
     @pytest.fixture
     @abstractmethod
     def sight_factory(self) -> SightStoreFactory:
         """Build fresh, empty subjects in a mode, their ids from a counter starting afresh.
 
-        Two subjects given one history mint the same ids; each one's bindings withhold or
-        count as the mode says (ADR-0383 §7:10). The cases of ADR-0383 §7, §8, §9:3 and
-        §11 build the stores they compare with it.
+        Two subjects given one history mint the same ids. From ADR-0420's PI-a each one's
+        bindings withhold whatever the mode (§6:10). The cases of ADR-0383 §7, §8 and §9:3
+        build the stores they compare with it.
         """
 
     @pytest.mark.parametrize("sight_name", list(SIGHTS))
@@ -2497,11 +2512,11 @@ class NotificationStoreContract(ABC):
     ) -> None:
         """§9:3's shared obligation, for every read member (§7:2, §8:1, §8:2).
 
-        Two stores take one history; from the second every record the sight does not see
-        is deleted, which refunds no unit of budget and changes no setting. The first,
-        bound to the sight and withholding, answers every call in the battery as the
-        second does: the same records in the same order, every page and offset, what is
-        due, the export, the settings, and "not found" for a record it does not hold.
+        Two stores take one history; from the second every record the sight does not see by
+        its stamps is deleted, which refunds no unit of budget and changes no setting. The
+        first, bound to the sight, answers every call in the battery as the second does:
+        the same records in the same order, every page and offset, what is due, the
+        export, the settings, and "not found" for a record it does not hold.
         """
         sight = SIGHTS[sight_name]
         bound_clock, only_clock = MutableClock(), MutableClock()
@@ -2510,87 +2525,95 @@ class NotificationStoreContract(ABC):
         ids = await _sight_history(bound_store, bound_clock, policy)
         assert await _sight_history(holding_only, only_clock, policy) == ids
         for record in await holding_only.export():
-            if not sight.sees(record.home):
+            if not sight.sees(record.score):
                 assert await holding_only.delete(record.id) is True
         await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery(ids))
 
-    async def test_the_sights_hold_the_records_six_says(
+    async def test_the_sights_hold_the_records_their_stamps_say(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
         """The obligation above has something to bite on: each sight's held records.
 
-        The owner's work holds every record; a run over the owner's domain the owner's;
-        one over the shared things, and a work for no one, the shared things'; an
-        unidentified sender's work and a producer with no facts, none, since no record is
-        recorded as made by an activation (§6, §7:4).
+        ADR-0420 §6:7, read off each record's privacy and not off the predicate: the
+        owner's work and a run hold every record whose privacy is anyone or names the
+        owner; an unidentified sender's, an event's with Unknown requesting and a producer
+        with no requesters, what anyone may see; the entity's, what anyone may see or names
+        it. No record here is recorded as made by an activation (§7:4).
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
         await _sight_history(store, clock, policy)
         records = await store.export()
-        owners = {one.id for one in records if one.home == RecordHome.owners()}
-        shared = {one.id for one in records if one.home == RecordHome.shared()}
-        assert owners
-        assert shared
+        privacies = {one.id: privacy_of(one.score) for one in records}
+        anyones = {name for name, one in privacies.items() if one.is_anyone}
+        owners = anyones | {name for name, one in privacies.items() if OWNER_PERSON_ID in one.names}
+        entitys = anyones | {name for name, one in privacies.items() if AN_ENTITY in one.names}
+        assert anyones
+        assert owners - anyones
+        assert entitys - owners
         held = {
             name: {one.id for one in await store.bound(sight).export()}
             for name, sight in SIGHTS.items()
         }
         assert held == {
-            "owners-work": owners | shared,
-            "unidentified-senders-work": set(),
-            "work-for-no-one": shared,
-            "producer-with-no-facts": set(),
-            "run-over-the-shared-things": shared,
+            "owners-work": owners,
+            "unidentified-senders-work": anyones,
+            "unknowns-work-with-no-sender": anyones,
+            "entitys-work": entitys,
+            "producer-with-no-facts": anyones,
+            "run-over-the-shared-things": owners,
             "run-over-the-owners-domain": owners,
         }
 
-    async def test_a_record_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+    async def test_a_record_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0393 §6:3: a held notification is seen by its home alone, whatever its score.
+        """ADR-0420 §6:7 (ADR-0442 §14's row A1): a held notification by its stamps.
 
-        One of the owner's, scored anyone, is withheld from a work for no one, which sees
-        the shared things by home, in the export and by its id; the unbound store holds
-        it with the score it was given.
+        One of the owner's voice whose privacy is anyone is held by an unidentified
+        sender's work, in the export and by its id; one of the owner's alone is not, and a
+        dismissal naming it through that binding dismisses nothing.
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
-        ruling = await store.admit(
+        wide = await store.admit(
             candidate(key="own-anyone", score=OWNERS_AT_ANYONE),
             policy=policy,
             score=rule_score(Placement()),
         )
-        assert ruling.notification_id is not None, ruling
-        [record] = await store.export()
-        assert record.placement.reach.is_anyone
-        bound = store.bound(SIGHTS["work-for-no-one"])
-        assert await bound.export() == []
-        assert await bound.dismiss(ruling.notification_id) is False
+        narrow = await store.admit(
+            candidate(key="own-alone"), policy=policy, score=rule_score(OWNERS_SCORE)
+        )
+        assert wide.notification_id is not None, wide
+        assert narrow.notification_id is not None, narrow
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        assert [one.id for one in await bound.export()] == [wide.notification_id]
+        assert await bound.get(wide.notification_id) is not None
+        assert await bound.dismiss(narrow.notification_id) is False
 
     async def test_a_write_naming_a_record_a_bound_store_does_not_hold_is_as_for_one_never_written(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
         """§7:5, §8:2: ``False`` and ``None``, writing nothing; a sweep reaches the held alone.
 
-        A dismissal, a deletion and a reconsideration naming a record the binding does not
-        hold change nothing; ``clear`` removes and counts only the records it holds, and
-        the rest stand.
+        Through an unidentified sender's work, which sees what anyone may see alone: a
+        dismissal, a deletion and a reconsideration naming the owner's record change
+        nothing; ``clear`` removes and counts only the records it holds, and the rest
+        stand.
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
         ids = await _sight_history(store, clock, policy)
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
         before = await store.export()
-        assert await bound.dismiss(ids["shared-held"]) is False
-        assert await bound.delete(ids["shared-held"]) is False
-        assert await bound.reconsider(ids["shared-held"], policy=policy) is None
+        assert await bound.dismiss(ids["owners-held"]) is False
+        assert await bound.delete(ids["owners-held"]) is False
+        assert await bound.reconsider(ids["owners-held"], policy=policy) is None
         assert await store.export() == before
-        assert await store.reconsider(ids["shared-held"], policy=policy) is not None
-        owners = [one.id for one in before if one.home == RecordHome.owners()]
-        assert await bound.clear() == len(owners)
+        anyones = [one.id for one in before if privacy_of(one.score).is_anyone]
+        assert await bound.clear() == len(anyones)
         assert {one.id for one in await store.export()} == {
-            one.id for one in before if one.home == RecordHome.shared()
+            one.id for one in before if not privacy_of(one.score).is_anyone
         }
 
     async def test_a_bound_stores_purge_reaches_only_what_it_holds(
@@ -2599,24 +2622,21 @@ class NotificationStoreContract(ABC):
         """§7:2: a purge removes, and counts, only the purgeable records it holds."""
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
-        gone: dict[RecordHome, str] = {}
-        for home in (RecordHome.owners(), RecordHome.shared()):
+        gone: dict[str, str] = {}
+        for privacy in ("owners", "anyones"):
+            offered, placed = PRIVACY_OFFERS[privacy]
             ruling = await store.admit(
-                candidate(
-                    key=f"k-{home.kind}",
-                    expires_at=NOW + timedelta(hours=1),
-                    score=HOME_STAMPS[home],
-                ),
+                candidate(key=f"k-{privacy}", expires_at=NOW + timedelta(hours=1), score=offered),
                 policy=policy,
-                score=rule_score(OWNERS_SCORE),
+                score=rule_score(placed),
             )
             assert ruling.notification_id is not None
             assert await store.dismiss(ruling.notification_id) is True
-            gone[home] = ruling.notification_id
+            gone[privacy] = ruling.notification_id
         clock.advance(timedelta(days=30))
-        assert await store.bound(SIGHTS["run-over-the-shared-things"]).purge() == 1
-        assert await store.get(gone[RecordHome.shared()]) is None
-        assert await store.get(gone[RecordHome.owners()]) is not None
+        assert await store.bound(SIGHTS["unidentified-senders-work"]).purge() == 1
+        assert await store.get(gone["anyones"]) is None
+        assert await store.get(gone["owners"]) is not None
         assert await store.purge() == 1
 
     async def test_an_admission_through_a_binding_is_ruled_against_the_records_it_holds(
@@ -2624,48 +2644,46 @@ class NotificationStoreContract(ABC):
     ) -> None:
         """§7:2, §8:1, §8:2: the duplicate lookup and the cap read the held records alone.
 
-        A record of another home speaking for the key does not make an offer a duplicate,
-        nor does it fill a slot under the cap, so nothing about it shows through the
-        ruling; and no admission drops, displaces or changes it. Unbound, both rule
-        ``DROP``.
+        A record the binding does not see, the owner's alone, speaking for the key does not
+        make an offer through an unidentified sender's work a duplicate, nor does it fill a
+        slot under the cap, so nothing about it shows through the ruling; and no admission
+        drops, displaces or changes it. Unbound, both rule ``DROP``.
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock, cap=1)
-        shared = await store.admit(
-            candidate(key="k1", score=A_STRANGERS_STAMPS),
-            policy=policy,
-            score=rule_score(OWNERS_SCORE),
-        )
-        assert shared.notification_id is not None
-        before = await store.get(shared.notification_id)
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
-        duplicate = await store.admit(
+        unseen = await store.admit(
             candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
+        )
+        assert unseen.notification_id is not None
+        before = await store.get(unseen.notification_id)
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        wide, placed = PRIVACY_OFFERS["anyones"]
+        duplicate = await store.admit(
+            candidate(key="k1", score=wide), policy=policy, score=rule_score(placed)
         )
         assert duplicate.reason is NotificationCondition.DUPLICATE
         at_cap = await store.admit(
-            candidate(key="k2"), policy=policy, score=rule_score(OWNERS_SCORE)
+            candidate(key="k2", score=wide), policy=policy, score=rule_score(placed)
         )
         assert at_cap.reason is NotificationCondition.AT_CAP
         admitted = await bound.admit(
-            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
+            candidate(key="k1", score=wide), policy=policy, score=rule_score(placed)
         )
         assert admitted.kind is NotificationDispositionKind.HOLD
         assert admitted.notification_id is not None
-        assert await store.get(shared.notification_id) == before
+        assert await store.get(unseen.notification_id) == before
         record = await bound.get(admitted.notification_id)
         assert record is not None
-        assert record.home == RecordHome.owners()
+        assert privacy_of(record.score).is_anyone
 
     async def test_a_withholding_binding_drops_a_duplicate_and_refuses_over_its_cap(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0388 §6:1, §6:2; ADR-0130 §7, §8: the limits hold whole for the home it sees.
+        """ADR-0388 §6:1, §6:2; ADR-0130 §7, §8: the limits hold whole for what it sees.
 
-        Bound to a run over the owner's domain and withholding, with a cap of one, the
-        store holds the owner's records: a second offer of a key is dropped as a
-        duplicate, and an offer of another key is dropped on the cap, as before the
-        format step; one record is written.
+        Bound to a run, with a cap of one, the store holds the owner's records: a second
+        offer of a key is dropped as a duplicate, and an offer of another key is dropped on
+        the cap; one record is written.
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock, cap=1)
@@ -2691,13 +2709,12 @@ class NotificationStoreContract(ABC):
     async def test_a_withholding_admission_whose_record_lands_outside_the_sight_is_refused(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0388 §6:2: withholding, the write is made only where the sight sees its home.
+        """ADR-0388 §6:2: the write is made only where the sight sees the record it writes.
 
-        A candidate whose only speaker is Unknown makes a record whose score derives the
-        shared things (ADR-0417 §9). Bound to a run over the owner's domain and
-        withholding, the store refuses it before its atomic act: twice offered, neither is
-        written, so nothing lands in a home the sight's limits do not read, and no unit
-        of budget is spent; the same offer through a run over the shared things is made.
+        By the record's stamps (ADR-0420 §6:7): bound to an unidentified sender's work, the
+        store refuses an offer whose record is the owner's alone before its atomic act:
+        twice offered, neither is written, and no unit of budget is spent; an offer whose
+        record anyone may see is made, and the owner's through the owner's work.
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
@@ -2707,86 +2724,58 @@ class NotificationStoreContract(ABC):
                 reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
             )
         )
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
         for _ in range(2):
             with pytest.raises(ValueError, match=r"ADR-0388 §6:2"):
                 await bound.admit(
-                    candidate(
-                        key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS
-                    ),
+                    candidate(key="k1", expires_at=NOW + timedelta(days=1)),
                     policy=policy,
                     score=rule_score(OWNERS_SCORE),
                 )
         assert await store.held() == []
+        wide, placed = PRIVACY_OFFERS["anyones"]
         spent = await bound.admit(
-            candidate(key="k2", expires_at=NOW + timedelta(days=1)),
+            candidate(key="k2", expires_at=NOW + timedelta(days=1), score=wide),
             policy=policy,
-            score=rule_score(OWNERS_SCORE),
+            score=rule_score(placed),
         )
         assert spent.kind is NotificationDispositionKind.INTERRUPT
-        shared = await store.bound(SIGHTS["run-over-the-shared-things"]).admit(
-            candidate(key="k1", score=A_STRANGERS_STAMPS),
-            policy=policy,
-            score=rule_score(OWNERS_SCORE),
+        owners = await store.bound(SIGHTS["owners-work"]).admit(
+            candidate(key="k1"), policy=policy, score=rule_score(OWNERS_SCORE)
         )
-        assert shared.notification_id is not None
+        assert owners.notification_id is not None
 
-    async def test_a_counting_admission_answers_as_an_unbound_store_does(
+    async def test_a_store_built_to_count_withholds_all_the_same(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
-        """ADR-0388 §1 ("changes nothing a bound store in the counting mode answers"),
-        ruling A9: the refusal outside the sight is the withholding mode's alone.
+        """ADR-0420 §6:10: ``SightMode`` is read by nothing from PI-a.
 
-        Bound to a run over the owner's domain in the counting mode, offers whose records
-        land in the shared things are ruled and written exactly as an unbound store rules
-        and writes them: the first interrupts and spends the one unit of budget, a second
-        offer of its key is dropped as a duplicate, and an offer of another key is held on
-        the spent budget. The dispositions, the records and the budget match the unbound
-        store's, step by step.
+        A store built in the counting mode and bound to a sight answers every call in the
+        battery as one built to withhold, refuses an admission its sight would not see, and
+        writes no ``sight_counted`` event.
         """
-        offers = [
-            candidate(key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
-            candidate(key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
-            candidate(key="k2", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
-        ]
-        answered: list[list[NotificationDisposition]] = []
-        records: list[list[HeldNotification]] = []
-        for binding in ("unbound", "counting"):
-            store = sight_factory(mode=SightMode.COUNT, now=MutableClock())
-            await store.set_preferences(
-                NotificationPreferences(
-                    interruption_budget=1,
-                    reaches=(
-                        ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),
-                    ),
+        sight = SIGHTS["unidentified-senders-work"]
+        counting_clock, withholding_clock = MutableClock(), MutableClock()
+        counting = sight_factory(mode=SightMode.COUNT, now=counting_clock)
+        withholding = sight_factory(mode=SightMode.WITHHOLD, now=withholding_clock)
+        ids = await _sight_history(counting, counting_clock, policy)
+        assert await _sight_history(withholding, withholding_clock, policy) == ids
+        with structlog.testing.capture_logs() as events:
+            await assert_answers_alike(
+                counting.bound(sight), withholding.bound(sight), _sight_battery(ids)
+            )
+            with pytest.raises(ValueError, match=r"ADR-0388 §6:2"):
+                await counting.bound(sight).admit(
+                    candidate(key="k-later"), policy=policy, score=rule_score(OWNERS_SCORE)
                 )
-            )
-            admitting = (
-                store if binding == "unbound" else store.bound(SIGHTS["run-over-the-owners-domain"])
-            )
-            answered.append(
-                [
-                    await admitting.admit(offered, policy=policy, score=rule_score(OWNERS_SCORE))
-                    for offered in offers
-                ]
-            )
-            records.append(await store.held())
-        unbound, counting = answered
-        assert counting == unbound
-        assert [(one.kind, one.reason) for one in counting] == [
-            (NotificationDispositionKind.INTERRUPT, NotificationCondition.PERISHABLE),
-            (NotificationDispositionKind.DROP, NotificationCondition.DUPLICATE),
-            (NotificationDispositionKind.HOLD, NotificationCondition.BUDGET),
-        ]
-        assert records[1] == records[0]
-        assert [one.home for one in records[1]] == [RecordHome.shared()] * 2
+        assert not [event for event in events if event["event"] == "sight_counted"]
 
     async def test_the_budget_is_spent_alike_bound_or_not(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
     ) -> None:
         """§8:5: the spend ledger counts interruptions recorded, not records, store-wide.
 
-        A unit an admission of another home spent is spent for a binding too, so a
+        A unit an admission the binding does not see spent is spent for a binding too, so a
         perishable offer through it is held on the budget rather than interrupting.
         """
         clock = MutableClock()
@@ -2797,10 +2786,11 @@ class NotificationStoreContract(ABC):
                 reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
             )
         )
+        offered, placed = PRIVACY_OFFERS["entitys"]
         spent = await store.admit(
-            candidate(key="k1", expires_at=NOW + timedelta(days=1), score=A_STRANGERS_STAMPS),
+            candidate(key="k1", expires_at=NOW + timedelta(days=1), score=offered),
             policy=policy,
-            score=rule_score(OWNERS_SCORE),
+            score=rule_score(placed),
         )
         assert spent.kind is NotificationDispositionKind.INTERRUPT
         bound = store.bound(SIGHTS["run-over-the-owners-domain"])
@@ -2817,9 +2807,9 @@ class NotificationStoreContract(ABC):
     ) -> None:
         """§7:5: the setting is the store's; the re-arming changes held records alone.
 
-        Two records held for a quiet window, one of each home; a binding over the
-        owner's domain removes the window, which stands for every later read, and makes
-        due only the owner's record, answering one.
+        Two records held for a quiet window, the owner's alone and anyone's; a binding of
+        an unidentified sender's work removes the window, which stands for every later
+        read, and makes due only anyone's record, answering one.
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
@@ -2828,100 +2818,26 @@ class NotificationStoreContract(ABC):
             reaches=(ClassReach(notification_class=CLASS, reach=NotificationReach.INTERRUPT),),
         )
         await store.set_preferences(quiet)
-        held: dict[RecordHome, str] = {}
-        for home in (RecordHome.owners(), RecordHome.shared()):
+        held: dict[str, str] = {}
+        for privacy in ("owners", "anyones"):
+            offered, placed = PRIVACY_OFFERS[privacy]
             ruling = await store.admit(
-                candidate(
-                    key=f"k-{home.kind}",
-                    expires_at=NOW + timedelta(days=1),
-                    score=HOME_STAMPS[home],
-                ),
+                candidate(key=f"k-{privacy}", expires_at=NOW + timedelta(days=1), score=offered),
                 policy=policy,
-                score=rule_score(OWNERS_SCORE),
+                score=rule_score(placed),
             )
             assert ruling.notification_id is not None
-            held[home] = ruling.notification_id
-        shared_before = await store.get(held[RecordHome.shared()])
+            held[privacy] = ruling.notification_id
+        owners_before = await store.get(held["owners"])
         clock.advance(timedelta(minutes=5))
         open_window = quiet.model_copy(update={"quiet_windows": ()})
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
         assert await bound.set_preferences(open_window) == 1
         assert await store.preferences() == open_window
-        assert await store.get(held[RecordHome.shared()]) == shared_before
-        owners = await store.get(held[RecordHome.owners()])
-        assert owners is not None
-        assert owners.reconsider_at == clock.at
-
-    async def test_a_store_bound_in_the_counting_mode_answers_as_unbound_and_counts(
-        self, sight_factory: SightStoreFactory, policy: NotificationPolicy
-    ) -> None:
-        """§7:10, §11:1 to §11:3: counting changes no answer and writes one event a read.
-
-        Every call in the battery answers through a counting binding as the unbound store
-        does, and no write is refused for the sight. A read's event carries the store,
-        the member, how many records it gave back, how many the sight would have withheld
-        by reason, and the reader and bounds as codes, and nothing else: no id, no text.
-        """
-        clock = MutableClock()
-        store = sight_factory(mode=SightMode.COUNT, now=clock)
-        ids = await _sight_history(store, clock, policy)
-        sight = SIGHTS["unidentified-senders-work"]
-        await assert_answers_alike(store.bound(sight), store, _sight_battery(ids))
-        with structlog.testing.capture_logs() as events:
-            exported = await store.bound(sight).export()
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert counted == [
-            {
-                "event": "sight_counted",
-                "log_level": "info",
-                "store": "notifications",
-                "member": "export",
-                "given": len(exported),
-                "other_home": 0,
-                "no_home": 0,
-                "sees_nothing": len(exported),
-                "reader": "work",
-                "bounds": ["anyone", "person_owner"],
-            }
-        ]
-        assert await store.bound(sight).dismiss(ids["owners-held"]) is True
-
-    async def test_every_read_member_writes_one_count_event_when_counting(
-        self, sight_factory: SightStoreFactory, policy: NotificationPolicy
-    ) -> None:
-        """§11:1: one event for each read, named by its member; the writes write none.
-
-        The settings, which are no record, count none.
-        """
-        clock = MutableClock()
-        store = sight_factory(mode=SightMode.COUNT, now=clock)
-        ids = await _sight_history(store, clock, policy)
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
-        everything = await store.export()
-        shared = sum(one.home == RecordHome.shared() for one in everything)
-        due = await store.due()
-        due_shared = sum(one.home == RecordHome.shared() for one in due)
-        calls: list[tuple[str, Callable[[NotificationStore], Awaitable[object]], int, int]] = [
-            ("get", lambda s: s.get(ids["shared-held"]), 1, 1),
-            ("get", lambda s: s.get("ntf-never"), 0, 0),
-            ("held", lambda s: s.held(), len(everything), shared),
-            ("due", lambda s: s.due(), len(due), due_shared),
-            ("export", lambda s: s.export(), len(everything), shared),
-            ("preferences", lambda s: s.preferences(), 0, 0),
-        ]
-        for member, call, given, other_home in calls:
-            with structlog.testing.capture_logs() as events:
-                await call(bound)
-            counted = [event for event in events if event["event"] == "sight_counted"]
-            assert [
-                (event["member"], event["given"], event["other_home"]) for event in counted
-            ] == [(member, given, other_home)], member
-            assert counted[0]["bounds"] == ["domain", "person_owner"]
-        with structlog.testing.capture_logs() as events:
-            await bound.admit(candidate(key="later"), policy=policy, score=rule_score(OWNERS_SCORE))
-            await bound.dismiss(ids["shared-held"])
-            await bound.set_preferences(NotificationPreferences())
-        assert not [event for event in events if event["event"] == "sight_counted"]
+        assert await store.get(held["owners"]) == owners_before
+        anyones = await store.get(held["anyones"])
+        assert anyones is not None
+        assert anyones.reconsider_at == clock.at
 
     async def test_a_store_bound_twice_is_bound_to_the_meet_of_the_two_sights(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy
@@ -2931,7 +2847,10 @@ class NotificationStoreContract(ABC):
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
         await _sight_history(store, clock, policy)
         owners = SIGHTS["owners-work"]
-        assert await store.bound(owners).bound(SIGHTS["unidentified-senders-work"]).export() == []
+        unidentified = SIGHTS["unidentified-senders-work"]
+        once = {one.id for one in await store.bound(unidentified).export()}
+        assert {one.id for one in await store.bound(owners).bound(unidentified).export()} == once
+        assert once < {one.id for one in await store.bound(owners).export()}
         with pytest.raises(ValueError, match="meet"):
             store.bound(owners).bound(SIGHTS["run-over-the-shared-things"])
 
@@ -2954,7 +2873,7 @@ class NotificationStoreContract(ABC):
         assert await bound.delete(later.notification_id) is True
         assert await store.get(later.notification_id) is None
 
-    # --- a store bound to the owner's sight (ADR-0385 §3:3 to §3:5) ----------------
+    # --- a store bound to the owner's sight (ADR-0420 §6:9; ADR-0442 §8:4) ----------
 
     @pytest.mark.parametrize("mode", list(SightMode))
     @pytest.mark.parametrize("act", list(_OWNERS_ACTS))
@@ -2965,11 +2884,11 @@ class NotificationStoreContract(ABC):
         act: str,
         mode: SightMode,
     ) -> None:
-        """ADR-0385 §3:5: bound to the owner's sight, a store withholds in either mode.
+        """ADR-0385 §3:5, ADR-0420 §6:10: bound to the owner's sight, a store withholds.
 
-        §9:3's obligation, with the bound store built in ``mode``: it answers every call
-        in the battery as the same store holding only what the owner's sight sees, in
-        the counting build too, and writes no ``sight_counted`` event (ADR-0383 §11:1).
+        §9:3's obligation, with the bound store built in ``mode``: it answers every call in
+        the battery as the same store holding only what the owner's sight sees, in the
+        counting build too, and writes no ``sight_counted`` event (ADR-0383 §11:1).
         """
         sight = _OWNERS_ACTS[act]
         bound_clock, only_clock = MutableClock(), MutableClock()
@@ -2978,7 +2897,7 @@ class NotificationStoreContract(ABC):
         ids = await _sight_history(bound_store, bound_clock, policy)
         assert await _sight_history(holding_only, only_clock, policy) == ids
         for record in await holding_only.export():
-            if not sight.sees(record.home):
+            if not sight.sees(record.score):
                 assert await holding_only.delete(record.id) is True
         with structlog.testing.capture_logs() as events:
             await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery(ids))
@@ -2988,23 +2907,34 @@ class NotificationStoreContract(ABC):
     async def test_the_owners_sight_holds_the_domain_it_names_and_from_none_both(
         self, sight_factory: SightStoreFactory, policy: NotificationPolicy, mode: SightMode
     ) -> None:
-        """ADR-0385 §3:3, §3:4: from none both homes; from a domain that domain alone."""
+        """ADR-0420 §6:9, ADR-0442 §8:4: from none, what the owner may see; from a domain,
+        of that, the records whose score derives that domain (``export_domain``'s).
+
+        A record of the shared things whose privacy names neither the owner nor anyone,
+        the entity's alone, is held by none of them (§14's row A4).
+        """
         clock = MutableClock()
         store = sight_factory(mode=mode, now=clock)
-        await _sight_history(store, clock, policy)
+        ids = await _sight_history(store, clock, policy)
         records = await store.export()
+        sees = {
+            one.id
+            for one in records
+            if privacy_of(one.score).is_anyone or OWNER_PERSON_ID in privacy_of(one.score).names
+        }
         owners = {one.id for one in records if one.home == RecordHome.owners()}
         shared = {one.id for one in records if one.home == RecordHome.shared()}
-        assert owners
-        assert shared
+        assert sees & owners
+        assert sees & shared
+        assert ids["entitys-held"] in shared - sees
         held = {
             name: {one.id for one in await store.bound(sight).export()}
             for name, sight in _OWNERS_ACTS.items()
         }
         assert held == {
-            "from-none": owners | shared,
-            "from-the-owners-domain": owners,
-            "from-the-shared-things": shared,
+            "from-none": sees,
+            "from-the-owners-domain": sees & owners,
+            "from-the-shared-things": sees & shared,
         }
 
     @pytest.mark.parametrize("mode", list(SightMode))
@@ -3014,7 +2944,8 @@ class NotificationStoreContract(ABC):
         """ADR-0383 §7:5, §8:2 for the owner's sight, in either mode.
 
         A dismissal, a deletion and a reconsideration naming a record of the domain the
-        act did not name answer as for one never written and change nothing.
+        act did not name, or one the owner may not see, answer as for one never written and
+        change nothing.
         """
         clock = MutableClock()
         store = sight_factory(mode=mode, now=clock)
@@ -3023,6 +2954,7 @@ class NotificationStoreContract(ABC):
         for act, unseen in (
             ("from-the-owners-domain", ids["shared-held"]),
             ("from-the-shared-things", ids["owners-held"]),
+            ("from-none", ids["entitys-held"]),
         ):
             bound = store.bound(_OWNERS_ACTS[act])
             assert await bound.get(unseen) is None
@@ -3031,41 +2963,17 @@ class NotificationStoreContract(ABC):
             assert await bound.reconsider(unseen, policy=policy) is None
         assert await store.export() == before
 
-    async def test_a_counting_store_bound_to_a_runs_sight_still_counts(
-        self, sight_factory: SightStoreFactory, policy: NotificationPolicy
-    ) -> None:
-        """ADR-0383 §7:10, §11:1 stand for every other reader of a store built to count.
-
-        Bound to the owner's sight, the store withholds and counts nothing; the same
-        store bound to a run's sight answers as unbound and counts, as before.
-        """
-        clock = MutableClock()
-        store = sight_factory(mode=SightMode.COUNT, now=clock)
-        ids = await _sight_history(store, clock, policy)
-        with structlog.testing.capture_logs() as events:
-            withheld = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).get(
-                ids["owners-held"]
-            )
-            counted_read = await store.bound(SIGHTS["run-over-the-shared-things"]).get(
-                ids["owners-held"]
-            )
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert withheld is None
-        assert counted_read is not None
-        assert [(event["member"], event["reader"], event["other_home"]) for event in counted] == [
-            ("get", "run", 1)
-        ]
-
 
 async def _sight_history(
     store: NotificationStore, clock: MutableClock, policy: NotificationPolicy
 ) -> dict[str, str]:
-    """Write one history of records of both homes into ``store``, by the unbound doors.
+    """Write one history of records of each privacy into ``store``, by the unbound doors.
 
-    Records held for a quiet window and so due once it closes, held at a class's reach
-    and due never, one dismissed, a duplicate dropped, one reconsidered into an
-    interruption and one interrupting, so every read member has records of both homes
-    to give back. Returns each record's id by name.
+    The owner's alone, anyone's and an entity's alone (:data:`PRIVACY_OFFERS`, ADR-0420
+    §6:7), of both derived homes. Records held for a quiet window and so due once it
+    closes, held at a class's reach and due never, one dismissed, a duplicate dropped, one
+    reconsidered into an interruption and one interrupting, so every read member has
+    records of each privacy to give back. Returns each record's id by name.
     """
     await store.set_preferences(
         NotificationPreferences(
@@ -3075,20 +2983,22 @@ async def _sight_history(
     )
     perishes = NOW + timedelta(days=1)
     offers = [
-        ("owners-due", candidate(key="own-1", expires_at=perishes), RecordHome.owners()),
-        ("shared-held", candidate(key="sh-1", expires_at=perishes), RecordHome.shared()),
+        ("owners-due", candidate(key="own-1", expires_at=perishes), "owners"),
+        ("shared-held", candidate(key="sh-1", expires_at=perishes), "anyones"),
         (
             "owners-held",
             candidate(key="own-2", notification_class=OTHER_CLASS),
-            RecordHome.owners(),
+            "owners",
         ),
-        ("shared-due", candidate(key="sh-2", expires_at=perishes), RecordHome.shared()),
-        ("shared-kept", candidate(key="sh-3", notification_class=OTHER_CLASS), RecordHome.shared()),
+        ("entitys-held", candidate(key="en-1", notification_class=OTHER_CLASS), "entitys"),
+        ("shared-due", candidate(key="sh-2", expires_at=perishes), "anyones"),
+        ("shared-kept", candidate(key="sh-3", notification_class=OTHER_CLASS), "anyones"),
     ]
     ids: dict[str, str] = {}
-    for name, offered, home in offers:
-        homed = offered.model_copy(update={"score": HOME_STAMPS[home]})
-        ruling = await store.admit(homed, policy=policy, score=rule_score(OWNERS_SCORE))
+    for name, offered, privacy in offers:
+        stamps, placed = PRIVACY_OFFERS[privacy]
+        scored = offered.model_copy(update={"score": stamps})
+        ruling = await store.admit(scored, policy=policy, score=rule_score(placed))
         assert ruling.notification_id is not None, ruling
         ids[name] = ruling.notification_id
         clock.advance(timedelta(minutes=1))
@@ -3146,7 +3056,7 @@ class SightStoreFactory(Protocol):
         """Build one store.
 
         Args:
-            mode: Whether its bindings withhold or only count (ADR-0383 §7:10).
+            mode: Read by nothing from ADR-0420's PI-a (§6:10): its bindings withhold.
             now: The clock it reads.
             cap: The most actionable records it holds.
 

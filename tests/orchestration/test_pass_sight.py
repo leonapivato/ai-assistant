@@ -211,10 +211,10 @@ async def _seeded(mode: SightMode) -> _Reads:
 def test_admission_makes_the_works_sight_from_its_facts_and_every_sender() -> None:
     state = _admitted(_OWNER)
     assert state.work_facts is not None
-    assert state.sight == Sight.of_work(state.work_facts, (_OWNER,), activation=_ID)
+    assert state.sight == Sight.of_work(state.requesters, (_OWNER,), activation=_ID)
     assert _sight(state).reader is SightReader.WORK
     assert _sight(state).activation == _ID
-    assert _sight(state).homes_seen == {RecordHome.owners(), RecordHome.shared()}
+    assert _sight(state).bounds == (SightBound.person(OWNER_PERSON_ID),)
 
 
 @pytest.mark.parametrize("sender", [_OWNER, _OWNER_WEAK], ids=["normal", "weak"])
@@ -225,11 +225,10 @@ def test_the_owners_work_sees_the_owners_domain_at_every_level(
     assert _sight(_admitted(sender)).bounds == (SightBound.person(OWNER_PERSON_ID),)
 
 
-def test_an_unidentified_senders_work_carries_an_anyone_bound_and_sees_no_home() -> None:
-    """§6's second row: for the owner, whose connection it came by, and anyone."""
+def test_an_unidentified_senders_work_carries_an_anyone_bound_alone() -> None:
+    """ADR-0420 §6:8: Unknown requests it and sends it, so an ``anyone`` bound alone."""
     sight = _sight(_admitted(_UNIDENTIFIED))
-    assert SightBound.anyone() in sight.bounds
-    assert sight.homes_seen == frozenset()
+    assert sight.bounds == (SightBound.anyone(),)
 
 
 def test_a_join_narrows_the_sight_and_a_later_one_never_widens_it() -> None:
@@ -239,8 +238,7 @@ def test_a_join_narrows_the_sight_and_a_later_one_never_widens_it() -> None:
     before = _sight(state)
     state.take_inputs((_joining(_UNIDENTIFIED),), merged=("act-other",))
     narrowed = _sight(state)
-    assert SightBound.anyone() in narrowed.bounds
-    assert narrowed.homes_seen == frozenset()
+    assert set(narrowed.bounds) == {SightBound.person(OWNER_PERSON_ID), SightBound.anyone()}
     assert narrowed.activation == before.activation
     state.take_inputs((_joining(_OWNER),), merged=("act-third",))
     assert _sight(state) == narrowed
@@ -259,7 +257,6 @@ def test_a_work_whose_facts_were_not_recorded_sees_nothing(
         state = _admitted(_OWNER)
     assert state.work_facts is None
     assert _sight(state).bounds == (SightBound.anyone(),)
-    assert _sight(state).homes_seen == frozenset()
     assert {"event": "work_sight_degraded", "at": "start", "reason": "facts"} in [
         {key: one[key] for key in ("event", "at", "reason") if key in one} for one in logs
     ]
