@@ -61,6 +61,7 @@ from ai_assistant.core.types import (
     Sight,
     SightBound,
     SightMode,
+    SightReader,
     Stamp,
     Sureness,
     TextChannelPayload,
@@ -737,11 +738,14 @@ async def test_the_owners_own_chat_turn_through_the_engine_is_the_same_in_both_m
     monkeypatch: pytest.MonkeyPatch, *, decides: bool
 ) -> None:
     """#3798 through the engine: the owner's own words in their chat, nothing outside. Every
-    read its stages make is bound by the owner's bound alone, its rounds are checked for
-    the owner at their level, its episode records the owner's facts, and no freezing count
-    is written, in either mode."""
+    read its stages make is bound by the owner's bound alone (ADR-0420 §6:8), its rounds are
+    checked for the owner at their level, its episode records the owner's facts, and no
+    count is written, in either mode (§6:10)."""
     handed = _noting(monkeypatch)
-    harness = phases_harness(replying(), identities=_linked(), phases={"tables": await _tables()})
+    memory = _Binding(now=lambda: HARNESS_AT)
+    harness = phases_harness(
+        replying(), memory=memory, identities=_linked(), phases={"tables": await _tables()}
+    )
     _deciding(harness, decides=decides)
     try:
         with capture_logs() as logs:
@@ -758,10 +762,25 @@ async def test_the_owners_own_chat_turn_through_the_engine_is_the_same_in_both_m
         one.score is not None and lowest_sureness(one.score, OWNER_PERSON_ID) is Sureness.NORMAL
         for one in handed
     )
-    reads = _events(logs, "sight_counted")
-    assert reads
-    assert {tuple(one["bounds"]) for one in reads if one["reader"] == "work"} == {("person_owner",)}
+    # Every read is a work's, by the owner's ``person`` bound alone (ADR-0420 §6:8); no
+    # store writes a count (§6:10).
+    works = [one for one in memory.sights if one.reader is SightReader.WORK]
+    assert works
+    assert {one.bounds for one in works} == {(SightBound.person(OWNER_PERSON_ID),)}
+    assert _events(logs, "sight_counted") == []
     assert _events(logs, _CAPPED_SIGHT_COUNTED) == []
+
+
+class _Binding(FakeMemoryStore):
+    """A memory fake that keeps each sight it is bound to; a binding shares the list."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.sights: list[Sight] = []
+
+    def bound(self, sight: Sight) -> FakeMemoryStore:
+        self.sights.append(sight)
+        return super().bound(sight)
 
 
 def _spawner(state: ActivationState, working: PhaseWorking) -> Spawner:

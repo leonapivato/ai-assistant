@@ -29,7 +29,6 @@ from typing import TYPE_CHECKING, Any, Final, cast
 import pytest
 from pending_candidates_contract import PENDING_AT, PendingCandidatesSubject, _hold, hold_episode
 from phases_support import phases_harness
-from sight_support import sight_of
 from story_support import activation, episode, story
 from structlog.testing import capture_logs
 from task_support import seams as task_seams
@@ -602,6 +601,15 @@ async def test_a_plan_record_the_sight_does_not_see_is_not_shown_beside_an_episo
     )
     if home == _NOBODYS:
         crowded.alter("plans", "activation_effects", "id", [f"effect:{_REQUEST}"], home)
+    else:
+        # Sam's request by stamps as well as by its person (ADR-0420 §6:7, ADR-0442 §14):
+        # its blob's score Sam's own stamp, which no write stores (ADR-0417 §10:2), so a
+        # request the owner's sight does not see, read as no one's (ADR-0383 §5:3).
+        crowded.plans._conn.execute(
+            "UPDATE approval_requests SET data = json_set(data, '$.score', json(?)) WHERE id = ?",
+            (stored_home_stamps(*_SAMS), _REQUEST),
+        )
+        crowded.plans._conn.commit()
     worlds.extend((clean, crowded))
 
     shown = await _beside_the_episodes(clean)
@@ -740,29 +748,3 @@ async def test_a_write_naming_a_record_of_another_home_changes_nothing_and_answe
 
     assert world.rows() == before
     assert _counted(logs) == []
-
-
-# --- a work's reads still count (ADR-0383 §11:1) ---------------------------------------
-
-
-async def test_a_works_read_of_the_store_the_owners_acts_read_still_counts(
-    worlds: list[_World],
-) -> None:
-    """§3:5 reaches the owner's sight alone: the counting store the owner's acts read
-    through withholding still answers a work's sight as unbound, writing its count."""
-    world = await _opened(SightMode.COUNT)
-    worlds.append(world)
-    await _reads(world)
-    await _writes(world)
-
-    work = sight_of(at=NOW)
-    with capture_logs() as logs:
-        held = await world.memory.bound(work).get(_address(_OWN))
-        listed = await world.stories.bound(work).stories()
-
-    assert held is not None, "counting answers a work as the unbound store does"
-    assert world.named["trip"] in {one.story_id for one in listed.stories}
-    assert {(one["store"], one["member"], one["reader"]) for one in _counted(logs)} == {
-        ("memory", "get", "work"),
-        ("stories", "stories", "work"),
-    }

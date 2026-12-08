@@ -98,6 +98,7 @@ from ai_assistant.core.types import (
     derived_placement,
     derived_say,
     holders_of,
+    privacy_of,
     reach_score,
     score_of,
     with_hubs_stamp,
@@ -915,14 +916,16 @@ async def test_a_later_write_to_a_stored_story_stays_as_built() -> None:
     assert not set(SHOWN_SCORE.stamps) - {HUB_STAMP} & set(header.score.stamps)
 
 
-async def test_a_reply_at_none_holds_the_re_held_stamps_and_the_hubs_of_an_episode_it_saw() -> None:
-    """§3:1, §3:3 on the engine's path, exactly (the coordinator's ruling on this lane's
-    STOP): an unlinked device's work stands at none and is shown the owner's earlier
-    episode; its reply holds that episode's owner stamps as Unknown at their viewers and the
-    hub's stamp the episode carried, beside the build's, and no other. Its say, level and
-    home are the build's: a stranger, none, the shared things. A work's own message holds
-    the hub's stamp where something it saw held it; §9's "No" for that row is what the
-    build's score adds."""
+async def test_a_reply_at_none_holds_no_stamp_of_an_episode_its_sight_does_not_hold() -> None:
+    """§3:1, §3:3 on the engine's path: an unlinked device's work stands at none, and the
+    owner's earlier episode, whose privacy is the owner alone, is one its sight does not
+    hold: from ADR-0420's PI-a an ``anyone`` bound alone (ADR-0442 §14's row A1 holds only
+    a record of anyone), as a memory store built to withhold, as production's is, never
+    gave it on ``main`` either (ADR-0420 §6:10). So its reply holds its input's own stamp
+    alone, Unknown at the owner's viewers, and none of that episode's: its say, level and
+    home are the build's, a stranger, none, the shared things. (On ``main`` the fake,
+    answering as unbound, showed it the episode, and the reply held its owner stamps as
+    Unknown at their viewers and the hub's stamp it carried.)"""
     completer = FakeToolCallingCompleter.scripted(
         says("Hi."), RoundResponse(), says("Hi."), RoundResponse()
     )
@@ -940,6 +943,7 @@ async def test_a_reply_at_none_holds_the_re_held_stamps_and_the_hubs_of_an_episo
     earlier = await _settled(harness, owners)
     assert HUB_STAMP in earlier.score.stamps, "the premise: the episode holds the hub's stamp"
     assert OWNER_PERSON_ID in holders_of(earlier.score)
+    assert privacy_of(earlier.score) == _OWNER_ALONE, "the premise: the owner's alone"
 
     unlinked = (await harness.engine.start_conversation()).id
     await harness.engine.write_message(
@@ -948,13 +952,8 @@ async def test_a_reply_at_none_holds_the_re_held_stamps_and_the_hubs_of_an_episo
     (_, reply) = await _answered(harness.engine, unlinked, 1)
 
     assert reply.author is MessageAuthor.ASSISTANT
-    assert reply.score == Score.of(
-        # The build's, and the input's own: Unknown for anyone and for the owner.
-        Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
-        Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE),
-        # The episode's hold of the hub's, carried in (§3:1).
-        HUB_STAMP,
-    )
+    # The input's own: Unknown for the owner.
+    assert reply.score == Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
     assert (derived_say(reply.score), derived_level(reply.score)) == (STRANGERS, Sureness.NONE)
     assert reply.home == RecordHome.shared()
 

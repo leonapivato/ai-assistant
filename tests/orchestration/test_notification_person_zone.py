@@ -318,14 +318,21 @@ async def test_the_pick_gives_the_score_of_the_profile_it_read_the_zone_from() -
 
 
 async def test_a_fresh_candidate_ruled_in_the_owners_zone_takes_the_profile_s_score() -> None:
+    """The record takes the score of the profile the zone was read from, narrowed to no one.
+
+    From ADR-0420's PI-a a run reads by its person bound alone, the owner's (ADR-0442
+    §8:3, §14's row A6, test-only: no production code drives this stage), which sees no
+    record whose privacy is no one (§14's row A4's case): so the store bound to it refuses
+    the admission of the record so narrowed before its act (ADR-0388 §6:2), writing
+    nothing. On ``main`` the run's sight saw the record by its derived home, and it was
+    written, its reach no one.
+    """
     store = await _store(NotificationReach.INTERRUPT)
     stage = _stage(
         store, await _narrowed_people(_TOKYO), FakeNotificationOutbox(records=store, now=lambda: AT)
     )
 
-    ruling = await stage.offer(_candidate())
+    with pytest.raises(ValueError, match="sight does not see"):
+        await stage.offer(_candidate())
 
-    assert ruling.notification_id is not None
-    record = await store.get(ruling.notification_id)
-    assert record is not None
-    assert record.placement.reach.is_no_one
+    assert list(await store.export()) == []

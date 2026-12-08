@@ -105,11 +105,16 @@ async def test_a_strangers_work_that_read_the_owners_record_stays_a_strangers_at
     none, so its episode takes the recalled item's score in with the owner's stamp held as
     Unknown at the same viewers (ADR-0417 §2:3). Its say and level stay the work's, a
     stranger's at none (ADR-0395 §5:6), its home stays where it was, the shared things
-    (ADR-0431 §2:3), and the item's viewers still narrow it to the owner alone, as the tree
-    before the format step gave them; the item keeps the owner's score whole."""
+    (ADR-0431 §2:3); the item keeps the owner's score whole.
+
+    The owner's record is placed for anyone: a stranger's work, an ``anyone`` bound alone
+    from ADR-0420's PI-a, holds a record of anyone (ADR-0442 §14's row A1) and no narrower
+    one, which a store built to withhold, as production's is, never gave it on ``main``
+    either (ADR-0420 §6:10). The episode stays narrowed to the owner alone, as its own
+    input's place has it."""
     store = FakeMemoryStore(now=lambda: AT)
     await store.add(
-        memory("m-owners", "camping trip with Ada", placement=OWNERS_SCORE, say=Say.owner())
+        memory("m-owners", "camping trip with Ada", placement=Placement(), say=Say.owner())
     )
     harness = _harness(identities=None, memory=store, recall=recall_stage(store))
     conversation = await _conversation(harness)

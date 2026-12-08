@@ -418,22 +418,16 @@ async def test_the_episode_of_a_work_that_re_ran_on_the_grounds_records_its_re_r
 SEEN_BY_NO_ONE: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
 
 
-async def test_a_re_run_episode_s_mark_is_the_pushed_tree_s_its_first_pass_shown_narrower() -> None:
-    """ADR-0434 §2: the episode's
-    score takes in no stamp of the version its re-run replaced, and the first pass's privacy
-    stays in its score as built (ADR-0404 §4:2): the writer meets the mark the first pass
-    held at the finding into the score it gives the episode beside its parts.
+async def test_a_record_seen_by_no_one_is_not_recalled_so_nothing_re_runs() -> None:
+    """ADR-0442 §14's row A4: a record whose privacy is no one the owner's work does not hold.
 
-    Where both modes decide and the mark is recorded (ADR-0393 §4:4's end), every run, the
-    first pass included, is bounded by the work's starting privacy (ADR-0412 §3:2), save a
-    person's work in a place taking in no one but that person, which keeps nothing back
-    before the cut: so only there is a first pass shown narrower than its second pass gives,
-    and only no one or an entity alone. Here the owner's chat at the owner's level: the first
-    pass is shown a stranger's record seen by no one, which the re-run sheds on the say's
-    ground, so the first version's shown is no one and the second's the owner alone. The
-    episode's derived mark is what the tree before the format step gave (head 14a5cad43,
-    probed): the owner alone, a person's reach of no one coming back that person alone
-    (ADR-0417 §9's list), and its score exactly that tree's."""
+    The owner's chat at the owner's level holds a stranger's record seen by no one beside
+    the owner's own. From ADR-0420's PI-a the owner's sight sees a record whose privacy is
+    anyone or names the owner, so recall finds the owner's alone, the first pass is shown
+    the owner alone and nothing re-runs; the episode is the owner's, scored as before.
+    On ``main`` the sight held the stranger's record by its derived home, the first pass
+    was shown it (shown: no one), and the re-run shed it on the say's ground (ADR-0434 §2,
+    ADR-0404 §4:2), the episode's score the same as here."""
     chat = await _Chat(CutMode.DECIDE, decides=True).holding(
         "m-secret", "camping trip secret spot", score=SEEN_BY_NO_ONE
     )
@@ -445,13 +439,11 @@ async def test_a_re_run_episode_s_mark_is_the_pushed_tree_s_its_first_pass_shown
     written = await chat.turn()
 
     record = processing(written)
-    assert _reran(record) == 1
-    assert _found(record) == ["m-secret", "m-owners"]
-    assert _found(record, rerun=True) == ["m-owners"]
-    assert "secret" in chat.understood(0)
-    assert "secret" not in chat.understood(1)
-    first, second = record.understanding
-    assert (first.shown, second.shown) == (PeopleSet.no_one(), OWNER)
+    assert _reran(record) == 0
+    assert _found(record) == ["m-owners"]
+    assert "secret" not in chat.understood(0)
+    (first,) = record.understanding
+    assert first.shown == OWNER
     assert written.placement.reach == OWNER
     assert (written.say, written.level, written.home) == (
         Say.owner(),

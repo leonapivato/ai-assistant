@@ -456,7 +456,10 @@ async def test_a_work_with_no_facts_holds_only_its_own_records(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """§5:1 with ADR-0383 §7:4: under withholding stores it is given back its own
-    episode, its own effects and the requests it asked, and nothing of the owner's."""
+    episode, its own effects and the requests it asked, and nothing of the owner's alone.
+
+    From ADR-0420's PI-a its ``anyone`` bound sees by stamps what anyone may see (§6:7), so
+    the owner's earlier episode here is the owner's alone."""
     state = _unrecorded(monkeypatch)
     sight = _sight(state)
     memory = FakeMemoryStore(now=lambda: AT, sight_mode=SightMode.WITHHOLD)
@@ -464,7 +467,7 @@ async def test_a_work_with_no_facts_holds_only_its_own_records(
     await memory.write_atomic(
         [
             MemoryWrite(record=one, mode=MemoryWriteMode.INSERT_IF_ABSENT)
-            for one in (own, episode("a-owners"))
+            for one in (own, episode("a-owners", placement=OWNERS_SCORE))
         ]
     )
     plans = FakePlanStore(now=lambda: AT, sight_mode=SightMode.WITHHOLD)
@@ -518,16 +521,14 @@ async def test_a_work_with_no_facts_writes_its_own_episodes_takeover_lineage(
 async def test_a_work_with_no_facts_is_counted_as_a_work(
     monkeypatch: pytest.MonkeyPatch, mode: SightMode
 ) -> None:
-    """§5:1 with ADR-0383 §11:1: its reads' count events carry the reader ``work``."""
+    """§5:1: its sight is a work's, whatever mode the store was built in; from ADR-0420's
+    PI-a no store reads its mode and none writes a count (§6:10)."""
     state = _unrecorded(monkeypatch)
     memory = FakeMemoryStore(now=lambda: AT, sight_mode=mode)
     with capture_logs() as logs:
         await memory.bound(_sight(state)).get(address(WORK_ACTIVATION))
-    counted = [one for one in logs if one["event"] == "sight_counted"]
-    if mode is SightMode.COUNT:
-        assert [one["reader"] for one in counted] == ["work"]
-    else:
-        assert counted == []
+    assert _sight(state).reader is SightReader.WORK
+    assert [one for one in logs if one["event"] == "sight_counted"] == []
 
 
 # --- a limited write: only where the writer's sight sees the home (§6) -----------------------

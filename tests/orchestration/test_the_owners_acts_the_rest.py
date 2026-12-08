@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from approvals_panel_contract import APPROVALS_AT, hold_asking_episode, hold_request
-from sight_support import holder, sight_of
+from sight_support import holder
 from structlog.testing import capture_logs
 from task_support import (
     CHAT,
@@ -700,7 +700,14 @@ async def test_the_operations_from_outside_read_and_write_by_the_sight_they_are_
     task_worlds.append(world)
     own = await write_task(world.plans, activation(), at=NOW)
     sams = await write_task(world.plans, activation(), at=NOW)
-    world.plans._conn.execute("UPDATE scheduled_tasks SET person = ? WHERE id = ?", (_SAM, sams.id))
+    # Sam's task by stamps as well as by its person (ADR-0420 §6:7, ADR-0442 §14): its
+    # blob's score Sam's own stamp, which no write stores (ADR-0417 §10:2), so a task the
+    # owner's sight does not see, read as no one's (ADR-0383 §5:3).
+    world.plans._conn.execute(
+        "UPDATE scheduled_tasks SET person = ?, data = json_set(data, '$.score', json(?)) "
+        "WHERE id = ?",
+        (_SAM, stored_home_stamps(*_SAMS), sams.id),
+    )
     world.plans._conn.commit()
     manager = world.manager
     when = DueAt(at=NOW + timedelta(hours=2))
@@ -780,28 +787,3 @@ async def test_what_ran_lately_shows_no_episode_or_message_the_sight_does_not_se
         "a-ran-2": (),
     }
     assert _counted(logs) == []
-
-
-# --- a work's reads still count (ADR-0383 §11:1) ---------------------------------------
-
-
-async def test_a_works_read_of_the_stores_the_owners_acts_read_still_counts(
-    worlds: list[_World],
-) -> None:
-    """§3:5 reaches the owner's sight alone: the counting stores the owner's acts read
-    through withholding still answer a work's sight as unbound, writing their counts."""
-    world = await _opened(SightMode.COUNT)
-    worlds.append(world)
-    await _reads(world)
-
-    work = sight_of(at=NOW)
-    with capture_logs() as logs:
-        held = await world.notifications.bound(work).held(limit=10)
-        person = await world.people.bound(work).read(OWNER_PERSON_ID)
-
-    assert len(held) == 2, "counting answers a work as the unbound store does"
-    assert person is not None
-    assert {(one["store"], one["member"], one["reader"]) for one in _counted(logs)} == {
-        ("notifications", "held", "work"),
-        ("person_model", "read", "work"),
-    }

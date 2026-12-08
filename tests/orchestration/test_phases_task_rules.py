@@ -26,6 +26,7 @@ from ai_assistant.core.types import (
     OccurrenceState,
     PersonActHow,
     PersonModelAct,
+    Placement,
     ProfileField,
     RoundResponse,
     RulePush,
@@ -349,7 +350,12 @@ async def test_with_no_profile_zone_the_input_is_told_in_the_hubs() -> None:
 
 
 async def _step(plans: PlanStore, parent: str, *, due: datetime) -> ScheduledTask:
-    """A one-off step the assistant set, spawned by ``parent``."""
+    """A one-off step the assistant set, spawned by ``parent``.
+
+    Its score's privacy is anyone: the assistant set it, so its work, Unknown requesting
+    it, holds an ``anyone`` bound alone from ADR-0420's PI-a and reads no step narrower in
+    its window (ADR-0442 §14's row A2).
+    """
     written = await plans.write_scheduled_task(
         TaskSpawn(
             id=f"task:{activation()}",
@@ -360,7 +366,7 @@ async def _step(plans: PlanStore, parent: str, *, due: datetime) -> ScheduledTas
             instruction="check back on the flight",
             set_in=CHAT,
             set_at=AT,
-            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
+            score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
         ),
         spawn_effect(parent, at=AT),
         match=None,

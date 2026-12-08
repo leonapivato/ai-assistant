@@ -157,11 +157,14 @@ async def test_an_unidentified_senders_work_is_offered_its_reply_alone_and_still
     first = completer.calls[0]
     assert [one.name for one in first.tools] == ["send_text"]
     shown = section(first.exchange.briefing, "## Connections")
-    # Each of the three conversations the hub's chat holds: a text into any is one of
-    # ``send_text``'s kinds whose rows start as anyone (ADR-0415 §5:7, §5:8), which Unknown
-    # may make. Nothing else is shown.
-    assert shown.count("<connection") == 3
-    assert shown.count("a conversation in the system's own chat") == 3
+    # The one conversation of the three the hub's chat holds that the work's sight holds:
+    # its own, through the message it sees (ADR-0442 §9:2); the two empty ones are the
+    # owner's alone. From ADR-0420 §6:10 the fake withholds as the production store,
+    # built to withhold, already did. A text into it is one of ``send_text``'s kinds whose
+    # rows start as anyone (ADR-0415 §5:7, §5:8), which Unknown may make. Nothing else is
+    # shown.
+    assert shown.count("<connection") == 1
+    assert shown.count("a conversation in the system's own chat") == 1
     del other
     assert episode.processing_record is not None
     (entry,) = [one for one in episode.processing_record.call_records if one.call_id == "r1"]

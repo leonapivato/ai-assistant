@@ -251,7 +251,13 @@ async def test_no_score_read_begins_once_the_allowance_has_passed() -> None:
 
 
 async def test_a_standing_is_built_from_its_story_s_and_each_related_story_s_header() -> None:
-    """ADR-0394 §2:1: its relations and member counts are read from those headers."""
+    """ADR-0394 §2:1: its relations and member counts are read from those headers.
+
+    Each related story the read holds: a parent story whose privacy is no one, which names
+    neither the owner nor anyone, the owner's sight does not hold from ADR-0420's PI-a
+    (ADR-0442 §14's row A4), so its header is no part of the standing, where on ``main``
+    the owner's sight held it by its derived home and the standing took in its no one.
+    """
     from story_support import story as story_member  # noqa: PLC0415
 
     from ai_assistant.core.types import StoryActor  # noqa: PLC0415
@@ -274,5 +280,5 @@ async def test_a_standing_is_built_from_its_story_s_and_each_related_story_s_hea
 
     standing = next(one for one in read.stories if one.story_id == trip)
     assert standing.standing_from is not None
-    assert NO_ONE in standing.standing_from.people
-    assert people_of(standing.standing_from) == NO_ONE
+    assert NO_ONE not in standing.standing_from.people
+    assert people_of(standing.standing_from) == PeopleSet.owner()
