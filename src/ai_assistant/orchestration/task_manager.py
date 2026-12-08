@@ -93,7 +93,7 @@ from ai_assistant.core.types import (
     with_hubs_stamp,
 )
 from ai_assistant.orchestration.acting import TICKET_CLAIM_TEXT, Unwritten
-from ai_assistant.orchestration.activation_state import active_state, work_sight
+from ai_assistant.orchestration.activation_state import WriteScore, active_state, work_sight
 from ai_assistant.orchestration.channel_kinds import place_channel, place_of, takes_text
 from ai_assistant.orchestration.cut import entry_built_from
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
@@ -158,12 +158,14 @@ if TYPE_CHECKING:
         ApprovalTap,
         FrozenJson,
         LevelField,
+        Placement,
         ProcessingReason,
         ProcessingStatus,
         SayField,
         ScheduledTask,
         ScheduledTaskCancel,
         ScheduledTaskWrite,
+        Score,
         Sight,
         TaskWhen,
         ToolCall,
@@ -1321,17 +1323,18 @@ class TaskManager:
         match: tuple[str, ...] | None,
         deliberate_repeat: bool,
         first_due_at: datetime | None = None,
-        said: tuple[SayField, LevelField] | None = None,
+        said: WriteScore | None = None,
     ) -> ScheduledTaskWrite:
         """Write a spawn's task, claiming its effect record in the one step (§3:3).
 
         ``first_due_at`` is a rule's first occurrence, as :func:`spawn_when` computed it
         in the zone the rule is read in (ADR-0340 §4:5, §9:5).
 
-        ``said`` is the say and level the call's instruction carries, as the setting
-        work's state gives what the call contributes (``ActivationState.call_said``): its
-        tapper's voice alone where it runs under a ticket (ADR-0407 §10:2). ``None``, the
-        default, is the setting work's own when acting runs it (ADR-0395 §4:3).
+        ``said`` is what the call's instruction is scored from, as the setting work's state
+        gives it (``ActivationState.call_written``): the work's say and level, with its
+        tapper's voice beside them where it runs under a ticket, and the activation's score
+        (ADR-0438 §3:1, §4:1). ``None``, the default, is the setting work's own when acting
+        runs it (ADR-0395 §4:3, ``ActivationState.written_now``).
 
         A work's write, through the plan store bound to its sight (ADR-0383 §7:5).
 
@@ -1354,8 +1357,8 @@ class TaskManager:
             self._stores.plans(sight),
             spawner,
             # ADR-0395 §4:3: the instruction's say and level are the setting work's as its
-            # state holds them when acting runs this call; a ticket's, its tapper's alone
-            # (ADR-0407 §10:2).
+            # state holds them when acting runs this call; a ticket's, its tapper's beside
+            # them (ADR-0438 §4:1); with the activation's score (§3:1).
             said=_work_said() if said is None else said,
             # ADR-0394 §3:5: its mark and its score are the setting work's, on its state
             # when acting runs this call.
@@ -1375,7 +1378,7 @@ class TaskManager:
         plans: Bound[PlanStore],
         spawner: Spawner,
         *,
-        said: tuple[SayField, LevelField],
+        said: tuple[SayField, LevelField] | WriteScore,
         setting: ActivationState | None = None,
         instruction: str,
         when: TaskWhen,
@@ -1389,7 +1392,8 @@ class TaskManager:
         """Write a spawn's task through ``plans``: a work's bound store, or the replace's.
 
         ``said`` is its instruction's say and level (ADR-0395 §4:1, §4:3): the setting
-        work's when acting runs the call, or the owner's own act's for a replace.
+        work's when acting runs the call, with the activation's score it takes in
+        (ADR-0438 §3:1), or the owner's own act's for a replace, which no work writes.
         ``setting`` is the setting work's state, whose mark the task records and is scored
         by (ADR-0394 §3:5, ADR-0393 §4:3); ``None`` for a replace, the owner's own act and
         no work's, whose task is scored for its home's people, and that is its mark too.
@@ -1407,9 +1411,10 @@ class TaskManager:
             # scored for its home's people, the person it is for, and that is its mark too;
             # once it is, the setting work's mark as acting runs the call is both. ADR-0417
             # §6's plans row, §9:3: its instruction's say and level at that reach, converted,
-            # so its derived reach and mark are that one people set.
-            score=converted_score(
-                *said,
+            # so its derived reach and mark are that one people set; a work's, taken together
+            # with the activation's score as it stands at the spawn (ADR-0438 §3:1).
+            score=_spawn_score(
+                said,
                 home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at),
             ),
             when=when,
@@ -1662,8 +1667,18 @@ def _ended_text(status: ProcessingStatus | None, reason: ProcessingReason | None
     return status.value if reason is None else f"{status.value} ({reason.value})"
 
 
-def _work_said() -> tuple[SayField, LevelField]:
+def _spawn_score(said: tuple[SayField, LevelField] | WriteScore, placement: Placement) -> Score:
+    """A spawn's score at ``placement``: a work's by ADR-0438 §3:1, an act's as built."""
+    if isinstance(said, WriteScore):
+        return said.at(placement)
+    return converted_score(*said, placement)
+
+
+def _work_said() -> WriteScore:
     """The say and level the setting work's state holds now (ADR-0395 §4:3, §5:6).
+
+    ``ActivationState.written_now``: with them, the activation's score as a write it makes
+    now takes it in (ADR-0438 §3:1, §3:3), read at the same moment.
 
     Raises:
         RuntimeError: Where no admitted work is running here, which has no say to set a
@@ -1673,18 +1688,19 @@ def _work_said() -> tuple[SayField, LevelField]:
     if state is None:
         msg = "no work is running, so a task has no say to be written with"
         raise RuntimeError(msg)
-    return state.said_now()
+    return state.written_now()
 
 
-def _call_said(call: ToolCall) -> tuple[SayField, LevelField] | None:
-    """What ``call`` contributes carries, as the setting work's state gives it (§10:2).
+def _call_said(call: ToolCall) -> WriteScore | None:
+    """What ``call`` writes is scored from, as the setting work's state gives it (§10:2).
 
-    ``ActivationState.call_said``: the work's own, or a ticket's call's tapper's alone;
-    ``None`` where no admitted work is running here, which :meth:`TaskManager.spawn` then
-    refuses as it refuses a spawn with no say to write.
+    ``ActivationState.call_written``: the work's say and level, a ticket's call's tapper's
+    voice beside them (ADR-0438 §4:1), and the activation's score; ``None`` where no
+    admitted work is running here, which :meth:`TaskManager.spawn` then refuses as it
+    refuses a spawn with no say to write.
     """
     state = active_state()
-    return None if state is None else state.call_said(call)
+    return None if state is None else state.call_written(call)
 
 
 def _setting_work() -> ActivationState:
@@ -1869,8 +1885,8 @@ class ScheduledTaskCalls:
                 match=match,
                 deliberate_repeat=deliberate_repeat,
                 first_due_at=stated.first_due_at,
-                # ADR-0407 §10:2: under a ticket, its tapper's voice alone, at the tap's
-                # strength; otherwise the setting work's own.
+                # ADR-0438 §4:1: under a ticket, its tapper's voice at the tap's strength
+                # beside the setting work's own; otherwise the setting work's own.
                 said=_call_said(call),
             )
         except ValueError:

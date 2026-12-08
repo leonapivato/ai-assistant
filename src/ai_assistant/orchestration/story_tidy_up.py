@@ -165,6 +165,7 @@ from ai_assistant.core.types import (
     converted_score,
     parties_are_outside,
     said_taken_together,
+    scores_together,
 )
 from ai_assistant.orchestration.episode_reads import is_open_episode, without_open_episodes
 from ai_assistant.orchestration.outside_content import (
@@ -183,7 +184,7 @@ from ai_assistant.orchestration.story_flags import (
 from ai_assistant.orchestration.story_privacy import activation_of
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import timedelta
 
     from ai_assistant.core.prompts import PromptTemplate
@@ -192,6 +193,7 @@ if TYPE_CHECKING:
         EpisodeProjection,
         LevelField,
         SayField,
+        Score,
         Sight,
         StoryNote,
         StorySummaryRefusal,
@@ -678,7 +680,14 @@ class StoryTidyUp:
         self._threshold = threshold
         self._running: set[str] = set()
 
-    async def run(self, story_id: str, *, sight: Sight, tends: RecordHome) -> TidyUpOutcome:
+    async def run(
+        self,
+        story_id: str,
+        *,
+        sight: Sight,
+        tends: RecordHome,
+        carried: Callable[[], Score] | None = None,
+    ) -> TidyUpOutcome:
         """Tidy one story's summary, unless a run on it is already running.
 
         Args:
@@ -691,6 +700,11 @@ class StoryTidyUp:
                 domain is absent to the run, a member episode of another home is not
                 taken in, and a flag naming a story of another domain refuses the
                 output.
+            carried: The asking work's activation's score as a write it makes takes it
+                in (``ActivationState.carried_score``), read when the draft is written:
+                the summary is that work's write and carries it (ADR-0438 §6:1,
+                ADR-0416 §4:5). ``None`` where no work asked, whose summary is scored
+                from what the run read alone, as built.
 
         Returns:
             What the run did. A store or provider error, and the budget expiring, are
@@ -702,7 +716,7 @@ class StoryTidyUp:
         self._running.add(story_id)
         try:
             async with asyncio.timeout(self._budget.total_seconds()):
-                outcome = await self._run(story_id, self._bound(sight), tends)
+                outcome = await self._run(story_id, self._bound(sight), tends, carried)
         except (StoryStoreError, MemoryStoreError, ModelError, TimeoutError) as exc:
             outcome = TidyUpOutcome(TidyUpResult.FAILED, error=exc)
         finally:
@@ -726,7 +740,13 @@ class StoryTidyUp:
         """The two stores a run reads and writes, bound to its sight (ADR-0383 §7:7)."""
         return _Reads(stories=self._stores.stories(sight), memory=self._stores.memory(sight))
 
-    async def _run(self, story_id: str, reads: _Reads, tends: RecordHome) -> TidyUpOutcome:
+    async def _run(
+        self,
+        story_id: str,
+        reads: _Reads,
+        tends: RecordHome,
+        carried: Callable[[], Score] | None,
+    ) -> TidyUpOutcome:
         # Read before the summary, so a member re-linked between the two reads shows as
         # changed at the write, never as the same membership (#2761's guard).
         linked = await self._linked(reads, story_id)
@@ -761,7 +781,7 @@ class StoryTidyUp:
         if proposal is None:
             return TidyUpOutcome(TidyUpResult.REFUSED, problem="the reply did not parse")
         try:
-            draft = _checked(proposal, reading)
+            draft = _checked(proposal, reading, None if carried is None else carried())
         except _Refused as refused:
             return TidyUpOutcome(TidyUpResult.REFUSED, problem=str(refused))
         return await self._write(reads, story_id, draft, as_of=state.as_of, linked=linked)
@@ -1104,8 +1124,15 @@ async def _given_back(memory: Bound[MemoryStore], pending: Sequence[str]) -> tup
 # --- the hub's checks (§5:6) ---------------------------------------------------------
 
 
-def _checked(proposal: TidyUpReply, reading: _Reading) -> StorySummaryDraft:
+def _checked(
+    proposal: TidyUpReply, reading: _Reading, carried: Score | None = None
+) -> StorySummaryDraft:
     """The proposal as a summary draft, every §5:6 check passed and its mark from records.
+
+    Its score is the say and level of what the run read at the meet of their placements,
+    as built, taken together with ``carried``, the asking work's activation's score as it
+    stands when the draft is written (ADR-0438 §6:1, ADR-0416 §4:5): its writer read both.
+    ``None`` where no work asked: what the run read alone.
 
     Raises:
         _Refused: If any check fails, naming it; the output is then refused whole.
@@ -1122,11 +1149,18 @@ def _checked(proposal: TidyUpReply, reading: _Reading) -> StorySummaryDraft:
             took_in_episodes=tuple(episode.activation_id for episode in reading.episodes.values()),
             flags=_flags(proposal, reading),
             outside=reading.outside(),
-            score=converted_score(said[0], said[1], reading.written_from()),
+            score=_summary_score(
+                converted_score(said[0], said[1], reading.written_from()), carried
+            ),
         )
     except ValidationError as exc:  # pragma: no cover — every part was validated above
         msg = "the summary draft is malformed"
         raise _Refused(msg) from exc
+
+
+def _summary_score(read: Score, carried: Score | None) -> Score:
+    """A summary draft's score (ADR-0438 §6:1): what its run read, with ``carried`` where held."""
+    return read if carried is None else scores_together(carried, read)
 
 
 def _of(record: EpisodicMemory, tends: RecordHome) -> bool:

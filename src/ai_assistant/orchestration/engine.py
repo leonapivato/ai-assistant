@@ -9719,8 +9719,10 @@ class Engine:
                         home=state.episode_home,
                         # ADR-0393 §4:3, §4:4: a story the run starts is a record the work writes.
                         placement=state.score_for(state.home),
-                        # ADR-0417 §6's row: and carries the work's score when written.
+                        # ADR-0417 §6's row: and carries the work's score when written,
+                        # with the activation's score (ADR-0438 §3:1).
                         said=state.said_now(),
+                        carried=state.carried_score(),
                     )
             except TimeoutError:
                 late = _story_links_expired(working)

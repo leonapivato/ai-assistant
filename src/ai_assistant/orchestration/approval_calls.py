@@ -59,7 +59,6 @@ from ai_assistant.core.types import (
     TicketState,
     ToolOutcome,
     ToolResult,
-    converted_score,
 )
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.activation_state import active_state, work_sight
@@ -76,13 +75,11 @@ if TYPE_CHECKING:
     from ai_assistant.core.protocols import PlanStore
     from ai_assistant.core.types import (
         ActivationEffect,
-        LevelField,
         RequestedCall,
-        SayField,
         ToolCall,
     )
     from ai_assistant.orchestration.acting import ClaimingAnswer, OwnRecordsAnswer
-    from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.activation_state import ActivationState, WriteScore
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
 
 __all__ = [
@@ -347,8 +344,8 @@ class ApprovalCalls:
             return Unwritten(reason=_UNWORDED)
         written_at = self._now()
         # ADR-0395 §4:3: the call's say and level are the asking work's as its state holds
-        # them when acting runs this call.
-        say, level = _work_said()
+        # them when acting runs this call, read with the activation's score (ADR-0438 §3).
+        scored = _work_said()
         asking = _asking_work()
         try:
             home = RecordHome.person(asker.person)
@@ -366,8 +363,10 @@ class ApprovalCalls:
                 # is its mark too; once it is, the asking work's mark as acting runs the
                 # call that asks is both.
                 # ADR-0417 §6's plans row, §9:3: the asking work's say and level at that
-                # reach, converted, so its derived reach and mark are that one people set.
-                score=converted_score(say, level, asking.score_at(home, written_at)),
+                # reach, converted, so its derived reach and mark are that one people set;
+                # taken together with the asking activation's score as it stands when it
+                # asks (ADR-0438 §3:1), whose privacy covers that reach.
+                score=scored.at(asking.score_at(home, written_at)),
             )
         except ValidationError:
             # Its bound on ``why`` (core's APPROVAL_WHY_MAX_CHARS), or a call the store
@@ -556,8 +555,11 @@ def _asking_work() -> ActivationState:
     return state
 
 
-def _work_said() -> tuple[SayField, LevelField]:
+def _work_said() -> WriteScore:
     """The say and level the asking work's state holds now (ADR-0395 §4:3, §5:6).
+
+    ``ActivationState.written_now``: with them, the activation's score as a write it makes
+    now takes it in (ADR-0438 §3:1, §3:3), read at the same moment.
 
     Raises:
         RuntimeError: Where no admitted work is running here, which has no say to ask
@@ -567,7 +569,7 @@ def _work_said() -> tuple[SayField, LevelField]:
     if state is None:
         msg = "no work is running, so a request has no say to be written with"
         raise RuntimeError(msg)
-    return state.said_now()
+    return state.written_now()
 
 
 def _instant(at: datetime) -> str:

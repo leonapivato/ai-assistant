@@ -583,7 +583,7 @@ if TYPE_CHECKING:
         WorkFacts,
     )
     from ai_assistant.orchestration.acting import OwnRecordsAnswer, OwnRecordsCalls
-    from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.activation_state import ActivationState, WriteScore
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
     from ai_assistant.orchestration.controller import ControllerStageRun
     from ai_assistant.orchestration.disclosure import TurnSupply
@@ -932,8 +932,11 @@ def _work_sent_score(
     )
 
 
-def _work_said() -> tuple[SayField, LevelField]:
-    """The say and level a record the running work writes now carries (ADR-0395 §5:6).
+def _work_written() -> WriteScore:
+    """What a record the running work writes now is scored from (ADR-0438 §3:1, §3:2).
+
+    ``ActivationState.written_now``: the say and level it carries (ADR-0395 §5:6), the
+    build's, and the activation's score as the write takes it in, read at one moment.
 
     Raises:
         RuntimeError: If no work is running, so a record has no say to carry.
@@ -942,7 +945,7 @@ def _work_said() -> tuple[SayField, LevelField]:
     if state is None:
         msg = "no work is running, so a record has no say to be written with"
         raise RuntimeError(msg)
-    return state.said_now()
+    return state.written_now()
 
 
 def _running_sight() -> Sight | None:
@@ -963,18 +966,31 @@ def _running_scores() -> Callable[[ToolCall, RecordHome, datetime], Score] | Non
     effect record carries the activation's score when the call is claimed and the hub's
     stamp (ADR-0417 §6's plans row), by §9's conversion of the work's say and level as they
     stand at the claim (``ActivationState.said_now``) at the work's score at the claim's
-    reading (``ActivationState.score_at``, ADR-0393 §4:3, §4:4). A ticket's treatment of
-    the call (``ActivationState.call_said``) is the check's, and chooses none of the
-    record's stamps: a confirmation clears no voice and removes no stamp (ADR-0414 §5:2).
+    reading (``ActivationState.score_at``, ADR-0393 §4:3, §4:4), taken together with the
+    activation's score as it stands at the claim (ADR-0438 §3:1, ``WriteScore.at``). A
+    ticket's treatment of the call (``ActivationState.call_said``) is the check's, and
+    chooses none of the record's stamps: a confirmation clears no voice and removes no stamp
+    (ADR-0414 §5:2).
     """
     state = active_state()
     if state is None:
         return None
 
     def claimed(_call: ToolCall, home: RecordHome, at: datetime) -> Score:
-        return with_hubs_stamp(converted_score(*state.said_now(), state.score_at(home, at)))
+        return with_hubs_stamp(state.written_now().at(state.score_at(home, at)))
 
     return claimed
+
+
+def _running_carried() -> Callable[[], Score] | None:
+    """How the running work's activation's score is read as its writes take it in.
+
+    ``ActivationState.carried_score`` (ADR-0438 §3:3), carried into the task a round's
+    tidy-ups run in, so the summary each writes carries it when written (§6:1); ``None``
+    where no work runs.
+    """
+    state = active_state()
+    return None if state is None else state.carried_score
 
 
 def _running_home() -> RecordHome | None:
@@ -1057,17 +1073,20 @@ class _ConversationWriter:
         # (ADR-0393 §4:4).
         placement = _work_sent_score(home, fitted.audience, on_a_yes=fitted.on_a_yes)
         # ADR-0395 §3, §5:6: a message the work sends takes the work's say and level when
-        # written, and a ticket's text its tapper's voice alone (ADR-0407 §10:2, ADR-0408
-        # §5:8), by §9:3's conversion (ADR-0417 §6's row). Text the code ships, the
-        # *couldn't finish* message, takes the writing activation's score, the work's say
-        # and level converted with its placement as its own message's is, and the hub's
+        # written, by §9:3's conversion (ADR-0417 §6's row), taken together with the
+        # activation's score as it stands (ADR-0438 §3:1). Text the code ships, the
+        # *couldn't finish* message, takes the same as its own message's, and the hub's
         # stamp (ADR-0417 §6's row, ADR-0414 §5:1, §3:6); no stamp carries a home (ADR-0431
-        # §2:2), so its derived home is its score's, as the work's message's is (§2:1).
+        # §2:2), so its derived home is its score's, as the work's message's is (§2:1). A
+        # ticket's text keeps the build's score as built, its tapper's voice alone
+        # (ADR-0407 §10:2, ADR-0408 §5:8), until PO builds ADR-0420 §5:4 (ADR-0438 §4:2).
         if fitted.shipped:
-            score = with_hubs_stamp(converted_score(*_work_said(), placement))
-        else:
-            say, level = _work_said() if fitted.said is None else fitted.said
+            score = with_hubs_stamp(_work_written().at(placement))
+        elif fitted.on_a_yes or fitted.said is not None:
+            say, level = _work_written().said if fitted.said is None else fitted.said
             score = converted_score(say, level, placement)
+        else:
+            score = _work_written().at(placement)
         message = NewMessage(
             author=MessageAuthor.ASSISTANT,
             score=score,
@@ -7810,10 +7829,11 @@ class PhasePath:
                 home=_running_home(),
                 sight=_running_sight(),
                 scores=_running_scores(),
+                carried=_running_carried(),
             )
         )
 
-    async def _tidy(
+    async def _tidy(  # noqa: PLR0913 — the round, and what of the work its tidy-ups carry
         self,
         working: PhaseWorking,
         tidies: AuthorizedRound,
@@ -7821,6 +7841,7 @@ class PhasePath:
         home: RecordHome | None,
         sight: Sight | None,
         scores: Callable[[ToolCall, RecordHome, datetime], Score] | None,
+        carried: Callable[[], Score] | None = None,
     ) -> None:
         """Run the tidy-ups through acting, logging rather than raising what escapes.
 
@@ -7831,10 +7852,11 @@ class PhasePath:
         records by the sight, and each tidy-up call reads the story it names through it
         and makes its tidy-up's sight from it (§6:8, :func:`~ai_assistant.orchestration.
         story_calls.tidy_up_asked_by`). ``scores`` is the work's scoring of the effect
-        records they are claimed under, read with them (ADR-0393 §4:3).
+        records they are claimed under, read with them (ADR-0393 §4:3), and ``carried`` how
+        its activation's score is read for the summary each writes (ADR-0438 §6:1).
         """
         try:
-            with tidy_up_asked_by(sight):
+            with tidy_up_asked_by(sight, carried):
                 await self._acting.act(
                     tidies, held=working.held, home=home, sight=sight, scores=scores
                 )
@@ -8184,8 +8206,10 @@ class PhasePath:
             activation_id=working.activation_id,
             # ADR-0417 §6's plans row: the work's score when the message is claimed, its
             # mark's reach once that is kept and its home's people's while not, and the
-            # hub's stamp; the home is derived from it.
-            score=with_hubs_stamp(converted_score(*_work_said(), _work_score_at(home, claimed_at))),
+            # hub's stamp; the home is derived from it. A ticket's text's record among them,
+            # taking the activation's score in as every effect record does (ADR-0438 §3:1,
+            # §4:2's note).
+            score=with_hubs_stamp(_work_written().at(_work_score_at(home, claimed_at))),
             round=round_id,
             place=target.place,
             claimed_at=claimed_at,
