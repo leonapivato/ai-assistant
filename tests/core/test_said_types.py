@@ -480,6 +480,33 @@ def test_a_public_trigger_round_a_private_message_is_refused_inside_any_episode(
     assert not said_may_be_written(bypassed)
 
 
+def test_a_trigger_copied_round_its_message_scores_is_refused_inside_any_episode() -> None:
+    """ADR-0417 §6's row, §6:2 (the final round's architecture 6 and adversarial 1 on
+    tree ``d8db10566bc8``): a hub chat trigger copied to a public score round an
+    owner-only message's score as read lacks that message's stamp, so no episode holding
+    it may be written, even one whose score holds every stamp; its decoder refuses it."""
+    private = _owners_own(_OWNER_ALONE)
+    public = _owners_own(Viewers.anyone())
+    scores = (RecordedMessageScore(position=1, score=private),)
+    lying = _hub_chat_trigger(scores, scores_together(private, public)).model_copy(
+        update={"score": public}
+    )
+    processing = _processing(lying)
+    every = Score.of(HUB_STAMP, *private.stamps, *public.stamps)
+    bypassed = EpisodicMemory.model_construct(
+        **dict(EpisodicMemory.model_validate(_episode(say=_OWNER, level=Sureness.NORMAL)))
+        | {"score": every, "processing_record": processing}
+    )
+    assert not said_may_be_written(bypassed)
+    with pytest.raises(ValidationError, match="as read"):
+        RecordedChannelTrigger.model_validate_json(lying.model_dump_json())
+    honest = _hub_chat_trigger(scores, scores_together(private, public))
+    written = EpisodicMemory.model_construct(
+        **dict(bypassed) | {"processing_record": _processing(honest)}
+    )
+    assert said_may_be_written(written)
+
+
 def test_an_episode_holds_its_referents_and_recalled_items_scores_as_read() -> None:
     """ADR-0417 §6:2, §4:14: each element naming a stored record carries the score it was
     read with, and the episode's score holds every stamp of each."""

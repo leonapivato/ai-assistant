@@ -4254,12 +4254,12 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
     Every score it stores is one :func:`checked_stamps` admits (ADR-0417 §10:1,
     :func:`record_scores`), every say it derives is one :func:`say_field_may_be_written`
     allows, every level one :func:`level_field_may_be_written` allows, each input that
-    records messages holds every stamp of theirs (:func:`input_holds_its_messages`), and
-    an episode's score every stamp of each of its parts' as its writes take them in
-    (:func:`episode_taken_parts`, ADR-0417 §4:13; a person's held as Unknown at its
-    viewers counting as held; a run of recall's items' held or not, as the record cannot
-    say when the work's say took that run in): stamp inclusion, never a comparison of
-    derived say and level. The one
+    records messages holds every stamp of theirs (:func:`input_holds_its_messages`), a
+    trigger every stamp of its messages' scores as read, and an episode's score every
+    stamp of each of its parts' as its writes take them in (:func:`episode_taken_parts`,
+    ADR-0417 §4:13; a person's held as Unknown at its viewers counting as held; a run of
+    recall's items' held or not, as the record cannot say when the work's say took that
+    run in): stamp inclusion, never a comparison of derived say and level. The one
     judgment every memory store makes before it writes, so a record built round its
     validators is refused as one that failed them is.
 
@@ -4285,7 +4285,24 @@ def said_may_be_written(record: EpisodicMemory | Memory) -> bool:
     )
     if not all(input_holds_its_messages(_stored(one, "score"), one.messages) for one in inputs):
         return False
+    if not _trigger_holds_its_message_scores(processing.trigger):
+        return False
     return _episode_holds_its_parts(_stored(record, "score"), processing)
+
+
+def _trigger_holds_its_message_scores(trigger: RecordedChannelTrigger) -> bool:
+    """Whether a trigger's score holds every stamp of its messages' scores as read.
+
+    The write's reading of ``RecordedChannelTrigger``'s own validator (ADR-0417 §6's row,
+    §6:2): a hub chat input's score is its messages' as read taken together, so it holds
+    every stamp of each (:func:`holds_its_parts`). Judged on the stored fields, so a
+    trigger copied round its validators is refused before it is written, as its decoder
+    would refuse it after.
+    """
+    held = _stored(trigger, "message_scores")
+    if not isinstance(held, tuple):
+        return False
+    return holds_its_parts(_stored(trigger, "score"), (_stored(one, "score") for one in held))
 
 
 def _episode_holds_its_parts(whole: object, processing: EpisodeProcessingRecord) -> bool:
