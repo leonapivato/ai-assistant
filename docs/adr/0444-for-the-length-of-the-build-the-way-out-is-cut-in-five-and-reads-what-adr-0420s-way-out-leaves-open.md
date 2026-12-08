@@ -44,7 +44,7 @@ and on the reach of the older clauses, and the coordinator gave them anew (§18)
 records the rulings so PO's changes and their reviewers read merged text. ADR-0441, ADR-0442 and
 ADR-0443 did the same for lanes Q2, PI and PV.
 
-**As built**, read at `main` `be1c2f978`:
+**As built**, read at `main` `91f25957d`:
 
 - **The check of a send.** ADR-0396's mechanism: `send_outcome`, `card_outcome`,
   `inside_the_mark`, `email_audience` and `SendCheckMode` in `orchestration/send_check.py`,
@@ -70,7 +70,7 @@ ADR-0443 did the same for lanes Q2, PI and PV.
 - **What exists for PO.** `viewers_cover`, `PlaceSettings`' audience, `carrier_of` and
   `connection_account` (PA); `create_person` and an email address linked to a person (PN);
   `PlanStore.place_messages` and `ActivationEffect.text` (PI-c, PR #4104); the memory store's
-  label 37; `PROTOCOL_VERSION` 167.
+  label 38, lane M's (ADR-0418 §8:3's lowering); `PROTOCOL_VERSION` 168.
 - **What a confirmed send writes.** A ticket's text is scored by `_work_sent_score` with
   `on_a_yes`, its tapper's voice at the place's declared audience; its effect record is claimed at
   the mark (`PhasePath._written`), and acting claims a ticketed call's effect record by
@@ -439,7 +439,8 @@ window from PI-c (ADR-0442's row C1).
 > mode decides (§13).
 
 §12:1 to §12:3 restate what ADR-0420 §3:2, §12:3 and §15 and ADR-0428 §5:2 give, for the cut:
-no kind on `main` lacks a value. §12:4: `carrier_of` reads `link.person_id` alone, and ADR-0420
+no kind on `main` lacks a value, and lane M's step has merged at the memory store's label 38, so
+PO-c's is the one after it. §12:4: `carrier_of` reads `link.person_id` alone, and ADR-0420
 §3:3's provider look-up is the same `find_link` of `connection_account`; #4086 names "the way
 out, where a provider is looked up" as a lane that would read a link's level, and PO reads none.
 §12:5 is ADR-0442 §12's row on `mark_recorded` ("PO removes its `send_check` argument"): the cut's
