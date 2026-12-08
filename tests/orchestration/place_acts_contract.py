@@ -18,12 +18,13 @@ engine does with no store of place settings, and the composition root's wiring, 
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from ai_assistant.core.errors import StartLevelRefusedError
+from ai_assistant.core.errors import IdentityStoreError, StartLevelRefusedError
 from ai_assistant.core.types import (
     COMMON_PROVIDERS_GROUP_ID,
     HUB_ENTITY_ID,
@@ -36,6 +37,7 @@ from ai_assistant.core.types import (
     LinkWriteKind,
     PeopleSet,
     PlaceCarrier,
+    PlaceSettings,
     PlaceView,
     ThingKey,
     ThingKind,
@@ -373,8 +375,6 @@ class PlaceActsContract:
         [
             pytest.param(LINE, _NO_ONE, id="no-one-on-a-private-place"),
             pytest.param(LINE, Viewers.named((COMMON_PROVIDERS_GROUP_ID,)), id="group-alone"),
-            pytest.param(_SENSOR, _OWNER, id="the-owner-on-an-anyone-place"),
-            pytest.param(_SENSOR, _DEFAULT, id="a-default-chat-on-an-anyone-place"),
         ],
     )
     async def test_viewers_not_covering_the_audience_are_refused(
@@ -382,8 +382,6 @@ class PlaceActsContract:
     ) -> None:
         """§8:4: they cover the place's audience with its carrier, or nothing is written."""
         subject = place_acts_subject
-        if place == _SENSOR:
-            await subject.settings.set_starting_viewers(_SENSOR, _ANYONE)
         held = await subject.settings.export()
 
         with pytest.raises(StartLevelRefusedError):
@@ -415,6 +413,77 @@ class PlaceActsContract:
         assert answered.starting_viewers == Viewers.named(
             (OWNER_PERSON_ID, carrier, COMMON_PROVIDERS_GROUP_ID)
         )
+
+    @pytest.mark.parametrize("viewers", [_OWNER, _DEFAULT], ids=["owner", "default-chat"])
+    async def test_viewers_narrower_than_an_audience_of_anyone_are_refused(
+        self, place_acts_subject: PlaceActsSubject, viewers: Viewers
+    ) -> None:
+        """§8:4: a held conversation whose audience is set to anyone takes anyone alone."""
+        subject = place_acts_subject
+        place = await _conversation(subject)
+        await subject.engine.set_starting_viewers(place, viewers=_ANYONE)
+        await subject.engine.set_place_audience(place, audience=_ANYONE)
+        held = await subject.settings.export()
+
+        with pytest.raises(StartLevelRefusedError):
+            await subject.engine.set_starting_viewers(place, viewers=viewers)
+
+        assert await subject.settings.export() == held
+
+    async def test_a_group_that_cannot_be_read_refuses_both_commands_writing_nothing(
+        self, place_acts_subject: PlaceActsSubject
+    ) -> None:
+        """§8:4, §2:2: a group's members read for a refusal are never read narrower; a fault
+        reading them is raised, and nothing is written."""
+        subject = place_acts_subject
+        place = await _conversation(subject)
+        entity = await _entity(subject)
+        await subject.engine.set_group_members(COMMON_PROVIDERS_GROUP_ID, [entity])
+        await subject.engine.set_place_audience(place, audience=_DEFAULT)
+        held = await subject.settings.export()
+
+        subject.identities.fail_next()
+        with pytest.raises(IdentityStoreError):
+            await subject.engine.set_starting_viewers(place, viewers=_OWNER)
+        subject.identities.fail_next()
+        with pytest.raises(IdentityStoreError):
+            await subject.engine.set_place_audience(place, audience=_DEFAULT)
+
+        assert await subject.settings.export() == held
+
+    async def test_the_two_place_commands_are_judged_and_written_one_at_a_time(
+        self, place_acts_subject: PlaceActsSubject, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§8:4: an audience judged against viewers a narrowing then replaces would widen
+        them again; the narrowing waits, and is judged against the audience written."""
+        subject = place_acts_subject
+        place = await _conversation(subject)
+        entity = await _entity(subject)
+        await subject.engine.set_group_members(COMMON_PROVIDERS_GROUP_ID, [entity])
+        await subject.engine.set_starting_viewers(place, viewers=_ANYONE)
+        entered, release = asyncio.Event(), asyncio.Event()
+        write = subject.settings.set_audience
+
+        async def paused(*args: object, **kwargs: object) -> PlaceSettings:
+            entered.set()
+            await release.wait()
+            return await write(*args, **kwargs)  # type: ignore[arg-type]  # passed through
+
+        monkeypatch.setattr(subject.settings, "set_audience", paused)
+        widening = asyncio.create_task(subject.engine.set_place_audience(place, audience=_DEFAULT))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        narrowing = asyncio.create_task(subject.engine.set_starting_viewers(place, viewers=_OWNER))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not narrowing.done()
+
+        release.set()
+        assert (await widening).audience == _DEFAULT
+        with pytest.raises(StartLevelRefusedError):
+            await narrowing
+        stored = await subject.settings.settings(place)
+        assert stored is not None
+        assert (stored.starting_viewers, stored.audience) == (_ANYONE, _DEFAULT)
 
     async def test_a_place_the_hub_has_not_is_refused(
         self, place_acts_subject: PlaceActsSubject
@@ -569,6 +638,13 @@ class PlaceActsContract:
         answered = await subject.engine.set_place_audience(LINE, audience=_OWNER)
 
         assert answered.starting_viewers == Viewers.named((OWNER_PERSON_ID, carrier))
+        # The carrier named in the audience is inside the viewers as read (the review's
+        # finding on tree ``313475879153``), though the record's own name only the owner.
+        named = Viewers.named((OWNER_PERSON_ID, carrier))
+        assert (await subject.engine.set_place_audience(LINE, audience=named)).audience == named
+        stored = await subject.settings.settings(LINE)
+        assert stored is not None
+        assert stored.starting_viewers == _OWNER
         with pytest.raises(StartLevelRefusedError):
             await subject.engine.set_place_audience(
                 LINE, audience=Viewers.named((OWNER_PERSON_ID, other))

@@ -7,11 +7,10 @@ of its own.
 **It stores; it does not decide.** Nothing here derives a place's declared audience (§3:2),
 its carrier or its starting viewers where it has no record, writes a lapse (§3:5), says
 which places the hub has, or judges whether viewers cover a place's audience with its
-carrier once groups are resolved (ADR-0420 §8:4). It holds the rules a writer owes: it
-refuses viewers naming a person other than the owner (ADR-0417 §10:2) and a place string
-that is not one, before anything is read, and an audience outside the starting viewers as
-the record judges it (ADR-0414 §7:2): by identifier where neither names a group. Each
-write sets one value and nothing else (:meth:`SqlitePlaceSettingsStore.set_starting_viewers`,
+carrier once groups are resolved (ADR-0420 §8:4), which is its writer's. It holds the
+rules a writer owes: it refuses viewers naming a person other than the owner (ADR-0417
+§10:2) and a place string that is not one, before anything is read. Each write sets one
+value and nothing else (:meth:`SqlitePlaceSettingsStore.set_starting_viewers`,
 :meth:`SqlitePlaceSettingsStore.set_audience`); nothing here removes a record.
 
 **The house style** of the stores beside this one: one owned connection, an
@@ -403,8 +402,7 @@ class SqlitePlaceSettingsStore:
 
         Raises:
             ValueError: If ``place`` is not a place string, or ``viewers`` are not ones a
-                write may store (ADR-0417 §10:1), or would leave the standing audience
-                outside them (ADR-0414 §7:2); nothing is written.
+                write may store (ADR-0417 §10:1); nothing is written.
             PlaceSettingsStoreError: If the store cannot be read or written, or the
                 record that stands is corrupt; the place's settings are then as they
                 stood (§3:5).
@@ -432,9 +430,8 @@ class SqlitePlaceSettingsStore:
         Where the place has no record, the one written holds ``starting_viewers``.
 
         Raises:
-            ValueError: If ``place`` is not a place string, either viewers are not ones a
-                write may store (ADR-0417 §10:1), or the audience would fall outside the
-                starting viewers the record holds (ADR-0414 §7:2); nothing is written.
+            ValueError: If ``place`` is not a place string, or either viewers are not ones
+                a write may store (ADR-0417 §10:1); nothing is written.
             PlaceSettingsStoreError: If the store cannot be read or written, or the
                 record that stands is corrupt; the place's settings are then as they
                 stood (§3:5).
@@ -467,17 +464,8 @@ class SqlitePlaceSettingsStore:
     def _write(
         conn: sqlite3.Connection, place: str, starting: Viewers, audience: Viewers | None
     ) -> PlaceSettings:
-        """Write the place's record, refusing an audience outside its starting viewers.
-
-        Raises:
-            ValueError: If the audience falls outside the starting viewers (ADR-0414 §7:2);
-                nothing is written.
-        """
-        try:
-            settings = PlaceSettings(place=place, starting_viewers=starting, audience=audience)
-        except ValidationError as exc:
-            msg = "a place's audience is inside its starting viewers (ADR-0414 §7:2)"
-            raise ValueError(msg) from exc
+        """Write the place's record."""
+        settings = PlaceSettings(place=place, starting_viewers=starting, audience=audience)
         conn.execute(
             _UPSERT,
             (
