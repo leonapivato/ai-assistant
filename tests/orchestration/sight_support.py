@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Final
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ChannelInput,
     InputSender,
     NewConversation,
@@ -34,8 +35,9 @@ from ai_assistant.orchestration.activation_state import (
     admit_channel,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing.memory import FakeMemoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -54,38 +56,53 @@ if TYPE_CHECKING:
 WORK_ID: Final = "60f3c223-6a54-4b06-aab8-4fc397c3d43b"
 
 #: The owner, by a link lowered to weak (§6's first row, lowered).
-OWNER_WEAK: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+OWNER_WEAK: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
 
 #: A sender no link identifies (§6's second row).
-UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
 
 
-def admitted(*senders: InputSender, at: datetime, activation_id: str = WORK_ID) -> ActivationState:
+def read_sender(sender: InputSender | ReadSender) -> ReadSender:
+    """``sender`` as its reader finds it: a bare person at normal, anyone else Unknown.
+
+    A sender holds no sureness (ADR-0418 §5:6); one given as its reader found it keeps its
+    link's.
+    """
+    if isinstance(sender, ReadSender):
+        return sender
+    return ReadSender.of(sender.person, Sureness.NORMAL, links_unread=sender.links_unread)
+
+
+def admitted(
+    *senders: InputSender | ReadSender, at: datetime, activation_id: str = WORK_ID
+) -> ActivationState:
     """A hub chat message from ``senders``, admitted as the chat's reader's input is."""
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
         WholeTextReply(),
         clock=lambda: at,
         id_factory=lambda: activation_id,
-        senders=senders,
+        senders=tuple(read_sender(one) for one in senders),
     )
 
 
-def sight_of(*senders: InputSender, at: datetime, activation_id: str = WORK_ID) -> Sight:
+def sight_of(
+    *senders: InputSender | ReadSender, at: datetime, activation_id: str = WORK_ID
+) -> Sight:
     """The sight admission makes for a work whose input ``senders`` sent; the owner's by
     default, at normal."""
-    sight = admitted(*(senders or (OWNER_SENDER,)), at=at, activation_id=activation_id).sight
+    sight = admitted(*(senders or (OWNER_READ,)), at=at, activation_id=activation_id).sight
     assert sight is not None
     return sight
 
 
 @contextlib.contextmanager
 def in_a_work(
-    *senders: InputSender, at: datetime, activation_id: str = WORK_ID
+    *senders: InputSender | ReadSender, at: datetime, activation_id: str = WORK_ID
 ) -> Iterator[ActivationState]:
     """Run inside a work admitted from ``senders`` (the owner by default), as a stage a
     call reaches runs inside its work, which its sight is read from (ADR-0383 §7:7)."""
-    state = admitted(*(senders or (OWNER_SENDER,)), at=at, activation_id=activation_id)
+    state = admitted(*(senders or (OWNER_READ,)), at=at, activation_id=activation_id)
     token = CURRENT_ACTIVATION.set(ActivationScope(state))
     try:
         yield state

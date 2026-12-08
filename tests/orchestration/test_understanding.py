@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
+    UNKNOWN,
     ActivationUnderstanding,
     ChannelContext,
     ChannelContextItem,
@@ -136,6 +137,7 @@ def _episode(  # noqa: PLR0913 — one knob per projected field a case varies
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
             processing_record=EpisodeProcessingRecord(
                 activation_id="4f1d7c0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+                requesters=(UNKNOWN,),
                 started_at=at,
                 ended_at=at,
                 trigger=RecordedChannelTrigger(

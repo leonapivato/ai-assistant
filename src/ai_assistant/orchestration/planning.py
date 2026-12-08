@@ -3657,6 +3657,7 @@ class _Request:
                 ),
                 parties=None if trigger is None else trigger.parties,
                 count=self._trigger_count,
+                score=None if trigger is None else trigger.score,
             ),
             *(
                 SentInput(
@@ -3664,6 +3665,7 @@ class _Request:
                     senders=one.senders,
                     messages=one.messages,
                     parties=_known_parties(one.messages),
+                    score=one.score,
                 )
                 for one in inputs.joined
             ),
@@ -5418,6 +5420,7 @@ class _Request:
                 senders=one.senders,
                 messages=one.messages,
                 parties=_known_parties(one.messages),
+                score=one.score,
             )
             for one in fresh
         ]

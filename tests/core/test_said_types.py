@@ -91,7 +91,7 @@ from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import RecallTaken, rescored
 
 if TYPE_CHECKING:
-    from ai_assistant.core.types import LevelField, SayField
+    from ai_assistant.core.types import LevelField, SayField, Speaker
 
 _AT: Final = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
 #: Every run of recall taken in: the work's say has taken in what each showed (ADR-0435 §2:2), as at
@@ -110,34 +110,31 @@ _BOTH: Final = Say.owner_with_a_stranger()
 
 
 def test_a_message_from_the_owner_carries_the_owners_say_at_its_senders_level() -> None:
-    sender = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-    assert message_said(sender, None) == (_OWNER, Sureness.NORMAL)
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-    assert message_said(weak, None) == (_OWNER, Sureness.WEAK)
+    assert message_said(OWNER_PERSON_ID, Sureness.NORMAL, None) == (_OWNER, Sureness.NORMAL)
+    assert message_said(OWNER_PERSON_ID, Sureness.WEAK, None) == (_OWNER, Sureness.WEAK)
 
 
 @pytest.mark.parametrize(
-    "sender",
+    ("speaker", "sureness"),
     [
-        InputSender(person=None, level=Sureness.NONE),
-        InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE),
-        InputSender(person=None, level=Sureness.NONE, links_unread=True),
-        InputSender(person="person:someone-else", level=Sureness.NORMAL),
-        None,
+        (UNKNOWN, None),
+        (OWNER_PERSON_ID, Sureness.NONE),
+        ("person:someone-else", Sureness.NORMAL),
+        (None, None),
     ],
-    ids=["unidentified", "owner-link-lowered", "links-unread", "not-admitted", "none-recorded"],
+    ids=["unidentified", "owner-link-lowered", "not-admitted", "none-recorded"],
 )
 def test_a_message_whose_writer_is_not_established_is_a_strangers_at_none(
-    sender: InputSender | None,
+    speaker: Speaker | None, sureness: Sureness | None
 ) -> None:
     """§3's second row; a person the hub does not admit is no one a say may name (§2:5)."""
-    assert message_said(sender, None) == (_STRANGER, Sureness.NONE)
+    assert message_said(speaker, sureness, None) == (_STRANGER, Sureness.NONE)
 
 
 def test_forwarded_words_are_a_strangers_at_none_whoever_forwarded_them() -> None:
     """§3's fourth row and §3:2: no kind establishes a forward's writer today."""
-    owner = InputSender(person=OWNER_PERSON_ID, level=Sureness.STRONG)
-    assert message_said(owner, ClaimedAuthor(name="Sam", account_id=7)) == (
+    forwarded_from = ClaimedAuthor(name="Sam", account_id=7)
+    assert message_said(OWNER_PERSON_ID, Sureness.STRONG, forwarded_from) == (
         _STRANGER,
         Sureness.NONE,
     )
@@ -145,8 +142,8 @@ def test_forwarded_words_are_a_strangers_at_none_whoever_forwarded_them() -> Non
 
 def test_a_links_unread_owner_on_the_hubs_machine_is_the_owners() -> None:
     """ADR-0374 §3:2: the owner at the hub chat's declared most, identified, §3's first row."""
-    held = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL, links_unread=True)
-    assert sender_said(held) == (_OWNER, Sureness.NORMAL)
+    held = InputSender(speaker=OWNER_PERSON_ID, links_unread=True)
+    assert sender_said(held.speaker, Sureness.NORMAL) == (_OWNER, Sureness.NORMAL)
 
 
 # --- §3:3: an input's say and level are its messages' --------------------------------
@@ -360,6 +357,7 @@ def test_an_input_built_round_its_validation_out_of_step_with_its_messages_is_re
         reason=ProcessingReason.RETURNED,
         understanding_omitted=UnderstandingOmission.NOT_REACHED,
         stages=ended_pass(_AT),
+        requesters=(UNKNOWN,),
     )
     honest = episode.model_copy(update={"processing_record": processing})
     assert said_may_be_written(honest)
@@ -396,6 +394,7 @@ def _processing(trigger: RecordedChannelTrigger, **fields: object) -> EpisodePro
                 reason=ProcessingReason.RETURNED,
                 understanding_omitted=UnderstandingOmission.NOT_REACHED,
                 stages=ended_pass(_AT),
+                requesters=(UNKNOWN,),
             )
         )
         | {"trigger": trigger}

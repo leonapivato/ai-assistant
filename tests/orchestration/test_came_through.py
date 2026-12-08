@@ -23,7 +23,6 @@ from ai_assistant.core.types import (
     UNKNOWN,
     Account,
     ChatChanges,
-    InputSender,
     LinkAct,
     LinkActHow,
     MessageAddedChange,
@@ -47,6 +46,7 @@ from ai_assistant.orchestration.work_facts import (
     HUB_MACHINE,
     LINKS_UNREAD,
     NO_LINK,
+    ReadSender,
     chat_account,
     chat_sender_of,
     chat_senders_of,
@@ -70,8 +70,8 @@ _STRANGER: Final = "device-stranger"
 _OTHERS: Final = "device-other"
 _OTHER_PERSON: Final = "person:other"
 
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_OWNER_UNREAD: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL, links_unread=True)
+_OWNER: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.NORMAL)
+_OWNER_UNREAD: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.NORMAL, links_unread=True)
 
 
 async def _identities() -> FakeIdentityStore:
@@ -134,12 +134,12 @@ async def test_both_links_tie_the_owner_at_the_lower_level() -> None:
     store = await _identities()
     assert await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t") == _OWNER
     await _lower(store, _GATEWAY, Sureness.WEAK)
-    assert await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t") == InputSender(
-        person=OWNER_PERSON_ID, level=Sureness.WEAK
+    assert await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t") == ReadSender.of(
+        OWNER_PERSON_ID, Sureness.WEAK
     )
     await _lower(store, _BROWSER, UNKNOWN)
     lowered = await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t")
-    assert lowered == InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
+    assert lowered == ReadSender.of(OWNER_PERSON_ID, Sureness.NONE)
     assert not lowered.identified
 
 
@@ -149,8 +149,8 @@ async def test_a_lowering_of_the_gateway_binds_what_comes_through_it() -> None:
     store = await _identities()
     await _lower(store, _GATEWAY, UNKNOWN)
     assert await chat_sender_of(store, _BROWSER, _BROWSER, stage="t") == _OWNER
-    assert await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t") == InputSender(
-        person=OWNER_PERSON_ID, level=Sureness.NONE
+    assert await chat_sender_of(store, _BROWSER, _GATEWAY, stage="t") == ReadSender.of(
+        OWNER_PERSON_ID, Sureness.NONE
     )
 
 
@@ -224,11 +224,11 @@ async def test_the_local_socket_naming_a_device_is_bounded_by_hubs_link() -> Non
     assert await chat_sender_of(store, _LAPTOP, _HUB, stage="t") == _OWNER
     assert await chat_sender_of(store, _STRANGER, _HUB, stage="t") == NO_LINK
     await _lower(store, _HUB, Sureness.WEAK)
-    assert await chat_sender_of(store, _LAPTOP, _HUB, stage="t") == InputSender(
-        person=OWNER_PERSON_ID, level=Sureness.WEAK
+    assert await chat_sender_of(store, _LAPTOP, _HUB, stage="t") == ReadSender.of(
+        OWNER_PERSON_ID, Sureness.WEAK
     )
-    assert await chat_sender_of(store, _HUB, _HUB, stage="t") == InputSender(
-        person=OWNER_PERSON_ID, level=Sureness.WEAK
+    assert await chat_sender_of(store, _HUB, _HUB, stage="t") == ReadSender.of(
+        OWNER_PERSON_ID, Sureness.WEAK
     )
 
 

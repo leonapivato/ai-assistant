@@ -35,7 +35,7 @@ from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 if TYPE_CHECKING:
     from test_engine import Harness
 
-_OWNER = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+_OWNER = InputSender(speaker=OWNER_PERSON_ID)
 
 
 async def _one_frozen(harness: Harness) -> EpisodicMemory:
@@ -98,7 +98,7 @@ async def test_a_message_from_a_device_no_link_ties_is_still_answered() -> None:
     assert [one.author for one in messages] == [MessageAuthor.USER, MessageAuthor.ASSISTANT]
     record = episode.processing_record
     assert record is not None
-    assert record.trigger.senders == (NO_LINK,)
+    assert record.trigger.senders == (NO_LINK.sender,)
     assert record.facts is not None
     assert record.facts.authority == WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True)
     (entry,) = [one for one in logs if one["event"] == "work_facts_recorded"]

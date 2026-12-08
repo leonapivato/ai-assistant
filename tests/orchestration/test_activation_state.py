@@ -84,7 +84,7 @@ from ai_assistant.orchestration.activation_state import (
     terminal_status,
 )
 from ai_assistant.orchestration.cut import Block, BlockKind, handed_round, handed_understanding
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
@@ -145,7 +145,7 @@ def test_admission_records_the_parties_each_kind_declares() -> None:
     taken = admitted(line, messages=(note, forward))
     assert taken.parties == (owner, sam)
     assert [one.party for one in taken.messages] == [owner, sam]
-    assert admitted(NewConversation(), senders=(OWNER_SENDER,)).parties == (owner,)
+    assert admitted(NewConversation(), senders=(OWNER_READ,)).parties == (owner,)
     assert admitted(NewConversation()).parties == (SupportHolder.unknown(),)
     schedule = ChannelIdentity(channel_type="task_scheduler", instance_id="schedule")
     statement = SupportHolder.statement(StatementPart.SCHEDULED_INSTRUCTION)
@@ -235,7 +235,7 @@ def test_each_run_carries_the_works_say_and_level_with_its_shown_as_viewers(
         WholeTextReply(),
         clock=lambda: _AT,
         id_factory=lambda: _ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         said=said,
         records_mark=records_mark,
     )
@@ -717,7 +717,7 @@ def test_an_activation_a_person_stopped_freezes_naming_no_taker() -> None:
 _OWNERS_LINE = ChannelIdentity(channel_type="telegram", instance_id="owner-line")
 _EVENT = ChannelIdentity(channel_type="informational_event", instance_id="thermostat")
 #: The owner's identified sender standing at none: a link lowered to none (ADR-0417 §5:5).
-_OWNER_AT_NONE = InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
+_OWNER_AT_NONE = InputSender(speaker=UNKNOWN)
 _OWNER_ALONE = Viewers.named((OWNER_PERSON_ID,))
 #: What an earlier write stored: the owner at normal for the owner alone, and the hub's.
 _STORED = Score.of(

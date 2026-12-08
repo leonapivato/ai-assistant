@@ -11,6 +11,7 @@ from ai_assistant.core.episode_encoding import episode_content
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ChannelContext,
     ChannelIdentity,
     ChannelInput,
@@ -31,6 +32,7 @@ from ai_assistant.core.types import (
     RecordHome,
     StoryMember,
     StoryMemberKind,
+    Sureness,
     TextChannelPayload,
     UnderstandingOmission,
     WholeTextReply,
@@ -41,6 +43,7 @@ from ai_assistant.orchestration.activation_state import (
     ActivationScope,
     admit_channel,
 )
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import OWNER_SENDER
@@ -65,9 +68,12 @@ WORK_ACTIVATION: Final = "60f3c223-6a54-4b06-aab8-4fc397c3d43b"
 
 
 @contextlib.contextmanager
-def work_of(*senders: InputSender) -> Iterator[ActivationState]:
+def work_of(*senders: InputSender | ReadSender) -> Iterator[ActivationState]:
     """A work runs here: a hub chat message from ``senders``, admitted as the chat's reader
     admits one, so it carries the sight its facts and senders give (ADR-0383 §6:4).
+
+    A sender given as its reader found it carries its link's sureness; one given bare is
+    read at normal where it is a person, and as Unknown otherwise (ADR-0418 §5:6).
 
     Every pass the phases run, and every call acting runs for one, runs inside its work,
     and a story read reads by that work's sight (ADR-0383 §7:7); a suite driving a stage
@@ -78,13 +84,20 @@ def work_of(*senders: InputSender) -> Iterator[ActivationState]:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ACTIVATION,
-        senders=senders,
+        senders=tuple(_read(one) for one in senders),
     )
     token = CURRENT_ACTIVATION.set(ActivationScope(state))
     try:
         yield state
     finally:
         CURRENT_ACTIVATION.reset(token)
+
+
+def _read(sender: InputSender | ReadSender) -> ReadSender:
+    """``sender`` as its reader finds it: a bare person at normal, anyone else Unknown."""
+    if isinstance(sender, ReadSender):
+        return sender
+    return ReadSender.of(sender.person, Sureness.NORMAL, links_unread=sender.links_unread)
 
 
 def owners_work() -> contextlib.AbstractContextManager[ActivationState]:
@@ -137,6 +150,7 @@ def episode(  # noqa: PLR0913 — one knob per field a case varies
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
             processing_record=EpisodeProcessingRecord(
                 activation_id=activation_id,
+                requesters=(UNKNOWN,),
                 started_at=at,
                 ended_at=at if frozen else None,
                 trigger=RecordedChannelTrigger(

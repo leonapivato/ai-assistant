@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from ai_assistant.core.episode_encoding import check_list, encode_cursor
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ChannelContext,
     ChannelIdentity,
     ControllerRule,
@@ -45,6 +46,7 @@ _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 def _processing() -> EpisodeProcessingRecord:
     return EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id="activation",
         started_at=_NOW,
         ended_at=_NOW,

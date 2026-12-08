@@ -185,6 +185,10 @@ def test_a_message_s_arrival_viewers_naming_a_group_are_refused() -> None:
     refused here, never cut."""
     group = "group:" + "d" * 32
     with pytest.raises(ValueError, match="name no group"):
-        arrived_message_score(OWNER_SENDER, None, Viewers.named(("person:owner", group)))
-    held = arrived_message_score(OWNER_SENDER, None, Viewers.named(("person:owner",)))
+        arrived_message_score(
+            OWNER_SENDER, Sureness.NORMAL, None, Viewers.named(("person:owner", group))
+        )
+    held = arrived_message_score(
+        OWNER_SENDER, Sureness.NORMAL, None, Viewers.named(("person:owner",))
+    )
     assert [one.viewers for one in held.stamps] == [Viewers.named(("person:owner",))]

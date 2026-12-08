@@ -63,6 +63,7 @@ from pydantic import BaseModel, ValidationError
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
+    OWNER_PERSON_ID,
     ActivationEffect,
     ActivationEffectClaim,
     ApprovalOutcomePush,
@@ -438,13 +439,44 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: is rewritten. A build reading 25 refuses a request's place as extra and a message
 #: carrying a ticket, so it must refuse a file at 26 at the open (ADR-0326 §5:3), and
 #: undoing the build is a restore (ADR-0408 §7:4).
-_SCHEMA_VERSION = 27
+#:
+#: **Version 28 is ADR-0418 §5's**: a scheduled task stores its ``requesters`` in place of
+#: its ``person``, ``author``, ``author_person`` and ``setting_level``, each of which is
+#: derived from them and the instruction's score from here and stored by no record (§5:5,
+#: §5:7); the ``person`` column stays, promoted from the derived person as before. **A
+#: version 27 file is upgraded in place** (ADR-0326 §4:1, ADR-0418 §5:9), in a step of its
+#: own, by rewriting each task's blob (:func:`_requesters_task`): a task whose author is the
+#: person has that person, its ``author_person``, as its requesters, and one the assistant
+#: set has Unknown; every other byte is kept (ADR-0326 §4:4). A build reading 27 refuses a
+#: task with requesters and no author, so it must refuse a file at 28 at the open (§5:3).
+_SCHEMA_VERSION = 28
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
 #: before :data:`_SCHEMA_VERSION` is here, and none is removed without the owner's
 #: ruling (§4:6).
-_UPGRADABLE: tuple[int, ...] = (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26)
+_UPGRADABLE: tuple[int, ...] = (
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+)
+
+#: The last label whose tasks store who set them as an author and a level, not as
+#: requesters (ADR-0418 §5:5, §5:9): a file at it is given its tasks' requesters by the open.
+_LAST_AUTHORED_LABEL = 27
 
 #: The last label whose records store a placement, a say, a level, a mark or a home
 #: (ADR-0417 §8:2): a file at it or below is carried through every earlier step, then
@@ -943,6 +975,8 @@ class SqlitePlanStore:
                 if held is not None:
                     self._rewrite_upgraded(conn, held)
                     self._format_step(conn, held)
+                    if held <= _LAST_AUTHORED_LABEL:
+                        self._record_requesters(conn)
         except _ClockFailedError as carried:
             conn.close()
             clock_failure = carried.failure
@@ -962,6 +996,35 @@ class SqlitePlanStore:
         if clock_failure is not None:
             raise clock_failure
         return conn
+
+    @staticmethod
+    def _record_requesters(conn: sqlite3.Connection) -> None:
+        """Give every task a file at :data:`_LAST_AUTHORED_LABEL` holds its requesters.
+
+        ADR-0418 §5:9, run in the open's transaction after every earlier step (a file
+        the format step emptied holds no task). Each task's stored JSON is rewritten
+        (:func:`_requesters_task`), not read through this build's model, and every other
+        byte's value is kept (ADR-0326 §4:4). A row that is not a task as the previous
+        release wrote one is refused as damage (§5:1), and the open is rolled back (§4:3).
+
+        Raises:
+            PlanningError: If a stored task is not as that release wrote one.
+        """
+        rows = conn.execute("SELECT id, data FROM scheduled_tasks").fetchall()
+        for task_id, data in rows:
+            held = _requesters_task(task_id, data)
+            requesters = held["requesters"]
+            # The promoted person is the derived one (ADR-0418 §5's derivations): the
+            # person among its requesters, else the owner, which every task a hub holds is.
+            person = requesters[0] if isinstance(requesters, list) else None
+            conn.execute(
+                "UPDATE scheduled_tasks SET data = ?, person = ? WHERE id = ?",
+                (
+                    json.dumps(held, separators=(",", ":")),
+                    person if isinstance(person, str) and person != "unknown" else OWNER_PERSON_ID,
+                    task_id,
+                ),
+            )
 
     def _format_step(self, conn: sqlite3.Connection, held: int) -> None:
         """ADR-0417's format step for a file upgraded from ``held``, after every earlier step.
@@ -1204,6 +1267,10 @@ class SqlitePlanStore:
         step has run, the open drops every record table and makes it again, and resets
         ``meta`` to the label (:func:`_drop_every_record`), under the owner's ruling
         recorded on issue #3998.
+
+        **27 → 28** (ADR-0418 §5:5, §5:9): each scheduled task stores its requesters in
+        place of who set it. The step moves the label here, and :meth:`_record_requesters`
+        rewrites each task's blob once every earlier step has run, in this same transaction.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -3443,6 +3510,37 @@ def _insert_effect(conn: sqlite3.Connection, record: ActivationEffect) -> None:
             None if part is None else part.part,
         ),
     )
+
+
+def _requesters_task(task_id: str, data: str) -> dict[str, object]:
+    """One stored task as ADR-0418 §5:9's step leaves it.
+
+    Its ``author`` of the person, with its ``author_person``, becomes that person as its
+    requesters, and its ``author`` of the assistant becomes Unknown; its ``person``,
+    ``author``, ``author_person`` and ``setting_level`` go, each derived from here (§5:7).
+
+    Raises:
+        PlanningError: If it is not a JSON object recording its author as that release
+            wrote it.
+    """
+    try:
+        record = json.loads(data)
+    except (TypeError, ValueError) as exc:
+        msg = f"the stored task {task_id!r} is not JSON; refusing to carry it (ADR-0326 §5:1)"
+        raise PlanningError(msg) from exc
+    if not isinstance(record, dict):
+        msg = f"the stored task {task_id!r} is no object; refusing to carry it (ADR-0326 §5:1)"
+        raise PlanningError(msg)
+    held: dict[str, object] = {str(key): value for key, value in record.items()}
+    author = held.get("author")
+    person = held.get("author_person")
+    if author not in {"person", "assistant"} or (author == "person") != isinstance(person, str):
+        msg = f"the stored task {task_id!r} records no author as ADR-0368 §6:1 wrote one"
+        raise PlanningError(msg)
+    for key in ("person", "author", "author_person", "setting_level"):
+        held.pop(key, None)
+    held["requesters"] = [person] if author == "person" else ["unknown"]
+    return held
 
 
 def _drop_every_record(conn: sqlite3.Connection) -> None:

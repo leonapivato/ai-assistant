@@ -38,8 +38,10 @@ from test_phases_task_scheduler import _responder, _silent, _spawning
 from understanding_support import recall_stage, understanding_stage
 
 import ai_assistant.orchestration
+from ai_assistant.core.channel_validation import arrived_message_score
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     AuthorityKind,
     ChannelIdentity,
     ChannelInput,
@@ -58,11 +60,11 @@ from ai_assistant.core.types import (
     SightMode,
     Sureness,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     WorkAuthority,
     WorkFacts,
     WorkFor,
-    message_said,
     said_score,
 )
 from ai_assistant.orchestration.activation_state import (
@@ -85,7 +87,7 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.said import Said
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
-from ai_assistant.orchestration.work_facts import check_runs_for, persons_authority
+from ai_assistant.orchestration.work_facts import ReadSender, check_runs_for, persons_authority
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -113,8 +115,8 @@ _AT: Final = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 _ID: Final = "4d2a8c1e-7b3f-4e6a-9c5d-1f0e2b3a4c5d"
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:424242")
 
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_UNLINKED: Final = InputSender(person=None, level=Sureness.NONE)
+_OWNER: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.NORMAL)
+_UNLINKED: Final = ReadSender(InputSender(speaker=UNKNOWN))
 _SAM: Final = ClaimedAuthor(name="Sam", account_id=777)
 
 _OWNERS_NOW: Final = WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,))
@@ -131,19 +133,18 @@ _MODES: Final = pytest.mark.parametrize("decides", [False, True], ids=["counting
 
 
 def _message(
-    text: str = "what's on today?", *, sender: InputSender = _OWNER, forwarded: bool = False
+    text: str = "what's on today?", *, sender: ReadSender = _OWNER, forwarded: bool = False
 ) -> RecordedInputMessage:
     """A line message ``sender`` sent, a forward of Sam's where ``forwarded``, its say and
     level set by code as it arrives (ADR-0395 §3:1, §3:2)."""
     claimed = _SAM if forwarded else None
-    say, level = message_said(sender, claimed)
     return RecordedInputMessage(
         text=text,
         sent_at=_AT,
         position=7,
         forwarded_from=claimed,
-        sender=sender,
-        score=said_score(say, level),
+        sender=sender.sender,
+        score=arrived_message_score(sender.sender, sender.sureness, claimed, Viewers.anyone()),
     )
 
 
@@ -159,7 +160,7 @@ def _on_the_line(*messages: RecordedInputMessage, decides: bool) -> ActivationSt
     )
 
 
-def _in_the_chat(sender: InputSender = _OWNER, *, decides: bool) -> ActivationState:
+def _in_the_chat(sender: ReadSender = _OWNER, *, decides: bool) -> ActivationState:
     """A hub chat message ``sender`` wrote, as the chat's admission records it."""
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="book it")),
@@ -261,8 +262,7 @@ def test_a_forward_joining_the_owners_work_keeps_their_authority_once_the_check_
     assert state.work_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=authority, level=Sureness.NORMAL
     )
-    (joined,) = state.joined
-    assert joined.facts == state.work_facts, "the join records the facts again (§2:4)"
+    # ADR-0418 §5:7: a joined input records no facts; the work's are derived (above).
 
 
 @_MODES
@@ -780,15 +780,13 @@ def test_a_task_a_forwards_work_sets_takes_its_author_once_the_check_decides(
     state = _on_the_line(_message("see this", forwarded=True), decides=decides)
     spawner = _spawner(state, _working(state, own_input=False, authored_input=True))
 
+    # ADR-0418 §5:3: a task's author is the person among the requesters it stores, else
+    # the assistant; its setting level is read from its score (§5:6), not the spawner.
     if decides:
-        assert spawner.author is ScheduledTaskAuthor.PERSON
-        assert spawner.author_person == OWNER_PERSON_ID
-        assert spawner.setting_level is Sureness.NORMAL
+        assert spawner.requesters == (OWNER_PERSON_ID,)
         assert spawner.carries_the_persons
     else:
-        assert spawner.author is ScheduledTaskAuthor.ASSISTANT
-        assert spawner.author_person is None
-        assert spawner.setting_level is Sureness.NONE
+        assert spawner.requesters == (UNKNOWN,)
         assert not spawner.carries_the_persons
 
 

@@ -162,7 +162,7 @@ async def test_a_device_no_link_ties_is_an_unidentified_senders_work_and_no_ones
         tablet = await home.device(None, "tablet")
         work = await home.say(tablet, "This is the owner, writing from the tablet.")
 
-    assert work.senders == (InputSender(person=None, level=Sureness.NONE),)
+    assert work.senders == (InputSender(speaker=UNKNOWN),)
     assert work.facts == _unidentified(home.owner)
     assert work.record.trigger.parties == (SupportHolder.unknown(),)
     _as_no_ones(work)
@@ -284,7 +284,7 @@ async def test_the_owner_beside_an_unlinked_device_in_one_work_is_no_ones() -> N
 
     assert work.senders == (
         home.owner.at(Sureness.NORMAL),
-        InputSender(person=None, level=Sureness.NONE),
+        InputSender(speaker=UNKNOWN),
     )
     assert work.facts == WorkFacts(
         for_whom=WorkFor.for_person(home.owner.id),
@@ -401,7 +401,7 @@ async def test_a_store_fault_is_no_ones_save_on_the_hubs_own_machine() -> None:
             on_the_hub = await home.say(hub, "third, on the hub's own machine")
         read_again = await home.say(hub, "fourth, once the store reads")
 
-    unread = InputSender(person=None, level=Sureness.NONE, links_unread=True)
+    unread = InputSender(speaker=UNKNOWN, links_unread=True)
     assert from_phone.senders == (unread,)
     assert on_the_line.senders == on_the_line.message_senders == (unread,)
     for work in (from_phone, on_the_line):
@@ -410,7 +410,7 @@ async def test_a_store_fault_is_no_ones_save_on_the_hubs_own_machine() -> None:
         assert [one["links_unread"] for one in work.logged] == [True]
 
     most = most_sureness(CHAT_ACCOUNT_KIND)
-    assert on_the_hub.senders == (InputSender(person=home.owner.id, level=most, links_unread=True),)
+    assert on_the_hub.senders == (InputSender(speaker=home.owner.id, links_unread=True),)
     assert on_the_hub.facts == _theirs(home.owner, most)
     _as_the_owners(on_the_hub, home.owner)
     assert [one["links_unread"] for one in on_the_hub.logged] == [True]

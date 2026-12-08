@@ -115,7 +115,7 @@ from ai_assistant.testing import (
     FakeTelegramBotClient,
     FakeTelegramIntakeRecord,
 )
-from ai_assistant.testing.parties import OWNER_SENDER, OWNERS_WORDS
+from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER, OWNERS_WORDS
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps, with_its_parts
 from ai_assistant.testing.telegram import GET_UPDATES, SEND_MESSAGE
 
@@ -351,15 +351,16 @@ async def test_a_text_from_the_owner_is_one_input_taken_in_and_then_confirmed() 
             score=said_score(Say.a_stranger(), Sureness.NONE),
         ),
     )
-    assert replace(taken, senders={55: OWNER_SENDER}).recorded == (
+    assert replace(taken, senders={55: OWNER_READ}).recorded == (
         RecordedInputMessage(
             text="What's on tomorrow?",
             sent_at=AT,
             position=55,
             party=OWNERS_WORDS[0],
             sender=OWNER_SENDER,
-            # ADR-0395 §3's first row: the owner's say at the sender's level.
-            score=said_score(OWNERS_SAY, OWNER_SENDER.level),
+            # ADR-0395 §3's first row: the owner's say at the level its link stands at,
+            # read beside the sender (ADR-0418 §5:6).
+            score=said_score(OWNERS_SAY, Sureness.NORMAL),
         ),
     )
     assert line.marked == [(10,)], "taken in by its activation as it was admitted"

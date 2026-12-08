@@ -16,6 +16,7 @@ from ai_assistant.core.errors import MemoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
+    UNKNOWN,
     ActivationUnderstanding,
     Attestation,
     BeliefBand,
@@ -122,6 +123,7 @@ def _processing(
 ) -> EpisodeProcessingRecord:
     return EpisodeProcessingRecord(
         activation_id="4f1d7c0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+        requesters=(UNKNOWN,),
         started_at=AT,
         ended_at=AT,
         trigger=trigger,

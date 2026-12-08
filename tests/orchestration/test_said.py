@@ -79,7 +79,7 @@ from ai_assistant.orchestration.said import (
 )
 from ai_assistant.orchestration.story_links import ShortView
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_STAMPS, message_score
 
 if TYPE_CHECKING:
@@ -116,7 +116,7 @@ def _work() -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(OWNER,),
     )
 

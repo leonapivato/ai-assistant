@@ -17,6 +17,7 @@ from ai_assistant.core.config import Settings
 from ai_assistant.core.errors import StaleEpisodeReadError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationRecall,
     ActivationUnderstanding,
     BeliefBand,
@@ -99,6 +100,7 @@ def _record(
                 None
                 if response is None
                 else EpisodeProcessingRecord(
+                    requesters=(UNKNOWN,),
                     activation_id="activation",
                     started_at=_AT,
                     ended_at=_AT,
@@ -899,6 +901,7 @@ def _open_record(record_id: str, **fields: object) -> EpisodicMemory:
         {
             "activation_id": "activation",
             "started_at": _AT,
+            "requesters": (UNKNOWN,),
             "trigger": RecordedChannelTrigger(
                 target=_CHANNEL,
                 channel=_CHANNEL,

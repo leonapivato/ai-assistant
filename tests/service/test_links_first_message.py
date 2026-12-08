@@ -59,8 +59,9 @@ from ai_assistant.core.types import (
     LinkActHow,
     MessageAuthor,
     UserMessage,
+    lowest_sureness,
 )
-from ai_assistant.orchestration.work_facts import NO_LINK
+from ai_assistant.orchestration.work_facts import NO_LINK, ReadSender
 from ai_assistant.service.admin import AdminListener
 from ai_assistant.service.enrolment import ENROLMENTS_FILENAME, DeviceRegistry, EnrolmentStore
 from ai_assistant.service.links import HUB_CHAT, DeviceLinks
@@ -86,8 +87,9 @@ _ENROLLED: Final = "nLAPTOP1CNTRL"
 _PATIENT: Final = timedelta(seconds=5)
 _LIMITS: Final = ConnectionLimits(max_frame_bytes=1 << 20, read_timeout=_PATIENT, build="test")
 _DEVICE_ACT: Final = LinkAct(how=LinkActHow.DEVICE, by=OWNER_PERSON_ID)
-#: The owner, at the most the hub chat's kind declares (ADR-0366 §5:2, §5:6).
-_OWNER_AT_MOST: Final = InputSender(person=OWNER_PERSON_ID, level=most_sureness(HUB_CHAT))
+#: The owner, at the most the hub chat's kind declares (ADR-0366 §5:2, §5:6): the sender
+#: holds no sureness, its input's score does (ADR-0418 §5:6).
+_OWNER_AT_MOST: Final = ReadSender(InputSender(speaker=OWNER_PERSON_ID), most_sureness(HUB_CHAT))
 
 
 @dataclass
@@ -246,8 +248,12 @@ async def test_a_newly_named_devices_first_recorded_message_is_the_owners_at_the
     linked = await hub.work_of(write(3))
 
     assert await hub.recorded(conversation) == [_BROWSER, _BROWSER]
-    assert processing(unlinked).trigger.senders == (NO_LINK,)
-    assert processing(linked).trigger.senders == (_OWNER_AT_MOST,)
+    assert processing(unlinked).trigger.senders == (NO_LINK.sender,)
+    assert processing(linked).trigger.senders == (_OWNER_AT_MOST.sender,)
+    assert (
+        lowest_sureness(processing(linked).trigger.score, OWNER_PERSON_ID)
+        is _OWNER_AT_MOST.sureness
+    )
 
 
 async def test_an_enrolled_device_writes_nothing_until_the_owner_names_it(hub: _Hub) -> None:
@@ -276,7 +282,11 @@ async def test_an_enrolled_device_writes_nothing_until_the_owner_names_it(hub: _
     assert reply["ok"] is True
     assert refused.value.reason is DeviceRefusal.NO_ROLE
     assert await hub.recorded(conversation) == [_ENROLLED]
-    assert processing(episode).trigger.senders == (_OWNER_AT_MOST,)
+    assert processing(episode).trigger.senders == (_OWNER_AT_MOST.sender,)
+    assert (
+        lowest_sureness(processing(episode).trigger.score, OWNER_PERSON_ID)
+        is _OWNER_AT_MOST.sureness
+    )
 
 
 async def test_a_restored_registration_writes_nothing_until_the_owner_names_it_again(
@@ -311,7 +321,11 @@ async def test_a_restored_registration_writes_nothing_until_the_owner_names_it_a
 
     assert (revoked["memberships"], restored["restored"]) == (True, True)
     assert refused.value.reason is DeviceRefusal.NO_ROLE
-    assert processing(episode).trigger.senders == (_OWNER_AT_MOST,)
+    assert processing(episode).trigger.senders == (_OWNER_AT_MOST.sender,)
+    assert (
+        lowest_sureness(processing(episode).trigger.score, OWNER_PERSON_ID)
+        is _OWNER_AT_MOST.sureness
+    )
     assert before is not None
     assert after is not None
     assert after.id != before.id
@@ -344,5 +358,5 @@ async def test_a_set_naming_an_unadmitted_device_lets_its_first_naming_be_a_mess
     assert await hub.recorded(conversation) == [_BROWSER]
     registrations, _ = hub.registry.registrations()
     assert [(one.device_id, one.gateway) for one in registrations] == [(_BROWSER, HUB_DEVICE_ID)]
-    assert processing(episode).trigger.senders == (NO_LINK,)
+    assert processing(episode).trigger.senders == (NO_LINK.sender,)
     assert await hub.link_of(_BROWSER) is None

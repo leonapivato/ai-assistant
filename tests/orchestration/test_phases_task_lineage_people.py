@@ -15,11 +15,9 @@ from test_phases_task_scheduler import _responder, _silent, _until_scheduled
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
-    OWNER_PERSON_ID,
+    UNKNOWN,
     ChannelIdentity,
     DueNow,
-    ScheduledTaskAuthor,
-    Sureness,
     TaskSpawn,
     converted_score,
 )
@@ -46,10 +44,7 @@ async def test_a_task_s_lineage_items_carry_its_mark(monkeypatch: pytest.MonkeyP
     spawned = await harness.plans.write_scheduled_task(
         TaskSpawn(
             id="task:lineage",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.ASSISTANT,
-            author_person=None,
-            setting_level=Sureness.NONE,
+            requesters=(UNKNOWN,),
             setting_connection=None,
             when=DueNow(),
             instruction="water the plants",

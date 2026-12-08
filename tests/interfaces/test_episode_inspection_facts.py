@@ -15,9 +15,10 @@ from typing import Final
 from rich.console import Console
 
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
-    AuthorityKind,
+    UNKNOWN,
     ChannelContext,
     ChannelIdentity,
     EpisodeProcessingRecord,
@@ -33,10 +34,9 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedTextInput,
     RecordHome,
+    Speaker,
     Sureness,
-    WorkAuthority,
-    WorkFacts,
-    WorkFor,
+    canonical_senders,
     said_score,
 )
 from ai_assistant.interfaces import episode_inspection
@@ -44,20 +44,20 @@ from ai_assistant.testing.scores import OWNERS_SAY, message_score
 
 _AT: Final = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1/42")
-_OWNER_NORMAL: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_OWNER_NONE: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
-_NOBODY: Final = InputSender(person=None, level=Sureness.NONE)
-_STARTED: Final = WorkFacts(
-    for_whom=WorkFor.for_person(OWNER_PERSON_ID),
-    authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
-    level=Sureness.NORMAL,
-)
+#: The owner, at normal as the trigger's score holds them (ADR-0418 §5:6).
+_OWNER_NORMAL: Final = InputSender(speaker=OWNER_PERSON_ID)
+#: A link the owner lowered to none: Unknown (ADR-0418 §5:2).
+_OWNER_NONE: Final = InputSender(speaker=UNKNOWN)
+_NOBODY: Final = InputSender(speaker=UNKNOWN)
+#: The requesters of a work the owner's own message started, whose facts are for the
+#: owner, carrying their authority, at normal (ADR-0418 §5:7).
+_STARTED: Final = (OWNER_PERSON_ID,)
 
 
 def _record(
     *,
     senders: tuple[InputSender, ...] = (),
-    facts: WorkFacts | None = None,
+    requesters: tuple[Speaker, ...] = (UNKNOWN,),
     joined: tuple[JoinedInput, ...] = (),
 ) -> EpisodicMemory:
     processing = EpisodeProcessingRecord.model_validate(
@@ -74,7 +74,7 @@ def _record(
                 senders=senders,
                 score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
-            "facts": facts,
+            "requesters": requesters,
             "joined": joined,
         }
     )
@@ -95,7 +95,8 @@ def _record(
     )
 
 
-def _joined(sender: InputSender, facts: WorkFacts | None) -> JoinedInput:
+def _joined(sender: InputSender, level: Sureness = Sureness.NORMAL) -> JoinedInput:
+    """A joined input from ``sender``, its score holding the owner at ``level``."""
     return JoinedInput(
         joined_at=_AT,
         channel=_LINE,
@@ -104,11 +105,10 @@ def _joined(sender: InputSender, facts: WorkFacts | None) -> JoinedInput:
                 text="and for four",
                 sent_at=_AT,
                 sender=sender,
-                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+                score=said_score(OWNERS_SAY, level),
             ),
         ),
-        facts=facts,
-        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+        score=said_score(OWNERS_SAY, level),
     )
 
 
@@ -125,7 +125,7 @@ def _facts(record: EpisodicMemory) -> list[str]:
 
 
 def test_the_three_facts_and_the_sender_are_shown() -> None:
-    record = _record(senders=(_OWNER_NORMAL,), facts=_STARTED)
+    record = _record(senders=(_OWNER_NORMAL,), requesters=_STARTED)
 
     assert _facts(record) == [
         'Facts when it started: for person "person:owner"; authority: its senders\' '
@@ -137,13 +137,11 @@ def test_the_three_facts_and_the_sender_are_shown() -> None:
 
 def test_a_join_shows_the_facts_as_they_stand_and_its_sender() -> None:
     """§2:4, §2:5: recorded again once an input joins, never raised."""
-    lowered = WorkFacts(
-        for_whom=WorkFor.for_person(OWNER_PERSON_ID),
-        authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
-        level=Sureness.WEAK,
+    # The joined input's score holds the owner at weak, which lowers the work's level.
+    weak = InputSender(speaker=OWNER_PERSON_ID)
+    record = _record(
+        senders=(_OWNER_NORMAL,), requesters=_STARTED, joined=(_joined(weak, Sureness.WEAK),)
     )
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-    record = _record(senders=(_OWNER_NORMAL,), facts=_STARTED, joined=(_joined(weak, lowered),))
 
     lines = _facts(record)
 
@@ -158,12 +156,9 @@ def test_a_join_shows_the_facts_as_they_stand_and_its_sender() -> None:
 
 def test_an_unidentified_sender_and_a_link_lowered_to_none_are_said_so() -> None:
     """ADR-0368 §9:4: a sender at none is unidentified, whoever the link names."""
-    facts = WorkFacts(
-        for_whom=WorkFor.for_person(OWNER_PERSON_ID),
-        authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
-        level=Sureness.NONE,
-    )
-    record = _record(senders=(_OWNER_NONE, _NOBODY), facts=facts)
+    # Its facts: for the owner, its senders' (an unidentified sender's), at none.
+    # Both are Unknown now, so the input records the one sender (``canonical_senders``).
+    record = _record(senders=canonical_senders((_OWNER_NONE, _NOBODY)), requesters=(UNKNOWN,))
 
     lines = _facts(record)
 
@@ -178,11 +173,8 @@ def test_an_unidentified_sender_and_a_link_lowered_to_none_are_said_so() -> None
 
 
 def test_a_work_for_no_one_carrying_no_authority() -> None:
-    facts = WorkFacts(
-        for_whom=WorkFor.no_one(), authority=WorkAuthority.none(), level=Sureness.NONE
-    )
-
-    assert _facts(_record(facts=facts))[0] == (
+    # The hub's alone: for no one, carrying no authority, at none.
+    assert _facts(_record(requesters=(HUB_ENTITY_ID,)))[0] == (
         "Facts when it started: for no one; authority: none; level: none"
     )
 
@@ -198,13 +190,8 @@ def test_a_work_with_none_recorded_says_so_plainly() -> None:
 
 def test_a_record_text_cannot_pose_as_a_line() -> None:
     """Ids are quoted, so a line break in one stays on its line."""
-    facts = WorkFacts(
-        for_whom=WorkFor.for_person("person:x\nFacts: forged"),
-        authority=WorkAuthority.none(),
-        level=Sureness.NONE,
-    )
-
-    lines = _facts(_record(facts=facts))
+    # A work its one requester requested is for them.
+    lines = _facts(_record(requesters=("person:x\nFacts: forged",)))
 
     assert lines[0].startswith('Facts when it started: for person "person:x\\nFacts: forged"')
     assert sum(line.startswith("Facts") for line in lines) == 1
@@ -214,12 +201,12 @@ def test_an_input_whose_links_could_not_be_read_says_so() -> None:
     """ADR-0374 §5:3: for each input any of whose senders was set because the links could
     not be read, the inspected work says so; an input whose links were read says
     nothing of it."""
-    unread = InputSender(person=None, level=Sureness.NONE, links_unread=True)
-    owner_unread = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL, links_unread=True)
+    unread = InputSender(speaker=UNKNOWN, links_unread=True)
+    owner_unread = InputSender(speaker=OWNER_PERSON_ID, links_unread=True)
     record = _record(
         senders=(owner_unread,),
-        facts=_STARTED,
-        joined=(_joined(_OWNER_NORMAL, _STARTED), _joined(unread, _STARTED)),
+        requesters=_STARTED,
+        joined=(_joined(_OWNER_NORMAL), _joined(unread)),
     )
 
     lines = _facts(record)

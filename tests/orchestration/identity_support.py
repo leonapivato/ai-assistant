@@ -27,6 +27,7 @@ from telegram_support import CHAT
 from ai_assistant.core.channel_validation import declared_input, sent_by_a_person
 from ai_assistant.core.types import (
     HUB_DEVICE_ID,
+    OWNER_PERSON_ID,
     Account,
     ChannelContext,
     ChannelIdentity,
@@ -44,9 +45,13 @@ from ai_assistant.orchestration.activation_state import (
     ActivationScope,
     admit_channel,
 )
-from ai_assistant.orchestration.work_facts import CHAT_ACCOUNT_KIND, LINE_ACCOUNT_KIND, started
+from ai_assistant.orchestration.work_facts import (
+    CHAT_ACCOUNT_KIND,
+    LINE_ACCOUNT_KIND,
+    found_requesters,
+)
 from ai_assistant.testing import FakeIdentityStore
-from ai_assistant.testing.parties import OWNER_SENDER, owners_facts
+from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER
 from ai_assistant.testing.scores import messages_level, messages_say
 
 if TYPE_CHECKING:
@@ -54,11 +59,11 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import (
         ChannelTarget,
-        InputSender,
         RecordedInputMessage,
-        WorkFacts,
+        Speaker,
     )
     from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.work_facts import ReadSender
 
 #: The devices the cases write the hub chat from as the owner: the hub's own machine and
 #: the owner's admitted devices.
@@ -90,7 +95,7 @@ def owners_identities() -> FakeIdentityStore:
 def admitted(
     target: ChannelTarget | None = None,
     *,
-    senders: Sequence[InputSender] = (OWNER_SENDER,),
+    senders: Sequence[ReadSender] = (OWNER_READ,),
     text: str = "hello",
 ) -> Iterator[ActivationState]:
     """An activation admitted on ``target`` as the running one, from ``senders``.
@@ -119,19 +124,18 @@ def admitted(
         CURRENT_ACTIVATION.reset(token)
 
 
-def recorded_facts(trigger: RecordedChannelTrigger) -> WorkFacts:
-    """The facts admission records on a work ``trigger`` started, for a hand-built episode.
+def recorded_requesters(trigger: RecordedChannelTrigger) -> tuple[Speaker, ...]:
+    """The requesters admission records on a work ``trigger`` started, for a hand-built
+    episode (ADR-0418 §5:1, §5:2).
 
     A trigger a test builds names no senders; where a person sends on its kind, its input
-    is taken as the owner's linked account's (:func:`~ai_assistant.testing.parties.
-    owners_facts`), and any other kind's as admission decides it (:func:`started`): an
-    event's, a task's or an approval's the owner's work carrying none, and a kind with no
-    row no one's. Every episode a hub holds carries its facts, an old one's given by the
-    upgrade (ADR-0368 §2).
+    is taken as the owner's linked account's, the owner its requester, and any other
+    kind's as admission finds them (:func:`found_requesters`). Every episode a hub holds
+    carries its requesters, an old one's given by the upgrade (ADR-0418 §5:9).
     """
     if trigger.senders or not sent_by_a_person(trigger_kind(trigger)):
-        return started(trigger)
-    return owners_facts(trigger.parties)
+        return found_requesters(trigger)
+    return (OWNER_PERSON_ID,)
 
 
 def trigger_kind(trigger: RecordedChannelTrigger) -> str:

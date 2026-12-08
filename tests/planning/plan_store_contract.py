@@ -587,22 +587,26 @@ def _spawn(  # noqa: PLR0913 — every part a case below varies
     first_due_at: datetime | None = None,
     level: Sureness | None = None,
     connection: str | None = None,
-    score: Score = _OWNERS_AT_NORMAL,
+    score: Score | None = None,
 ) -> TaskSpawn:
     """A spawn as the actuator states it (ADR-0350 §3:6), due now unless told otherwise.
 
     A rule's spawn carries the instant of its first occurrence, as its caller computed
-    it (ADR-0340 §9:1). Who set it is the person it is for, at normal, where its author
-    is the person, and no one, at none, where it is the assistant (ADR-0368 §6:1),
-    unless ``level`` says otherwise; ``connection`` is where it was set (§6:4).
+    it (ADR-0340 §9:1). Who set it is its requesters (ADR-0418 §5:7, §5:8): the person it
+    is for where its author is the person, or where it is for someone other than the
+    owner, whom a task is for being derived from its requesters; Unknown, the assistant
+    as its author, otherwise. Its setting level is read from its score, which holds the
+    owner at normal unless ``level`` says otherwise; ``connection`` is where it was set
+    (§6:4).
     """
-    persons = author is ScheduledTaskAuthor.PERSON
+    persons = author is ScheduledTaskAuthor.PERSON or person != OWNER_PERSON_ID
+    if score is None:
+        score = (
+            _OWNERS_AT_NORMAL if level is None else converted_score(OWNERS_SAY, level, OWNERS_SCORE)
+        )
     return TaskSpawn(
         id=task_id,
-        person=person,
-        author=author,
-        author_person=person if persons else None,
-        setting_level=level or (Sureness.NORMAL if persons else Sureness.NONE),
+        requesters=(person,) if persons else (UNKNOWN,),
         setting_connection=connection,
         when=when or DueNow(),
         places=places,
@@ -1717,7 +1721,7 @@ class PlanStoreContract:
         await store.record_stop("act-1")
 
         export = await store.export()
-        assert export.schema_version == 36
+        assert export.schema_version == 37
         # ADR-0309 §5: the old path's sections left the document.
         assert set(export.model_dump()) == {
             "schema_version",
@@ -2346,7 +2350,7 @@ class PlanStoreContract:
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
 
         export = await store.export()
-        assert export.schema_version == 36
+        assert export.schema_version == 37
         assert [one.id for one in export.activation_effects] == ["e1", "m1"]
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -2597,7 +2601,7 @@ class PlanStoreContract:
         await store.record_stop("act-stopped")
 
         export = await store.export()
-        assert export.schema_version == 36
+        assert export.schema_version == 37
         assert export.observations == (a, b)
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -3386,7 +3390,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 36
+        assert exported.schema_version == 37
         assert [one.id for one in exported.scheduled_tasks] == ["t2", "t1"]
         assert removed == 4
         cleared = await store.export()
@@ -3397,7 +3401,7 @@ class PlanStoreContract:
         task = await _written(store, "t1")
         task.__dict__["instruction"] = "something else"
         (read,) = await store.scheduled_tasks(["t1"])
-        read.__dict__["person"] = _OTHER
+        read.__dict__["requesters"] = (_OTHER,)
 
         assert (await _held(store, "t1")).instruction == "do the step t1"
         assert (await _held(store, "t1")).person == _PERSON
@@ -3786,7 +3790,7 @@ class PlanStoreContract:
         exported = await store.export()
         await store.clear()
 
-        assert exported.schema_version == 36
+        assert exported.schema_version == 37
         assert exported.scheduled_tasks == (held,)
         assert len(exported.scheduled_tasks[0].occurrences) == 4
         assert (await store.export()).scheduled_tasks == ()
@@ -4807,7 +4811,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 36
+        assert exported.schema_version == 37
         assert exported.approval_requests == held
         # Two requests and their two effect records.
         assert removed == 4

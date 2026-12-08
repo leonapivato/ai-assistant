@@ -96,7 +96,6 @@ from ai_assistant.core.types import (
     ApprovalTap,
     ApprovalWriteAnswer,
     Attestation,
-    AuthorityKind,
     CallKind,
     CandidateDecline,
     ChannelContext,
@@ -212,9 +211,6 @@ from ai_assistant.core.types import (
     UnderstandingOmission,
     UnderstandingProducer,
     Viewers,
-    WorkAuthority,
-    WorkFacts,
-    WorkFor,
     converted_score,
     derived_level,
     episode_taken_with_its_parts,
@@ -235,6 +231,7 @@ from ai_assistant.memory import (
     SqliteTelegramIntakeRecord,
 )
 from ai_assistant.memory._legacy import LEGACY_KINDS, LEGACY_NOTE, legacy_wording
+from ai_assistant.memory._requesters_upgrade import requesters_record
 from ai_assistant.memory.conversation_store import SqliteConversationStore
 from ai_assistant.memory.person_model_store import SqlitePersonModelStore
 from ai_assistant.models import HashingEmbedder
@@ -615,17 +612,13 @@ def _provenance(moment: Moment, source: MemorySource = MemorySource.OBSERVED) ->
 #: The channel the activation episode was on, so its channel number is read back.
 _CHANNEL: Final = ChannelIdentity(channel_type="conversation", instance_id="upgrade-chat")
 
-#: Who sent the owner's messages the check records: the owner, at the hub chat's most
-#: (ADR-0366 §4:1, §5:2), as the hub's own machine is while the links cannot be read, so
-#: marked (ADR-0374 §3:2, §5:1) and a later build reads the mark back.
-_SENDER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL, links_unread=True)
+#: Who sent the owner's messages the check records: the owner, as the hub's own machine
+#: is while the links cannot be read, so marked (ADR-0374 §3:2, §5:1) and a later build
+#: reads the mark back. A sender holds no sureness (ADR-0418 §5:6).
+_SENDER: Final = InputSender(speaker=OWNER_PERSON_ID, links_unread=True)
 
-#: The three facts of an owner's message's work (ADR-0368 §2, §3:1, §3:2).
-_OWNERS_FACTS: Final = WorkFacts(
-    for_whom=WorkFor.for_person(OWNER_PERSON_ID),
-    authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
-    level=Sureness.NORMAL,
-)
+#: The requesters of an owner's message's work (ADR-0418 §5:1, §5:4).
+_OWNERS_REQUESTERS: Final = (OWNER_PERSON_ID,)
 
 
 def _with_its_parts(episode: EpisodicMemory) -> EpisodicMemory:
@@ -682,8 +675,8 @@ def _activation_episode(moment: Moment) -> EpisodicMemory:
             reason=ProcessingReason.RETURNED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,
             stages=ended_pass(ended),
-            # ADR-0368 §2:1 to §2:3: the three facts, so a later build reads them back.
-            facts=_OWNERS_FACTS,
+            # ADR-0418 §5:4: its requesters, so a later build reads them back.
+            requesters=_OWNERS_REQUESTERS,
         ),
     )
 
@@ -741,6 +734,8 @@ def _joined_episode(moment: Moment) -> EpisodicMemory:
         occurred_at=ended,
         processing_record=EpisodeProcessingRecord(
             activation_id="act-upgrade-2",
+            # ADR-0418 §5:9: no facts recorded, so Unknown, as the upgrade carries it.
+            requesters=(UNKNOWN,),
             started_at=started,
             ended_at=ended,
             trigger=RecordedChannelTrigger(
@@ -837,6 +832,8 @@ def _taken_over_episode(moment: Moment) -> EpisodicMemory:
         occurred_at=ended,
         processing_record=EpisodeProcessingRecord(
             activation_id="act-upgrade-taken",
+            # ADR-0418 §5:9: no facts recorded, so Unknown, as the upgrade carries it.
+            requesters=(UNKNOWN,),
             started_at=started,
             ended_at=ended,
             trigger=RecordedChannelTrigger(
@@ -1338,6 +1335,30 @@ def _memory_dropped_carry(records: Records) -> Records:
     return {**{key: [] for key in _MEMORY_SEEN_HOMES}, "walk": [], "channel": []}
 
 
+def _memory_requesters_carry(records: Records) -> Records:
+    """ADR-0418 §5:9: what the head's upgrade of a shape-10 memory store reads back.
+
+    Every record is carried whole (``memory._requesters_upgrade``): each episode's
+    processing record reads back its ``requesters`` in place of its ``facts``, the persons
+    its authority names with Unknown for an unidentified sender's, and Unknown for an
+    authority of none or no facts; each joined input reads back no facts; and each stored
+    sender reads back its ``speaker``, the person where its level is above none and Unknown
+    otherwise, its trigger's senders held once each in the one order. Nothing else moves.
+    """
+    return {
+        key: _requesters_back(value) if key.startswith("record/") else value
+        for key, value in records.items()
+    }
+
+
+def _requesters_back(record: Json) -> Json:
+    """One record's read-back, given what ADR-0418 §5:9's step writes of it."""
+    if not isinstance(record, dict) or not isinstance(record.get("processing_record"), dict):
+        return record
+    converted = requesters_record(json.loads(json.dumps(record)))
+    return cast("Json", converted)
+
+
 async def _read_memory(directory: Path) -> Records:
     """Every record, the walk's resumption, and the nearest record to each one's content.
 
@@ -1778,10 +1799,8 @@ def _task_spawn(task_id: str, moment: Moment, **parts: object) -> TaskSpawn:
     return TaskSpawn.model_validate(
         {
             "id": task_id,
-            "person": OWNER_PERSON_ID,
-            "author": ScheduledTaskAuthor.ASSISTANT,
-            "author_person": None,
-            "setting_level": Sureness.NONE,
+            # ADR-0418 §5:3, §5:5: the assistant's, so Unknown requests it.
+            "requesters": (UNKNOWN,),
             "setting_connection": None,
             # ADR-0393 §4:2, §5:4: its score and its mark, so a later build reads both back.
             "placement": _scored(moment),
@@ -1845,10 +1864,9 @@ async def _write_scheduled_tasks(store: SqlitePlanStore, moment: Moment) -> None
         _task_spawn(
             "task-upgrade-rule",
             moment,
-            author=ScheduledTaskAuthor.PERSON,
-            # ADR-0368 §6:1, §6:4: set by the owner's own message in the system's chat.
-            author_person=OWNER_PERSON_ID,
-            setting_level=Sureness.NORMAL,
+            # ADR-0418 §5:3, ADR-0368 §6:4: set by the owner's own message in the
+            # system's chat.
+            requesters=(OWNER_PERSON_ID,),
             setting_connection=OWN_CHAT_CONNECTION,
             when=DueOnRule(
                 repeats=TaskRuleKind.WEEKLY,
@@ -1981,6 +1999,33 @@ async def _read_plans(directory: Path) -> Records:
         }
     finally:
         store.close()
+
+
+def _plans_requesters_carry(records: Records) -> Records:
+    """ADR-0418 §5:9: what the head's upgrade of a shape-12 plan store reads back.
+
+    Every task reads back its ``requesters`` in place of its ``person``, ``author``,
+    ``author_person`` and ``setting_level``: the person its author names where its author
+    is the person, Unknown where it is the assistant. Nothing else moves.
+    """
+    return {
+        key: _task_requesters_back(value) if key.startswith("task/") else value
+        for key, value in records.items()
+    }
+
+
+def _task_requesters_back(task: Json) -> Json:
+    """One task's read-back, given what ADR-0418 §5:9's step writes of it."""
+    if not isinstance(task, dict):
+        return task
+    held = {
+        key: value
+        for key, value in task.items()
+        if key not in {"person", "author", "author_person", "setting_level"}
+    }
+    person = task.get("author_person")
+    held["requesters"] = [person] if task.get("author") == "person" else ["unknown"]
+    return held
 
 
 def _plans_dropped_carry(records: Records) -> Records:
@@ -3446,7 +3491,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("memory.db",),
         _write_memory,
         _read_memory,
-        shape=10,
+        shape=11,
         carries={
             1: _memory_record_carry,
             2: _memory_placed_carry,
@@ -3457,6 +3502,7 @@ STORES: Final[tuple[Store, ...]] = (
             7: _memory_seen_carry,
             8: _memory_scored_carry,
             9: _memory_dropped_carry,
+            10: _memory_requesters_carry,
         },
         label=_record_format_label("memory.db"),
     ),
@@ -3474,7 +3520,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("plans.db",),
         _write_plans,
         _read_plans,
-        shape=12,
+        shape=13,
         carries={
             1: _plans_observations_carry,
             2: _plans_finding_carry,
@@ -3487,6 +3533,7 @@ STORES: Final[tuple[Store, ...]] = (
             9: _plans_scored_carry,
             10: _plans_sure_carry,
             11: _plans_dropped_carry,
+            12: _plans_requesters_carry,
         },
     ),
     Store(

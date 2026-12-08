@@ -36,7 +36,6 @@ from ai_assistant.core.types import (
     DataTier,
     DeliveryStatus,
     Idempotency,
-    InputSender,
     Link,
     PermissionDecision,
     PermissionOutcome,
@@ -75,6 +74,7 @@ from ai_assistant.orchestration.telegram import (
     TelegramCards,
     line_channel,
 )
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import (
     OWNERS_SCORE,
     FakeIdentityStore,
@@ -233,11 +233,7 @@ class _Rig:
         # ADR-0383 §7:7: the runner reads and writes by the asking work's sight; ADR-0388
         # §6:2: a request is written only where that sight sees its person's domain, so
         # another person's request is asked by a work that person sent.
-        senders = (
-            ()
-            if person == OWNER_PERSON_ID
-            else (InputSender(person=person, level=Sureness.NORMAL),)
-        )
+        senders = () if person == OWNER_PERSON_ID else (ReadSender.of(person, Sureness.NORMAL),)
         with in_a_work(*senders, at=self.clock()), asking(asker):
             answer = await self.runner.run_claiming(
                 ToolCall(request=request, decision=decision),

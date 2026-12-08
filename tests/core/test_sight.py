@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     AuthorityKind,
     Conversation,
     DeletedMessage,
@@ -54,10 +55,10 @@ _GROUPS: Final = RecordHome.group("group:house")
 #: Every kind of home, the ones no write may carry in this milestone included.
 _HOMES: Final = (_OWNERS, _SHARED, _THEIRS, _GROUPS)
 
-_OWNER_SENDS: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_NO_ONE_SENDS: Final = InputSender(person=None, level=Sureness.NONE)
-#: A link the owner lowered to none: the person is named, and the sender is unidentified.
-_LOWERED: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE)
+_OWNER_SENDS: Final = InputSender(speaker=OWNER_PERSON_ID)
+_NO_ONE_SENDS: Final = InputSender(speaker=UNKNOWN)
+#: A link the owner lowered to none: the sender is Unknown (ADR-0418 §5:2), unidentified.
+_LOWERED: Final = InputSender(speaker=UNKNOWN)
 
 
 def _owners_message(level: Sureness = Sureness.NORMAL) -> WorkFacts:
@@ -169,7 +170,7 @@ def test_a_sight_carries_no_level_bar_or_sureness() -> None:
     assert set(Sight.model_fields) == {"reader", "bounds", "activation"}
     weak = Sight.of_work(
         _owners_message(Sureness.WEAK),
-        (InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK),),
+        (InputSender(speaker=OWNER_PERSON_ID),),
         activation="a",
     )
     strong = Sight.of_work(_owners_message(Sureness.STRONG), (_OWNER_SENDS,), activation="a")

@@ -33,7 +33,6 @@ from ai_assistant.core.types import (
     DataTier,
     DeliveryStatus,
     Idempotency,
-    InputSender,
     PeopleSet,
     PermissionDecision,
     PermissionOutcome,
@@ -77,6 +76,7 @@ from ai_assistant.orchestration.approvals import (
     ticket_of,
 )
 from ai_assistant.orchestration.message_tools import TEXT_CALL
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import OWNERS_SCORE, FakePlanStore
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
@@ -531,7 +531,7 @@ async def test_a_request_takes_the_asking_works_say_and_level_when_the_call_runs
     holds them when acting runs ``request_approval``: the owner's at weak here."""
     plans = FakePlanStore()
     runner = ApprovalCalls(stores=holder(plans=plans), expiry=_DAY, now=lambda: _AT, wake=_nothing)
-    weakly = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    weakly = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
     with in_a_work(weakly, at=_AT) as state, asking(_asker()):
         said = state.said_now()
         answer = await runner.run_claiming(_call(), _effect(), match=None, deliberate_repeat=False)

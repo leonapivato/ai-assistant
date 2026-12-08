@@ -26,6 +26,7 @@ import pytest
 from ai_assistant.core.errors import OversizedValueError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ChannelContext,
     ChannelIdentity,
     ControllerRule,
@@ -113,6 +114,7 @@ def episode(activation_id: str, *, running: bool = False) -> EpisodicMemory:
             occurred_at=at,
             provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=at),
             processing_record=EpisodeProcessingRecord(
+                requesters=(UNKNOWN,),
                 activation_id=activation_id,
                 started_at=at,
                 ended_at=None if running else at,

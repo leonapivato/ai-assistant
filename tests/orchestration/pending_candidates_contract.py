@@ -23,6 +23,7 @@ import pytest
 from ai_assistant.core.errors import OversizedValueError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     ActivationUnderstanding,
@@ -162,6 +163,7 @@ async def _hold(
     episode = f"activation:{activation}"
     record = EpisodeProcessingRecord(
         activation_id=activation,
+        requesters=(UNKNOWN,),
         started_at=at,
         ended_at=at,
         trigger=RecordedChannelTrigger(

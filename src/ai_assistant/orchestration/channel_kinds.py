@@ -79,11 +79,14 @@ from ai_assistant.core.channel_validation import (
     sent_by_a_person,
 )
 from ai_assistant.core.types import (
+    UNKNOWN,
     ChannelIdentity,
     HolderKind,
     InputSender,
     Sureness,
     canonical_senders,
+    message_sureness,
+    requester_sureness,
 )
 
 if TYPE_CHECKING:
@@ -95,6 +98,7 @@ if TYPE_CHECKING:
         JoinedInput,
         RecordedChannelTrigger,
         RecordedInputMessage,
+        Score,
         SupportHolder,
     )
 
@@ -546,8 +550,35 @@ SYSTEMS_OWN_MACHINE: Final = "the system's own machine"
 #: The account a message came by where its kind declares no noun for one.
 _AN_ACCOUNT: Final = "an account"
 
-#: Who sent a message whose reader found no sender: no link, at none (ADR-0366 §5:6).
-_NO_SENDER: Final = InputSender(person=None, level=Sureness.NONE)
+#: Who sent a message whose reader found no sender: no link, so Unknown (ADR-0366 §5:6).
+_NO_SENDER: Final = InputSender(speaker=UNKNOWN)
+
+
+@dataclass(frozen=True, slots=True)
+class _Voice:
+    """One sender as the sender line reads it: who, and how sure (ADR-0375 §5:3).
+
+    The sureness is read from the score the words came with (ADR-0418 §5:6): a recorded
+    message's own, or, for an input that records none, the input's; ``None`` for Unknown.
+    """
+
+    sender: InputSender
+    sureness: Sureness | None
+
+
+def _message_voice(message: RecordedInputMessage, sole: InputSender | None) -> _Voice:
+    """The voice a recorded message came by: its sender's, or its input's one sender's."""
+    sender = message.sender or sole or _NO_SENDER
+    if message.sender is None:
+        return _Voice(sender, None if sole is None else _sureness_in(sender, message.score))
+    return _Voice(sender, message_sureness(message))
+
+
+def _sureness_in(sender: InputSender, score: Score | None) -> Sureness | None:
+    """``sender``'s sureness in ``score``: the lowest of its stamps; ``None`` where none."""
+    if score is None:
+        return None
+    return requester_sureness(sender.speaker, (score,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -565,6 +596,8 @@ class SentInput:
             counted by; ``None`` where they are unknown.
         count: How many messages the stimulus section renders of it, for an input that
             records none.
+        score: Its score, which an input that records no messages reads its senders'
+            sureness from (ADR-0418 §5:6); ``None`` where none is held.
     """
 
     channel_type: str | None
@@ -572,6 +605,7 @@ class SentInput:
     messages: tuple[RecordedInputMessage, ...] = ()
     parties: tuple[SupportHolder, ...] | None = None
     count: int = 1
+    score: Score | None = None
 
 
 @dataclass(slots=True)
@@ -601,8 +635,11 @@ def served(person_id: str | None) -> bool:
     """
     if person_id is None:
         return False
-    party = sender_party(InputSender(person=person_id, level=Sureness.WEAK))
-    return party.kind is HolderKind.PERSON
+    try:
+        sender = InputSender(speaker=person_id)
+    except ValidationError:  # no speaker's identifier names no one the system serves
+        return False
+    return sender_party(sender).kind is HolderKind.PERSON
 
 
 def sender_unknown(senders: Iterable[InputSender]) -> bool:
@@ -643,10 +680,10 @@ def account_of(channel_type: str | None, sender: InputSender | None, person: str
     return f"{_noun(channel_type)} linked to {person}"
 
 
-def _grouped(inputs: Sequence[SentInput]) -> list[tuple[InputSender, _Sent]]:
+def _grouped(inputs: Sequence[SentInput]) -> list[tuple[_Voice, _Sent]]:
     """Each distinct sender of ``inputs``, in ``canonical_senders``' order, with what it sent.
 
-    A sender is distinct by its person, level and whether the links were read, and by the
+    A sender is distinct by its speaker, its sureness and whether the links were read, and by the
     kind it came by, so no part of the line claims of one input what only another's
     record shows (ADR-0375 §2:1, §5:2): a person's Telegram message and a message
     written on the system's own machine are two parts. Senders of one person stand in
@@ -657,10 +694,10 @@ def _grouped(inputs: Sequence[SentInput]) -> list[tuple[InputSender, _Sent]]:
     recorded party where it has one sender, and as ``core`` declares a sender's words
     otherwise (ADR-0351 §3:2).
     """
-    sent: dict[tuple[InputSender, str | None], _Sent] = {}
+    sent: dict[tuple[_Voice, str | None], _Sent] = {}
 
     def add(
-        sender: InputSender, channel_type: str | None, party: SupportHolder | None, *, count: int
+        sender: _Voice, channel_type: str | None, party: SupportHolder | None, *, count: int
     ) -> None:
         held = sent.setdefault((sender, channel_type), _Sent(channel_type=channel_type))
         held.count += count
@@ -679,15 +716,18 @@ def _grouped(inputs: Sequence[SentInput]) -> list[tuple[InputSender, _Sent]]:
                     party = None
                 elif party is None:
                     party = sender_party(message.sender or sole)
-                add(message.sender or sole or _NO_SENDER, one.channel_type, party, count=1)
+                add(_message_voice(message, sole), one.channel_type, party, count=1)
             continue
         recorded = one.parties if one.parties is not None and len(one.parties) == 1 else None
         for sender in one.senders:
             party = recorded[0] if recorded is not None and sole else sender_party(sender)
-            add(sender, one.channel_type, party, count=one.count if sole else 1)
-    # ADR-0375 §5:2: in ``canonical_senders``' order, which orders by person alone.
-    order = {one.person: at for at, one in enumerate(canonical_senders(key[0] for key in sent))}
-    keys = sorted(sent, key=lambda key: order[key[0].person])
+            voice = _Voice(sender, _sureness_in(sender, one.score))
+            add(voice, one.channel_type, party, count=one.count if sole else 1)
+    # ADR-0375 §5:2: in ``canonical_senders``' order, which orders by speaker alone.
+    order = {
+        one.speaker: at for at, one in enumerate(canonical_senders(key[0].sender for key in sent))
+    }
+    keys = sorted(sent, key=lambda key: order[key[0].sender.speaker])
     return [(key[0], sent[key]) for key in keys]
 
 
@@ -728,9 +768,14 @@ def _counted(
 
 
 def _part(
-    sender: InputSender, sent: _Sent, named: Callable[[str], str], *, subject: str, plural: bool
+    voice: _Voice, sent: _Sent, named: Callable[[str], str], *, subject: str, plural: bool
 ) -> str:
-    """One sender's part of the sender line: by what, how strong a sign, whom (§5:2-§5:5)."""
+    """One sender's part of the sender line: by what, how strong a sign, whom (§5:2-§5:5).
+
+    A sender whose link stands at none is Unknown (ADR-0417 §2:3, §5:5), so its part is a
+    sender the system cannot tie to anyone's, as for an account no link ties.
+    """
+    sender = voice.sender
     them = "them" if plural else "it"
     verb = "forwarded" if not sent.own and sent.forwards else "sent"
     noun = _noun(sent.channel_type)
@@ -746,13 +791,14 @@ def _part(
             f"{counted}"
         )
     person = named(sender.person)
+    level = Sureness.NONE if voice.sureness is None else voice.sureness
     most = Sureness.NONE if sent.channel_type is None else most_sureness(sent.channel_type)
-    lowered = sender.level < most
-    if sender.level is Sureness.NONE:
+    lowered = level < most
+    if level is Sureness.NONE:
         marked = " that is marked as not to be relied on" if lowered else ""
         return f"{subject} came by {noun} linked to {person}{marked}, {unknown}. {counted}"
     # §5:3: strong, which no kind reaches, takes normal's words until it has its own.
-    sign = "a weak sign" if sender.level is Sureness.WEAK else "a strong sign"
+    sign = "a weak sign" if level is Sureness.WEAK else "a strong sign"
     marked = " that is marked as less reliable" if lowered else ""
     counted = _counted(sender, sent, named, them, still=lowered)
     return (

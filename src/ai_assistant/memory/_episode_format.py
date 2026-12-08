@@ -286,7 +286,7 @@ VOICES_RECORD_FORMAT: Final[int] = 33
 #: §5:2), and a file at 34 is a file at an earlier label the format step drops whole (§5:1).
 BAR_RECORD_FORMAT: Final[int] = 34
 
-#: The memory store's own label, the one this build writes. It advances to 35 for
+#: The memory store's label for ADR-0417's format step. It advanced to 35 for
 #: ADR-0417's format step (§8:2; ADR-0431 §5:1): an episode and a memory each store one
 #: score in place of their home, score, say and level, and in an episode each recorded
 #: input and message one score in place of its say, level and labels, and each
@@ -299,7 +299,17 @@ BAR_RECORD_FORMAT: Final[int] = 34
 #: with no earlier step run (§8:3, ADR-0428 §4:1), under the owner's ruling recorded on
 #: issue #3998; the older steps left the tree (ADR-0428 §2:3, §3; ADR-0431 §5:2). An older
 #: build, which serves 12 to 34, refuses a file at 35 (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 35
+FORMATTED_RECORD_FORMAT: Final[int] = 35
+
+#: The memory store's own label, the one this build writes. It advances to 36 for ADR-0418
+#: §5's requesters (§5:4, §5:6, §5:9): an episode's processing record stores its
+#: ``requesters`` in place of its ``facts``, a joined input stores no facts, and each
+#: stored ``InputSender`` holds its ``speaker`` in place of its person and level. A file at
+#: 35 is upgraded in place, every record carried whole (ADR-0326 §4:4,
+#: :mod:`~ai_assistant.memory._requesters_upgrade`); a file at any earlier label, 12 to 34,
+#: is dropped by the format step as before. An older build, which serves 12 to 35, refuses
+#: a file at 36 (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 36
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -339,6 +349,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         SAID_RECORD_FORMAT,
         VOICES_RECORD_FORMAT,
         BAR_RECORD_FORMAT,
+        FORMATTED_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

@@ -38,6 +38,7 @@ from structured_support import structured
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     InputSender,
     MemoryWrite,
@@ -56,7 +57,6 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
-    Sureness,
     ToolCall,
     ToolFailureKind,
     ToolOutcome,
@@ -96,8 +96,8 @@ _SHARED: Final = RecordHome.shared()
 _BUDGET: Final = timedelta(seconds=10)
 _QUIET: Final = timedelta(hours=24)
 _MODES: Final = pytest.mark.parametrize("mode", list(SightMode), ids=lambda mode: mode.value)
-_UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+_UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
+_OWNER: Final = InputSender(speaker=OWNER_PERSON_ID)
 #: Above every score the fake memory store gives a match, so the look-alike search keeps
 #: nothing and only a story sharing an episode is shown for the flag.
 _NO_MATCH: Final = 1.5

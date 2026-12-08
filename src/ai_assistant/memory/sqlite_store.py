@@ -91,6 +91,7 @@ from ai_assistant.memory._channel_reads import (
     check_channel_page,
 )
 from ai_assistant.memory._episode_format import (
+    FORMATTED_RECORD_FORMAT,
     MEMORY_RECORD_FORMAT,
     MEMORY_RECORD_FORMATS,
     inspect_existing,
@@ -109,6 +110,7 @@ from ai_assistant.memory._home_guard import (
     refuse_home_change,
     refuse_unresolved_names,
 )
+from ai_assistant.memory._requesters_upgrade import upgrade_requesters
 from ai_assistant.memory._sight import (
     count_given,
     count_records,
@@ -722,6 +724,13 @@ class SqliteMemoryStore:
                 conn.execute("CREATE TABLE episode_record_format(version INTEGER NOT NULL)")
                 conn.execute(
                     "INSERT INTO episode_record_format VALUES (?)", (MEMORY_RECORD_FORMAT,)
+                )
+            elif existing_format == FORMATTED_RECORD_FORMAT:
+                # ADR-0418 §5:9: Q's step, each episode's facts to its requesters and
+                # each stored sender to its speaker, every record carried whole.
+                upgrade_requesters(conn)
+                conn.execute(
+                    "UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,)
                 )
             elif existing_format != MEMORY_RECORD_FORMAT:
                 # ADR-0417's format step, as ADR-0428 §4:1 has it: a file at any earlier

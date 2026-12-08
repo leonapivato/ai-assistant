@@ -31,7 +31,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.cut import RUN_DECIDED, SAID_KINDS, run_decided, said_frozen
 from ai_assistant.orchestration.said import SAID_COUNTED
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, MutableMapping, Sequence
@@ -117,7 +117,7 @@ def test_the_freeze_s_event_keeps_the_work_s_level_through_the_chain() -> None:
         WholeTextReply(),
         clock=lambda: _AT,
         id_factory=lambda: "9b1c3f6e-2f44-4f0f-9d6a-2d1b7c1f4a10",
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(PeopleSet.owner(),),
     )
     captured = _chain_capture()

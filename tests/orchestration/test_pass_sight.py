@@ -23,6 +23,7 @@ import ai_assistant.orchestration.work_facts as work_facts_module
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ChannelIdentity,
     ChannelInput,
     InputSender,
@@ -58,6 +59,7 @@ from ai_assistant.orchestration.understanding import (
     Windows,
     WindowsStage,
 )
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory, said_support
 from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say, placed_home_stamps
@@ -72,9 +74,9 @@ _CONVERSATION: Final = ChannelIdentity(channel_type="conversation", instance_id=
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:4242")
 _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_OWNER_WEAK: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-_UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+_OWNER: Final = InputSender(speaker=OWNER_PERSON_ID)
+_OWNER_WEAK: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
+_UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
 
 #: The words every record a case means recall to keep holds, so the fake scores it 1.0.
 _CUE: Final = "canoe booked Sunday"
@@ -84,14 +86,21 @@ _FACT: Final = memory("fact-canoe", _TEXT, said_support(when=AT, added_at=AT))
 _EARLIER: Final = episode("a-earlier", text=_TEXT)
 
 
-def _admitted(*senders: InputSender, id_factory: str = _ID) -> ActivationState:
+def _read(sender: InputSender | ReadSender) -> ReadSender:
+    """``sender`` as its reader finds it: a bare person at normal, anyone else Unknown."""
+    if isinstance(sender, ReadSender):
+        return sender
+    return ReadSender.of(sender.person, Sureness.NORMAL, links_unread=sender.links_unread)
+
+
+def _admitted(*senders: InputSender | ReadSender, id_factory: str = _ID) -> ActivationState:
     """A hub chat message from ``senders``, admitted as the chat's reader admits one."""
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text=_CUE)),
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: id_factory,
-        senders=senders,
+        senders=tuple(_read(one) for one in senders),
     )
 
 
@@ -209,7 +218,9 @@ def test_admission_makes_the_works_sight_from_its_facts_and_every_sender() -> No
 
 
 @pytest.mark.parametrize("sender", [_OWNER, _OWNER_WEAK], ids=["normal", "weak"])
-def test_the_owners_work_sees_the_owners_domain_at_every_level(sender: InputSender) -> None:
+def test_the_owners_work_sees_the_owners_domain_at_every_level(
+    sender: InputSender | ReadSender,
+) -> None:
     """§6:9 and §6's first row: no level enters a sight."""
     assert _sight(_admitted(sender)).bounds == (SightBound.person(OWNER_PERSON_ID),)
 
@@ -276,7 +287,7 @@ def test_a_stage_reads_the_sight_of_the_work_running_here_and_none_without_one()
 
 
 @pytest.mark.parametrize("sender", [_OWNER, _OWNER_WEAK], ids=["normal", "weak"])
-async def test_the_owners_work_reads_as_today(sender: InputSender) -> None:
+async def test_the_owners_work_reads_as_today(sender: InputSender | ReadSender) -> None:
     reads = await _seeded(SightMode.WITHHOLD)
     state = _admitted(sender)
     recalled = await reads.recalled(state)

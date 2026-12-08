@@ -18,6 +18,7 @@ from typing import Final
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     CallOutcomeKind,
     CallShowed,
     ChannelContext,
@@ -91,6 +92,7 @@ def _episode() -> EpisodicMemory:
         score=reach_score(None),
     )
     record = EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id="act-1",
         started_at=_AT,
         ended_at=_AT,

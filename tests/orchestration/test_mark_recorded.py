@@ -51,7 +51,7 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.mark_recording import mark_recorded
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.testing import FakeMemoryStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 pytestmark = pytest.mark.anyio
 
@@ -75,7 +75,7 @@ def _work(*labels: PeopleSet, recorded: bool) -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=labels,
         records_mark=recorded,
     )

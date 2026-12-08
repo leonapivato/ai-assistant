@@ -20,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEffect,
     ApprovalRequest,
     ChannelIdentity,
@@ -39,7 +40,6 @@ from ai_assistant.core.types import (
     RiskLevel,
     ScheduledOccurrence,
     ScheduledTask,
-    ScheduledTaskAuthor,
     Score,
     Stamp,
     Sureness,
@@ -105,9 +105,7 @@ def _observation() -> ObservationRecord:
 
 
 _SETTER: Final[dict[str, Any]] = {
-    "author": ScheduledTaskAuthor.ASSISTANT,
-    "author_person": None,
-    "setting_level": Sureness.NONE,
+    "requesters": (UNKNOWN,),
     "setting_connection": None,
 }
 
@@ -115,7 +113,6 @@ _SETTER: Final[dict[str, Any]] = {
 def _spawn() -> TaskSpawn:
     return TaskSpawn(
         id="t1",
-        person="person:owner",
         **_SETTER,
         when=DueNow(),
         instruction="water the plants",
@@ -128,7 +125,6 @@ def _spawn() -> TaskSpawn:
 def _task() -> ScheduledTask:
     return ScheduledTask(
         id="t1",
-        person="person:owner",
         **_SETTER,
         when=DueNow(),
         instruction="water the plants",

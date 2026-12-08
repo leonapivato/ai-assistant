@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ChannelContext,
     EpisodeProcessingRecord,
     EpisodicMemory,
@@ -36,7 +37,6 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.testing.activation import ended_pass
 from ai_assistant.testing.parties import (
-    OWNERS_FACTS,
     OWNERS_WORDS,
 )
 from ai_assistant.testing.scores import OWNERS_SAY, message_score
@@ -99,7 +99,7 @@ def conversation_episode(
                 score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
             # ADR-0368 §2: the owner's own message's work, as admission records it.
-            facts=OWNERS_FACTS,
+            requesters=(OWNER_PERSON_ID,),
             status=ProcessingStatus.COMPLETED if completed else ProcessingStatus.FAILED,
             reason=ProcessingReason.RETURNED if completed else ProcessingReason.PROCESSING_FAILED,
             understanding_omitted=UnderstandingOmission.NOT_REACHED,

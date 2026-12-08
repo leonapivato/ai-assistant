@@ -53,15 +53,16 @@ from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
 from ai_assistant.orchestration.understanding import SuppliedWindow, Windows
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeModelProvider
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
 
-    from ai_assistant.core.types import InputSender, Memory, MemoryRecord, Sight
+    from ai_assistant.core.types import Memory, MemoryRecord, Sight
     from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.work_facts import ReadSender
 
 pytestmark = pytest.mark.anyio
 
@@ -76,7 +77,7 @@ PRIVATE: Final = "activation:a-1"
 PUBLIC: Final = "activation:a-2"
 
 
-def _work(*senders: InputSender) -> ActivationState:
+def _work(*senders: ReadSender) -> ActivationState:
     """A work whose floor is anyone, as one in a chat set to anyone, or an event's."""
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
@@ -190,7 +191,7 @@ async def test_a_work_with_a_sender_is_bounded_by_its_floor_on_its_first_pass() 
     """ADR-0412 §3:2, superseding §2:2: in a chat set to anyone the owner's work is not
     shown the owner's episode on its first pass, and the run counts what it kept back."""
     harness, model = await _deciding(*_episodes())
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
 
     events = await _understood(harness, state)
 
@@ -205,7 +206,7 @@ async def test_a_work_with_a_sender_is_bounded_by_its_floor_on_its_first_pass() 
 async def test_after_the_first_pass_an_understanding_run_is_bounded_by_the_cut() -> None:
     """§2:3: a later version, after a join, is shown only what is not below the cut."""
     harness, model = await _deciding(*_episodes())
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
     state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
 
     events = await _understood(harness, state)
@@ -235,7 +236,7 @@ async def test_a_pinned_memory_is_recorded_as_given_only_where_shown() -> None:
             return held
 
     harness.engine._person_blocks = _Blocks()  # type: ignore[assignment]  # the one read a run makes
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
     state.person_block_assembled = True
     state.person_block = block
     state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
@@ -265,7 +266,7 @@ async def _always_in_mind(*pinned: Memory) -> str:
             return held
 
     harness.engine._person_blocks = _Blocks()  # type: ignore[assignment]  # the one read a run makes
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
     state.person_block_assembled = True
     state.person_block = block
     state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
@@ -309,7 +310,7 @@ async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_nothing_below_i
     """ADR-0412 §3:2: recall's first run is bounded by the starting privacy too."""
     secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
     harness, _ = await _deciding(secret, recall=True)
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
     working = _pass(state)
 
     with _Active(state):
@@ -346,7 +347,7 @@ async def test_a_find_recall_held_back_below_a_floor_is_not_said_to_be_unfound()
 
 def test_a_second_pass_reads_no_relay_mark_its_first_pass_recorded() -> None:
     """ADR-0372 §6:7: nothing that pass wrote; the versions recorded after it still count."""
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
     for version in (1, 2, 3):
         state.understood(_version(version, relayed=version == 1), limit=8)
     read = engine_module._versions_read
@@ -359,7 +360,7 @@ async def _rendered_after(*, relayed: bool, second_pass: int | None) -> tuple[st
     """What understanding's model was shown for version 2, and whether that version is
     relayed, after a version 1 that recorded ``relayed``."""
     harness, model = await _deciding(*_episodes())
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
     state.understood(_version(1, relayed=relayed), limit=8)
     state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
     working = _pass(state)
@@ -396,7 +397,7 @@ async def test_a_deciding_first_pass_leaves_the_work_unsettled_while_a_re_run_is
 
     reply = json.dumps({"understanding": "A trip.", "look_narrower": asks})
     harness, _ = await _deciding(*_episodes(), reply=reply)
-    state = _work(OWNER_SENDER)
+    state = _work(OWNER_READ)
 
     await _understood(harness, state)
 

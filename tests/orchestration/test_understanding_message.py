@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
 import pytest
-from identity_support import owners_trigger, recorded_facts
+from identity_support import owners_trigger
 from understanding_support import Rendered
 
 from ai_assistant.core.channel_validation import origin_kind
@@ -224,18 +224,17 @@ def _episode(  # noqa: PLR0913 — one knob per field a case varies
             activation_id=episode_id.removeprefix("activation:"),
             started_at=at,
             ended_at=at,
-            trigger=(
-                trigger := RecordedChannelTrigger(
-                    target=channel,
-                    channel=channel,
-                    payload=RecordedTextInput(text=text),
-                    context=ChannelContext(),
-                    reply=WholeTextReply(),
-                    parties=parties,
-                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
-                )
+            trigger=RecordedChannelTrigger(
+                target=channel,
+                channel=channel,
+                payload=RecordedTextInput(text=text),
+                context=ChannelContext(),
+                reply=WholeTextReply(),
+                parties=parties,
+                score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
-            facts=recorded_facts(trigger),
+            # The owner's linked account sent it, on the hub chat (ADR-0418 §5:2).
+            requesters=(OWNER_PERSON_ID,),
             status=ProcessingStatus.COMPLETED,
             reason=ProcessingReason.RETURNED,
             understanding=understood,

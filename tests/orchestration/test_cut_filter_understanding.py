@@ -79,13 +79,14 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, default_prompt
 from ai_assistant.testing.memories import memory
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
-    from ai_assistant.core.types import EpisodicMemory, InputSender, Memory
+    from ai_assistant.core.types import EpisodicMemory, Memory
     from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.work_facts import ReadSender
 
 pytestmark = pytest.mark.anyio
 
@@ -202,9 +203,7 @@ async def _render(channel: ChannelIdentity = EVENTS, **handed: Any) -> Rendered:
     return Rendered(model.calls[0].messages[1].content)
 
 
-def _work(
-    *labels: PeopleSet, senders: tuple[InputSender, ...] = (OWNER_SENDER,)
-) -> ActivationState:
+def _work(*labels: PeopleSet, senders: tuple[ReadSender, ...] = (OWNER_READ,)) -> ActivationState:
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
         WholeTextReply(),

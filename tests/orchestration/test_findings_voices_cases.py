@@ -57,7 +57,7 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.said import UNRULED, Recorded, Said
 from ai_assistant.orchestration.say_check import SayCheckMode, say_check_facts
 from ai_assistant.testing import OWNERS_SAY
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 
 pytestmark = pytest.mark.anyio
 
@@ -82,7 +82,7 @@ def _work() -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: "9b1c3f6e-2f44-4f0f-9d6a-2d1b7c1f4a10",
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(OWNER,),
         check_decides=True,
     )

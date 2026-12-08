@@ -15,8 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Self, cast
 
 import pytest
-from sight_support import in_a_work
-from test_activation_state import _admitted
+from sight_support import admitted, in_a_work
 from test_person_block import NOW, _ended, _fact, _World
 
 from ai_assistant.core.errors import PersonModelStoreError, PlanningError
@@ -34,7 +33,6 @@ from ai_assistant.core.types import (
     CapabilityEffect,
     CapabilityResult,
     InputPart,
-    InputSender,
     PeopleSet,
     PermissionDecision,
     PermissionOutcome,
@@ -70,8 +68,10 @@ from ai_assistant.orchestration.person_calls import (
     PersonModelCalls,
     worded_argument,
 )
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import OWNERS_SCORE, FakePersonModelStore
 from ai_assistant.testing.memories import memory, remembered_support
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
 if TYPE_CHECKING:
@@ -123,7 +123,10 @@ class _Owners:
     """An activation of the owner's is current: the hub chat's, as the yes's is."""
 
     def __enter__(self) -> None:
-        self._token = CURRENT_ACTIVATION.set(ActivationScope(_admitted()))
+        # The owner's linked account sent it: a hub chat input naming no sender is now an
+        # Unknown requester's (ADR-0418 §5:2), no person's work.
+        owners = admitted(OWNER_READ, at=datetime(2026, 9, 20, tzinfo=UTC))
+        self._token = CURRENT_ACTIVATION.set(ActivationScope(owners))
 
     def __exit__(self, *_: object) -> None:
         CURRENT_ACTIVATION.reset(self._token)
@@ -794,7 +797,7 @@ async def test_a_work_s_set_profile_logs_the_say_and_level_its_state_holds_when_
     """§3's row for what a work writes: a field's change carries the work's say and level
     as acting runs the call, and the profile takes them folded in (§3:5)."""
     world = _World()
-    weakly = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    weakly = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
     with in_a_work(weakly, at=NOW) as state:
         said = state.said_now()
         await _run(world, SET_PROFILE, field="address", value="Robin")

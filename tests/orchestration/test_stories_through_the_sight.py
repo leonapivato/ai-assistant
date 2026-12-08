@@ -33,6 +33,7 @@ from understanding_support import bound_stores
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     InputSender,
     MemoryWrite,
@@ -78,6 +79,7 @@ from ai_assistant.orchestration.story_calls import (
 )
 from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import (
     OWNERS_SAY,
     OWNERS_SCORE,
@@ -94,9 +96,9 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.activation_state import ActivationState
 
 _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_OWNER_WEAK: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-_UNIDENTIFIED: Final = InputSender(person=None, level=Sureness.NONE)
+_OWNER: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.NORMAL)
+_OWNER_WEAK: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
+_UNIDENTIFIED: Final = ReadSender(InputSender(speaker=UNKNOWN))
 _LEVELS: Final = pytest.mark.parametrize("sender", [_OWNER, _OWNER_WEAK], ids=["normal", "weak"])
 
 #: An earlier work of the owner's, in their story.
@@ -335,7 +337,7 @@ async def test_a_start_holding_an_episode_the_work_does_not_see_writes_nothing(
 
 @_LEVELS
 async def test_the_owners_work_still_refuses_a_start_holding_a_shared_episode(
-    sender: InputSender,
+    sender: ReadSender,
 ) -> None:
     """§4:7: one it sees, of another home than its own, is refused as such, as today."""
     world = await _world(SightMode.WITHHOLD)
@@ -425,7 +427,7 @@ async def test_a_start_by_an_unidentified_senders_work_lands_in_its_works_home_w
 
 
 @_LEVELS
-async def test_the_owners_work_reads_its_stories_as_today(sender: InputSender) -> None:
+async def test_the_owners_work_reads_its_stories_as_today(sender: ReadSender) -> None:
     withheld = await _world(SightMode.WITHHOLD)
     counted = await _world(SightMode.COUNT)
     with work_of(sender) as work:
@@ -455,7 +457,7 @@ async def test_the_owners_work_reads_its_stories_as_today(sender: InputSender) -
 
 
 @_LEVELS
-async def test_the_owners_work_links_and_writes_as_today(sender: InputSender) -> None:
+async def test_the_owners_work_links_and_writes_as_today(sender: ReadSender) -> None:
     world = await _world(SightMode.WITHHOLD)
     other = await world.stories.create(
         [activation(_EARLIER)],

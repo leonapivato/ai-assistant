@@ -581,10 +581,7 @@ def decide_task_write(  # noqa: PLR0913 — the schedule, the spawn and its spaw
     try:
         task = ScheduledTask(
             id=spawn.id,
-            person=spawn.person,
-            author=spawn.author,
-            author_person=spawn.author_person,
-            setting_level=spawn.setting_level,
+            requesters=spawn.requesters,
             setting_connection=spawn.setting_connection,
             # ADR-0393 §4:3, §4:5, ADR-0417 §6's plans row: a replace narrows to the
             # replaced task's privacy exactly (`narrowed_to_the_meet`, ADR-0436 §2), no voice added,

@@ -178,7 +178,7 @@ async def test_a_message_in_is_answered_in_the_chat_through_the_phases() -> None
     assert parties_are_persons_own(trigger.parties)
     # ADR-0351 §2:6, §3:1: the message carries the owner's words, as the line declares,
     # and ADR-0368 §2:6: it records who sent it, from the account it arrived by.
-    owner = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+    owner = InputSender(speaker=OWNER_PERSON_ID)
     assert trigger.messages == (
         RecordedInputMessage(
             text="What's on today?",

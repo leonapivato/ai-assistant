@@ -19,6 +19,7 @@ from ai_assistant.core.diagnostics import diagnosed_activation
 from ai_assistant.core.errors import AuditError, MemoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationDigest,
     ActivationUnderstanding,
     CapabilityEffect,
@@ -184,6 +185,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
 ) -> EpisodicMemory:
     """An open episode at ``episode_id``, as admission and planning leave it."""
     record = EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id=episode_id.removeprefix("activation:"),
         started_at=_AT,
         trigger=RecordedChannelTrigger(

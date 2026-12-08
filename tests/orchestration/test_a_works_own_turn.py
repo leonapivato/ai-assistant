@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 from identity_support import owners_identities
 from phases_support import PHONE, chat_turn, open_conversation, phases_harness, replying
-from sight_support import OWNER_WEAK, UNIDENTIFIED
+from sight_support import OWNER_WEAK, UNIDENTIFIED, read_sender
 from structlog.testing import capture_logs
 from test_engine import AT as ENGINE_AT
 from understanding_support import STATED_PROPOSAL, understanding_stage
@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     TranscriptMessage,
     WholeTextReply,
     converted_score,
+    lowest_sureness,
     said_score,
 )
 from ai_assistant.orchestration.activation_state import (
@@ -78,7 +79,7 @@ from ai_assistant.testing import (
     FakeModelProvider,
     FakePlanStore,
 )
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
@@ -94,15 +95,14 @@ if TYPE_CHECKING:
         InputSender,
     )
     from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.work_facts import ReadSender
 
 _AT: Final = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
 _WORK: Final = "60f3c223-6a54-4b06-aab8-4fc397c3d43b"
 _LIMIT: Final = 4096
 
 #: The senders whose work reads as the owner's: ADR-0383 §6's first row, and lowered.
-_OWNERS: Final = pytest.mark.parametrize(
-    "sender", [OWNER_SENDER, OWNER_WEAK], ids=["normal", "weak"]
-)
+_OWNERS: Final = pytest.mark.parametrize("sender", [OWNER_READ, OWNER_WEAK], ids=["normal", "weak"])
 
 
 async def _drain(work: Awaitable[None]) -> None:
@@ -138,7 +138,9 @@ class _Space:
         return [one.text for one in page.entries if isinstance(one, TranscriptMessage)]
 
 
-def _admitted(*senders: InputSender, came_through: str, text: str = "hello") -> ActivationState:
+def _admitted(
+    *senders: InputSender | ReadSender, came_through: str, text: str = "hello"
+) -> ActivationState:
     """A hub chat message from ``senders`` in ``came_through``, admitted as the chat's
     reader admits one, so its sight is the one admission makes (ADR-0383 §6:4)."""
     return admit_channel(
@@ -148,7 +150,7 @@ def _admitted(*senders: InputSender, came_through: str, text: str = "hello") -> 
         WholeTextReply(),
         clock=lambda: _AT,
         id_factory=lambda: _WORK,
-        senders=senders or (OWNER_SENDER,),
+        senders=tuple(read_sender(one) for one in senders) or (OWNER_READ,),
     )
 
 
@@ -197,7 +199,7 @@ def _reply(text: str = "the answer") -> NewMessage:
 def test_a_works_own_places_are_its_inputs_places_and_an_approvals_asked_places() -> None:
     """§2:1, §2:2, §2:4: its trigger's place and each joined input's, and an approval's
     work's asked places; never a place its input's text names (§2:3)."""
-    state = _admitted(OWNER_SENDER, came_through="c-here", text="write to conversation:c-beyond")
+    state = _admitted(OWNER_READ, came_through="c-here", text="write to conversation:c-beyond")
     assert list(state.own_places) == ["conversation:c-here"]
     _joins(state, "c-there")
     assert list(state.own_places) == ["conversation:c-here", "conversation:c-there"]
@@ -240,7 +242,7 @@ async def test_a_message_into_a_place_not_its_own_is_refused_as_one_never_writte
 
 
 @_OWNERS
-async def test_the_owners_work_writes_into_another_place_as_today(sender: InputSender) -> None:
+async def test_the_owners_work_writes_into_another_place_as_today(sender: ReadSender) -> None:
     """§3:2: the owner's sight sees the owner's places, so its bound store writes there."""
     space = _Space(SightMode.WITHHOLD)
     here, there, _ = await space.open()
@@ -490,7 +492,7 @@ async def test_a_works_own_places_stay_listed_and_any_other_is_read_by_its_sight
 
 
 @_OWNERS
-async def test_the_owners_work_lists_its_places_as_today(sender: InputSender) -> None:
+async def test_the_owners_work_lists_its_places_as_today(sender: ReadSender) -> None:
     space = _Space(SightMode.WITHHOLD)
     here, _, beyond = await space.open()
     state = _admitted(sender, came_through=here)
@@ -532,7 +534,7 @@ async def test_the_connections_section_names_its_origin_and_reads_the_rest_by_it
 
     with _running(_admitted(UNIDENTIFIED, came_through=origin)):
         unseen, _ = await harness.engine._shown_connections(conversation_channel(origin))
-    with _running(_admitted(OWNER_SENDER, came_through=origin)):
+    with _running(_admitted(OWNER_READ, came_through=origin)):
         seen, _ = await harness.engine._shown_connections(conversation_channel(origin))
     await harness.engine.aclose()
 
@@ -722,7 +724,8 @@ async def test_the_owners_turn_is_as_today_byte_for_byte(level: Sureness) -> Non
     assert counted.episode is not None
     record = withheld.episode.processing_record
     assert record is not None
-    assert record.trigger.senders[0].level is level, "the premise: the owner at this level"
+    premise = lowest_sureness(record.trigger.score, record.trigger.senders[0].speaker)
+    assert premise is level, "the premise: the owner at this level"
 
     assert await withheld.messages() == await counted.messages()
     assert withheld.normalized() == counted.normalized()

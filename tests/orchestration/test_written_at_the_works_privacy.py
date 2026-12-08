@@ -69,7 +69,7 @@ from ai_assistant.orchestration.episode_reads import is_open_episode, without_op
 from ai_assistant.orchestration.phase_path import Fitted, _ConversationWriter
 from ai_assistant.orchestration.task_scheduler import SPAWN, spawning
 from ai_assistant.testing import FakeConversationStore, FakePlanStore
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import message_score, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -119,7 +119,7 @@ def _working(label: PeopleSet, *shown: Block) -> Iterator[ActivationState]:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: "4f0c2a8e-6b1d-4e3a-9c5f-7d2e8b1a3c61",
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
         labels=(label,),
         records_mark=True,
     )

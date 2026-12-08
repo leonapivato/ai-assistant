@@ -22,6 +22,7 @@ from ai_assistant.core.types import (
     ADDS_NO_ONE,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ChannelIdentity,
     ChannelInput,
     ClaimedAuthor,
@@ -38,7 +39,8 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.matters import held_inputs
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.orchestration.work_facts import ReadSender
+from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER
 
 _AT: Final = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="chat-1")
@@ -47,14 +49,14 @@ _EVENT: Final = ChannelIdentity(channel_type="informational_event", instance_id=
 _OWNER: Final = Say.owner()
 _STRANGER: Final = Say.a_stranger()
 _BOTH: Final = Say.owner_with_a_stranger()
-_UNKNOWN: Final = InputSender(person=None, level=Sureness.NONE)
+_UNKNOWN: Final = InputSender(speaker=UNKNOWN)
 
 
 def _admitted(
     target: ChannelIdentity,
     *,
     messages: tuple[RecordedInputMessage, ...] = (),
-    senders: tuple[InputSender, ...] = (),
+    senders: tuple[ReadSender, ...] = (),
     said: tuple[SayField, LevelField] | None = None,
     activation_id: str = "3f2c1a9e-8b4d-4c6e-9f1a-2b3c4d5e6f70",
 ) -> ActivationState:
@@ -69,19 +71,22 @@ def _admitted(
     )
 
 
-def _sent(text: str, sender: InputSender, *, forward: bool = False) -> RecordedInputMessage:
-    """A message as the line's sensor records it, before admission stamps it."""
+def _sent(
+    text: str, sender: InputSender, *, forward: bool = False, level: LevelField = LOWERS_NOTHING
+) -> RecordedInputMessage:
+    """A message as the line's sensor records it, before admission stamps it: its score
+    holds its sender's stamp at ``level``, the level its link stands at."""
     return RecordedInputMessage(
         text=text,
         sent_at=_AT,
         sender=sender,
         forwarded_from=ClaimedAuthor(name="Sam", account_id=7) if forward else None,
-        score=said_score(_OWNER, LOWERS_NOTHING),
+        score=said_score(_OWNER, level),
     )
 
 
 def test_a_hub_chat_input_from_the_owner_is_the_owners_at_their_level() -> None:
-    state = _admitted(_CHAT, senders=(OWNER_SENDER,))
+    state = _admitted(_CHAT, senders=(OWNER_READ,))
     assert (state.trigger.say, state.trigger.level) == (_OWNER, Sureness.NORMAL)
     assert (state.say, state.level) == (_OWNER, Sureness.NORMAL)
 
@@ -112,7 +117,7 @@ def test_an_unidentified_senders_input_is_a_strangers_at_none() -> None:
 
 def test_an_identified_person_the_hub_does_not_admit_is_a_strangers_at_none() -> None:
     """§1:2: the hub admits the owner alone, and no say may name another (§2:5)."""
-    other = InputSender(person="person:a-guest", level=Sureness.NORMAL)
+    other = InputSender(speaker="person:a-guest")
     state = _admitted(_LINE, messages=(_sent("hi", other),))
     assert (state.trigger.say, state.trigger.level) == (_STRANGER, Sureness.NONE)
 
@@ -125,8 +130,10 @@ def test_an_event_is_a_sources_text_shown_by_no_rule() -> None:
         assert (state.trigger.say, state.trigger.level) == (_STRANGER, Sureness.NONE)
 
 
-def _joined(sender: InputSender, *, forward: bool = False) -> JoinedInput:
-    state = _admitted(_LINE, messages=(_sent("and this", sender, forward=forward),))
+def _joined(
+    sender: InputSender, *, forward: bool = False, level: LevelField = LOWERS_NOTHING
+) -> JoinedInput:
+    state = _admitted(_LINE, messages=(_sent("and this", sender, forward=forward, level=level),))
     messages = state.trigger.messages
     return JoinedInput(
         joined_at=_AT + timedelta(seconds=5),
@@ -145,8 +152,7 @@ def test_a_join_widens_the_works_say_and_lowers_its_level_and_nothing_raises_eit
     state.take_inputs([_joined(OWNER_SENDER, forward=True)], merged=["act-0"])
     assert (state.say, state.level) == (_BOTH, Sureness.NORMAL)
 
-    weak = OWNER_SENDER.model_copy(update={"level": Sureness.WEAK})
-    state.take_inputs([_joined(weak)], merged=["act-0"])
+    state.take_inputs([_joined(OWNER_SENDER, level=Sureness.WEAK)], merged=["act-0"])
     assert (state.say, state.level) == (_BOTH, Sureness.WEAK), "the owner's words at weak"
 
     state.take_inputs([_joined(OWNER_SENDER)], merged=["act-0"])
@@ -200,6 +206,6 @@ def test_an_approvals_outcome_offered_to_the_work_that_asked_adds_no_one() -> No
 
 def test_nothing_the_owner_sent_from_their_own_machine_lowers_the_work() -> None:
     """ADR-0374 §3:2: links unread on the hub's own machine are the owner's, identified."""
-    held = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL, links_unread=True)
+    held = ReadSender.of(OWNER_PERSON_ID, Sureness.NORMAL, links_unread=True)
     state = _admitted(_CHAT, senders=(held,))
     assert (state.say, state.level) == (_OWNER, Sureness.NORMAL)

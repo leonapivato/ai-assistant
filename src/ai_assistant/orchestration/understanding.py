@@ -1670,6 +1670,7 @@ class _Renderer:
                 messages=self._messages_of(trigger),
                 parties=parties,
                 count=count,
+                score=None if trigger is None else trigger.score,
             ),
             *(
                 SentInput(
@@ -1677,6 +1678,7 @@ class _Renderer:
                     senders=one.senders,
                     messages=one.messages,
                     parties=_known_parties(one.messages),
+                    score=one.score,
                 )
                 for one in joined
             ),

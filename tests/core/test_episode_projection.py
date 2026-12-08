@@ -18,6 +18,7 @@ from ai_assistant.core.channel_validation import (
 from ai_assistant.core.episode_encoding import episode_content, project_episode
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationUnderstanding,
     Capture,
     ChannelContext,
@@ -147,6 +148,7 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a test var
     omitted = None if understanding else UnderstandingOmission.NOT_REACHED
     processing = EpisodeProcessingRecord(
         activation_id="activation",
+        requesters=(UNKNOWN,),
         started_at=_NOW,
         ended_at=_LATER,
         trigger=trigger,

@@ -28,6 +28,7 @@ from ai_assistant.core.errors import ConfigurationError, ModelError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationDigest,
     ActivationUnderstanding,
     ApprovalGiver,
@@ -350,6 +351,7 @@ def _episode(
         outcome=StageOutcome.DONE,
     )
     record = EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id=episode_id.removeprefix("activation:").strip() or "stored-blank",
         started_at=_AT - timedelta(days=1),
         ended_at=_AT - timedelta(days=1),

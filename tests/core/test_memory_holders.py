@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Attestation,
     ChannelContext,
     ChannelIdentity,
@@ -95,6 +96,7 @@ def _episode(
         provenance=Provenance(source=MemorySource.OBSERVED, confidence=0.9, last_updated=AT),
         processing_record=EpisodeProcessingRecord(
             activation_id="held",
+            requesters=(UNKNOWN,),
             started_at=AT,
             ended_at=AT,
             trigger=RecordedChannelTrigger(

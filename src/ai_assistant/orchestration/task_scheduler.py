@@ -50,6 +50,7 @@ from ai_assistant.core.types import (
     ADDS_NO_ONE,
     LOWERS_NOTHING,
     SOLE_KIND,
+    UNKNOWN,
     CapabilityEffect,
     CapabilityResult,
     ChannelIdentity,
@@ -70,7 +71,6 @@ from ai_assistant.core.types import (
     RuleDay,
     Say,
     ScheduledTaskAuthor,
-    Sureness,
     TaskRuleKind,
     ToolCost,
     ToolDefinition,
@@ -107,6 +107,7 @@ if TYPE_CHECKING:
         SayField,
         ScheduledOccurrence,
         ScheduledTask,
+        Speaker,
     )
     from ai_assistant.orchestration.disclosure import TurnSupply
 
@@ -584,9 +585,9 @@ class Spawner:
         shown: Each connection it was shown, by what its ``L`` label names, which a
             spawn from a work keeping no list may suggest where it takes a text message
             (ADR-0364 §11:3).
-        level: Its work's level, as its three facts say (ADR-0368 §2:3): the level a
-            task it spawns records where it carries :attr:`authority` (§6:1, §6:3).
-            None, the default, where nothing recorded one.
+        requesters: The requesters a task it spawns stores (ADR-0418 §5:3, §5:5): its
+            work's, or, for a call run under a ticket, the confirmer's alone; Unknown, the
+            default, where none were found.
         connection: The one connection a grant's condition naming a connection is met
             for in its work, as a line names it (ADR-0368 §4:2, §6:4), which a task it
             spawns records; ``None``, the default, where no one connection is.
@@ -603,38 +604,13 @@ class Spawner:
     sees_running: bool = False
     keeps_list: bool = False
     shown: tuple[str, ...] = ()
-    level: Sureness = Sureness.NONE
+    requesters: tuple[Speaker, ...] = (UNKNOWN,)
     connection: str | None = None
 
     @property
     def carries_the_persons(self) -> bool:
         """Whether its work carries the authority of the person it is for (ADR-0368 §9:1)."""
         return self.authority is not None and self.authority == self.person
-
-    @property
-    def author(self) -> ScheduledTaskAuthor:
-        """Who a task it spawns is authored by (§3:7): the person, or the assistant."""
-        if self.carries_the_persons:
-            return ScheduledTaskAuthor.PERSON
-        return ScheduledTaskAuthor.ASSISTANT
-
-    @property
-    def author_person(self) -> str | None:
-        """The person a task it spawns records its author names (ADR-0368 §6:1).
-
-        The one whose authority its work carries, where that makes its author the person;
-        ``None`` where its author is the assistant.
-        """
-        return self.authority if self.carries_the_persons else None
-
-    @property
-    def setting_level(self) -> Sureness:
-        """The level a task it spawns records of the work that set it (ADR-0368 §6:1).
-
-        Its work's, where the task's author is the person; none where the work carried no
-        one's authority.
-        """
-        return self.level if self.carries_the_persons else Sureness.NONE
 
 
 #: The activation whose round's calls are running, by what the runner needs of it.

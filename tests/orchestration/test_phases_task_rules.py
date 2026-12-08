@@ -20,6 +20,7 @@ from task_support import AT, CHAT, LINE, activation, message, pushed, seams, spa
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     DueAt,
     DueOnRule,
     OccurrenceState,
@@ -28,8 +29,6 @@ from ai_assistant.core.types import (
     ProfileField,
     RoundResponse,
     RulePush,
-    ScheduledTaskAuthor,
-    Sureness,
     TaskRuleKind,
     TaskSpawn,
     ToolOutcome,
@@ -122,10 +121,7 @@ async def _daily(plans: PlanStore, first: datetime) -> ScheduledTask:
     written = await plans.write_scheduled_task(
         TaskSpawn(
             id=f"task:{activation()}",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.PERSON,
-            author_person=OWNER_PERSON_ID,
-            setting_level=Sureness.NORMAL,
+            requesters=(OWNER_PERSON_ID,),
             setting_connection=None,
             when=DueOnRule(repeats=TaskRuleKind.DAILY, time_of_day=time(8, 0)),
             places=(CHAT,),
@@ -357,10 +353,7 @@ async def _step(plans: PlanStore, parent: str, *, due: datetime) -> ScheduledTas
     written = await plans.write_scheduled_task(
         TaskSpawn(
             id=f"task:{activation()}",
-            person=OWNER_PERSON_ID,
-            author=ScheduledTaskAuthor.ASSISTANT,
-            author_person=None,
-            setting_level=Sureness.NONE,
+            requesters=(UNKNOWN,),
             setting_connection=None,
             when=DueAt(at=due),
             places=(CHAT,),

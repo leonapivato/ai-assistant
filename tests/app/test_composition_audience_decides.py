@@ -512,7 +512,7 @@ async def _unidentified_in_a_chat_set_to_anyone(
     finally:
         await phased.engine.aclose()
     (sender,) = record.trigger.senders
-    assert sender.level is Sureness.NONE, "the premise: a sender the hub cannot identify"
+    assert sender.speaker == UNKNOWN, "the premise: a sender the hub cannot identify"
     return understood(phased, models), briefed(phased, rounds), list(logs)
 
 

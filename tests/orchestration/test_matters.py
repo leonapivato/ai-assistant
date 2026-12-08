@@ -86,6 +86,7 @@ from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.testing import FakeMemoryStore, FakePlanStore
 from ai_assistant.testing.parties import (
     ASSISTANTS_WORDS,
+    OWNER_READ,
     OWNER_SENDER,
     OWNERS_FACTS,
     OWNERS_WORDS,
@@ -183,7 +184,7 @@ def _running(  # noqa: PLR0913 — the place, the id, and one knob per fact a ca
         WholeTextReply(),
         clock=lambda: _AT,
         id_factory=lambda: activation_id,
-        senders=(OWNER_SENDER,) if sent_by_a_person(target.channel_type) else (),
+        senders=(OWNER_READ,) if sent_by_a_person(target.channel_type) else (),
     )
     state.standing = standing
     state.input_messages = (_said(text),)

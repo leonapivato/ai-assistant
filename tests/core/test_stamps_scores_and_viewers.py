@@ -24,7 +24,6 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     UNKNOWN,
     IdentityKind,
-    InputSender,
     LevelField,
     Lowering,
     PeopleSet,
@@ -143,9 +142,6 @@ def test_none_and_strong_stay_members_until_the_last_lane() -> None:
 @pytest.mark.parametrize(
     "build",
     [
-        pytest.param(
-            lambda: InputSender(person=OWNER, level=Sureness.CONFIRMED), id="input-sender"
-        ),
         pytest.param(
             lambda: Lowering(id="lowering:1", level=Sureness.CONFIRMED, by=OWNER, made_at=_AT),
             id="lowering",

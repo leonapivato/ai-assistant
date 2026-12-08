@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     AuthorityKind,
     ChannelContext,
     ChannelIdentity,
@@ -36,7 +37,6 @@ from ai_assistant.core.types import (
     WorkForKind,
     canonical_senders,
     said_score,
-    senders_level,
 )
 from ai_assistant.testing.parties import OWNERS_WORDS
 from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say
@@ -45,8 +45,8 @@ _AT: Final = datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:42")
 _SAM: Final = "person:sam"
 
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
-_NO_LINK: Final = InputSender(person=None, level=Sureness.NONE)
+_OWNER: Final = InputSender(speaker=OWNER_PERSON_ID)
+_NO_LINK: Final = InputSender(speaker=UNKNOWN)
 
 
 def _message(text: str = "hello", *, sender: InputSender | None = _OWNER) -> RecordedInputMessage:
@@ -83,25 +83,24 @@ def _trigger(
 def test_a_sender_no_link_ties_is_at_none() -> None:
     """ADR-0366 §5:6: an input that arrived by no link is at none."""
     assert not _NO_LINK.identified
-    with pytest.raises(ValidationError, match="at none"):
-        InputSender(person=None, level=Sureness.NORMAL)
+    # ADR-0418 §5:6: a sender holds no sureness, so none at all can be given one.
+    with pytest.raises(ValidationError):
+        InputSender.model_validate({"speaker": UNKNOWN, "level": "normal"})
 
 
 def test_identified_is_a_person_at_weak_or_above() -> None:
     """ADR-0368 §9:4: established is weak or above; a link lowered to none is not."""
     assert _OWNER.identified
-    assert InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK).identified
-    assert not InputSender(person=OWNER_PERSON_ID, level=Sureness.NONE).identified
+    # ADR-0417 §2:3, §5:5: a link lowered to none is Unknown, whatever person it names.
+    assert not InputSender(speaker=UNKNOWN).identified
 
 
 def test_canonical_senders_names_each_person_once_at_their_lowest() -> None:
     """ADR-0368 §4:1: one entry per person, at the lowest level, people then no person."""
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
-    sam = InputSender(person=_SAM, level=Sureness.NORMAL)
+    weak = InputSender(speaker=OWNER_PERSON_ID)
+    sam = InputSender(speaker=_SAM)
     assert canonical_senders([_NO_LINK, _OWNER, sam, weak, _NO_LINK]) == (weak, sam, _NO_LINK)
     assert canonical_senders([]) == ()
-    assert senders_level([_OWNER, weak]) is Sureness.WEAK
-    assert senders_level([]) is None
 
 
 def test_a_trigger_records_its_senders_beside_its_author() -> None:
@@ -146,19 +145,19 @@ def test_a_joined_input_records_its_messages_senders() -> None:
 
 # --- when the links could not be read (ADR-0374 §5, §7) ---------------------------------
 
-_UNREAD: Final = InputSender(person=None, level=Sureness.NONE, links_unread=True)
-_OWNER_UNREAD: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL, links_unread=True)
+_UNREAD: Final = InputSender(speaker=UNKNOWN, links_unread=True)
+_OWNER_UNREAD: Final = InputSender(speaker=OWNER_PERSON_ID, links_unread=True)
 
 
 def test_a_sender_recorded_before_the_mark_reads_as_one_whose_links_were_read() -> None:
     """ADR-0374 §7: the field defaults to unmarked, so a stored sender without it reads
     as one a read of the links found; the mark is a strict boolean."""
     assert not _OWNER.links_unread
-    assert InputSender.model_validate({"person": None, "level": "none"}) == _NO_LINK
+    assert InputSender.model_validate({"speaker": "unknown"}) == _NO_LINK
     stored = InputSender.model_validate_json(_OWNER_UNREAD.model_dump_json())
     assert stored == _OWNER_UNREAD
     with pytest.raises(ValidationError):
-        InputSender.model_validate({"person": None, "level": "none", "links_unread": "yes"})
+        InputSender.model_validate({"speaker": "unknown", "links_unread": "yes"})
 
 
 def test_a_fault_makes_no_one_but_the_owner_anyone() -> None:
@@ -166,18 +165,16 @@ def test_a_fault_makes_no_one_but_the_owner_anyone() -> None:
     identified person, or the owner on the hub's own machine; never anyone else."""
     assert not _UNREAD.identified
     assert _OWNER_UNREAD.identified
-    with pytest.raises(ValidationError, match="no one, or the owner"):
-        InputSender(person=_SAM, level=Sureness.NORMAL, links_unread=True)
-    with pytest.raises(ValidationError, match="at none"):
-        InputSender(person=None, level=Sureness.WEAK, links_unread=True)
+    with pytest.raises(ValidationError, match="Unknown, or the owner"):
+        InputSender(speaker=_SAM, links_unread=True)
 
 
 def test_the_combined_sender_is_marked_where_any_is() -> None:
     """ADR-0374 §5:2: combined per person, marked where any entry naming it is, at the
     lowest level, as before."""
-    weak = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+    weak = InputSender(speaker=OWNER_PERSON_ID)
     assert canonical_senders([_OWNER_UNREAD, weak, _NO_LINK, _UNREAD]) == (
-        InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK, links_unread=True),
+        InputSender(speaker=OWNER_PERSON_ID, links_unread=True),
         _UNREAD,
     )
     assert canonical_senders([_OWNER, _NO_LINK]) == (_OWNER, _NO_LINK)
@@ -261,9 +258,11 @@ def test_the_record_keeps_the_facts_and_its_joins_the_facts_as_they_stand() -> N
         level=Sureness.NORMAL,
     )
     lowered = started.model_copy(update={"level": Sureness.WEAK})
+    weak = said_score(OWNERS_SAY, Sureness.WEAK)
     trigger = _trigger(messages=(_message(),), senders=(_OWNER,))
+    # ADR-0418 §5:1, §5:7: the record stores its requesters; its facts are derived.
     record = EpisodeProcessingRecord(
-        activation_id="act-1", started_at=_AT, trigger=trigger, facts=started
+        activation_id="act-1", started_at=_AT, trigger=trigger, requesters=(OWNER_PERSON_ID,)
     )
     assert record.facts_now == started
     joined = record.model_copy(
@@ -272,9 +271,9 @@ def test_the_record_keeps_the_facts_and_its_joins_the_facts_as_they_stand() -> N
                 JoinedInput(
                     joined_at=_AT,
                     channel=_LINE,
-                    messages=(_message(),),
-                    facts=lowered,
-                    score=said_score(messages_say((_message(),)), messages_level((_message(),))),
+                    # ADR-0418 §5:4: an input holding the requester's stamp at weak lowers it.
+                    messages=(_message().model_copy(update={"score": weak}),),
+                    score=weak,
                 ),
                 JoinedInput(
                     joined_at=_AT,
@@ -290,7 +289,3 @@ def test_the_record_keeps_the_facts_and_its_joins_the_facts_as_they_stand() -> N
     )
     assert joined.facts == started
     assert joined.facts_now == lowered
-    assert (
-        EpisodeProcessingRecord(activation_id="act-2", started_at=_AT, trigger=trigger).facts_now
-        is None
-    )

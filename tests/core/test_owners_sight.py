@@ -174,7 +174,7 @@ def test_the_owners_sight_meets_no_other_readers() -> None:
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),
         level=Sureness.NORMAL,
     )
-    sender = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+    sender = InputSender(speaker=OWNER_PERSON_ID)
     others = (
         Sight.of_work(facts, (sender,), activation="a"),
         Sight.of_producer(facts, (sender,)),
@@ -205,7 +205,7 @@ def test_every_other_sight_is_answered_in_the_mode_the_store_was_built_in(
     built: SightMode,
 ) -> None:
     """ADR-0383 §7:10 stands for every other reader."""
-    sender = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+    sender = InputSender(speaker=OWNER_PERSON_ID)
     facts = WorkFacts(
         for_whom=WorkFor.for_person(OWNER_PERSON_ID),
         authority=WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)),

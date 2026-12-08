@@ -33,6 +33,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     Approval,
@@ -47,7 +48,6 @@ from ai_assistant.core.types import (
     ChannelInput,
     DueAfterTasks,
     DueAt,
-    InputSender,
     OccurrenceState,
     PermissionDecision,
     PermissionOutcome,
@@ -93,13 +93,14 @@ from ai_assistant.orchestration.task_scheduler import (
     encode_listing,
     spawning,
 )
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import (
     OWNERS_SCORE,
     FakeConversationStore,
     FakeMemoryStore,
     FakePlanStore,
 )
-from ai_assistant.testing.parties import OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -175,12 +176,19 @@ def _spawner(parent: str, **changes: object) -> Spawner:
         "places": (f"conversation:{CHAT.instance_id}",),
     }
     held.update(changes)
+    # ADR-0418 §5:3: a work carrying the person's authority has them as its requesters.
+    held.setdefault("requesters", (UNKNOWN,) if held["authority"] is None else (held["authority"],))
     return Spawner(**held)  # type: ignore[arg-type]  # each knob is the field's own
 
 
-async def _spawn(world: _World, spawner: Spawner, **arguments: FrozenJson) -> ToolResult | object:
+async def _spawn(
+    world: _World, spawner: Spawner, *, at_level: Sureness | None = None, **arguments: FrozenJson
+) -> ToolResult | object:
+    """``spawner``'s spawn, run in the owner's work, at ``at_level`` where one is given: a
+    task's setting level is read from the score its work gives it (ADR-0418 §5:6)."""
     call = _call(SPAWN, {"instruction": "check back", **arguments})
-    with in_a_work(at=AT), spawning(spawner):
+    senders = () if at_level is None else (ReadSender.of(OWNER_PERSON_ID, at_level),)
+    with in_a_work(*senders, at=AT), spawning(spawner):
         return await world.calls.run_claiming(
             call, spawn_effect(spawner.activation_id), match=None, deliberate_repeat=False
         )
@@ -720,7 +728,7 @@ def _work(came_through: ChannelIdentity = CHAT) -> ActivationState:
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: "60f3c223-6a54-4b06-aab8-4fc397c3d43b",
-        senders=(OWNER_SENDER,),
+        senders=(OWNER_READ,),
     )
 
 
@@ -1160,9 +1168,11 @@ def _setter(task: ScheduledTask) -> tuple[str | None, Sureness, str | None]:
 async def test_a_spawn_from_the_persons_work_records_them_at_its_level_and_connection() -> None:
     """§6:1, §6:4: the person whose authority the work carried, its level, where it met."""
     world = _World()
-    spawner = _spawner(activation(), level=Sureness.WEAK, connection="telegram:line")
+    spawner = _spawner(activation(), connection="telegram:line")
 
-    task = await _spawned_task(world, await _spawn(world, spawner, delay_minutes=30))
+    task = await _spawned_task(
+        world, await _spawn(world, spawner, at_level=Sureness.WEAK, delay_minutes=30)
+    )
 
     assert task.author is ScheduledTaskAuthor.PERSON
     assert _setter(task) == (OWNER_PERSON_ID, Sureness.WEAK, "telegram:line")
@@ -1172,9 +1182,7 @@ async def test_a_spawn_from_a_work_carrying_no_ones_authority_records_none() -> 
     """§6:1's last clause: no person, at none, whatever the work's level; it still records
     where the work met a connection."""
     world = _World()
-    spawner = _spawner(
-        activation(), authority=None, level=Sureness.NORMAL, connection=OWN_CHAT_CONNECTION
-    )
+    spawner = _spawner(activation(), authority=None, connection=OWN_CHAT_CONNECTION)
 
     task = await _spawned_task(world, await _spawn(world, spawner, delay_minutes=30))
 
@@ -1201,9 +1209,7 @@ async def test_a_spawn_under_a_ticket_records_its_tapper_at_the_taps_level(
     """
     world = _World()
     request = await _ticket(world, SPAWN, level=level)
-    spawner = _spawner(
-        activation(), authority=None, level=Sureness.NORMAL, connection=OWN_CHAT_CONNECTION
-    )
+    spawner = _spawner(activation(), authority=None, connection=OWN_CHAT_CONNECTION)
 
     task = await _spawned_task(world, await _spawn_under(world, request, spawner, delay_minutes=30))
 
@@ -1224,7 +1230,7 @@ async def test_a_spawn_under_a_ticket_another_tapped_is_the_assistants_at_none(
     world = _World()
     level = Sureness.NONE if tapper is None else Sureness.NORMAL
     request = await _ticket(world, SPAWN, tapper=tapper, level=level)
-    spawner = _spawner(activation(), authority=None, level=Sureness.NORMAL)
+    spawner = _spawner(activation(), authority=None)
 
     task = await _spawned_task(world, await _spawn_under(world, request, spawner, delay_minutes=30))
 
@@ -1269,12 +1275,15 @@ async def test_a_call_under_a_ticket_whose_tap_cannot_be_read_is_not_done() -> N
 async def test_a_replace_by_a_work_records_the_replacing_works_setter() -> None:
     """ADR-0350 §9:4 takes the replaced task's parent, places and chain, and no more."""
     world = _World()
-    setting = _spawner(activation(), level=Sureness.STRONG, connection="telegram:line")
-    first = await _spawned_task(world, await _spawn(world, setting, delay_minutes=30))
-    replacing = _spawner(activation(), level=Sureness.WEAK, connection=OWN_CHAT_CONNECTION)
+    setting = _spawner(activation(), connection="telegram:line")
+    first = await _spawned_task(
+        world, await _spawn(world, setting, at_level=Sureness.STRONG, delay_minutes=30)
+    )
+    replacing = _spawner(activation(), connection=OWN_CHAT_CONNECTION)
 
     task = await _spawned_task(
-        world, await _spawn(world, replacing, delay_minutes=45, replaces=first.id)
+        world,
+        await _spawn(world, replacing, at_level=Sureness.WEAK, delay_minutes=45, replaces=first.id),
     )
 
     assert task.parent == first.parent
@@ -1286,13 +1295,12 @@ async def test_the_task_managers_replace_records_the_person_at_none_and_no_conne
     where it came from: the new task never keeps what the replaced task's setting work
     established, and records the person at none (ADR-0368 §6:1, §6:4)."""
     world = _World()
-    setting = _spawner(activation(), level=Sureness.STRONG, connection="telegram:line")
-    persons = await _spawned_task(world, await _spawn(world, setting, delay_minutes=30))
+    setting = _spawner(activation(), connection="telegram:line")
+    persons = await _spawned_task(
+        world, await _spawn(world, setting, at_level=Sureness.STRONG, delay_minutes=30)
+    )
     assistants = await _spawned_task(
-        world,
-        await _spawn(
-            world, _spawner(activation(), authority=None, level=Sureness.NORMAL), delay_minutes=30
-        ),
+        world, await _spawn(world, _spawner(activation(), authority=None), delay_minutes=30)
     )
 
     replaced = [
@@ -1318,7 +1326,7 @@ async def test_a_spawned_task_takes_the_setting_works_say_and_level_when_the_cal
     """§4:3: the say and level the setting work's state holds as acting runs the spawn,
     the owner's at weak here; ``setting_level`` stays the setting work's (§4:4)."""
     world = _World()
-    spawner = _spawner(activation(), level=Sureness.NORMAL)
+    spawner = _spawner(activation())
     call = _call(SPAWN, {"instruction": "check back", "delay_minutes": 30})
     with in_a_work(_WEAKLY, at=AT) as state, spawning(spawner):
         said = state.said_now()
@@ -1355,4 +1363,4 @@ async def test_the_task_managers_replace_is_the_owners_own_act() -> None:
 
 
 #: The owner, established only weakly: the owner's say, at weak (ADR-0395 §3).
-_WEAKLY = InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK)
+_WEAKLY = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)

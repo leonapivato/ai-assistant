@@ -66,6 +66,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationEffect,
     ActivationEffectClaim,
     ChannelIdentity,
@@ -79,7 +80,6 @@ from ai_assistant.core.types import (
     RuleDay,
     Say,
     ScheduledTaskAuthor,
-    Sureness,
     TapOnCard,
     TaskRefusal,
     TaskRuleKind,
@@ -146,7 +146,7 @@ from ai_assistant.orchestration.task_scheduler import (
     shown_occurrence,
     when_text,
 )
-from ai_assistant.orchestration.work_facts import held_senders, persons_work
+from ai_assistant.orchestration.work_facts import held_senders, persons_work, tapper
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -1402,10 +1402,9 @@ class TaskManager:
         home = RecordHome.person(spawner.person)
         spawn = TaskSpawn(
             id=self._new_task_id(),
-            person=spawner.person,
-            author=spawner.author,
-            author_person=spawner.author_person,
-            setting_level=spawner.setting_level,
+            # ADR-0418 §5:3, §5:5: the setting work's requesters, or the confirmer's
+            # alone for a call run under a ticket (:func:`_ticket_caller`), written once.
+            requesters=spawner.requesters,
             setting_connection=spawner.connection,
             # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the task is
             # scored for its home's people, the person it is for, and that is its mark too;
@@ -1543,16 +1542,21 @@ class TaskManager:
                 raise PlanningError(msg)
         command = str(uuid.uuid4())
         effect = _command_effect(command, self._now())
-        # The command is the person's act and no work's (§10:5), and nothing records how
-        # sure it is or where it came from, so the new task, whose instruction is the
-        # command's, records the person at none and no connection: it holds no more than
-        # anyone holds, and never what the replaced task's setting work established
-        # (ADR-0368 §6:1, §6:4; ADR-0350 §9:4 passes on parent, places and chain alone).
+        # The command is the person's act and no work's (§10:5): the new task, whose
+        # instruction is the command's, records no connection and never what the replaced
+        # task's setting work established (ADR-0368 §6:4; ADR-0350 §9:4 passes on parent,
+        # places and chain alone). Its requesters are the person (ADR-0418 §5:3), and its
+        # setting level the instruction's score's: the owner's command at normal (ADR-0420
+        # §9:1), where the built record held none (the coordinator's ruling on outcome 6).
         spawner = Spawner(
             activation_id=command,
             person=replaced.person,
             authority=replaced.person,
             set_in=replaced.set_in,
+            # ADR-0418 §5:3: a task the person sets has the person as its requesters; its
+            # setting level is read from the instruction's score (§5:7), which holds the
+            # owner's command at normal (ADR-0420 §9:1).
+            requesters=(replaced.person,),
         )
         written = await self._spawned(
             plans,
@@ -1941,8 +1945,10 @@ def _ticket_caller(spawner: Spawner, tap: ApprovalTap | None) -> Spawner:
     is recorded: a tap arrived by no connection a grant's condition names (ADR-0368 §4:2).
     """
     if tap is None:
-        return replace(spawner, authority=None, level=Sureness.NONE, connection=None)
-    return replace(spawner, authority=tap.person, level=tap.level_read, connection=None)
+        return replace(spawner, authority=None, requesters=(UNKNOWN,), connection=None)
+    # ADR-0418 §5:3: a task a confirmed call set has its confirmer alone as requesters.
+    confirmer = tapper(tap).sender.speaker
+    return replace(spawner, authority=tap.person, requesters=(confirmer,), connection=None)
 
 
 def _suggested(

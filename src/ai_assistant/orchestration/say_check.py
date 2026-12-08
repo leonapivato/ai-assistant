@@ -52,7 +52,6 @@ from ai_assistant.core.types import (
     KindTable,
     Say,
     Sureness,
-    senders_level,
 )
 from ai_assistant.orchestration.permission_check import (
     TAP_LEVEL_NEEDED,
@@ -277,11 +276,11 @@ def would_carry(
             persons=tuple(one for one in authority.persons if one in _ADMITTED),
             unidentified=authority.unidentified,
         )
-    if senders_level(trigger.senders) is None:
+    if not trigger.senders:
         return WouldCarry()
     carried = _authored(trigger.senders, trigger.parties)
     for one in joined:
-        if senders_level(one.senders) is None:
+        if not one.senders:
             continue
         if _authored(one.senders, (each.party for each in one.messages)) != carried:
             carried = WouldCarry()

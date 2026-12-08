@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationRecall,
     BeliefBand,
     ChannelContext,
@@ -77,6 +78,7 @@ def _episode(
         ),
     )
     record = EpisodeProcessingRecord(
+        requesters=(UNKNOWN,),
         activation_id="a1",
         started_at=_AT,
         ended_at=_AT,

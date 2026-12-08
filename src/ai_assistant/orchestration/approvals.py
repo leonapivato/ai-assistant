@@ -50,7 +50,6 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
     said_taken_together,
-    sender_said,
 )
 from ai_assistant.orchestration.channel_kinds import (
     Audience,
@@ -61,7 +60,7 @@ from ai_assistant.orchestration.channel_kinds import (
     places_inputs_came_from,
     takes_text,
 )
-from ai_assistant.orchestration.work_facts import tapper
+from ai_assistant.orchestration.work_facts import tapper_said
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -471,4 +470,4 @@ def tap_said(request: ApprovalRequest, tap: ApprovalTap) -> tuple[SayField, Leve
     Returns:
         The say and the level.
     """
-    return said_taken_together((sender_said(tapper(tap)), (request.say, request.level)))
+    return said_taken_together((tapper_said(tap), (request.say, request.level)))

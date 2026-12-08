@@ -17,6 +17,7 @@ from ai_assistant.core.errors import (
     OversizedValueError,
 )
 from ai_assistant.core.types import (
+    UNKNOWN,
     ActivationUnderstanding,
     Capture,
     ChannelIdentity,
@@ -48,6 +49,7 @@ from ai_assistant.core.types import (
     converted_score,
     episode_taken_with_its_parts,
     home_people,
+    requesters_of,
     said_score,
     scores_together,
     with_hubs_stamp,
@@ -308,6 +310,10 @@ class FakeActivation:
             started_at=self.at,
             ended_at=self.at,
             trigger=self.trigger,
+            # ADR-0418 §5:1: its senders', or Unknown for an input no person sent.
+            requesters=requesters_of(one.speaker for one in self.trigger.senders)
+            if self.trigger.senders
+            else (UNKNOWN,),
             status=status,
             reason=reason,
             output_degraded=self.spoken_degraded,

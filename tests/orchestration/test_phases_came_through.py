@@ -43,6 +43,7 @@ from ai_assistant.core.types import (
     Sureness,
     TranscriptMessage,
     UserMessage,
+    lowest_sureness,
 )
 from ai_assistant.interfaces.episode_inspection import render_detail
 from ai_assistant.orchestration.work_facts import NO_LINK, chat_account
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
     from test_engine import Harness
 
 _GATEWAY: Final = "gateway-1"
-_OWNER: Final = InputSender(person=OWNER_PERSON_ID, level=Sureness.NORMAL)
+_OWNER: Final = InputSender(speaker=OWNER_PERSON_ID)
 
 #: The phone, as a gateway names it in ``acting_for``: its own roles, through the gateway.
 _NAMED_PHONE: Final = RequestingDevice(
@@ -128,7 +129,7 @@ async def test_a_message_through_a_gateway_records_it_and_reads_both_links() -> 
     )
     record = episode.processing_record
     assert record is not None
-    assert record.trigger.senders == (NO_LINK,)
+    assert record.trigger.senders == (NO_LINK.sender,)
     assert record.trigger.messages == ()
     assert record.trigger.message_devices == (
         RecordedMessageDevices(position=1, device_id=PHONE.device_id, came_through=_GATEWAY),
@@ -150,7 +151,9 @@ async def test_a_message_through_a_linked_gateway_is_the_owners_at_the_lower_lev
 
     record = episode.processing_record
     assert record is not None
-    assert record.trigger.senders == (InputSender(person=OWNER_PERSON_ID, level=Sureness.WEAK),)
+    assert record.trigger.senders == (_OWNER,)
+    # A sender holds no sureness: the link's level is its stamp's in the score (ADR-0418 §5:6).
+    assert lowest_sureness(record.trigger.score, OWNER_PERSON_ID) is Sureness.WEAK
 
 
 @pytest.mark.parametrize(
