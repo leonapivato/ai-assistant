@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -54,7 +55,13 @@ from ai_assistant.orchestration.understanding import (
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, FakeStoryStore, default_prompt
 from ai_assistant.testing.parties import ASSISTANTS_WORDS, OWNERS_WORDS, UNIDENTIFIED_WORDS
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    OWNERS_STAMPS,
+    messages_level,
+    messages_say,
+    placed_home_stamps,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -303,6 +310,20 @@ def test_a_continues_in_the_reply_is_a_key_the_shape_no_longer_names() -> None:
 
 
 # --- ADR-0353 §10: an R label is citable anywhere -----------------------------------------
+
+
+async def test_an_r_label_s_referent_carries_its_work_s_input_score() -> None:
+    """ADR-0417 §6:2 (the final round's architecture 3 on tree ``d8db10566bc8``): a running
+    work's input in brief is a text the activation saw, so its referent carries the score
+    of that work's inputs, as its entry was read, and the episode's parts take it in."""
+    model = FakeModelProvider.scripted(_proposal(cites=["R1"]))
+    entry = replace(_entry(_RIVERSIDE, "book Riverside"), input_score=OWNERS_STAMPS)
+
+    understood = await _understand(model, running=(entry,))
+
+    (referent,) = understood.meaning_referents
+    assert referent.kind == "running"
+    assert referent.score == OWNERS_STAMPS
 
 
 async def test_an_r_label_in_cites_records_a_running_referent_and_costs_no_repair() -> None:

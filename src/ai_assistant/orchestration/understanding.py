@@ -2169,6 +2169,8 @@ class _Renderer:
                 id=episode_address(entry.activation_id),
                 source=_channel_text(entry.channel),
                 excerpt=_excerpt(shown),
+                # ADR-0417 §6:2: the text it holds, that work's inputs, with their score.
+                score=entry.input_score,
             )
             self.story_members[label] = StoryMember(
                 kind=StoryMemberKind.ACTIVATION, id=entry.activation_id
