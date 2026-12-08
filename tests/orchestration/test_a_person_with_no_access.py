@@ -25,6 +25,7 @@ from ai_assistant.core.types import (
     WithdrawLoweringOutcome,
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
+from ai_assistant.orchestration.place_acts import person_accounts
 from ai_assistant.orchestration.work_facts import NO_LINK, line_account, sender_of, senders_of
 from ai_assistant.testing import FakeIdentityStore
 
@@ -105,3 +106,13 @@ async def test_no_owners_link_command_lowers_or_withdraws_on_their_links() -> No
 
     assert await store.export() == before
     assert await owners_links.linked_accounts(store) == ()
+
+
+def test_a_long_collection_of_accounts_is_read_in_one_pass() -> None:
+    """The review's adversarial 1 on tree ``c4b82c29ea60``: each account taken once, in the
+    order first named, over a collection the payload limit admits, without a quadratic scan."""
+    accounts = [Account(kind="email", identifier=f"{one}@example.invalid") for one in range(20_000)]
+
+    held = person_accounts([*accounts, *reversed(accounts)])
+
+    assert held == tuple(accounts)

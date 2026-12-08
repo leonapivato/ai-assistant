@@ -2587,7 +2587,8 @@ def _person_accounts(accounts: object) -> tuple[Account, ...]:
     if isinstance(accounts, str | bytes) or not isinstance(accounts, Collection):
         msg = f"accounts are a collection of accounts, got {describe_untrusted(accounts)}"
         raise ValueError(msg)
-    held: list[Account] = []
+    # Each once, in the order first named: a dict, so a long collection is read in one pass.
+    held: dict[Account, None] = {}
     for one in accounts:
         if not isinstance(one, Account):
             msg = f"an account is an Account, got {describe_untrusted(one)}"
@@ -2603,8 +2604,7 @@ def _person_accounts(accounts: object) -> tuple[Account, ...]:
                 f"account (ADR-0429 §3:2), not by a {describe_untrusted(account.kind)} one"
             )
             raise ValueError(msg)
-        if account not in held:
-            held.append(account)
+        held.setdefault(account, None)
     if not held:
         msg = "accounts name one account at least (ADR-0429 §3:2)"
         raise ValueError(msg)
