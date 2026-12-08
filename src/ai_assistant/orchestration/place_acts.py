@@ -46,7 +46,11 @@ from typing import TYPE_CHECKING, Final
 import structlog
 from pydantic import TypeAdapter, ValidationError
 
-from ai_assistant.core.errors import PlaceSettingsStoreError, StartLevelRefusedError
+from ai_assistant.core.errors import (
+    IdentityStoreError,
+    PlaceSettingsStoreError,
+    StartLevelRefusedError,
+)
 from ai_assistant.core.types import (
     PeopleSet,
     PlaceString,
@@ -71,7 +75,11 @@ from ai_assistant.orchestration.telegram import TELEGRAM
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from ai_assistant.core.protocols import ConversationStore, PlaceSettingsStore
+    from ai_assistant.core.protocols import (
+        ConversationStore,
+        IdentityStore,
+        PlaceSettingsStore,
+    )
     from ai_assistant.core.types import ThingKey
     from ai_assistant.orchestration.bound_stores import Bound
     from ai_assistant.orchestration.channel_kinds import ChannelKind
@@ -85,6 +93,7 @@ __all__ = [
     "listing",
     "set_level",
     "start_level_now",
+    "viewers_resolved",
     "whose_own",
 ]
 
@@ -289,6 +298,41 @@ async def starting_viewers_now(store: PlaceSettingsStore | None, place: str) -> 
     if settings is None:
         return audience
     return _viewers_of_both(audience, settings.starting_viewers)
+
+
+async def viewers_resolved(identities: IdentityStore | None, viewers: Viewers) -> Viewers:
+    """``viewers`` with each group they name replaced by its members now (ADR-0417 §3:7).
+
+    A stamp's viewers name no group: the code that fixes a stamp names the group's members
+    then, and resolving them needs the identity store, so it is the fixing code's and never
+    ``core``'s (the review's architecture 11 on tree ``15fa636afaf0``; the PR's reading 98
+    gives way). Each group is read through ``identities``
+    (:meth:`~ai_assistant.core.protocols.IdentityStore.group`), its present members, persons
+    and entities, taking its place. A group the store holds none of, a store not wired, or
+    a fault reading it, gives no members: narrower than who the group denotes, never wider;
+    the fault is logged.
+
+    Args:
+        identities: The identity store, or ``None`` where none is wired.
+        viewers: Viewers that may name groups.
+
+    Returns:
+        Viewers naming no group.
+    """
+    if viewers.is_anyone or not viewers.groups:
+        return viewers
+    names = [one for one in viewers.names if one not in viewers.groups]
+    for group_id in viewers.groups:
+        if identities is None:
+            continue
+        try:
+            group = await identities.group(group_id)
+        except IdentityStoreError, ValueError:
+            _log.warning("group_members_unread", stage="intake", reason="store_failed")
+            continue
+        if group is not None:
+            names.extend(group.members)
+    return Viewers.named(dict.fromkeys(names))
 
 
 def _the_one_person(people: PeopleSet) -> str | None:

@@ -53,8 +53,14 @@ from ai_assistant.orchestration.place_acts import (
     audience_of,
     start_level_now,
     starting_viewers_now,
+    viewers_resolved,
 )
-from ai_assistant.testing import FakeConversationStore, FakeMemoryStore, FakePlaceSettingsStore
+from ai_assistant.testing import (
+    FakeConversationStore,
+    FakeIdentityStore,
+    FakeMemoryStore,
+    FakePlaceSettingsStore,
+)
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
@@ -105,6 +111,30 @@ async def test_no_store_and_a_failing_store_read_as_the_audience() -> None:
     assert await start_level_now(None, "conversation:chat-1") == _OWNER
     assert await start_level_now(_failing(), "conversation:chat-1") == _OWNER
     assert await start_level_now(_failing(), "informational_event:feed") == _ANYONE
+
+
+async def test_a_group_among_viewers_is_replaced_by_its_members_as_the_store_holds_them() -> None:
+    """ADR-0417 §3:7 (the review's architecture 11 on tree ``15fa636afaf0``; the PR's
+    reading 98 gives way): the code that fixes a stamp names a group's members, read from
+    the identity store, in place of the group. A group with no member, a store not wired
+    and a store that fails each give no member in its place, narrower and never wider;
+    viewers naming no group, anyone among them, are as they were."""
+    store = FakeIdentityStore()
+    minted = await store.create_entity(by=OWNER_PERSON_ID)
+    assert minted.record_id is not None
+    held = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, COMMON_PROVIDERS_GROUP_ID))
+    without = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID))
+
+    assert await viewers_resolved(store, held) == without
+    await store.set_group_members(COMMON_PROVIDERS_GROUP_ID, [minted.record_id], by=OWNER_PERSON_ID)
+    assert await viewers_resolved(store, held) == Viewers.named(
+        (OWNER_PERSON_ID, HUB_ENTITY_ID, minted.record_id)
+    )
+    assert await viewers_resolved(None, held) == without
+    store.fail_next()
+    assert await viewers_resolved(store, held) == without
+    assert await viewers_resolved(store, without) == without
+    assert await viewers_resolved(store, Viewers.anyone()) == Viewers.anyone()
 
 
 # --- the floor, written at admission and met at each join ----------------------------

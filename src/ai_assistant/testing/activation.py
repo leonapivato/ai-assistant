@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     ProcessingStatus,
     Provenance,
     RecordedChannelTrigger,
+    RecordedMessageScore,
     RecordedSpeechInput,
     RecordedTextInput,
     RecordHome,
@@ -48,13 +49,14 @@ from ai_assistant.core.types import (
     episode_taken_with_its_parts,
     home_people,
     said_score,
+    scores_together,
     with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_cleanup import drain_registered
 from ai_assistant.testing.scores import recall_as_recorded
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Mapping
+    from collections.abc import Callable, Coroutine, Mapping, Sequence
     from datetime import datetime
 
     from ai_assistant.core.protocols import MemoryStore
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
         ChannelInput,
         ConversationDigest,
         ReplyCapability,
+        TranscriptMessage,
     )
 
 
@@ -204,6 +207,31 @@ class FakeActivation:
             self.activation_id = value
         except Exception:
             self.activation_id = None
+
+    def took_in(self, messages: Sequence[TranscriptMessage]) -> None:
+        """Keep the hub chat messages it took in on its trigger, as the engine admits them.
+
+        ADR-0417 §6's row, §6:2, §4:14: the hub chat's trigger records no messages, so it
+        holds each one's score as read, by position, and its score is theirs taken
+        together. So the fake's work's say and level, and its episode's home, are the
+        messages' (ADR-0395 §5:6, ADR-0431 §2:1), as the engine's are (the review's
+        adversarial 4 on tree ``15fa636afaf0``).
+        """
+        if not messages:
+            return
+        parts = tuple(
+            RecordedMessageScore(position=one.position, score=one.score) for one in messages
+        )
+        score = parts[0].score
+        for one in parts[1:]:
+            score = scores_together(score, one.score)
+        self.trigger = RecordedChannelTrigger.model_validate(
+            {
+                **{name: getattr(self.trigger, name) for name in type(self.trigger).model_fields},
+                "message_scores": parts,
+                "score": score,
+            }
+        )
 
     def resolved(self, conversation_id: str) -> None:
         """Retain a conversation actually resolved by the fake's processing."""

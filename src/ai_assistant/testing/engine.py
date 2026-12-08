@@ -2213,6 +2213,7 @@ class FakeAssistantEngine:
             if not marked:
                 msg = "the reader's input was not taken in"
                 raise RuntimeError(msg)
+            activation.took_in(taken.narrowed(marked).messages)
             # ADR-0297 §4: a stop marked while the input was being taken in starts
             # nothing after it — no understanding, no message — and the pass ends.
             if not activation.stopped:

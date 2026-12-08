@@ -245,18 +245,32 @@ async def test_the_lines_intake_fixes_each_inputs_label_at_the_chats_start_level
     assert record.trigger.score == message.score
 
 
-async def test_the_lines_intake_keeps_every_starting_viewer_entities_and_groups_among_them() -> (
-    None
-):
+@pytest.mark.parametrize("members", [True, False], ids=["a-member", "no-member"])
+async def test_the_lines_intake_keeps_every_starting_viewer_entities_and_groups_among_them(
+    members: bool,
+) -> None:
     """ADR-0417 §6's ``TelegramUpdateLabel`` row: the intake record holds the chat's
     starting viewers themselves, an entity and a group kept; the label the input carries is
-    the people set they give (§9:2), the owner alone."""
+    the people set they give (§9:2), the owner alone. The message's stamp takes them as its
+    viewers (the coordinator's ruling A2 on PR #4021), the group replaced by its members
+    as the identity store holds them when the stamp is fixed (§3:7; the review's
+    architecture 11 on tree ``15fa636afaf0``, the PR's reading 98 giving way): an entity
+    it holds is named, and a group with none names no one in its place."""
     line = _Line()
     line.fake.hold(text(1, "What's on today?", message_id=40))
     settings = FakePlaceSettingsStore()
     viewers = Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID, COMMON_PROVIDERS_GROUP_ID))
     await settings.set_start_level(PLACE, viewers)
-    harness = _harness(line, place_settings=settings)
+    identities = FakeIdentityStore(configured=[Account(kind="telegram", identifier=str(CHAT))])
+    resolved = [OWNER_PERSON_ID, HUB_ENTITY_ID]
+    if members:
+        minted = await identities.create_entity(by=OWNER_PERSON_ID)
+        assert minted.record_id is not None
+        await identities.set_group_members(
+            COMMON_PROVIDERS_GROUP_ID, [minted.record_id], by=OWNER_PERSON_ID
+        )
+        resolved.append(minted.record_id)
+    harness = _harness(line, place_settings=settings, identities=identities)
     await harness.engine.start()
 
     (episode,) = await _settled(harness)
@@ -265,14 +279,11 @@ async def test_the_lines_intake_keeps_every_starting_viewer_entities_and_groups_
     (label,) = (await line.intake.export()).labels
     assert label.viewers == viewers
     assert processing(episode).trigger.labels == (PeopleSet.owner(),)
-    # The message's stamp holds them as its viewers (the coordinator's ruling A2 on PR
-    # #4021), the entity kept and the group left out: a stamp's viewers name no group, and
-    # no member of it is resolved here (ADR-0417 §3:7), narrower and never wider.
     (message,) = processing(episode).trigger.messages
     assert message.score == Score.of(
         Stamp(
             speaker=OWNER_PERSON_ID,
-            viewers=Viewers.named((OWNER_PERSON_ID, HUB_ENTITY_ID)),
+            viewers=Viewers.named(resolved),
             sureness=Sureness.NORMAL,
         )
     )
