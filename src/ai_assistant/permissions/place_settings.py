@@ -57,7 +57,6 @@ from ai_assistant.core.types import (
     Viewers,
     converted_viewers,
     describe_untrusted,
-    people_set_may_be_written,
     stamp_may_be_stored,
 )
 from ai_assistant.permissions._transactions import transaction
@@ -220,7 +219,10 @@ def _upgrade_start_levels(conn: sqlite3.Connection) -> None:
             if type(start_level) is not str:
                 raise ValueError(start_level)
             people = PeopleSet.model_validate_json(start_level)
-            if not people_set_may_be_written(people):
+            # What the version that wrote it could hold, judged here and not by the
+            # widened ``people_set_may_be_written`` (ADR-0429 §5:2): anyone, the owner
+            # or no one; any other person or a group is damage.
+            if people not in (PeopleSet.anyone(), PeopleSet.owner(), PeopleSet.no_one()):
                 raise ValueError(start_level)
             viewers = converted_viewers(people)
         except (ValidationError, ValueError) as exc:
