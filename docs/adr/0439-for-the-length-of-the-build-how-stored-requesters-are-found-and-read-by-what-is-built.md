@@ -1,6 +1,6 @@
 # 439. For the length of the build, how stored requesters are found and read by what is built
 
-- Status: Accepted
+- Status: Accepted, §7's note on §7:3, §9's note, §12's opening sentence and its rows for a work no person sent and for §7:3, and the Consequences' two bullets naming §7:3 amended by ADR-0440
 - Date: 2026-12-08
 - Scope: the readings lane Q's first change (ADR-0418 §5, lane Q1, #4092) is built on, holding
   for the length of the build alone, each ending where §11 says. It states its status and scope
@@ -22,6 +22,7 @@
   architecture review.
 - **Partially supersedes** ADR-0402 (§2:2, in *at that level as its sureness*, for the length of
   the build), as §13 records.
+- Amended: 2026-12-08 by [ADR-0440](0440-for-the-length-of-the-build-a-work-no-person-sent-is-no-persons-work-and-a-task-set-beside-unknown-turns-no-refusal-into-an-ask.md) — §12's opening sentence, *Every other value Q1 derives is the build's*, and its row for a work no person sent leave out that such a work, its requester Unknown (§5:1), is no person's work where the build read it as the owner's: it is given no person block, is offered neither the person model's calls nor `request_approval`, and asks no one for a yes, which only lowers it (ADR-0440 §2). §12's two rows for §7:3, §7's note on §7:3 and the Consequences' two bullets naming §7:3 say more than Q1 builds: no work whose requesters hold a person beside Unknown sets a task through the Task Manager, and a task with such requesters written straight to the plan store, which only tests do, is set at none, so a call Unknown's row allows can run in its work and no refusal becomes an ask (ADR-0440 §3, §4). §9's note that lane Q1's branch still reads a ticket's other confirmer as themselves no longer describes that branch (ADR-0440 §4). §5:1, §7:3 and every other clause stand, and no ratified text below is rewritten; this line's `Status` reads `Accepted`, so under ADR-0082 §1 and §2 the qualifier is written there as well. The amendment takes effect on ratification of ADR-0440.
 
 ## Context
 
