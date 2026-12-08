@@ -522,6 +522,8 @@ _DROP: Final = object()
         ("t-person-normal", {"author_person": "group:family"}),
         ("t-person-normal", {"author_person": "someone"}),
         ("t-person-normal", {"author_person": "\ud800"}),
+        ("t-person-normal", {"author_person": "entity:doorbell"}),
+        ("t-rule", {"author_person": "entity:doorbell"}),
         ("t-person-normal", {"setting_level": "invalid-level"}),
         ("t-person-normal", {"setting_level": []}),
         ("t-person-normal", {"setting_level": "confirmed"}),
@@ -542,6 +544,8 @@ _DROP: Final = object()
         "author-person-a-group",
         "author-person-no-scheme",
         "author-person-unencodable",
+        "author-person-an-entity",
+        "a-rule-set-by-an-entity",
         "level-no-level",
         "level-a-list",
         "level-confirmed",
@@ -581,3 +585,39 @@ def test_a_malformed_setter_in_the_base_file_is_refused_and_the_open_rolled_back
 
     assert _label(base_file) == _BEFORE
     assert _dump(base_file) == before
+
+
+@pytest.mark.parametrize("rule", [False, True], ids=["a-task", "a-rule"])
+async def test_a_task_another_person_set_promotes_the_person_its_requesters_derive(
+    base_file: Path, rule: bool
+) -> None:
+    """ADR-0418 §5:9 and its derivations: a task whose ``author_person`` names a person other
+    than the owner has that person as its requesters, and the ``person`` column promotes
+    the person ``ScheduledTask.person`` derives from them, so it reads back through the
+    store with its column and its derived person agreeing, a rule (whose author must be
+    the person, ADR-0340 §4:1) included."""
+    task_id = "t-rule" if rule else "t-person-normal"
+    author_person = "person:guest"
+    with contextlib.closing(sqlite3.connect(base_file)) as conn:
+        (data,) = conn.execute(
+            "SELECT data FROM scheduled_tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        held = json.loads(data)
+        held["author_person"] = author_person
+        conn.execute(
+            "UPDATE scheduled_tasks SET data = ? WHERE id = ?",
+            (json.dumps(held, separators=(",", ":")), task_id),
+        )
+        conn.commit()
+
+    store = SqlitePlanStore(path=base_file, now=_now)
+    try:
+        (task,) = await store.scheduled_tasks([task_id])
+    finally:
+        store.close()
+
+    assert _label(base_file) == _AFTER
+    person, stored = _tasks(base_file)[task_id]
+    assert stored["requesters"] == [author_person]
+    assert person == author_person == task.person
+    assert task.author is ScheduledTaskAuthor.PERSON
