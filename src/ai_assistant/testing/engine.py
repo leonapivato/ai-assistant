@@ -119,6 +119,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StoryNoteId,
     StoryOutcome,
+    StoryRefusal,
     SupportDirection,
     SupportOrigin,
     SupportPart,
@@ -220,7 +221,7 @@ from ai_assistant.orchestration.payloads import (
     positive_page_argument,
 )
 from ai_assistant.orchestration.stories import (
-    created_story_score,
+    created_story,
     fitted,
     owner_summary,
     resolved_view,
@@ -931,13 +932,12 @@ class FakeAssistantEngine:
         )
         self.calls.append(("create_story", {"members": named, "viewers": chosen}))
         stamp = await command_score(self.identities, chosen)
-        if refusal := await unknown_activation(self.episode_memory, named):
-            return self._checked(StoryOutcome(refusal=refusal), "create_story")
-        outcome = await self.story_store.create(
-            named,
-            score=await created_story_score(self.episode_memory, named, stamp),
-            actor=StoryActor.OWNER,
-        )
+        # One read of the members' episodes, as the engine's; the home is the store's to
+        # judge here, as on ``main``.
+        created = await created_story(self.episode_memory, named, stamp, home=None)
+        if isinstance(created, StoryRefusal):
+            return self._checked(StoryOutcome(refusal=created), "create_story")
+        outcome = await self.story_store.create(named, score=created, actor=StoryActor.OWNER)
         return self._checked(outcome, "create_story")
 
     async def link_story(

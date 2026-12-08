@@ -402,6 +402,7 @@ async def test_a_persons_model_is_refused_to_a_device_without_the_command_role(
     assert [name for name, _ in engine.calls] == ["person_model"]
 
 
+@pytest.mark.integration
 async def test_a_device_refused_a_save_is_refused_so_whether_or_not_it_names_viewers(
     tmp_path: Path,
 ) -> None:
