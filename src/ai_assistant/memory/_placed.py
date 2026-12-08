@@ -735,7 +735,8 @@ def taken_with(memory: Memory, other: Score) -> Memory:
     supersession's retirement and a change that is not a fold. The memory's score narrowed
     to the other record's privacy (:func:`narrowed_to_the_meet`, ADR-0436 §2:1, §2:2),
     taken together with the other record's own score, whole (:func:`scores_together`;
-    ADR-0417 §6's ``Memory`` row, "Everything that went into it", ADR-0414 §5:3), taken in
+    ADR-0417 §6's ``Memory`` row, "Everything that went into it", ADR-0414 §5:3; ADR-0437
+    §1:2, a narrowing write still takes in what its own rule gives), taken in
     (:func:`score_taken_in`, ADR-0417 §4:5): no stored stamp is dropped, and none is
     rebuilt wider than it arrived. The other record's speakers come in at their own
     surenesses, so the derived say and level are ADR-0395 §3:5's, the says together and the
