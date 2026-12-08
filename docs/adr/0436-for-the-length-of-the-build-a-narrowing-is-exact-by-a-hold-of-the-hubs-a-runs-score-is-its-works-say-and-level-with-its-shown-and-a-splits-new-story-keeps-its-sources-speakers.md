@@ -1,6 +1,6 @@
 # 436. For the length of the build a narrowing is exact by a hold of the hub's, a run's score is its work's say and level with its shown, and a split's new story keeps its source's speakers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 - Scope: three rulings for ADR-0417's format step (#4021), holding for the length of the build
   alone. It states its scope (§1); a narrowing (§2); a run's score (§3); a split's new story (§4);
