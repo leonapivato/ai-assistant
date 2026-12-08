@@ -27,6 +27,7 @@ import pytest
 from phases_support import (
     chat_turn,
     open_conversation,
+    owners_things,
     phases_harness,
     replying,
     said,
@@ -286,6 +287,7 @@ async def _narrowed(
     harness = phases_harness(
         tools=tools,
         identities=_linked(),
+        things=owners_things(),
         phases={
             "tables": store,
             "capabilities": (*_CAPABILITIES, *(str(one.capability) for one in tools)),
@@ -537,6 +539,7 @@ async def _task_rounds(*, decides: bool) -> list[RoundCall]:
         tools=(_DECLARED_BOOK,),
         task_scheduler=seams(),
         identities=_linked(),
+        things=owners_things(),
         phases={"tables": await tables_as_started(), "things": FakeThingRecordStore()},
     )
     _deciding(harness, decides=decides)
