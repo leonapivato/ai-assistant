@@ -83,7 +83,7 @@ from ai_assistant.core.types import (
     SuggestionState,
     checked_stamps,
     encodable_text,
-    narrowed_to,
+    narrowed_to_the_meet,
     privacy_of,
     scores_together,
 )
@@ -698,10 +698,11 @@ class FakePersonModelStore:
             return found
         proposed = found.proposed
         # The change a field's acceptance makes names the suggestion, so it takes the
-        # suggestion's score as recorded (ADR-0417 §4:14, ADR-0395 §3:6) with the hub's
-        # stamp whose viewers are the acceptance's privacy: it narrows with the suggestion
-        # in the same step (ADR-0390 §5:5), and the hub adds no speaker.
-        named = narrowed_to(found.score, privacy_of(score))
+        # suggestion's score as recorded (ADR-0417 §4:14, ADR-0395 §3:6), narrowed exactly
+        # to the acceptance's privacy (`narrowed_to_the_meet`, the coordinator's P1 on
+        # PR #4021, issuecomment-7500036163): it narrows with the suggestion in the same
+        # step (ADR-0390 §5:5), and no voice is added.
+        named = narrowed_to_the_meet(found.score, privacy_of(score))
         if proposed.kind is SuggestionKind.FIELD:
             assert proposed.field is not None  # noqa: S101 — the type requires it
             # §3:2: validated again, as every field write is, against the bound held now.

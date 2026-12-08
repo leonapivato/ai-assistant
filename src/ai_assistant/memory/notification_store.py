@@ -651,13 +651,12 @@ def _narrowed(held: Score, score: Score | None) -> Score:
     say, level and home never change after its admission, and a dismissal, a
     reconsideration and a re-arming narrow its privacy alone, with a stamp under each
     speaker it already holds (:func:`~ai_assistant.core.types.narrowed_to`), adding no
-    speaker, so no such write moves its derived home (ADR-0431 §2:3). A narrowing that
-    leaves its privacy as it was leaves its score as it is.
+    speaker, so no such write moves its derived home (ADR-0431 §2:3). The stamps are
+    added whenever they are new, the privacy unchanged included (ADR-0433 §2:1).
     """
     if score is None:
         return held
-    narrowed = narrowed_to(held, privacy_of(score))
-    return held if privacy_of(narrowed) == privacy_of(held) else narrowed
+    return narrowed_to(held, privacy_of(score))
 
 
 def _check_page_bound(name: str, value: object, *, floor: int = 0) -> None:

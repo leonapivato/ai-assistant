@@ -31981,6 +31981,43 @@ def narrowed_to(score: Score, viewers: Viewers) -> Score:
     return scores_together(score, speakers_under(score, viewers))
 
 
+def narrowed_to_the_meet(score: Score, viewers: Viewers) -> Score:
+    """``score`` narrowed exactly to its privacy met with ``viewers`` (§4:7, §4:9, §4:13).
+
+    The narrowing of every write outside ADR-0433 §2's later writes, as the coordinator's
+    rulings on PR #4021 (issuecomment-7500036163, P1) give it for the length of the build:
+    a reply, an acceptance's change and part, a replacing task, a fold's narrowing and a
+    split's new story. It is :func:`narrowed_to`'s result and, where that result's privacy
+    is not ``viewers_meet(privacy_of(score), viewers)`` (one speaker alone that is not
+    Unknown holds ``score``, and §4:3 keeps it among its viewers), also one stamp of the
+    hub: ``entity:hub``, ``viewers`` with ``entity:hub`` added where they are named,
+    ``normal``. That is a hold of the hub's narrower than anyone, held by whoever may see
+    the record (ADR-0414 §3:8), added by the hub code that writes the meet (ADR-0417 §4:13,
+    ADR-0414 §3:6). The hub names no person and is no stranger, so the derived say, level
+    and home stay ``score``'s, and the privacy is exactly the meet, save that it names
+    ``entity:hub`` where the hub is ``score``'s only speaker (ADR-0417 §4's closing
+    paragraph).
+
+    Args:
+        score: The record's own score.
+        viewers: The viewers it is narrowed to: another record's :func:`privacy_of`.
+
+    Returns:
+        The narrowed score.
+
+    Raises:
+        TypeError: As :func:`speakers_under` raises it.
+        ValueError: As :func:`speakers_under` raises it.
+    """
+    narrowed = narrowed_to(score, viewers)
+    if privacy_of(narrowed) == viewers_meet(privacy_of(score), viewers):
+        return narrowed
+    hubs = Stamp(
+        speaker=HUB_ENTITY_ID, viewers=_naming(viewers, HUB_ENTITY_ID), sureness=Sureness.NORMAL
+    )
+    return scores_together(narrowed, Score.of(hubs))
+
+
 def score_taken_in[R: BaseModel](record: R, contribution: Score) -> R:
     """``record`` with ``contribution`` taken into its score (ADR-0417 §4:5, ADR-0414 §5:8).
 

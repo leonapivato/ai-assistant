@@ -1295,15 +1295,15 @@ class ConversationStoreContract:
             RecordHome.owners(),
         )
 
-    async def test_the_owners_reply_to_a_message_seen_by_no_one_comes_back_the_owners_alone(
+    async def test_the_owners_reply_to_a_message_seen_by_no_one_comes_back_no_ones_with_the_hub(
         self, store: ConversationStore
     ) -> None:
-        """Ruling A1 and the coordinator's rulings on PR #4021, point 1: the owner's reply to
-        a message whose privacy is no one is narrowed under its one speaker, the owner, whom
-        §4:3 keeps among the viewers. So its privacy comes back the owner alone, no hub's
-        stamp added: ADR-0417 §9's list of built values that do not come back unchanged, "a
-        person's reach of no one (it comes back that person alone, §4:3 forcing the holder
-        among the viewers)". Its holders are the ones it was handed, unchanged."""
+        """ADR-0390 §5:5 and the coordinator's P1 on PR #4021 (issuecomment-7500036163): the
+        owner's reply to a message whose privacy is no one is narrowed exactly to the meet.
+        Its one speaker, the owner, is kept among the viewers of its stamp under the owner
+        (§4:3), so one stamp of the hub is added at the replied message's privacy: its
+        privacy and reach come back no one, as the tree ``14a5cad43`` held them, and its
+        say, level and home are the ones it was handed, unchanged."""
         conversation_id = await _chat(store)
         seen_by_no_one = Score.of(
             *OWNERS_STAMPS.stamps, Stamp(speaker=UNKNOWN, viewers=Viewers.no_one())
@@ -1323,10 +1323,13 @@ class ConversationStoreContract:
         assert page is not None
         replied = page.entries[1]
         assert isinstance(replied, TranscriptMessage)
-        assert replied.score == Score.of(public, *OWNERS_STAMPS.stamps)
-        assert privacy_of(replied.score) == Viewers.named((OWNER_PERSON_ID,))
-        assert replied.placement.reach == PeopleSet.owner()
-        assert holders_of(replied.score) == holders_of(handed) == {OWNER_PERSON_ID}
+        hubs = Stamp(
+            speaker=HUB_ENTITY_ID, viewers=Viewers.named((HUB_ENTITY_ID,)), sureness=Sureness.NORMAL
+        )
+        assert replied.score == Score.of(public, *OWNERS_STAMPS.stamps, hubs)
+        assert privacy_of(replied.score) == Viewers.no_one()
+        assert replied.placement.reach == PeopleSet.no_one()
+        assert holders_of(replied.score) == holders_of(handed) | {HUB_ENTITY_ID}
         assert (replied.say, replied.level, replied.home) == (
             OWNERS_SAY,
             Sureness.NORMAL,

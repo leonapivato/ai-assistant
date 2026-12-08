@@ -138,7 +138,7 @@ from ai_assistant.core.types import (
     encodable_text,
     home_say,
     home_score,
-    narrowed_to,
+    narrowed_to_the_meet,
     privacy_of,
     profile_score,
     said_taken_together,
@@ -1856,11 +1856,13 @@ class SqlitePersonModelStore:
             proposed = found.proposed
             # The change a field's acceptance makes names the suggestion, so it carries the
             # suggestion's score as it was recorded (ADR-0417 §4:14), narrowed to the
-            # acceptance's privacy under its own speakers (`narrowed_to`): the suggestion narrows
-            # in this step, so the change and its part narrow with it (ADR-0390 §5:5).
+            # acceptance's privacy exactly (`narrowed_to_the_meet`, the coordinator's P1 on
+            # PR #4021, issuecomment-7500036163): a stamp under its own speakers and the hub's
+            # where those alone would not reach the meet. The suggestion narrows in this
+            # step, so the change and its part narrow with it (ADR-0390 §5:5).
             # Accepting is no review (ADR-0395 §3:6): the hub adds no speaker to the say and
             # level the person block chooses fields by (ADR-0410 §3:1).
-            named = narrowed_to(found.score, privacy_of(score))
+            named = narrowed_to_the_meet(found.score, privacy_of(score))
             if proposed.kind is SuggestionKind.FIELD:
                 assert proposed.field is not None  # noqa: S101 — the type requires it
                 # §3:2: every write is validated, an accepted suggestion's included, against

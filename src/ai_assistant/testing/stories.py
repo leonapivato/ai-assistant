@@ -105,6 +105,7 @@ from ai_assistant.core.types import (
     derived_home,
     home_may_be_written,
     narrowed_to,
+    narrowed_to_the_meet,
     privacy_of,
     scores_together,
     story_members,
@@ -422,7 +423,8 @@ def _narrow(state: _State, story_id: str, viewers: Viewers) -> None:
     Ruling A7, ADR-0390 §5:5, as the durable store narrows: a stamp under each speaker the
     story already holds (``narrowed_to``), no speaker added, so its derived home stays;
     each story holding a narrowed story is narrowed to that story's privacy, and so on up.
-    A narrowing that leaves a privacy as it was changes nothing further.
+    A narrowing that adds a stamp is kept, its privacy unchanged included (ADR-0433 §2:1);
+    one that adds none changes nothing further.
     """
     pending = [(story_id, viewers)]
     while pending:
@@ -431,9 +433,9 @@ def _narrow(state: _State, story_id: str, viewers: Viewers) -> None:
         if story is None:
             continue
         narrowed = narrowed_to(story.score, narrower)
-        privacy = privacy_of(narrowed)
-        if privacy == privacy_of(story.score):
+        if narrowed == story.score:
             continue
+        privacy = privacy_of(narrowed)
         story.score = narrowed
         held = StoryMember(kind=StoryMemberKind.STORY, id=current)
         pending.extend(
@@ -1185,9 +1187,12 @@ class FakeStoryStore:
             return StoryOutcome(refusal=refused)
         stamp = self._stamp(checked_actor, checked_trigger)
         # The story a split mints takes its source's score narrowed to the privacy of the
-        # split's rule's, so its source's home (ADR-0386 §2:3), adding no speaker (A7).
+        # split's rule's exactly, so its source's home (ADR-0386 §2:3), adding no voice
+        # (reading 97, `narrowed_to_the_meet`: the coordinator's P1 on PR #4021).
         narrower = privacy_of(score)
-        split_off = self._mint(state, stamp, narrowed_to(state.stories[source].score, narrower))
+        split_off = self._mint(
+            state, stamp, narrowed_to_the_meet(state.stories[source].score, narrower)
+        )
         # The story split is changed by the write too, so it is narrowed alike.
         _narrow(state, source, narrower)
         self._append(state, source, StoryChange.SPLIT_OFF, stamp, other=split_off)

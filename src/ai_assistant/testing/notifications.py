@@ -146,13 +146,12 @@ def _narrowed(held: Score, score: Score | None) -> Score:
     """A changed record's score: the one it had, narrowed to ``score``'s privacy (A8).
 
     As the durable store narrows: a stamp under each speaker it already holds
-    (``narrowed_to``), adding no speaker, so its home stays; a narrowing that leaves its
-    privacy as it was leaves its score as it is.
+    (``narrowed_to``), adding no speaker, so its home stays; its stamps are added whenever
+    they are new, the privacy unchanged included (ADR-0433 §2:1).
     """
     if score is None:
         return held
-    narrowed = narrowed_to(held, privacy_of(score))
-    return held if privacy_of(narrowed) == privacy_of(held) else narrowed
+    return narrowed_to(held, privacy_of(score))
 
 
 def _check_page_bound(name: str, value: object, *, floor: int = 0) -> None:

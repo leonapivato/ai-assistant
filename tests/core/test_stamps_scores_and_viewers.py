@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     level_field_may_be_written,
     lowest_sureness,
     narrowed_to,
+    narrowed_to_the_meet,
     narrowest_viewers,
     people_set_may_be_written,
     privacy_of,
@@ -690,6 +691,133 @@ def test_narrowed_to_a_single_named_speaker_keeps_that_speaker_among_its_viewers
     assert privacy_of(narrowed_to(owners, _named(OTHER))) == _named(OTHER, OWNER)
     assert privacy_of(narrowed_to(owners, Viewers.no_one())) == _named(OWNER)
     assert privacy_of(narrowed_to(owners, _named(OWNER, SEARCH))) == _named(OWNER, SEARCH)
+
+
+# --- the coordinator's P1: a narrowing outside ADR-0433 §2's later writes is exact ---------
+#
+# PR #4021 issuecomment-7500036163, P1: a reply, an acceptance's change and part, a
+# replacing task, a fold's narrowing and a split's new story take ``narrowed_to``'s result
+# and, where its privacy is not the meet, one stamp of the hub at the handed viewers.
+
+
+def _hubs_at(viewers: Viewers) -> Stamp:
+    """The hub's stamp P1 adds for ``viewers``: ``entity:hub`` added where named."""
+    return _stamp(HUB, _with(viewers, HUB), Sureness.NORMAL)
+
+
+def test_narrowed_to_the_meet_keeps_every_stamp_adds_no_voice_and_gives_the_meet() -> None:
+    """P1: every stamp of ``narrowed_to``'s result kept, the derived say, level and home
+    unchanged, and the privacy exactly the meet, save that it names ``entity:hub`` where
+    the hub is the score's only speaker (ADR-0417 §4's closing paragraph)."""
+    added = 0
+    for score, viewers in itertools.product(_SCORES, _STAMP_VIEWERS):
+        narrowed = narrowed_to_the_meet(score, viewers)
+        assert set(narrowed_to(score, viewers).stamps) <= set(narrowed.stamps)
+        assert holders_of(narrowed) - {HUB} == holders_of(score) - {HUB}
+        assert (derived_say(narrowed), derived_level(narrowed)) == (
+            derived_say(score),
+            derived_level(score),
+        )
+        assert _derived_home(narrowed) == _derived_home(score)
+        if holders_of(score) == {HUB}:
+            assert privacy_of(narrowed) == viewers_meet(privacy_of(score), _with(viewers, HUB))
+        else:
+            assert privacy_of(narrowed) == viewers_meet(privacy_of(score), viewers)
+        added += narrowed != narrowed_to(score, viewers)
+    assert added
+
+
+@pytest.mark.parametrize(
+    ("score", "viewers", "privacy", "hubs_added"),
+    [
+        pytest.param(
+            Score.of(_POOL[2]),
+            Viewers.no_one(),
+            Viewers.no_one(),
+            True,
+            id="a-sole-person-to-no-one",
+        ),
+        pytest.param(
+            Score.of(_POOL[2]),
+            _named(OTHER),
+            _named(OTHER),
+            True,
+            id="a-sole-person-outside-the-viewers",
+        ),
+        pytest.param(
+            Score.of(_POOL[2]),
+            _named(OWNER),
+            _named(OWNER),
+            False,
+            id="a-sole-person-inside-the-viewers",
+        ),
+        pytest.param(
+            Score.of(_stamp(SEARCH, Viewers.anyone(), Sureness.NORMAL)),
+            _named(OWNER),
+            _named(OWNER),
+            True,
+            id="a-sole-entity-other-than-the-hub",
+        ),
+        pytest.param(
+            Score.of(HUB_STAMP),
+            _named(OWNER),
+            _named(HUB, OWNER),
+            False,
+            id="the-hub-alone",
+        ),
+        pytest.param(
+            Score.of(HUB_STAMP),
+            Viewers.no_one(),
+            _named(HUB),
+            False,
+            id="the-hub-alone-to-no-one",
+        ),
+        pytest.param(
+            Score.of(_POOL[2], _POOL[9]),
+            _named(SEARCH),
+            Viewers.no_one(),
+            False,
+            id="two-speakers",
+        ),
+        pytest.param(
+            Score.of(_unknown(Viewers.anyone())),
+            _named(OWNER),
+            _named(OWNER),
+            False,
+            id="unknown",
+        ),
+        pytest.param(
+            Score.of(_POOL[0]),
+            Viewers.anyone(),
+            _named(OWNER),
+            False,
+            id="anyone",
+        ),
+    ],
+)
+def test_narrowed_to_the_meet_states_the_privacy_and_the_hubs_stamp(
+    score: Score, viewers: Viewers, privacy: Viewers, hubs_added: bool
+) -> None:
+    """P1, case by case: a sole person outside the viewers, a sole entity other than the
+    hub, the hub alone, two speakers, Unknown and anyone. The hub's stamp (``entity:hub``,
+    the viewers with ``entity:hub`` added where named, ``normal``) is added exactly where
+    ``narrowed_to`` alone does not reach the meet; no Unknown stamp is ever added."""
+    narrowed = narrowed_to_the_meet(score, viewers)
+
+    assert privacy_of(narrowed) == privacy
+    if hubs_added:
+        assert narrowed == scores_together(narrowed_to(score, viewers), Score.of(_hubs_at(viewers)))
+    else:
+        assert narrowed == narrowed_to(score, viewers)
+    assert holders_of(narrowed) - holders_of(score) <= {HUB}
+
+
+def test_narrowed_to_the_meet_refuses_as_narrowed_to_does() -> None:
+    """§3:7, §3:6: a group among the viewers, or a value of another type, is refused."""
+    with pytest.raises(ValueError, match="name no group"):
+        narrowed_to_the_meet(Score.of(_POOL[0]), _named(OWNER, FAMILY))
+    with pytest.raises(TypeError, match="viewers meet only viewers"):
+        narrowed_to_the_meet(Score.of(_POOL[0]), OWNER)  # type: ignore[arg-type]  # the refusal
 
 
 class _Held(BaseModel):

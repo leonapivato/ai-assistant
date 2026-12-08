@@ -183,6 +183,7 @@ from ai_assistant.core.types import (
     home_say,
     home_score,
     narrowed_to,
+    narrowed_to_the_meet,
     privacy_of,
     scores_together,
     story_members,
@@ -1808,8 +1809,11 @@ class SqliteStoryStore:
         (:func:`~ai_assistant.core.types.narrowed_to`), so its derived say, level and home
         stay as they were (ADR-0431 §2:3) and its privacy is met with ``viewers``. In the
         same step each story holding it as a member, and so on up, is narrowed to the
-        privacy of the story it holds. A narrowing that leaves a story's privacy as it was
-        changes nothing, so the walk ends, a loop a later check refuses included. Every
+        privacy of the story it holds. A narrowing is written whenever it adds a stamp the
+        story did not hold, its privacy unchanged included (ADR-0433 §2:1 adds the stamp
+        under every speaker), and passes the story's privacy on to each story holding it; a
+        narrowing that adds no stamp changes nothing, so the walk ends, a loop a later
+        check refuses included, the stamps a walk can add being finite. Every
         score is read and written inside the caller's transaction, over every story the
         file holds (ADR-0383 §7:11).
         """
@@ -1820,9 +1824,9 @@ class SqliteStoryStore:
             if header is None:
                 continue
             narrowed = narrowed_to(header.score, narrower)
-            privacy = privacy_of(narrowed)
-            if privacy == privacy_of(header.score):
+            if narrowed == header.score:
                 continue
+            privacy = privacy_of(narrowed)
             conn.execute(
                 "UPDATE stories SET score = ? WHERE id = ?", (_score_text(narrowed), current)
             )
@@ -2294,9 +2298,10 @@ class SqliteStoryStore:
             # The story a split mints is written from the story it is split from: it takes
             # that story's score narrowed to the privacy of the score its caller's rule
             # gives, so that story's home, say and level (ADR-0386 §2:3) and the two
-            # privacies met, adding no speaker (A7).
+            # privacies met exactly, adding no voice (reading 97, `narrowed_to_the_meet`:
+            # the coordinator's P1 on PR #4021, issuecomment-7500036163).
             narrower = privacy_of(score)
-            split_off = self._mint(conn, stamp, narrowed_to(source.score, narrower))
+            split_off = self._mint(conn, stamp, narrowed_to_the_meet(source.score, narrower))
             # The story split is changed by the write too, so it is narrowed alike.
             self._narrow(conn, story_id, narrower)
             self._append(conn, story_id, StoryChange.SPLIT_OFF, stamp, other=split_off)
