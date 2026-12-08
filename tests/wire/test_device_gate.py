@@ -91,6 +91,7 @@ if TYPE_CHECKING:
 
 #: The viewers each command here names: the owner alone (ADR-0443 §5:1, §6:2).
 ONLY_YOU: Final = Viewers.named([OWNER_PERSON_ID])
+
 _PATIENT: Final = timedelta(seconds=5)
 _FRAME: Final = 1 << 20
 _LIMITS: Final = ConnectionLimits(max_frame_bytes=_FRAME, read_timeout=_PATIENT, build="test")
@@ -399,6 +400,21 @@ async def test_a_persons_model_is_refused_to_a_device_without_the_command_role(
     assert held is not None
     assert held.pins == ()
     assert [name for name, _ in engine.calls] == ["person_model"]
+
+
+async def test_a_device_refused_a_save_is_refused_so_whether_or_not_it_names_viewers(
+    tmp_path: Path,
+) -> None:
+    """ADR-0443 §6:3 adds the hub's refusal of a save that names no viewers after the
+    device is admitted, so a device without the command role is refused as before."""
+    engine = FakeAssistantEngine()
+    engine.person_blocks = PersonBlocks(store=FakePersonModelStore(), memory=engine.episode_memory)
+    roster = _Roster(devices={"bare": _BARE})
+    async with _client(engine, roster, tmp_path) as client:
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as refused:
+            await client._call("pin_memory", person_id=OWNER_PERSON_ID, memory_id="m:diet")
+    assert refused.value.reason is DeviceRefusal.NOT_ALLOWED
+    assert engine.calls == []
 
 
 async def test_the_owners_links_are_refused_to_a_device_without_the_command_role(
