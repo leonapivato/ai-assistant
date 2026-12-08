@@ -265,12 +265,14 @@ def test_a_tasks_work_records_its_authors_authority_in_advance(
     by_the_person: bool, level: Sureness, authority: WorkAuthority
 ) -> None:
     """ADR-0368 §6:1, §6:3: its facts say so, at the level the task records; none where the
-    assistant set it. An occurrence handed no task records none, failing closed."""
+    assistant set it. An occurrence handed no task carries no one's authority, failing
+    closed: Unknown is its requester (ADR-0418 §5:1), an unidentified sender's."""
     facts = _task_facts(_task(by_the_person=by_the_person, level=level))
     bare = started(_OCCURRENCE, found_requesters(_OCCURRENCE))
 
     assert facts == WorkFacts(for_whom=_OWNER, authority=authority, level=level)
-    assert bare.authority == WorkAuthority.none()
+    # Q1 outcome 1: a work no person sent has Unknown as its requester, unidentified.
+    assert bare.authority == WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True)
 
 
 @pytest.mark.parametrize(

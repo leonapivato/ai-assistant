@@ -64,9 +64,19 @@ def test_one_message_is_its_own_score() -> None:
     assert trigger.score == message.score
 
 
-def test_with_no_messages_the_trigger_keeps_its_fallback_as_built() -> None:
-    """No message to take together: the score the helper gave before, no person's."""
+def test_with_no_messages_the_owners_trigger_holds_the_owners_stamp() -> None:
+    """No message to take together: the owner's stamp at normal, as the transcript gives a
+    message of theirs, so their level reads from the score (lane Q1's setup correction,
+    ADR-0418 §5:6)."""
     trigger = owners_trigger(ChannelIdentity(channel_type="conversation", instance_id="c-1"))
 
     assert trigger.messages == ()
+    assert lowest_sureness(trigger.score, OWNER_PERSON_ID) is Sureness.NORMAL
+
+
+def test_with_no_messages_and_no_sender_the_trigger_keeps_its_fallback_as_built() -> None:
+    """A kind no person sends on: the score the helper gave before, no person's."""
+    trigger = owners_trigger(ChannelIdentity(channel_type="task_scheduler", instance_id="s"))
+
+    assert trigger.senders == ()
     assert trigger.score == said_score(ADDS_NO_ONE, LOWERS_NOTHING)

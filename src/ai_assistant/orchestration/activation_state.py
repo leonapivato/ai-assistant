@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     TapOnCard,
     UnderstandingOmission,
     Viewers,
+    WorkFacts,
     canonical_senders,
     converted_score,
     converted_viewers,
@@ -122,7 +123,6 @@ if TYPE_CHECKING:
         Speaker,
         StageEntry,
         ToolCall,
-        WorkFacts,
     )
     from ai_assistant.orchestration.cut import Block, ChosenBy, RerunGround, RunBlocks, TakenCut
     from ai_assistant.orchestration.matters import InputStanding, Named, Offer
@@ -800,9 +800,14 @@ class ActivationState:
         self.merge_covered += len(inputs)
         self.merged = (*self.merged, *(one for one in merged if one not in self.merged))
         del tapped
-        facts = self.work_facts
-        if facts is not None and inputs:
-            logged_facts(facts, self.held_senders, activation_id=self.activation_id, at="join")
+        # One ``work_facts_recorded`` line per input that joined, as the facts stood once it
+        # had, over every sender held by then.
+        kept = self._kept_join_facts()[len(self.joined) - len(inputs) :]
+        held = list(held_senders(self.trigger, self.joined[: len(self.joined) - len(inputs)]))
+        for one, facts in zip(inputs, kept, strict=True):
+            held.extend(one.senders)
+            if facts is not None:
+                logged_facts(facts, held, activation_id=self.activation_id, at="join")
         # ADR-0383 §6:6: the facts are recorded again, so the sight is made again, as the
         # meet of the one it had, and its senders now include the inputs that joined.
         self._see(at="join")
@@ -2186,13 +2191,18 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     # ADR-0418 §5:1: the requesters, found once, here, and never changed.
     requesters = found_requesters(state.trigger, task=task, tap=tap)
     state.requesters = requesters
-    state.started_facts = record_started(
-        state.trigger,
-        requesters,
-        activation_id=activation_id,
-        task=task,
-        tap=tap,
-        decides=check_decides,
+    # ADR-0418 §5:6 with the coordinator's ruling S2: the live work starts no higher than
+    # its senders were read at when taken in; nothing of it is stored.
+    state.started_facts = _as_taken_in(
+        record_started(
+            state.trigger,
+            requesters,
+            activation_id=activation_id,
+            task=task,
+            tap=tap,
+            decides=check_decides,
+        ),
+        senders,
     )
     if tap is not None:
         # ADR-0402 §1:2: from the check's switch the tap's facts are the ones recorded;
@@ -2257,6 +2267,30 @@ def _arrived_score(
     if task is not None:
         return task.score
     return said_score(said[0], said[1], labels)
+
+
+def _as_taken_in(facts: WorkFacts | None, senders: Sequence[ReadSender]) -> WorkFacts | None:
+    """``facts`` at the level its senders were read at when its input was taken in, where lower.
+
+    A sender holds no sureness (ADR-0418 §5:6), and the input's score holds its messages'
+    scores as they arrived (ADR-0417 §6's row). A link lowered between a message's arrival
+    and its take-in is read again by its reader at take-in, and the live work starts at the
+    lower of the two, unstored, as the built facts started at the take-in level: so its
+    level only falls against the arrival's, as on ``main``. Nothing is added to any score,
+    and the stored record's derived facts read its scores alone (the coordinator's ruling
+    S2 on lane Q1, as restated).
+    """
+    if facts is None or facts.authority.kind is not AuthorityKind.SENDERS:
+        return facts
+    persons = set(facts.authority.persons)
+    read = [
+        one.sureness
+        for one in senders
+        if one.sureness is not None and one.sender.speaker in persons
+    ]
+    if not read or min(read) >= facts.level:
+        return facts
+    return WorkFacts(for_whom=facts.for_whom, authority=facts.authority, level=min(read))
 
 
 def canonical_activation_id(minted: object) -> bool:

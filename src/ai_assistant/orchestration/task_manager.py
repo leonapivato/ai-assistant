@@ -1946,8 +1946,10 @@ def _ticket_caller(spawner: Spawner, tap: ApprovalTap | None) -> Spawner:
     """
     if tap is None:
         return replace(spawner, authority=None, requesters=(UNKNOWN,), connection=None)
-    # ADR-0418 §5:3: a task a confirmed call set has its confirmer alone as requesters.
-    confirmer = tapper(tap).sender.speaker
+    # ADR-0418 §5:3: a task a confirmed call set has its confirmer alone as requesters; a
+    # tap by anyone but the person carries no authority over the person's tasks, so its
+    # confirmer reads as Unknown, as built (the coordinator's ruling S5 on lane Q1).
+    confirmer = tapper(tap).sender.speaker if tap.person == spawner.person else UNKNOWN
     return replace(spawner, authority=tap.person, requesters=(confirmer,), connection=None)
 
 

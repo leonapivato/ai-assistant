@@ -526,6 +526,7 @@ from ai_assistant.orchestration.work_facts import (
     met_connection,
     persons_authority,
     persons_work,
+    requesting_persons,
     tapper_said,
 )
 
@@ -2569,12 +2570,11 @@ def _task_places(working: PhaseWorking) -> tuple[str, ...]:
 def _requesters(state: ActivationState) -> frozenset[str]:
     """The persons among the activation's requesters, as authorizing reads them.
 
-    Until lane Q stores requesters (ADR-0418 §5), the persons whose authority the work
-    would carry, from the facts the round's worked-out check reads
-    (:func:`~ai_assistant.orchestration.say_check.say_check_facts`), so the offer sorts a
+    The persons its stored requesters name whom the hub admits (ADR-0418 §5:4,
+    :func:`~ai_assistant.orchestration.work_facts.requesting_persons`), so the offer sorts a
     text into a person's own place for the same people the check does (§4:8).
     """
-    return frozenset(would_carry(state.worked_out_facts, state.trigger, state.joined).persons)
+    return requesting_persons(state.requesters)
 
 
 def _writable(working: PhaseWorking) -> tuple[str, ...]:
@@ -7047,6 +7047,8 @@ class PhasePath:
             places=places,
             gone=gone,
             person=None if state is None else persons_work(state.work_facts, state.held_senders),
+            # ADR-0418 §5:4: the persons among the stored requesters, as authorizing reads them.
+            requesters=None if state is None else _requesters(state),
             tickets=frozenset(one.request_id for one in held_tickets),
             check_for=working.check_subject(
                 None if self._connections is None else had_connections(working.connections)

@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     ChannelInput,
     DataTier,
+    DueNow,
     EpisodicMemory,
     JoinedInput,
     MemorySource,
@@ -40,6 +41,8 @@ from ai_assistant.core.types import (
     Provenance,
     RecordedInputMessage,
     RecordHome,
+    ScheduledOccurrence,
+    ScheduledTask,
     SupportHolder,
     TextChannelPayload,
     ToolDefinition,
@@ -94,6 +97,7 @@ from ai_assistant.testing.parties import (
 )
 from ai_assistant.testing.scores import (
     OWNERS_SAY,
+    OWNERS_STAMPS,
     message_score,
     messages_level,
     messages_say,
@@ -173,10 +177,12 @@ def _running(  # noqa: PLR0913 — the place, the id, and one knob per fact a ca
     text: str = "book Riverside",
     episode: bool = True,
     channel: ChannelIdentity | None = None,
+    task: ScheduledTask | None = None,
 ) -> ActivationState:
     """An admitted activation on ``place`` whose pass has begun, its episode written.
 
-    Sent by the owner's linked account where a person sends on its kind (ADR-0366 §4:1).
+    Sent by the owner's linked account where a person sends on its kind (ADR-0366 §4:1);
+    a task's occurrence names its ``task``, as production admits one.
     """
     target = channel or _place(place)
     state = admit_channel(
@@ -185,6 +191,7 @@ def _running(  # noqa: PLR0913 — the place, the id, and one knob per fact a ca
         clock=lambda: _AT,
         id_factory=lambda: activation_id,
         senders=(OWNER_READ,) if sent_by_a_person(target.channel_type) else (),
+        task=task,
     )
     state.standing = standing
     state.input_messages = (_said(text),)
@@ -373,11 +380,34 @@ def test_the_section_shows_the_same_persons_running_work_on_any_place_newest_fir
     assert entries[0].input == "for two"
 
 
+#: The owner's task whose occurrence the Task Scheduler started.
+_PLANTS: Final = ScheduledTask(
+    id="task:plants",
+    requesters=(OWNER_PERSON_ID,),
+    setting_connection=None,
+    score=OWNERS_STAMPS,
+    when=DueNow(),
+    instruction="water the plants",
+    parent="activation-0",
+    set_in=SCHEDULE,
+    set_at=_AT,
+    chain_length=1,
+    occurrences=(ScheduledOccurrence(number=1, due_at=_AT),),
+)
+
+
 def test_the_section_enters_what_the_task_scheduler_started_its_input_withheld() -> None:
     """§5:2-§5:3: a task's activation is its task's person's; its instruction is not shown."""
     viewer = _running("c", _IDS[1], order=2)
+    # Q1 setup: a task's occurrence is admitted with its task, as production admits it.
     task = _running(
-        "schedule", _IDS[0], order=1, standing=None, text="water the plants", channel=SCHEDULE
+        "schedule",
+        _IDS[0],
+        order=1,
+        standing=None,
+        text="water the plants",
+        channel=SCHEDULE,
+        task=_PLANTS,
     )
     (entry,) = in_progress([task, viewer], viewer=_IDS[1], person="person:owner", supply=_SUPPLY)
     assert entry.activation_id == _IDS[0]

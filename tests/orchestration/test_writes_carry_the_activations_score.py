@@ -67,14 +67,12 @@ from ai_assistant.core.types import (
     ChannelIdentity,
     ChannelInput,
     InputSender,
-    JoinedInput,
     MessageAuthor,
     MessageReceipt,
     NewConversation,
     NewMessage,
     PeopleSet,
     Placement,
-    RecordedInputMessage,
     RecordedMessageScore,
     RecordHome,
     RoundResponse,
@@ -101,7 +99,6 @@ from ai_assistant.core.types import (
     derived_say,
     holders_of,
     reach_score,
-    said_score,
     score_of,
     with_hubs_stamp,
 )
@@ -182,8 +179,6 @@ SHOWN_SCORE: Final = Score.of(
 )
 #: A sender no link identifies (ADR-0368 §6's second row).
 UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
-#: The owner by a link lowered to weak.
-OWNER_WEAK: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
 
 
 # --- the work, as the engine admits one in the build's modes ----------------------------------
@@ -258,21 +253,6 @@ def _version(version: int, *, relayed: bool = False) -> ActivationUnderstanding:
     )
 
 
-def _joined(say: Say, level: Sureness, *, sender: InputSender | None = None) -> JoinedInput:
-    """An input joining the work, its one message's voice ``say`` at ``level``, from
-    ``sender``: a sender no link identifies brings the work's level to none at its join."""
-    return JoinedInput(
-        joined_at=AT,
-        channel=CHAT,
-        messages=(
-            RecordedInputMessage(
-                text="and this", sent_at=AT, sender=sender, score=said_score(say, level)
-            ),
-        ),
-        score=said_score(say, level),
-    )
-
-
 def _tap(level: Sureness) -> ApprovalTap:
     return ApprovalTap(
         who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, person=OWNER_PERSON_ID, level=level
@@ -327,16 +307,9 @@ def _relayed() -> ActivationState:
     return state
 
 
-def _sureness_below_its_messages() -> ActivationState:
-    """The owner's message stamped at normal, the work's sureness weak: a level no stamp holds."""
-    message = Score.of(
-        Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER_ALONE, sureness=Sureness.NORMAL)
-    )
-    state = _work(OWNER_WEAK, message_scores=(RecordedMessageScore(position=0, score=message),))
-    _handed(state, "understanding", "1", _shown_message())
-    assert state.said_now() == (OWNERS_SAY, Sureness.WEAK), "the premise: weak, by no stamp"
-    assert derived_level(state.activation_score) is Sureness.NORMAL
-    return state
+# Q1: no case of a work's sureness below its messages' stamps, "weak by no stamp": a
+# sureness no stamp holds cannot be built from a score (§5:6); the take-in read lowers the
+# live work alone (Q1 S2).
 
 
 _DIGESTS_READ: Final = Recorded(people=OWNER, said=UNRULED)
@@ -387,11 +360,8 @@ def _converted_blocks() -> ActivationState:
     return state
 
 
-def _join_at_none() -> ActivationState:
-    state = _shown_a_stored_record()
-    state.take_inputs((_joined(STRANGERS, Sureness.NONE, sender=UNIDENTIFIED),), merged=())
-    assert state.said_now()[1] is Sureness.NONE, "the premise: the join left it at none"
-    return state
+# Q1 S4: no case of a join leaving the work at none: an input whose sender is unidentified
+# cannot join the owner's work, ``matters.InputStanding.meets`` refusing it (ADR-0349 §7:5).
 
 
 _CASES: Final[dict[str, Callable[[], ActivationState]]] = {
@@ -399,12 +369,10 @@ _CASES: Final[dict[str, Callable[[], ActivationState]]] = {
     "a-work-at-none": _at_none,
     "a-tap-at-none": _tap_at_none,
     "a-relay-mark": _relayed,
-    "a-sureness-below-its-messages": _sureness_below_its_messages,
     "a-digests-run-before-its-findings": _digest_before_its_findings,
     "a-digests-run-after-its-findings": _digest_after_its_findings,
     "a-re-run": _re_run,
     "blocks-converted-from-derived-values": _converted_blocks,
-    "a-join-at-none": _join_at_none,
 }
 
 #: The placements §9's table names, as each write reads its state's: the mark at a claim, at
@@ -503,26 +471,9 @@ async def test_row_1_a_ticketed_write_whose_tap_stood_above_none_takes_the_works
     assert set(state.activation_score.stamps) <= set(written.stamps)
 
 
-async def test_row_2_a_ticketed_write_at_none_after_a_join_keeps_the_builds_home_and_level() -> (
-    None
-):
-    """§8's second row, §11: the tapper at the tap's strength with a stranger beside: the
-    say gains a stranger, the level and the home stay the build's."""
-    world = _World()
-    call, request = await _ticketed_call(world, Sureness.WEAK)
-    state = _shown_a_stored_record()
-    state.take_inputs((_joined(STRANGERS, Sureness.NONE, sender=UNIDENTIFIED),), merged=())
-    assert state.said_now()[1] is Sureness.NONE, "the premise: a join left it at none"
-    state.hold_taps(((request, _tap(Sureness.WEAK)),))
-    placement = state.score_at(OWNERS_HOME, AT)
-    as_built = converted_score(*state.call_said(call), placement)
-    written = state.call_written(call).at(placement)
-
-    assert derived_say(as_built) == OWNERS_SAY
-    assert derived_say(written) == BOTH
-    assert derived_level(written) == derived_level(as_built) == Sureness.WEAK
-    assert derived_home(written) == derived_home(as_built) == OWNERS_HOME
-    assert derived_placement(written) == derived_placement(as_built)
+# Q1 S4: §8's second row, a ticketed write in a work a join left at none, is not built: an
+# input whose sender is unidentified cannot join the owner's work,
+# ``matters.InputStanding.meets`` refusing it (ADR-0349 §7:5).
 
 
 async def test_row_3_a_ticketed_write_at_a_tap_at_none_is_a_stranger_at_none_as_built() -> None:

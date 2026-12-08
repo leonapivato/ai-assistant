@@ -66,7 +66,6 @@ from ai_assistant.orchestration.work_facts import (
     ReadSender,
     authority_persons,
     chat_account,
-    facts_now,
     found_requesters,
     line_account,
     met_connection,
@@ -85,7 +84,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from ai_assistant.core.protocols import IdentityStore
-    from ai_assistant.core.types import Link, Score
+    from ai_assistant.core.types import Link, Score, Speaker
     from ai_assistant.orchestration.activation_state import ActivationState
 
 _AT: Final = datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
@@ -126,6 +125,7 @@ def _admitted(  # noqa: PLR0913 — one knob per thing an admission takes
     messages: Sequence[RecordedInputMessage] = (),
     senders: Sequence[ReadSender] = (),
     carries_outside_mark: bool = False,
+    task: ScheduledTask | None = None,
 ) -> ActivationState:
     return admit_channel(
         ChannelInput(target=target, payload=TextChannelPayload(text=text)),
@@ -135,6 +135,7 @@ def _admitted(  # noqa: PLR0913 — one knob per thing an admission takes
         messages=messages,
         senders=senders,
         carries_outside_mark=carries_outside_mark,
+        task=task,
     )
 
 
@@ -325,26 +326,53 @@ async def test_nothing_a_message_says_counts() -> None:
     assert _reads(stranger) == _NO_ONES
 
 
+#: Q1 outcome 1: a work no person sent has Unknown as its requester, so its facts read
+#: "of its senders, unidentified, at none", and no reader reads it as a person's.
+_UNKNOWNS_WORK: Final = WorkFacts(
+    for_whom=_OWNERS_WORK,
+    authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
+    level=Sureness.NONE,
+)
+
+
 @pytest.mark.parametrize(
-    ("target", "carries_outside_mark"),
-    [(_EVENT, False), (SCHEDULE, False), (SCHEDULE, True), (THE_APPROVALS, False)],
+    ("target", "carries_outside_mark", "facts", "reads"),
+    [
+        # Q1 outcome 1: an event and an approval's expiry are Unknown's, unidentified.
+        (_EVENT, False, _UNKNOWNS_WORK, _NO_ONES),
+        (SCHEDULE, False, None, _FOR_THE_OWNER),
+        (SCHEDULE, True, None, _FOR_THE_OWNER),
+        (THE_APPROVALS, False, _UNKNOWNS_WORK, _NO_ONES),
+    ],
     ids=["event", "task", "task-marked", "approval"],
 )
 def test_an_input_no_person_sent_is_its_owners_carrying_none(
-    target: ChannelIdentity, *, carries_outside_mark: bool
+    target: ChannelIdentity,
+    *,
+    carries_outside_mark: bool,
+    facts: WorkFacts | None,
+    reads: tuple[str | None, str | None],
 ) -> None:
     """ADR-0368 §3:5 and §3's task and approval rows: for whoever its connection or its
-    record names, the owner today, with no sender, no authority and at none. A task's work
-    carries its author's authority only once ADR-0368 §6 is built (milestone 2): today it
-    carries none, as before."""
+    record names, the owner today, with no sender and at none. A task the assistant set
+    carries no one's authority in advance (§6:1); its occurrence is admitted with its task,
+    as production admits one. An event and an approval's expiry have Unknown as their
+    requester (ADR-0418 §5:1): an unidentified sender's, read as no person's."""
+    task = _task(None, requesters=(UNKNOWN,)) if target == SCHEDULE else None
     state = _admitted(
-        target, "the dentist at three", reply=False, carries_outside_mark=carries_outside_mark
+        target,
+        "the dentist at three",
+        reply=False,
+        carries_outside_mark=carries_outside_mark,
+        task=task,
     )
     assert state.trigger.senders == ()
-    assert _facts(state) == WorkFacts(
-        for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NONE
+    assert _facts(state) == (
+        WorkFacts(for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NONE)
+        if facts is None
+        else facts
     )
-    assert _reads(state) == _FOR_THE_OWNER
+    assert _reads(state) == reads
 
 
 # --- where the links decide otherwise than the channel type did -----------------------------
@@ -419,26 +447,32 @@ def test_several_senders_are_for_the_connections_owner_and_hold_every_one() -> N
 
 
 def test_a_kind_with_no_row_is_for_no_one() -> None:
-    """ADR-0368 §3's last row: for no one, carrying none, at none."""
+    """ADR-0368 §3's last row: for no one, at none; Unknown its requester (ADR-0418 §5:1)."""
     state = _admitted(
         ChannelIdentity(channel_type="informational_event", instance_id="x"), reply=False
     )
     other = state.trigger.model_copy(
         update={"channel": ChannelIdentity(channel_type="upkeep", instance_id="tidy")}
     )
+    # Q1 outcome 1: a kind with no row is Unknown's, unidentified, still for no one.
     assert started(other, found_requesters(other)) == WorkFacts(
-        for_whom=WorkFor.no_one(), authority=WorkAuthority.none(), level=Sureness.NONE
+        for_whom=WorkFor.no_one(),
+        authority=WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True),
+        level=Sureness.NONE,
     )
 
 
 # --- where a condition naming a connection is met (ADR-0368 §4:2, §6:4) ---------------------
 
 
-def _task(connection: str | None) -> ScheduledTask:
-    """A task the owner set, recording where its setting work met a connection."""
+def _task(
+    connection: str | None, *, requesters: tuple[Speaker, ...] = (OWNER_PERSON_ID,)
+) -> ScheduledTask:
+    """A task the owner set, recording where its setting work met a connection; or, with
+    Unknown as its requester, one the assistant set."""
     return ScheduledTask(
         id="t-1",
-        requesters=(OWNER_PERSON_ID,),
+        requesters=requesters,
         setting_connection=connection,
         when=DueNow(),
         instruction="water the plants",
@@ -544,28 +578,30 @@ def _joining(read: ReadSender | None, *, forwarded: bool = False) -> JoinedInput
 
 
 def _joined(state: ActivationState, joining: JoinedInput) -> WorkFacts:
-    """The facts of ``state``'s work once ``joining`` joined it (``facts_now``)."""
-    facts = _facts(state)
-    return facts_now(
-        facts,
-        state.requesters or (UNKNOWN,),
-        (state.trigger.score, joining.score),
-        in_advance=facts.authority.kind is AuthorityKind.IN_ADVANCE,
-    )
+    """``state``'s work's facts once ``joining`` joined it, its requesters unchanged."""
+    before = state.requesters
+    state.take_inputs((joining,), merged=("act-other",))
+    assert state.requesters == before, "a join adds no requester (ADR-0418 §5:4)"
+    assert state.work_facts is not None
+    return state.work_facts
 
 
 async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
-    """ADR-0368 §2:5, §4:1: the lowest level; the same authority kept, a different one
-    dropped; an input no person sent lowers nothing."""
-    chat = await _chat(_PHONE)
-    owners = _facts(chat)
+    """ADR-0368 §2:5, ADR-0418 §5:4, §5:7: a join adds no requester, so it never adds
+    authority, and the work's level falls only where the joining input holds a requester's
+    stamp at a lower sureness; an input no person sent lowers nothing. A join carrying
+    another authority's or an unidentified sender's input is refused before it is made
+    (``matters.InputStanding.meets``, ADR-0349 §7:5); were one made, it changes neither."""
+    owners = _facts(await _chat(_PHONE))
     weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
-    assert _joined(chat, _joining(_OWNER_READ)) == owners
-    assert _joined(chat, _joining(weak)) == owners.model_copy(update={"level": Sureness.WEAK})
-    assert _joined(chat, _joining(_OWNER_READ, forwarded=True)).authority == WorkAuthority.none()
-    assert _joined(chat, _joining(NO_LINK)) == WorkFacts(
-        for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NONE
+    assert _joined(await _chat(_PHONE), _joining(_OWNER_READ)) == owners
+    assert _joined(await _chat(_PHONE), _joining(weak)) == owners.model_copy(
+        update={"level": Sureness.WEAK}
     )
+    # Q1 S4: a forward or an unidentified sender's input joining is refused by
+    # ``matters.InputStanding.meets`` (ADR-0349 §7:5); made by hand, it keeps the facts.
+    assert _joined(await _chat(_PHONE), _joining(_OWNER_READ, forwarded=True)) == owners
+    assert _joined(await _chat(_PHONE), _joining(NO_LINK)) == owners
     approval = JoinedInput(
         joined_at=_AT,
         channel=THE_APPROVALS,
@@ -578,8 +614,8 @@ async def test_a_join_never_adds_authority_and_never_raises_the_level() -> None:
         ),
         score=said_score(OWNERS_SAY, LOWERS_NOTHING),
     )
-    assert _joined(chat, approval) == owners
-    nothing = _admitted(SCHEDULE, reply=False)
+    assert _joined(await _chat(_PHONE), approval) == owners
+    nothing = _admitted(SCHEDULE, reply=False, task=_task(None, requesters=(UNKNOWN,)))
     assert _joined(nothing, _joining(_OWNER_READ)).authority == WorkAuthority.none()
 
 
@@ -842,9 +878,9 @@ async def test_a_defect_in_the_lookup_or_the_recording_fails_closed(
 ) -> None:
     """A defect in finding a sender is a fault of the read, never a link (ADR-0374 §2:1);
     a defect in deciding the facts is logged and stops no input, and the work then reads
-    as no person's carrying no one's authority: a work records none, and a join records
-    the work's facts with no authority, at none, so no reader reads more than was
-    decided."""
+    as no person's carrying no one's authority: a work records none. A join records no
+    facts (ADR-0418 §5:7): a work's facts once an input joined are derived from those it
+    started with, so a join has no recording to fail."""
     import ai_assistant.orchestration.work_facts as module  # noqa: PLC0415 — patched here
 
     class _Defective:
@@ -870,24 +906,25 @@ async def test_a_defect_in_the_lookup_or_the_recording_fails_closed(
     assert broken.started_facts is None
     assert broken.trigger.senders == (_OWNER,)
     assert _reads(broken) == _NO_ONES
-    closed = WorkFacts(for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NONE)
-    assert state.work_facts == closed
-    assert _reads(state) == _FOR_THE_OWNER
-    assert [(one["event"], one["at"]) for one in logs] == [
+    # Q1 S4: the join derives the facts the work started with, its requesters unchanged;
+    # a join of another authority's input is refused by ``matters.InputStanding.meets``
+    # (ADR-0349 §7:5), so none is left to close.
+    assert state.work_facts == _facts(state)
+    assert _reads(state) == _THE_OWNERS
+    assert [(one["event"], one["at"]) for one in logs if one["log_level"] != "info"] == [
         ("work_facts_unrecorded", "start"),
         # ADR-0383 §6:4: a work with no facts has no work's sight, and says so.
         ("work_sight_degraded", "start"),
-        ("work_facts_unrecorded", "join"),
     ]
 
 
 async def test_another_works_facts_never_join_as_this_ones(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ADR-0368 §2:5: an absorption brings the other work's joined inputs, each carrying
-    the facts that work recorded. They are never kept as this work's: replaced by its own,
-    or taken off where it records none, or closed where its recording fails, so no join
-    raises its level. A fault in logging the facts keeps them."""
+    """ADR-0368 §2:5, ADR-0418 §5:7: an absorption brings the other work's joined inputs,
+    which record no facts: this work's are derived from its own requesters and the inputs'
+    scores, so no join raises its level, and a work that records none stays without. A
+    fault in logging the facts keeps them."""
     import ai_assistant.orchestration.work_facts as module  # noqa: PLC0415 — patched here
 
     weak = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
@@ -928,12 +965,6 @@ async def test_another_works_facts_never_join_as_this_ones(
         unlogged.take_inputs((brought,), merged=("act-other",))
     assert unlogged.work_facts == held.work_facts
     assert [(one["event"], one["at"]) for one in logs] == [("work_facts_unlogged", "join")]
-
-    failed = recipient()
-    failed.take_inputs((brought,), merged=("act-other",))
-    assert failed.work_facts == WorkFacts(
-        for_whom=_OWNERS_WORK, authority=WorkAuthority.none(), level=Sureness.NONE
-    )
 
 
 # --- when the links cannot be read (ADR-0374) ---------------------------------------------------

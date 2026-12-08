@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from ai_assistant.core.episode_encoding import episode_extends, project_episode, question_marks
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     AskedCall,
     CallResult,
     ChannelContext,
@@ -107,6 +108,8 @@ def _open(**fields: object) -> EpisodeProcessingRecord:
             parties=OWNERS_WORDS,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
+        # ADR-0418 §5:4: required, the owner's own words.
+        "requesters": (OWNER_PERSON_ID,),
     }
     values.update(fields)
     return EpisodeProcessingRecord.model_validate(values)
