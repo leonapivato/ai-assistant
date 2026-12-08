@@ -667,8 +667,9 @@ class StoryLinksStage:
     memory store, one the sight does not see included, is refused as
     ``unknown_activation``, as a story call refuses one, so the start can neither write
     an episode of another home it cannot judge nor tell the work that one exists (§4:7,
-    §4:8); one held and of another home than the activation's is refused as
-    ``another_home``. Either way nothing of the start is written.
+    §4:8); one held and of another home than the story's, the activation's own episode
+    among them, is refused as ``another_home``. Either way nothing of the start is
+    written.
 
     **One activation's links are recorded at a time.** "The earlier episodes that
     belong to no story by then" (§6:12) is a read and then a create, two transactions;
@@ -843,9 +844,19 @@ class _Writes:
         the work's, ``another_home`` (ADR-0383 §4:7). An earlier episode the sight
         does not see is one with no record (§8:2), so a start never writes one of another
         home it cannot judge, and its refusal is the one a never-written episode gets
-        (§4:8). The activation's own episode is not checked: it is the work's own record
-        (§7:4), and a capture that could not write it leaves it with none.
+        (§4:8). The activation's own episode is judged too, by the home it derives as
+        this run was handed it (``ActivationState.episode_home``), not read back: an
+        episode written before a join lowered its work to none keeps the owner's stamp
+        and its home (ADR-0435 §3:2, ADR-0431 §2:4) while the story's minting score may
+        derive the shared things, and a story holding it would name a record of another
+        home (ADR-0383 §4:7, ADR-0431 §2:4); refused ``another_home`` before anything is
+        read or written.
         """
+        if self._home != derived_home(self._minting):
+            # ADR-0383 §4:7, ADR-0431 §2:4: the story would name this activation's own
+            # episode, of another home than the one the story's score derives.
+            self.refused.append(StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME))
+            return
         earlier = [member for member in members if member != self._activation]
         if (unknown := await unknown_activation(self._memory, earlier)) is not None:
             self.refused.append(unknown)
