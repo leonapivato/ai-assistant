@@ -174,7 +174,6 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
-    UNKNOWN,
     ActionRequest,
     ActivationDigest,
     Approval,
@@ -204,7 +203,6 @@ from ai_assistant.core.types import (
     RequestedCall,
     Score,
     SpanCoverage,
-    Stamp,
     StoryMember,
     StoryMemberKind,
     StoryNote,
@@ -213,7 +211,6 @@ from ai_assistant.core.types import (
     ToolCall,
     ToolOutcome,
     Unknown,
-    Viewers,
     VoiceOutcome,
     canonical_json_bytes,
     identity_kind,
@@ -620,11 +617,6 @@ class _Checked:
     addressees: tuple[str, ...] = ()
 
 
-#: The score a reply in a work whose facts could not be decided is checked on: Unknown's
-#: stamp alone, its viewers anyone, stored nowhere (``RoundToAuthorize.undecided``).
-_UNKNOWN_ALONE: Final = Score(stamps=(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),))
-
-
 def _a_reply(kind: CallKind | None) -> bool:
     """Whether ``kind`` is ``send_text``'s ``reply`` kind (ADR-0418 §4:8)."""
     return kind is not None and kind.capability == TEXT_CAPABILITY and kind.name == REPLY_KIND
@@ -936,10 +928,11 @@ class RoundToAuthorize:
             (§4:4). ``None`` where it was handed none, and then every call and message the
             check reaches is not done, failing closed.
         undecided: Whether the work's facts could not be decided (``record_started``):
-            it is then handed no ``requesters`` and no ``score``, and a reply in it is
-            checked for Unknown alone while every other call and message is not done, as
-            ``main``'s deciding check left a work carrying no one's authority (a reply run
-            for a member of anyone at none, every other call for no one).
+            a reply in it (``send_text``'s ``reply`` kind) is checked on ``requesters`` and
+            ``score`` as any call is (ADR-0441 §4:1, ADR-0418 §6:2), and every other call
+            and message is not done before the check, its facts unread, as ``main``'s
+            deciding check left a work carrying no one's authority: nothing runs there
+            that ``main`` refused. A ticket's call is checked for its confirmer, as ever.
         ticket_places: The places a ticket's text among ``call_messages`` goes into that
             stand as the round is authorized: a connection that still takes a text message
             and is neither gone nor disconnected (ADR-0408 §5:3), read by the phases for
@@ -3146,17 +3139,17 @@ class AuthorizingStage:
             )
         return checked
 
-    async def _checked_now(
+    async def _checked_now(  # noqa: PLR0911 — each way the check does not run is a return of its own
         self, kind: CallKind | None, state: _Round, *, grounds: tuple[FixedGround, ...]
     ) -> _Checked:
         """:meth:`_authority`'s check itself, from what the round holds and reads now."""
+        if state.undecided and not _a_reply(kind):
+            # A work whose facts could not be decided runs nothing but its reply, as on
+            # ``main``: its facts unread, the call is not done before the check, failing
+            # closed (the coordinator's ruling on round 2's architecture finding).
+            _log.warning("permission_check_unrun", stage="authorizing", reason="facts_unread")
+            return _Checked(unrun=_CHECK_FAILED)
         score, requesters = state.score, state.requesters
-        if (score is None or requesters is None) and state.undecided and _a_reply(kind):
-            # A work whose facts could not be decided carries no one's authority, and
-            # ``main``'s deciding check ran a reply in it for a member of anyone at none and
-            # every other call for no one: the reply is checked for Unknown alone, so no
-            # outcome moves against ``main`` (ADR-0441 §12 lists none here).
-            score, requesters = _UNKNOWN_ALONE, (UNKNOWN,)
         if score is None or requesters is None:
             # A round handed no score or requesters decides nothing (ADR-0441 §4:1).
             _log.warning("permission_check_unrun", stage="authorizing", reason="no_voices")
