@@ -56,7 +56,9 @@ from ai_assistant.core.types import (
     RequestedCall,
     Reversibility,
     RiskLevel,
+    SightBound,
     SightMode,
+    SightReader,
     Sureness,
     TextChannelPayload,
     TicketState,
@@ -91,7 +93,6 @@ from ai_assistant.orchestration.task_manager import TaskManager
 from ai_assistant.orchestration.task_rules import PersonZones
 from ai_assistant.testing import (
     OWNERS_SCORE,
-    FakeActionPolicy,
     FakeMemoryStore,
     FakePlanStore,
     FakeStoryStore,
@@ -136,13 +137,19 @@ def _stranger(activation_id: str = _HOLDER) -> Sight:
 def _approvals_work() -> Sight:
     """The sight admission makes for an approval's work, as the engine admits it (§6:5).
 
-    Its input is the outcome, on the approvals, with no sender and no one's words.
+    Its input is the outcome, on the approvals, with no sender and no one's words, and the
+    owner's tap: its one requester is the tapper (ADR-0418 §5:2), so from ADR-0420's PI-a
+    its sight is the owner's ``person`` bound (§6:8). An outcome with no tap, an expiry's,
+    has Unknown requesting it and an ``anyone`` bound alone (ADR-0442 §14's row A2).
     """
     state = admit_channel(
         ChannelInput(target=THE_APPROVALS, payload=TextChannelPayload(text="approved")),
         None,
         clock=_now,
         id_factory=lambda: _HOLDER,
+        tap=tap_read_as(
+            ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=OWNER_PERSON_ID, level=Sureness.NORMAL
+        ),
     )
     assert state.sight is not None
     return state.sight
@@ -253,9 +260,9 @@ async def test_an_approvals_work_reads_the_asking_works_request_and_effects(
     asking_work: Any,
 ) -> None:
     """The approval's work is another activation than the one that asked; §7:4 makes
-    nothing of the asking work's its own, but its sight, the owner's, sees the request
-    (its home the request's person's) and the asking work's effects (their home the
-    owner's, whom that work was for, ADR-0383 §4:4), so the ticket runs and is spent."""
+    nothing of the asking work's its own, but its sight, the owner's tapper's, sees the
+    request and the asking work's effects by their stamps, each the owner's alone
+    (ADR-0420 §6:7, §6:8), so the ticket runs and is spent."""
     hub = _Withholding()
     requested = _requested()
     await hub.asked(requested, by=asking_work(_ASKING))
@@ -627,46 +634,35 @@ async def test_a_tasks_lineage_is_read_by_its_works_sight() -> None:
     assert len(owners) > len(strangers[0])
 
 
-# --- the counting build (§11:1) ---------------------------------------------------------------
+# --- the engine's pass (ADR-0420 §6:8, §6:10) ------------------------------------------------
 
 
-async def test_in_the_counting_build_every_read_is_counted_as_a_works() -> None:
-    """§11:1: the stores answer as today, and each read the stages make for a work writes
-    its count with the reader ``work`` and the work's bounds."""
-    hub = _Hub(policy=FakeActionPolicy())
-    requested = _requested()
-    await hub.approved(requested)
-    manager = _manager(hub.plans, hub.memory)
-
-    with capture_logs() as logs:
-        decided = await hub.authorize(_round(_ticketed(requested)))
-        with in_a_work(at=_AT):
-            scheduled = await manager.scheduled(OWNER_PERSON_ID)
-            tap = await manager.ticket_tap(_REQUEST)
-
-    (verdict,) = decided.verdicts
-    assert verdict.verdict is Verdict.ALLOWED, verdict.reason
-    assert scheduled == ()
-    assert tap is not None
-    counts = [one for one in logs if one["event"] == "sight_counted"]
-    assert {(one["store"], one["member"]) for one in counts} >= {
-        ("plans", "approval_requests"),
-        ("plans", "person_scheduled_tasks"),
-    }
-    assert {one["reader"] for one in counts} == {"work"}
-    assert all(one["bounds"] == ["person_owner"] for one in counts)
-
-
-async def test_an_engine_chat_turn_counts_authorizings_and_the_paths_reads_as_a_works() -> None:
+async def test_an_engine_chat_turn_reads_authorizings_and_the_paths_reads_as_a_works() -> None:
     """Through the engine: authorizing's read of the activation's record and the path's
-    re-read of what it showed are counted, each a work's read bound to the owner."""
-    from test_phases_recall import _BOOKED, _harness, _seeded  # noqa: PLC0415 — one harness
+    re-read of what it showed are a work's reads, bound to the owner's ``person`` bound
+    alone (ADR-0420 §6:8); a store built to count withholds all the same and writes no
+    count (§6:10)."""
+    from test_engine import AT as RECALL_AT  # noqa: PLC0415 — the harness's clock
+    from test_phases_recall import _BOOKED, _harness  # noqa: PLC0415 — one harness
 
-    harness = _harness(await _seeded(_BOOKED))
+    memory = _Binding(now=lambda: RECALL_AT)
+    await memory.add(_BOOKED)
+    harness = _harness(memory)
     with capture_logs() as logs:
         await chat_turn(harness, "book the campsite at Pine Flat")
-    counts = [one for one in logs if one["event"] == "sight_counted"]
-    members = {(one["store"], one["member"]) for one in counts}
-    assert {("memory", "get"), ("memory", "get_history")} <= members
-    assert all(one["reader"] == "work" for one in counts)
-    assert all(one["bounds"] == ["person_owner"] for one in counts)
+    works = [one for one in memory.sights if one.reader is SightReader.WORK]
+    assert works
+    assert all(one.bounds == (SightBound.person(OWNER_PERSON_ID),) for one in works)
+    assert not [one for one in logs if one["event"] == "sight_counted"]
+
+
+class _Binding(FakeMemoryStore):
+    """A memory fake that keeps each sight it is bound to; a binding shares the list."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.sights: list[Sight] = []
+
+    def bound(self, sight: Sight) -> FakeMemoryStore:
+        self.sights.append(sight)
+        return super().bound(sight)

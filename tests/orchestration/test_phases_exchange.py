@@ -17,7 +17,7 @@ from channel_receiver_contract import event_input
 from exchange_support import reported
 from phases_support import chat_turn, event, phases_harness, processing, written
 from task_support import seams
-from test_activation_state import _admitted
+from test_activation_state import _ID, _admitted
 from test_engine_phases import _LOOKUP
 
 from ai_assistant.core.errors import PlanningError
@@ -336,7 +336,7 @@ async def test_a_write_that_raises_after_sending_keeps_what_it_tried_and_where()
     assert isinstance(phases, PhasePath)
     writer = _RaisingWriter()
     working = PhaseWorking(
-        activation_id="activation",
+        activation_id=_ID,
         place=PlaceWindow(takes_message=True),
         conversation_id=None,
         trigger=None,
@@ -346,7 +346,9 @@ async def test_a_write_that_raises_after_sending_keeps_what_it_tried_and_where()
     )
 
     # The message's effect record is the running work's, so it is claimed inside one
-    # (ADR-0383 §4:1, ADR-0386 §5:1).
+    # (ADR-0383 §4:1, ADR-0386 §5:1), and held as its own (§7:4): the work, Unknown
+    # requesting it, holds an ``anyone`` bound alone from ADR-0420's PI-a (ADR-0442 §14's
+    # row A2), so the record is seen as made by its activation, whose id it carries.
     token = CURRENT_ACTIVATION.set(ActivationScope(_admitted()))
     try:
         with pytest.raises(_SendRaisedError) as raised:
@@ -361,7 +363,7 @@ async def test_a_write_that_raises_after_sending_keeps_what_it_tried_and_where()
     assert sent.delivered is not None
     assert (sent.delivered.words, sent.delivered.went) == ("Booked.", _LINE)
     assert sent.delivered.status is DeliveryStatus.UNKNOWN
-    (effect,) = await harness.plans.activation_effects(["activation"])
+    (effect,) = await harness.plans.activation_effects([_ID])
     assert effect.outcome is ToolOutcome.INDETERMINATE
     await harness.engine.aclose()
 
@@ -445,13 +447,15 @@ async def test_a_message_is_claimed_in_its_works_home_or_not_at_all(
     """ADR-0383 §2:3, §4:1; ADR-0386 §5:1, §6: the message's effect record takes the home
     whom the work is for gives. One no write may carry is refused before anything is
     written, so nothing is claimed, the place's writer is not reached, and the message is
-    not done, never unknown."""
+    not done, never unknown. The work's sight holds the record as made by its activation,
+    whose id it carries (ADR-0383 §7:4): Unknown requests it, so from ADR-0420's PI-a its
+    sight is an ``anyone`` bound alone, whomever it is for (ADR-0442 §14's row A2)."""
     harness = phases_harness(FakeToolCallingCompleter())
     phases = harness.engine._phases
     assert isinstance(phases, PhasePath)
     writer = _CountingWriter()
     working = PhaseWorking(
-        activation_id="activation",
+        activation_id=_ID,
         place=PlaceWindow(takes_message=True),
         conversation_id=None,
         trigger=None,
@@ -472,7 +476,7 @@ async def test_a_message_is_claimed_in_its_works_home_or_not_at_all(
     finally:
         CURRENT_ACTIVATION.reset(token)
 
-    effects = await harness.plans.activation_effects(["activation"])
+    effects = await harness.plans.activation_effects([_ID])
     if written:
         assert sent.kind is CallOutcomeKind.DONE
         assert writer.reached == 1

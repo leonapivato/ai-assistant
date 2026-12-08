@@ -4,8 +4,9 @@ Milestone 22's B8a: the sight is made from the work's recorded facts and every s
 every input it holds when its facts are first recorded, and made again, never wider, each
 time an input joins (§6:4 to §6:6); recall's two runs and the episode windows read the
 stores :class:`~ai_assistant.orchestration.bound_stores.BoundStores` binds to it, and
-nothing else (§7:7, §9:1). With stores built to withhold, the reads answer by §6's table;
-in the counting build they answer as before and each writes its count (§11:1).
+nothing else (§7:7, §9:1). From ADR-0420's PI-a the sight is made from the work's
+requesters and senders (§6:8) and sees by stamps (§6:7), and every store withholds
+whatever mode it was built in (§6:10).
 """
 
 from __future__ import annotations
@@ -62,11 +63,15 @@ from ai_assistant.orchestration.understanding import (
 from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeStoryStore
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_SAY, messages_level, messages_say, placed_home_stamps
+from ai_assistant.testing.scores import (
+    OWNERS_SAY,
+    messages_level,
+    messages_say,
+    placed_home_stamps,
+    rescored,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, MutableMapping, Sequence
-
     from ai_assistant.core.types import MemoryRecord
 
 _ID: Final = "60f3c223-6a54-4b06-aab8-4fc397c3d43b"
@@ -81,9 +86,13 @@ _UNIDENTIFIED: Final = InputSender(speaker=UNKNOWN)
 #: The words every record a case means recall to keep holds, so the fake scores it 1.0.
 _CUE: Final = "canoe booked Sunday"
 _TEXT: Final = "The canoe is booked for Sunday."
-#: The owner's memory and an episode of an earlier work of theirs, in the owner's domain.
-_FACT: Final = memory("fact-canoe", _TEXT, said_support(when=AT, added_at=AT))
-_EARLIER: Final = episode("a-earlier", text=_TEXT)
+#: The owner's memory and an episode of an earlier work of theirs, each the owner's alone:
+#: from ADR-0420's PI-a a sight sees by stamps (§6:7), and a record of anyone is held by an
+#: unidentified sender's work too (ADR-0442 §14's row A1).
+_FACT: Final = rescored(
+    memory("fact-canoe", _TEXT, said_support(when=AT, added_at=AT)), placement=OWNERS_SCORE
+)
+_EARLIER: Final = episode("a-earlier", text=_TEXT, placement=OWNERS_SCORE)
 
 
 def _read(sender: InputSender | ReadSender) -> ReadSender:
@@ -314,53 +323,34 @@ async def test_a_join_that_narrows_the_sight_narrows_the_next_read() -> None:
     assert fetched == []
 
 
-# --- the counting build: as today, and each read counted (§11:1) ---------------------------
-
-
-def _counted(
-    logs: Sequence[MutableMapping[str, Any]],
-) -> Iterator[tuple[object, object, object]]:
-    for one in logs:
-        if one["event"] == "sight_counted":
-            yield one["store"], one["member"], one["reader"]
-
-
-async def test_in_the_counting_build_every_read_answers_as_today_and_writes_its_count() -> None:
-    reads = await _seeded(SightMode.COUNT)
-    state = _admitted(_UNIDENTIFIED)
-    with capture_logs() as logs:
-        recalled = await reads.recall.recall(
-            _CUE, sight=_sight(state), audience=_BOUNDED, deadline=math.inf
-        )
-        windows, fetched = await reads.windowed(state)
-    # An unidentified sender's work reads what every work reads today.
-    assert set(_ids(recalled)) == {_FACT.id, address("a-earlier")}
-    assert windows.episode_ids == (address("a-earlier"),)
-    assert fetched == [address("a-earlier"), _FACT.id]
-    counted = list(_counted(logs))
-    assert set(counted) == {
-        ("memory", "search", "work"),
-        ("stories", "stories_of", "work"),
-        ("memory", "episodes", "work"),
-        ("memory", "get_many", "work"),
-    }
-    # Each band's search is a read of its own (ADR-0281 §3).
-    assert counted.count(("memory", "search", "work")) == 3
-    withheld = [one for one in logs if one["event"] == "sight_counted" and one["given"]]
-    assert all(one["other_home"] == 0 and one["sees_nothing"] == one["given"] for one in withheld)
+# --- the engine's pass (ADR-0420 §6:8) ------------------------------------------------
 
 
 async def test_the_engines_pass_reads_by_its_admitted_works_sight() -> None:
     """The engine hands recall and the windows the sight its pass carries: on a chat turn
-    from the owner's linked device every count names a work's reader bound to the owner."""
-    from test_phases_recall import _BOOKED, _harness, _seeded  # noqa: PLC0415 — one harness
+    from the owner's linked device every memory read the work makes is bound to its sight,
+    the owner's ``person`` bound alone (ADR-0420 §6:8). No store writes a count (§6:10)."""
+    from test_engine import AT as RECALL_AT  # noqa: PLC0415 — the harness's clock
+    from test_phases_recall import _BOOKED, _harness  # noqa: PLC0415 — one harness
 
-    harness = _harness(await _seeded(_BOOKED))
+    memory = _Binding(now=lambda: RECALL_AT)
+    await memory.add(_BOOKED)
+    harness = _harness(memory)
     with capture_logs() as logs:
         await chat_turn(harness, "book the campsite at Pine Flat")
-    counts = [one for one in logs if one["event"] == "sight_counted"]
-    members = {(one["store"], one["member"]) for one in counts}
-    assert {("memory", "search"), ("memory", "episodes"), ("memory", "get_many")} <= members
-    assert all(one["reader"] == "work" for one in counts)
-    assert all(one["bounds"] == ["person_owner"] for one in counts)
-    assert all(one["other_home"] == one["no_home"] == one["sees_nothing"] == 0 for one in counts)
+    works = [one for one in memory.sights if one.reader is SightReader.WORK]
+    assert works
+    assert all(one.bounds == (SightBound.person(OWNER_PERSON_ID),) for one in works)
+    assert not [one for one in logs if one["event"] == "sight_counted"]
+
+
+class _Binding(FakeMemoryStore):
+    """A memory fake that keeps each sight it is bound to; a binding shares the list."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.sights: list[Sight] = []
+
+    def bound(self, sight: Sight) -> FakeMemoryStore:
+        self.sights.append(sight)
+        return super().bound(sight)

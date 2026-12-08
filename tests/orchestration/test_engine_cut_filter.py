@@ -165,7 +165,12 @@ def _episodes() -> tuple[MemoryRecord, ...]:
 
 
 async def test_a_work_with_no_sender_is_shown_on_its_first_pass_nothing_below_its_floor() -> None:
-    """§2:2's last limb: an event's work at anyone is not shown the owner's episode."""
+    """§2:2's last limb: an event's work at anyone is not shown the owner's episode.
+
+    From ADR-0420's PI-a its sight, Unknown requesting it, is an ``anyone`` bound alone
+    (ADR-0442 §14's row A2), so the store withholds the owner's episode before the floor
+    keeping reads it: nothing is kept back, and it is shown as before.
+    """
     harness, model = await _deciding(*_episodes())
     state = _work()
 
@@ -184,7 +189,7 @@ async def test_a_work_with_no_sender_is_shown_on_its_first_pass_nothing_below_it
         "anyone",
         2,
     )
-    assert ("episode", 1) in event["kept_back"]
+    assert ("episode", 0) in event["kept_back"]
 
 
 async def test_a_work_with_a_sender_is_bounded_by_its_floor_on_its_first_pass() -> None:
@@ -289,7 +294,11 @@ async def test_the_run_is_handed_where_its_filter_kept_records_back() -> None:
 
 
 async def test_recall_s_first_run_for_a_work_with_no_sender_keeps_nothing_below_its_floor() -> None:
-    """§2:2, §4:5's keep: the search runs as it would, and the owner's find is not kept."""
+    """§2:2, §4:5's keep: the search runs as it would, and the owner's find is not kept.
+
+    From ADR-0420's PI-a the store bound to its sight, an ``anyone`` bound alone (ADR-0442
+    §14's row A2), withholds the owner's memory, so the keeping has none to keep back.
+    """
     secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
     plain = memory("m-2", "camping trip by the lake")
     harness, _ = await _deciding(secret, plain, recall=True)
@@ -303,7 +312,7 @@ async def test_recall_s_first_run_for_a_work_with_no_sender_keeps_nothing_below_
     assert [item.id for item in working.recalled.result.items] == ["m-2"]
     (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
     assert (event["stage"], event["against"], event["blocks"]) == ("recall", "floor", 1)
-    assert ("memory", 1) in event["kept_back"]
+    assert ("memory", 0) in event["kept_back"]
 
 
 async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_nothing_below_its_floor() -> None:
@@ -333,16 +342,20 @@ async def _recalled_section(*records: MemoryRecord) -> str:
     return _shown(model).section("Recalled memories")
 
 
-async def test_a_find_recall_held_back_below_a_floor_is_not_said_to_be_unfound() -> None:
-    """ADR-0353 §8:2, ADR-0394 §2:2's last limb: a work with no sender's first recall holds
-    the owner's find back below its floor, before the run is handed anything; the section
-    says only that nothing is shown, never that recall found no memory."""
+async def test_a_find_the_sight_withholds_from_a_work_with_no_sender_leaves_no_trace() -> None:
+    """ADR-0420 §6:6, ADR-0383 §8:3: a work with no sender's first recall never finds the
+    owner's memory, which its sight, an ``anyone`` bound alone from PI-a, withholds
+    (ADR-0442 §14's row A2): the section reads as one for a recall that found nothing,
+    and nothing in it says a record was left out.
+
+    On ``main`` the sight saw it and the floor keeping held it back, so the section said
+    "Nothing is shown." alone.
+    """
     secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
 
-    assert await _recalled_section(secret) == "Nothing is shown."
-    assert await _recalled_section() == (
-        "Nothing is shown: recall found no memory for this stimulus."
-    ), "a recall that truly found nothing says so"
+    unfound = "Nothing is shown: recall found no memory for this stimulus."
+    assert await _recalled_section(secret) == unfound
+    assert await _recalled_section() == unfound, "a recall that truly found nothing says so"
 
 
 def test_a_second_pass_reads_no_relay_mark_its_first_pass_recorded() -> None:

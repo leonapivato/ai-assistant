@@ -34,6 +34,7 @@ from understanding_support import (
 from ai_assistant.core.types import (
     ControllerRule,
     ControllerStage,
+    Placement,
     RecallOutcome,
     RecordHome,
     Sight,
@@ -431,13 +432,17 @@ async def test_an_event_s_links_are_recorded_before_planning() -> None:
     """An event's links are recorded before planning. Its episode, which no person's words
     are in, derives the shared things' home (ADR-0431 §2:1), and a link naming it is judged
     against that home (ADR-0383 §4:7; the review's adversarial 1 on tree
-    ``15fa636afaf0``), so the story it is linked into is one of the shared things."""
+    ``15fa636afaf0``), so the story it is linked into is one of the shared things.
+
+    The story's privacy is anyone: an event's work, Unknown requesting it, holds an
+    ``anyone`` bound alone from ADR-0420's PI-a and sees no story narrower (ADR-0442 §14's
+    row A2)."""
     stories = _stories()
     trip = (
         await stories.create(
             [activation("a-1")],
             actor=StoryActor.OWNER,
-            score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
+            score=placed_home_stamps(RecordHome.shared(), Placement()),
         )
     ).story_id
     assert trip is not None

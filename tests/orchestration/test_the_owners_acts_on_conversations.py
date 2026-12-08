@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from channel_episodes import conversation_episode
-from sight_support import sight_of
 from structlog.testing import capture_logs
 from test_engine import AT, Harness
 
@@ -546,28 +545,3 @@ async def test_forgetting_a_conversation_forgets_the_episodes_on_its_place_the_o
     assert {"activation:e-1", "activation:e-2", "activation:e-shared"}.isdisjoint(left)
     assert {f"activation:e-own-{_SAM}", f"activation:e-own-{_NO_HOME}"} <= left
     assert _counted(logs) == []
-
-
-# --- a work's reads still count (ADR-0383 §11:1) ---------------------------------------
-
-
-async def test_a_works_read_of_the_store_the_owners_acts_read_still_counts(
-    worlds: list[_World],
-) -> None:
-    """§3:5 reaches the owner's sight alone: the counting store the owner's acts read
-    through withholding still answers a work's sight as unbound, writing its count."""
-    world = await _opened(SightMode.COUNT, others=True)
-    worlds.append(world)
-    await _reads(world, stream=False)
-
-    work = sight_of(at=AT)
-    with capture_logs() as logs:
-        held = await world.chat.bound(work).get(_SAM)
-        episodes = await world.memory.bound(work).get(f"activation:e-{_SAM}")
-
-    assert held is not None, "counting answers a work as the unbound store does"
-    assert episodes is not None
-    assert {(one["store"], one["member"], one["reader"]) for one in _counted(logs)} == {
-        ("conversations", "get", "work"),
-        ("memory", "get", "work"),
-    }

@@ -5,10 +5,9 @@ lookup, the episode look-ups, the connections search, the person block and the p
 model a work reads and writes, and the peer view and stop record of the running-work
 coordinator each go through the stores
 :class:`~ai_assistant.orchestration.bound_stores.BoundStores` binds to the sight the work
-carries. With stores built to withhold, an unidentified sender's work finds nothing of
-the owner's, and the owner's work reads as today at every level (§6's table, §6:9); in
-the counting build every read answers as today and writes its count with the reader
-"work" (§11:1).
+carries. An unidentified sender's work finds nothing of the owner's alone, and the owner's
+work reads as today at every level, each by stamps (ADR-0420 §6:7, §6:8); from PI-a a
+store built to count withholds all the same (§6:10).
 """
 
 from __future__ import annotations
@@ -32,7 +31,9 @@ from ai_assistant.core.types import (
     PersonModelRefusal,
     PersonModelWriteKind,
     ProfileField,
+    SightBound,
     SightMode,
+    SightReader,
     converted_score,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -67,11 +68,9 @@ from ai_assistant.testing import (
     FakeStoryStore,
 )
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_STAMPS, rescored
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, MutableMapping, Sequence
-
     from ai_assistant.core.types import InputSender, Sight
     from ai_assistant.orchestration.activation_state import ActivationState
 
@@ -82,7 +81,13 @@ _PANEL: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
 _QUERY: Final = "camping trip Riverside"
 _TEXT: Final = "Plan the camping trip to Riverside."
 #: The owner's remembered fact, an earlier work's episode, both in the owner's domain.
-_FACT: Final = memory("fact-trip", _TEXT, said_support(when=AT, added_at=AT))
+#: The owner's fact and earlier episode are the owner's alone: from ADR-0420's PI-a a
+#: sight sees by stamps (§6:7), and a record of anyone is held by an unidentified sender's
+#: work too (ADR-0442 §14's row A1), so the owner's own is one whose privacy names the
+#: owner alone, as the owner's chat messages here are.
+_FACT: Final = rescored(
+    memory("fact-trip", _TEXT, said_support(when=AT, added_at=AT)), placement=OWNERS_SCORE
+)
 _EARLIER: Final = "5d0c6a37-3c1e-4b8e-9e43-6f7a1c2b9d10"
 #: Another work of the owner's, which a merge or a take stops.
 _OTHER: Final = "0b9f2c4e-7a51-4d3f-8c62-1e5d4a3b2c19"
@@ -137,7 +142,7 @@ class _World:
 
     async def seed(self) -> None:
         await self.memory.add(_FACT)
-        await self.memory.add(episode(_EARLIER, text=_TEXT))
+        await self.memory.add(episode(_EARLIER, text=_TEXT, placement=OWNERS_SCORE))
         await self.people.set_field(
             OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=_PANEL, score=OWNERS_STAMPS
         )
@@ -383,63 +388,41 @@ async def test_a_stop_a_work_records_is_written_whatever_its_sight_sees(
     assert await world.plans.bound(sight).stopped_activations([_OTHER]) == ()
 
 
-# --- the counting build: as today, each read counted as a work's (§11:1) ------------------
+# --- the engine's pass (ADR-0420 §6:8) ------------------------------------------------
 
 
-def _counted(
-    logs: Sequence[MutableMapping[str, Any]],
-) -> Iterator[tuple[object, object, object]]:
-    for one in logs:
-        if one["event"] == "sight_counted":
-            yield one["store"], one["member"], one["reader"]
-
-
-async def test_in_the_counting_build_every_read_answers_as_today_and_is_counted() -> None:
-    world = await _seeded(SightMode.COUNT)
-    state = _admitted(_UNIDENTIFIED)
-    sight = _sight(state)
-    with capture_logs() as logs:
-        looked = await world.looked_up(sight)
-        block = await world.blocks.assemble(OWNER_PERSON_ID, supply=_BOUNDED, sight=sight)
-        named = await place_name(world.blocks, state.work_facts, sight=sight, stage="planning")
-        peer = await world.matters.peer(_EARLIER, owner_records=True, sight=sight)
-    # An unidentified sender's work reads what every work reads today.
-    assert looked == _AS_TODAY
-    assert block is not None
-    assert [one.id for one in block.pinned] == [_FACT.id]
-    assert named == "Leo"
-    assert peer is not None
-    counted = set(_counted(logs))
-    assert {reader for _, _, reader in counted} == {"work"}
-    assert {
-        ("memory", "search"),
-        ("memory", "get_many"),
-        ("memory", "get"),
-        ("stories", "stories_of"),
-        ("conversations", "recent"),
-        ("conversations", "transcript"),
-        ("conversations", "taken_in"),
-        ("person_model", "read"),
-        ("plans", "activation_effects"),
-    } <= {(store, member) for store, member, _ in counted}
-
-
-async def test_the_engines_pass_assembles_the_block_by_its_admitted_works_sight() -> None:
-    """On a chat turn from the owner's linked device, the block's reads, and the check
-    before each round, are counted as a work's reads bound to the owner."""
+async def test_the_engines_pass_assembles_the_block_by_its_admitted_works_sight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On a chat turn from the owner's linked device, the block's person-model reads are
+    a work's, bound to the owner's sight (ADR-0420 §6:8): the owner's ``person`` bound
+    alone. A store built to count withholds all the same and writes no count (§6:10)."""
     from phases_support import chat_turn, phases_harness  # noqa: PLC0415 — one harness
     from test_engine import AT as HARNESS_AT  # noqa: PLC0415
 
     memory_store = FakeMemoryStore(now=lambda: HARNESS_AT)
     await memory_store.add(_FACT)
     people = FakePersonModelStore()
+    sights = _recording(monkeypatch, FakePersonModelStore)
     await people.add_pin(OWNER_PERSON_ID, _FACT.id, act=_PANEL, score=OWNERS_STAMPS)
     blocks = PersonBlocks(store=people, memory=memory_store)
     harness = phases_harness(memory=memory_store, person_blocks=blocks)
     with capture_logs() as logs:
         await chat_turn(harness, "What should I cook tonight?")
-    counts = [one for one in logs if one["event"] == "sight_counted"]
-    members = {(one["store"], one["member"]) for one in counts}
-    assert {("person_model", "read"), ("memory", "get_many"), ("memory", "get_history")} <= members
-    assert all(one["reader"] == "work" for one in counts)
-    assert all(one["bounds"] == ["person_owner"] for one in counts)
+    works = [one for one in sights if one.reader is SightReader.WORK]
+    assert works
+    assert all(one.bounds == (SightBound.person(OWNER_PERSON_ID),) for one in works)
+    assert not [one for one in logs if one["event"] == "sight_counted"]
+
+
+def _recording(monkeypatch: pytest.MonkeyPatch, kind: type[Any]) -> list[Sight]:
+    """Each sight a store of ``kind`` is bound to from now, in the order bound."""
+    sights: list[Sight] = []
+    original = kind.bound
+
+    def bound(self: Any, sight: Sight) -> Any:
+        sights.append(sight)
+        return original(self, sight)
+
+    monkeypatch.setattr(kind, "bound", bound)
+    return sights
