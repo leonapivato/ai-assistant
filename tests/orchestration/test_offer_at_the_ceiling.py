@@ -58,6 +58,7 @@ from test_said import OWNERS, _block
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     SOLE_KIND,
+    UNKNOWN,
     AuthorityKind,
     CallKind,
     CallOutcomeKind,
@@ -67,6 +68,7 @@ from ai_assistant.core.types import (
     PeopleSet,
     Sureness,
     ToolDefinition,
+    VoiceOutcome,
     WorkAuthority,
     WorkFacts,
     WorkFor,
@@ -375,11 +377,15 @@ _WOULD_ADD_FOUR: Final = {
 
 #: Per kind of work: what it is offered and shown, and the count it writes, counting (as
 #: the build before this one, ``f1e0f0ffa``) and deciding.
-_TABLE: Final = {
+_TABLE: Final[dict[str, tuple[tuple[Any, ...], tuple[Any, ...]]]] = {
     "owner": ((_OWNERS_TOOLS, _EVERY_PLACE, []), (_OWNERS_TOOLS, _EVERY_PLACE)),
     "search": ((_OWNERS_TOOLS, _EVERY_PLACE, []), (_OWNERS_TOOLS, _EVERY_PLACE)),
-    "forward": ((_REPLY_ALONE, _ITS_OWN, [_WOULD_ADD_FOUR]), (_OWNERS_TOOLS, _EVERY_PLACE)),
-    "relayed": ((_REPLY_ALONE, _ITS_OWN, [_WOULD_ADD_FOUR]), (_OWNERS_TOOLS, _EVERY_PLACE)),
+    # Counting, a forward's and a relayed paste's built subject is now its author's too: the
+    # count mode's reading of them as carrying none ended with the check's swap (ADR-0441
+    # §8:1's row on ``PhaseWorking``), so the built offer is the ceiling's and nothing is
+    # counted. On ``main``: ``(_REPLY_ALONE, _ITS_OWN, [_WOULD_ADD_FOUR])``.
+    "forward": ((_OWNERS_TOOLS, _EVERY_PLACE, []), (_OWNERS_TOOLS, _EVERY_PLACE)),
+    "relayed": ((_OWNERS_TOOLS, _EVERY_PLACE, []), (_OWNERS_TOOLS, _EVERY_PLACE)),
     # Unknown may text where ``send_text``'s kinds start as anyone (ADR-0415 §5:7, §5:8),
     # so the other conversation is shown too.
     "unidentified": ((_REPLY_ALONE, _EVERY_PLACE, []), (_REPLY_ALONE, _EVERY_PLACE)),
@@ -420,11 +426,10 @@ async def test_a_tasks_relayed_work_is_offered_its_authors_tools_only_once_decid
 
     usable, shown, events = await _narrowed(state, working)
 
-    if decides:
-        assert (usable, shown, events) == (_OWNERS_TOOLS, _EVERY_PLACE, [])
-    else:
-        assert (usable, shown) == (_REPLY_ALONE, _ITS_OWN)
-        assert [(one["sureness"], one["would_add"]) for one in events] == [("weak", 4)]
+    # Counting as deciding: no relay mark takes the authority away from the built subject
+    # either (ADR-0441 §8:1); on ``main`` counting offered ``_REPLY_ALONE`` and counted 4.
+    del decides
+    assert (usable, shown, events) == (_OWNERS_TOOLS, _EVERY_PLACE, [])
 
 
 @_MODES
@@ -462,7 +467,10 @@ async def test_a_fall_after_the_first_round_hides_nothing_once_deciding(*, decid
     later, shown_later, _ = await _narrowed(state, working)
 
     assert later is None, "planning keeps its first round's capabilities"
-    assert shown_later == (_EVERY_PLACE if decides else _ITS_OWN)
+    # Counting as deciding: the relay mark takes nothing from the built subject (ADR-0441
+    # §8:1); on ``main`` counting narrowed to ``_ITS_OWN``.
+    del decides
+    assert shown_later == _EVERY_PLACE
 
 
 # --- through the engine ---------------------------------------------------------------------
@@ -589,14 +597,15 @@ async def _tap_offer(*, decides: bool) -> tuple[list[str], list[str]]:
 async def test_a_taps_work_is_offered_its_tappers_tools_once_deciding() -> None:
     """Point 6, ADR-0402 §2:2, §2:5 with §5:1: a tap's work carries its tapper's authority
     at the tap's level once the check decides, so it is offered the owner's tools, as the
-    owner's own work that asked is; counting, it carries none, as built, and is offered
-    what a work carrying none is: the call its ticket runs, and its reply."""
+    owner's own work that asked is; and, from lane Q2c, counting too, the count mode's
+    reading of a tap's work as carrying none having ended with the check's swap (ADR-0441
+    §8:1, ADR-0439 §10:2). On ``main`` counting offered what a work carrying none is: the
+    call its ticket runs, and its reply (``book``, ``run_approved``, ``send_text``)."""
     asked, counting = await _tap_offer(decides=False)
     asked_deciding, deciding = await _tap_offer(decides=True)
 
     assert asked_deciding == asked
-    # Counting: the ticket's call, the call that runs it, and the reply, by the exemption.
-    assert counting == ["book", "run_approved", "send_text"]
+    assert counting == deciding
     assert deciding == asked
     assert deciding == [
         "answer_offer",
@@ -612,7 +621,8 @@ async def test_a_taps_work_is_offered_its_tappers_tools_once_deciding() -> None:
 async def test_a_call_on_a_tool_not_shown_is_still_checked_once_deciding() -> None:
     """§5:3, ADR-0368 §8:5 with both the engine and its authorizer deciding: an unidentified
     sender's work is offered only what Unknown may, ``send_text``; a ``remember_fact`` it
-    was not offered is checked for a member of anyone at none, reads no row, and is refused."""
+    was not offered is checked for Unknown's voice, reads no row, and is refused, its record
+    keeping the check's outcome (ADR-0418 §6:16)."""
     completer = FakeToolCallingCompleter(response=_calling_unoffered)
     harness = phases_harness(
         completer,
@@ -629,8 +639,11 @@ async def test_a_call_on_a_tool_not_shown_is_still_checked_once_deciding() -> No
     assert episode.processing_record is not None
     (entry,) = [one for one in episode.processing_record.call_records if one.call_id == "r1"]
     assert entry.outcome is CallOutcomeKind.REFUSED
-    assert entry.check is not None
-    assert [run.checked_for for run in entry.check.runs] == [CheckedFor.anyone()]
+    assert entry.check is None
+    assert entry.authority is not None
+    assert [(one.speaker, one.outcome) for one in entry.authority.voices] == [
+        (UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER)
+    ]
 
 
 def _standing(state: ActivationState) -> InputStanding:

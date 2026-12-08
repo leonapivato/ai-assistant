@@ -12,7 +12,7 @@ the work's own facts still carry none; where the author's own row stands, it res
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
 from exchange_support import text_call
@@ -45,16 +45,19 @@ from ai_assistant.core.types import (
     CheckOutcome,
     CheckOutcomeKind,
     CheckRun,
+    CheckVerdict,
     DueNow,
     EpisodicMemory,
     MessageAuthor,
     PermissionRuling,
     ProposedCall,
+    RecordedCall,
     RoundResponse,
     ScheduledOccurrence,
     ScheduledTask,
     Sureness,
     TextChannelPayload,
+    VoiceOutcome,
     converted_score,
 )
 from ai_assistant.orchestration.activation_state import admit_channel
@@ -140,6 +143,42 @@ def _remembering_then_replying(
     )
 
 
+#: ADR-0418 §6's note: each voice outcome as the built outcome it reads as of rows.
+_BUILT_AS: Final = {
+    VoiceOutcome.ALLOWED_ON_NO_ROW: CheckOutcomeKind.ALLOWED_ON_NO_LINE,
+    VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW: CheckOutcomeKind.ALLOWED_ON_MADE_GRANT,
+    VoiceOutcome.SHORT_BY_SURENESS: CheckOutcomeKind.NEEDS_YES_SHORTFALL,
+    VoiceOutcome.SHORT_BY_SPEAKER: CheckOutcomeKind.NOT_DONE_NO_GRANT,
+}
+
+
+def _as_built(entry: RecordedCall) -> CallCheck:
+    """The entry's ``authority`` read as the built check's record of runs it replaces.
+
+    From lane Q2c no entry writes ``check`` (ADR-0418 §6:16): each voice is read as a run
+    for that speaker at its sureness, Unknown as anyone, its outcome as ADR-0379 §3:1's.
+    """
+    assert entry.check is None
+    authority = entry.authority
+    assert authority is not None
+    return CallCheck(
+        kind=CallCheckKind.CHECKED,
+        runs=tuple(
+            CheckRun(
+                checked_for=CheckedFor.anyone()
+                if one.sureness is None or not isinstance(one.speaker, str)
+                else CheckedFor.for_person(one.speaker, one.sureness),
+                outcome=CheckOutcome(
+                    kind=_BUILT_AS[one.outcome],
+                    line=one.row if one.outcome is VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW else None,
+                    bar=one.threshold,
+                ),
+            )
+            for one in authority.voices
+        ),
+    )
+
+
 async def test_the_owners_calls_record_the_check_beside_what_was_decided() -> None:
     """Outside for the reply into the input's place; allowed, on no line, for the rest."""
     harness = phases_harness(
@@ -154,9 +193,11 @@ async def test_the_owners_calls_record_the_check_beside_what_was_decided() -> No
 
     entries = _entries(episode)
     assert entries["t1"].outcome is CallOutcomeKind.DONE
-    assert entries["t1"].check == CallCheck(kind=CallCheckKind.OUTSIDE)
+    # ADR-0397 §6:4: no message is kept outside the check; the reply is checked and passes.
+    assert entries["t1"].authority is not None
+    assert entries["t1"].authority.verdict is CheckVerdict.PASSES
     remembered = entries["r1"]
-    assert remembered.check == CallCheck(
+    assert _as_built(remembered) == CallCheck(
         kind=CallCheckKind.CHECKED,
         runs=(CheckRun(checked_for=_OWNER_AT_NORMAL, outcome=_NO_LINE),),
     )
@@ -201,7 +242,7 @@ async def test_a_tasks_text_is_checked_for_its_author_at_the_level_it_records() 
         await until(spoken, what="the task's message")
         entry = _entries(episode)["t1"]
         assert entry.outcome is CallOutcomeKind.DONE
-        assert entry.check == CallCheck(
+        assert _as_built(entry) == CallCheck(
             kind=CallCheckKind.CHECKED,
             runs=(CheckRun(checked_for=_OWNER_AT_NORMAL, outcome=_NO_LINE),),
         )
@@ -236,7 +277,7 @@ async def test_a_tasks_text_rests_on_its_authors_own_row() -> None:
         await until(spoken, what="the task's message")
         entry = _entries(episode)["t1"]
         resting = CheckOutcome(kind=CheckOutcomeKind.ALLOWED_ON_MADE_GRANT, line=made.made[0].id)
-        assert entry.check == CallCheck(
+        assert _as_built(entry) == CallCheck(
             kind=CallCheckKind.CHECKED,
             runs=(CheckRun(checked_for=_OWNER_AT_NORMAL, outcome=resting),),
         )
@@ -272,7 +313,7 @@ async def test_a_check_made_before_authorizing_fails_is_kept_on_the_entry() -> N
 
     remembered = _entries(episode)["r1"]
     assert remembered.outcome is None
-    assert remembered.check == CallCheck(
+    assert _as_built(remembered) == CallCheck(
         kind=CallCheckKind.CHECKED,
         runs=(CheckRun(checked_for=_OWNER_AT_NORMAL, outcome=_NO_LINE),),
     )

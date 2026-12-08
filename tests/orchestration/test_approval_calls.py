@@ -152,6 +152,7 @@ def _asker() -> ApprovalAsker:
         activation_id="act-ask",
         round_id="round:ask",
         requested={"decision:ask": RequestedCall(tool=_BOOK, values={"date": "2026-11-02"})},
+        addressees={"decision:ask": (OWNER_PERSON_ID,)},
     )
 
 
