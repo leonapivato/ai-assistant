@@ -1,6 +1,6 @@
 # 443. For the length of the build, a person's command names its viewers, stamps what it mints, and only narrows a story or a suggestion it changes
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: the readings lane PV, ADR-0420 §9:1 and §9:2 (the viewers a person's command names on
   what it writes), is built on, holding for the length of the build alone, each ending where §9
