@@ -58,6 +58,7 @@ from ai_assistant.core.types import (
     InputSender,
     NewConversation,
     PeopleSet,
+    Placement,
     ProfileField,
     RecordedInputMessage,
     Say,
@@ -82,6 +83,7 @@ from ai_assistant.orchestration.phase_path import place_named
 from ai_assistant.orchestration.said import NOTHING, Said
 from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER, OWNERS_FACTS
+from ai_assistant.testing.scores import rescored
 
 pytestmark = pytest.mark.anyio
 
@@ -149,13 +151,21 @@ def _forward() -> ActivationState:
 
 
 async def _linked_pass(state: ActivationState, blocks: tuple[Block, ...], said: Said) -> None:
-    """The first pass, its version linking one episode carrying ``said``, its cut taken."""
+    """The first pass, its version linking one episode carrying ``said``, its cut taken.
+
+    The episode's privacy is anyone, so every work's sight holds it, a stranger's among
+    them from ADR-0420's PI-a (ADR-0442 §14's row A1); one narrower its sight would not
+    hold, which a store built to withhold, as production's is, never gave it on ``main``
+    either (ADR-0420 §6:10).
+    """
     version = _version(1, activation("a-linked"))
     state.understood(version, limit=8)
     handed_understanding(state, 1, blocks)
     sight = state.sight
     assert sight is not None
-    memory = await memory_of(_said("a-linked", said.say, said.level))
+    memory = await memory_of(
+        rescored(_said("a-linked", said.say, said.level), placement=Placement())
+    )
     await counted_run(
         state,
         version,

@@ -421,6 +421,14 @@ async def _seed_the_others(world: _World) -> None:
     await hold_request(cast("Any", world.plans), "approval:sam", activation="act-sam", person=_SAM)
     # The helper writes the request's effect record in the owner's home; Sam's here.
     world.alter("plans", "activation_effects", "id = ?", ["effect:approval:sam"], _SAMS)
+    # And the request Sam's by stamps as well as by its person (ADR-0420 §6:7, ADR-0442
+    # §14): its blob's score Sam's own stamp, which no write stores (ADR-0417 §10:2), so a
+    # request no sight holds, read as no one's (ADR-0383 §5:3).
+    world.plans._conn.execute(
+        "UPDATE approval_requests SET data = json_set(data, '$.score', json(?)) WHERE id = ?",
+        (stored_home_stamps(*_SAMS), "approval:sam"),
+    )
+    world.plans._conn.commit()
 
 
 @pytest.fixture

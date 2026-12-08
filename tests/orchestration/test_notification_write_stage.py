@@ -15,7 +15,7 @@ the producer" is a claim about an exception this seam does not otherwise raise.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 
@@ -34,6 +34,9 @@ from ai_assistant.core.types import (
     RecordHome,
     Score,
     SightMode,
+    Stamp,
+    Sureness,
+    Viewers,
     rule_score,
     scores_together,
 )
@@ -69,6 +72,17 @@ class _BrokenOutbox:
         self.calls += 1
         msg = "the outbox is broken"
         raise NotificationOutboxError(msg)
+
+
+#: An entity's stamp alone, its viewers naming that entity: a privacy naming neither the
+#: owner nor anyone.
+_ENTITYS: Final = Score.of(
+    Stamp(
+        speaker="entity:a-provider",
+        viewers=Viewers.named(("entity:a-provider",)),
+        sureness=Sureness.NORMAL,
+    )
+)
 
 
 def _candidate(
@@ -327,12 +341,15 @@ async def test_the_record_is_scored_for_its_home_s_people_when_it_was_noticed() 
 
 
 async def test_a_stranger_s_candidate_is_refused_where_the_store_withholds() -> None:
-    """ADR-0388 §6:2: withholding, the write is made only where the run's sight sees its home.
+    """ADR-0388 §6:2: the write is made only where the run's sight sees the record.
 
-    A candidate no one but a stranger speaks in makes a record whose score derives the
-    shared things (ADR-0417 §9), beside a run of the owner's domain whose sight does not
-    see them: the withholding store refuses it before its atomic act, so nothing is
-    ruled, written or handed off.
+    From ADR-0420's PI-a a run reads by the owner's person bound alone (ADR-0442 §8:3,
+    §14's row A6, test-only) and sees a record by its stamps: a candidate no one but an
+    entity speaks in, its viewers naming that entity alone, makes a record whose privacy
+    names neither the owner nor anyone (§14's row A4's case), which that sight does not
+    see: the store refuses it before its atomic act, so nothing is ruled, written or
+    handed off. (A stranger's stamp at the owner's viewers, as on ``main``, the owner's
+    sight now sees.)
     """
     store = FakeNotificationStore(now=lambda: _NOW, sight_mode=SightMode.WITHHOLD)
     await store.set_preferences(
@@ -344,7 +361,7 @@ async def test_a_stranger_s_candidate_is_refused_where_the_store_withholds() -> 
     stage = _stage(store, policy=FakeNotificationPolicy(), outbox=outbox)
 
     with pytest.raises(ValueError, match=r"ADR-0388 §6:2"):
-        await stage.offer(_candidate(score=STRANGERS_STAMPS))
+        await stage.offer(_candidate(score=_ENTITYS))
 
     assert await store.held(limit=10) == []
     assert await outbox.claim() is None

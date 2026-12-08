@@ -4,8 +4,7 @@ ADR-0383 §6:8, §7:7 and ADR-0384 §5, §6, §7: a tidy-up reads and writes thr
 :class:`~ai_assistant.orchestration.bound_stores.BoundStores` binds to the sight it is
 handed: a run's, made from the domain it tends
 (:func:`~ai_assistant.orchestration.upkeep.upkeep_run`), or, for the tidy-up a work asks
-for, that work's sight with the story's domain's bound
-(:meth:`~ai_assistant.core.types.Sight.of_tidy_up`).
+for, that work's sight (:meth:`~ai_assistant.core.types.Sight.of_tidy_up`).
 
 The scheduled tidy-up, the matters pass and the notification reconsideration, whose runs
 these cases also drove, are removed while ADR-0416 stands (§3:1, §5:1), and their cases
@@ -48,6 +47,7 @@ from ai_assistant.core.types import (
     PermissionRuling,
     RecordHome,
     Sight,
+    SightBound,
     SightMode,
     SightReader,
     StoryActor,
@@ -61,6 +61,7 @@ from ai_assistant.core.types import (
     ToolFailureKind,
     ToolOutcome,
     converted_score,
+    scores_together,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.remembering import EPISODE_ARGUMENT
@@ -84,7 +85,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     default_prompt,
 )
-from ai_assistant.testing.scores import placed_home_stamps, rescored
+from ai_assistant.testing.scores import NO_ONES_STAMPS, placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping, Sequence
@@ -217,16 +218,15 @@ async def _tidy(world: _World, model: _Model, story_id: str, home: RecordHome) -
 
 
 @pytest.mark.parametrize("domain", UPKEEP_DOMAINS, ids=["owners", "shared"])
-def test_a_run_s_sight_is_made_from_the_domain_it_tends_and_sees_that_domain_alone(
-    domain: RecordHome,
-) -> None:
-    """§6:8: a one-domain bound and the domain's person's, the owner for the shared things."""
+def test_a_run_s_sight_is_its_domain_s_person_bound_alone(domain: RecordHome) -> None:
+    """ADR-0442 §8:3 (§14's row A6): the person of the domain it tends, the owner for the
+    shared things; its one-domain bound is made no more."""
     run = upkeep_run(domain)
 
     assert run.tends == domain
     assert run.sight == Sight.of_run(domain)
     assert run.sight.reader is SightReader.RUN
-    assert run.sight.homes_seen == frozenset({domain})
+    assert run.sight.bounds == (SightBound.person(OWNER_PERSON_ID),)
 
 
 # --- where every record is the owner's: as the counting build ---------------------------
@@ -307,11 +307,15 @@ def _decisions(shown: dict[str, Any]) -> list[tuple[str, list[str], int]]:
 
 
 @_MODES
-async def test_each_run_reads_its_own_domain_alone(mode: SightMode) -> None:
-    """The look-alike stories (read 1), the stories a decision concerns (read 3) and the
-    episodes: where the stores withhold, the owner's run is shown nothing of the shared
-    things and the shared things' run nothing of the owner's; the counting build shows
-    them as before. An episode of another home is taken in by neither (§4:2)."""
+async def test_each_run_reads_what_the_owner_may_see(mode: SightMode) -> None:
+    """ADR-0442 §8:3 (§14's row A6, test-only: no production code drives a run).
+
+    A run's sight is its person bound alone, the owner for both domains, so the look-alike
+    stories (read 1), the stories a decision concerns (read 3) and the episodes are read by
+    what the owner may see, in either build (ADR-0420 §6:10): each run is shown the other
+    story and the decision's other story, as the counting build was. An episode of another
+    home is still taken in by neither (§4:2), which is the run's own judging, not its sight.
+    """
     world, named = await _beside(mode)
     model = _Model(_TIDIED, key="note")
 
@@ -319,33 +323,16 @@ async def test_each_run_reads_its_own_domain_alone(mode: SightMode) -> None:
     assert await _tidy(world, model, named["boiler"], _SHARED)
 
     trip, boiler = model.shown["trip"], model.shown["boiler"]
-    withholding = mode is SightMode.WITHHOLD
     assert _episodes(trip) == ["Plan the camping trip."]
     assert _episodes(boiler) == ["The boiler service."]
-    assert [one["label"] for one in trip["other_stories"]] == ([] if withholding else ["S1"])
-    assert [one["label"] for one in boiler["other_stories"]] == ([] if withholding else ["S1"])
-    # The garage, of the shared things since, is neither named nor counted by the owner's.
-    assert _decisions(trip) == [("like_another", ["this story"], 0 if withholding else 1)]
+    assert [one["label"] for one in trip["other_stories"]] == ["S1"]
+    assert [one["label"] for one in boiler["other_stories"]] == ["S1"]
+    assert _decisions(trip) == [("like_another", ["this story"], 1)]
     for key, home in (("trip", _OWNERS), ("boiler", _SHARED)):
         state = await world.stories.current_summary(named[key])
         assert state is not None
         assert state.story.home == home
         assert state.pending_episodes == (("s-1",) if key == "trip" else ("a-1",))
-
-
-async def test_the_counting_build_counts_what_a_withholding_store_would_keep_back() -> None:
-    """§11:1: every run's read writes its event as the run's, by its bounds."""
-    world, named = await _beside(SightMode.COUNT)
-
-    with capture_logs() as logs:
-        await _tidy(world, _Model(_TIDIED, key="note"), named["trip"], _OWNERS)
-        await _tidy(world, _Model(_TIDIED, key="note"), named["boiler"], _SHARED)
-
-    counted = _counted(logs)
-    assert counted
-    assert {one["reader"] for one in counted} == {"run"}
-    assert {tuple(one["bounds"]) for one in counted} == {("domain", "person_owner")}
-    assert sum(one["other_home"] for one in counted) > 0
 
 
 # --- a tidy-up a work asks for (ADR-0384 §6) ---------------------------------------------
@@ -386,13 +373,8 @@ async def test_an_owners_work_tidies_its_story_as_today(mode: SightMode) -> None
     state = await world.stories.current_summary(trip)
     assert state is not None
     assert state.summary is not None
-    if mode is SightMode.COUNT:
-        counted = _counted(logs)
-        assert counted
-        assert {one["reader"] for one in counted} == {"work"}
-        assert {tuple(one["bounds"]) for one in counted} == {("domain", "person_owner")} | {
-            ("person_owner",)
-        }
+    # ADR-0420 §6:10: a store built to count withholds all the same and counts nothing.
+    assert _counted(logs) == []
 
 
 async def test_an_unidentified_senders_work_is_told_the_story_is_not_there() -> None:
@@ -468,6 +450,15 @@ async def test_a_work_s_tidy_up_of_a_story_of_the_shared_things_is_not_done() ->
 # --- the tidy-up's look-alike search: its allowance from what the store gives back -------
 
 
+def _no_ones(record: EpisodicMemory) -> EpisodicMemory:
+    """``record`` with Unknown's stamp at no one taken in: its privacy is no one.
+
+    A privacy naming neither the owner nor anyone (ADR-0420 §6:7), which a run, the
+    owner's person bound, does not see; the record keeps every stamp it held.
+    """
+    return record.model_copy(update={"score": scores_together(record.score, NO_ONES_STAMPS)})
+
+
 def _matching(record: EpisodicMemory) -> EpisodicMemory:
     """``record``, its content one the look-alike search's query matches."""
     return record.model_copy(update={"content": "camping"})
@@ -477,15 +468,17 @@ def _matching(record: EpisodicMemory) -> EpisodicMemory:
 async def test_a_withheld_member_does_not_widen_the_look_alike_search(mode: SightMode) -> None:
     """Round 4's regression (ADR-0384 §5:2): the search asks for one story's worth more
     than the members it may pass over. An own member, an orphan and another story's
-    member match, in that order, with room for one other story: where the stores
-    withhold, a shared episode linked in error into the story asks for nothing more, so
-    the other story is not reached; the counting build reaches it, as before."""
+    member match, in that order, with room for one other story: an episode the run does
+    not see, linked in error into the story, asks for nothing more, so the other story is
+    not reached. From PI-a the run's sight is the owner's person bound (ADR-0442 §8:3), so
+    the member it does not see is one whose privacy is no one (ADR-0420 §6:7),
+    and a store built to count withholds it all the same (§6:10)."""
     world = _World(mode)
     await world.hold(
         _matching(episode("a-1", text="camping")),
         _matching(episode("o-1")),
         _matching(episode("b-1")),
-        _of(_SHARED, _matching(episode("s-1"))),
+        _no_ones(_of(_SHARED, _matching(episode("s-1")))),
     )
     trip = await world.story(_OWNERS, "a-1", "s-1", note="camping")
     await world.story(_OWNERS, "b-1", note="other")
@@ -497,4 +490,4 @@ async def test_a_withheld_member_does_not_widen_the_look_alike_search(mode: Sigh
     )
 
     shown = [one["label"] for one in model.shown["camping"]["other_stories"]]
-    assert shown == ([] if mode is SightMode.WITHHOLD else ["S1"])
+    assert shown == []

@@ -11,10 +11,10 @@ home and no other.
 The producer is removed while ADR-0416 stands (§3:1, §5:1). The write stage it held, which
 these cases drive, stays as ADR-0130 §3's seam, so its reads and writes keep their cases.
 
-Driven over the canonical fakes, built to withhold or to count (ADR-0383 §7:10): in the
-counting build every answer is as today and each read writes its ``sight_counted`` event,
-its reader ``run`` (or ``producer`` for the episode's pass); in a withholding one nothing of
-another home is read, counted or written.
+Driven over the canonical fakes, built to withhold or to count: from ADR-0420's PI-a each
+withholds whatever its mode (§6:10), the run's sight its person bound alone (ADR-0442
+§8:3, §14's row A6, test-only), and nothing it does not see by stamps is read, counted or
+written.
 """
 
 from __future__ import annotations
@@ -36,7 +36,9 @@ from ai_assistant.core.types import (
     RecordHome,
     Sight,
     SightMode,
+    SightReader,
     rule_score,
+    scores_together,
 )
 from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -47,7 +49,7 @@ from ai_assistant.testing import (
     FakeNotificationStore,
     FakePersonModelStore,
 )
-from ai_assistant.testing.scores import OWNERS_STAMPS, home_stamps
+from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS, home_stamps
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -62,11 +64,6 @@ _MODES: Final = pytest.mark.parametrize(
 
 def _counted(logs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [one for one in logs if one["event"] == "sight_counted"]
-
-
-def _run_sight_codes() -> tuple[str, ...]:
-    """The codes of the run's sight of the owner's domain, the one person domain."""
-    return Sight.of_run(RecordHome.owners()).codes
 
 
 # --- the upcoming-event producer (§7) --------------------------------------------------
@@ -99,9 +96,18 @@ async def _notifications(mode: SightMode, *, cap: int = 10) -> FakeNotificationS
 
 
 async def _of_the_shared_things(store: FakeNotificationStore, key: str) -> None:
-    """A held notification of another home than the owner's, written as a store holds one."""
+    """A held notification the run's sight does not see, written as a store holds one.
+
+    From ADR-0420's PI-a a run's sight is the owner's person bound alone (ADR-0442 §8:3,
+    §14's row A6), which sees a record of the shared things whose privacy is anyone or
+    names the owner; so the one it does not see is of the shared things with Unknown's
+    stamp at no one taken in, its privacy naming neither the owner nor anyone (ADR-0420
+    §6:7).
+    """
     ruled = await store.admit(
-        _candidate(key).model_copy(update={"score": home_stamps(RecordHome.shared())}),
+        _candidate(key).model_copy(
+            update={"score": scores_together(home_stamps(RecordHome.shared()), NO_ONES_STAMPS)}
+        ),
         policy=FakeNotificationPolicy(),
         score=rule_score(OWNERS_SCORE),
     )
@@ -125,42 +131,35 @@ async def test_the_cap_counts_only_the_notifications_of_the_home_written_into(
     mode: SightMode,
 ) -> None:
     """§7:2, §6:1, §9: the cap is a figure of the records the bound store holds. With a
-    held notification of the shared things filling a cap of one, a withholding build
-    counts the owner's alone and admits the candidate; the counting build is as today."""
+    held notification the run's sight does not see filling a cap of one, the store counts
+    what it holds alone and admits the candidate, in either build (ADR-0420 §6:10)."""
     store = await _notifications(mode, cap=1)
     await _of_the_shared_things(store, "shared-1")
     stage = _stage(store, FakePersonModelStore(now=lambda: AT, sight_mode=mode))
 
     ruling = await stage.offer(_candidate())
 
-    if mode is SightMode.WITHHOLD:
-        assert ruling.kind is NotificationDispositionKind.INTERRUPT
-        assert ruling.notification_id is not None
-        record = await store.get(ruling.notification_id)
-        assert record is not None
-        assert record.home == RecordHome.owners()
-    else:
-        assert ruling.reason is NotificationCondition.AT_CAP, "as today"
+    assert ruling.kind is NotificationDispositionKind.INTERRUPT
+    assert ruling.notification_id is not None
+    record = await store.get(ruling.notification_id)
+    assert record is not None
+    assert record.home == RecordHome.owners()
 
 
 @_MODES
 async def test_the_duplicate_lookup_counts_only_the_notifications_of_the_home_written_into(
     mode: SightMode,
 ) -> None:
-    """§7:2, §6:1, §9: a held notification of the shared things speaking for the same key
-    is no duplicate to a withholding build, which holds the owner's alone; the counting
-    build is as today."""
+    """§7:2, §6:1, §9: a held notification the run's sight does not see, speaking for the
+    same key, is no duplicate to the bound store, which holds what it sees alone, in
+    either build (ADR-0420 §6:10)."""
     store = await _notifications(mode)
     await _of_the_shared_things(store, "same")
     stage = _stage(store, FakePersonModelStore(now=lambda: AT, sight_mode=mode))
 
     ruling = await stage.offer(_candidate("same"))
 
-    if mode is SightMode.WITHHOLD:
-        assert ruling.kind is NotificationDispositionKind.INTERRUPT
-    else:
-        assert ruling.kind is NotificationDispositionKind.DROP
-        assert ruling.reason is NotificationCondition.DUPLICATE, "as today"
+    assert ruling.kind is NotificationDispositionKind.INTERRUPT
 
 
 @_MODES
@@ -181,17 +180,31 @@ async def test_the_producer_writes_for_the_owner_as_today(mode: SightMode) -> No
     assert second.reason is NotificationCondition.DUPLICATE
 
 
-async def test_counting_the_producers_reads_are_the_runs() -> None:
-    """§7:1, ADR-0383 §11:1: in the counting build the zone is read through the
-    person-model store bound to the owner's run's sight, its count event's reader
-    ``run``."""
+async def test_the_producers_zone_read_is_the_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """§7:1: the zone is read through the person-model store bound to the owner's run's
+    sight, its person bound alone (ADR-0442 §8:3, §14's row A6); no store writes a count
+    (ADR-0420 §6:10)."""
     store = await _notifications(SightMode.COUNT)
-    stage = _stage(store, FakePersonModelStore(now=lambda: AT))
+    people = FakePersonModelStore(now=lambda: AT)
+    sights = _recording(monkeypatch, FakePersonModelStore)
+    stage = _stage(store, people)
 
     with structlog.testing.capture_logs() as logs:
         await stage.offer(_candidate())
 
-    counted = _counted(logs)
-    assert [(one["store"], one["member"]) for one in counted] == [("person_model", "read")]
-    assert {one["reader"] for one in counted} == {"run"}
-    assert {tuple(one["bounds"]) for one in counted} == {_run_sight_codes()}
+    assert sights == [Sight.of_run(RecordHome.owners())]
+    assert sights[0].reader is SightReader.RUN
+    assert _counted(logs) == []
+
+
+def _recording(monkeypatch: pytest.MonkeyPatch, kind: type[Any]) -> list[Sight]:
+    """Each sight a store of ``kind`` is bound to from now, in the order bound."""
+    sights: list[Sight] = []
+    original = kind.bound
+
+    def bound(self: Any, sight: Sight) -> Any:
+        sights.append(sight)
+        return original(self, sight)
+
+    monkeypatch.setattr(kind, "bound", bound)
+    return sights
