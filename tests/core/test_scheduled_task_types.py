@@ -17,7 +17,9 @@ from ai_assistant.core.types import (
     ENDED_OCCURRENCE_STATES,
     LOWERS_NOTHING,
     OWN_CHAT_CONNECTION,
+    OWNER_PERSON_ID,
     SCHEDULED_TASK_INSTRUCTION_MAX_CHARS,
+    UNKNOWN,
     ChannelIdentity,
     DueAfterTasks,
     DueAt,
@@ -61,21 +63,13 @@ _SCORED: Final[dict[str, Any]] = {
 def _set_by(author: object) -> dict[str, Any]:
     """Who set a task of ``author`` (ADR-0368 §6:1): the person at normal, or no one at none.
 
-    With the task's score and mark beside them, which every task and spawn carries.
+    ADR-0418 §5:7: as its requesters, the owner (at normal, the instruction's score's) or
+    Unknown alone. With the task's score and mark beside them, which every task and spawn
+    carries.
     """
     if author is ScheduledTaskAuthor.PERSON:
-        return {
-            "author_person": "person:owner",
-            "setting_level": Sureness.NORMAL,
-            "setting_connection": None,
-            **_SCORED,
-        }
-    return {
-        "author_person": None,
-        "setting_level": Sureness.NONE,
-        "setting_connection": None,
-        **_SCORED,
-    }
+        return {"requesters": (OWNER_PERSON_ID,), "setting_connection": None, **_SCORED}
+    return {"requesters": (UNKNOWN,), "setting_connection": None, **_SCORED}
 
 
 def _task(**fields: Any) -> ScheduledTask:
@@ -83,8 +77,6 @@ def _task(**fields: Any) -> ScheduledTask:
     return ScheduledTask.model_validate(
         {
             "id": "t1",
-            "person": "person:owner",
-            "author": ScheduledTaskAuthor.PERSON,
             "when": DueNow(),
             "instruction": "remind me to call Mom",
             "parent": "act-1",
@@ -92,7 +84,7 @@ def _task(**fields: Any) -> ScheduledTask:
             "set_at": _AT,
             "chain_length": 1,
             "occurrences": (ScheduledOccurrence(number=1, due_at=_AT),),
-            **_set_by(fields.get("author", ScheduledTaskAuthor.PERSON)),
+            **_set_by(ScheduledTaskAuthor.PERSON),
             **fields,
         }
     )
@@ -222,7 +214,8 @@ def test_a_task_whose_parts_disagree_is_refused(fields: dict[str, Any], fault: s
 
 def test_a_task_records_who_set_it_and_round_trips() -> None:
     """§6:1, §6:3, §6:4: the person its author names, the level, and the connection."""
-    task = _task(setting_level=Sureness.WEAK, setting_connection="telegram:line")
+    # ADR-0418 §5:7: the level is read from the instruction's score, the owner's at weak.
+    task = _task(level=Sureness.WEAK, setting_connection="telegram:line")
 
     assert (task.author_person, task.setting_level, task.setting_connection) == (
         "person:owner",
@@ -234,32 +227,41 @@ def test_a_task_records_who_set_it_and_round_trips() -> None:
 
 def test_a_task_the_person_set_may_record_the_person_at_none() -> None:
     """A level its setting work carried for the person that was not recorded is none."""
-    assert _task(setting_level=Sureness.NONE).setting_level is Sureness.NONE
+    assert _task(level=Sureness.NONE).setting_level is Sureness.NONE
 
 
 @pytest.mark.parametrize(
-    ("fields", "fault"),
+    "fields",
     [
-        ({"author_person": None}, "exactly where its author is the person"),
-        (
-            {"author": ScheduledTaskAuthor.ASSISTANT, "author_person": "person:owner"},
-            "exactly where its author is the person",
-        ),
-        (
-            {"author": ScheduledTaskAuthor.ASSISTANT, "setting_level": Sureness.WEAK},
-            "carried no one's authority is at none",
-        ),
+        {"author_person": None},
+        {"author": ScheduledTaskAuthor.ASSISTANT, "author_person": "person:owner"},
+        {"author": ScheduledTaskAuthor.ASSISTANT, "setting_level": Sureness.WEAK},
     ],
 )
-def test_a_task_whose_setter_disagrees_with_its_author_is_refused(
-    fields: dict[str, Any], fault: str
-) -> None:
-    """§6:1: the person exactly where the author is the person; none where there is none."""
-    with pytest.raises(ValidationError, match=fault):
-        _task(**fields)
-    author = fields.get("author", ScheduledTaskAuthor.PERSON)
-    with pytest.raises(ValidationError, match=fault):
-        _spawn(**{"author": author, **_set_by(author), **fields})
+def test_a_task_whose_setter_disagrees_with_its_author_is_refused(fields: dict[str, Any]) -> None:
+    """§6:1: the person exactly where the author is the person; none where there is none.
+
+    ADR-0418 §5:7: no record stores who set it beyond its requesters, so a task or a spawn
+    stating any of them is refused as extra, and none can disagree.
+    """
+    for one in fields:
+        with pytest.raises(ValidationError, match=one):
+            _task(**fields)
+        with pytest.raises(ValidationError, match=one):
+            _spawn(**fields)
+
+
+def test_a_task_no_person_requested_has_the_assistant_as_author_at_none() -> None:
+    """§6:1, ADR-0418 §5:7: Unknown alone is the assistant's, at none, whatever its score."""
+    task = _task(requesters=(UNKNOWN,), level=Sureness.WEAK)
+    spawn = _spawn(level=Sureness.WEAK)
+    for one in (task, spawn):
+        assert (one.author, one.author_person, one.setting_level, one.person) == (
+            ScheduledTaskAuthor.ASSISTANT,
+            None,
+            Sureness.NONE,
+            OWNER_PERSON_ID,
+        )
 
 
 @pytest.mark.parametrize(
@@ -272,7 +274,8 @@ def test_a_task_records_a_connection_only_as_a_line_names_one(connection: str) -
     assert _task(setting_connection=OWN_CHAT_CONNECTION).setting_connection == "conversation"
 
 
-@pytest.mark.parametrize("missing", ["author_person", "setting_level", "setting_connection"])
+# ADR-0418 §5:7: the stored who-set-it is its requesters and its connection.
+@pytest.mark.parametrize("missing", ["requesters", "setting_connection"])
 def test_a_task_stored_before_it_recorded_who_set_it_does_not_validate(missing: str) -> None:
     """Each field is required: a task from before them reads only as the upgrade wrote it."""
     held = _task().model_dump(mode="json")
@@ -296,13 +299,11 @@ def _spawn(**fields: Any) -> TaskSpawn:
     return TaskSpawn.model_validate(
         {
             "id": "t2",
-            "person": "person:owner",
-            "author": ScheduledTaskAuthor.ASSISTANT,
             "when": DueNow(),
             "instruction": "check back",
             "set_in": _HUB_CHAT,
             "set_at": _AT,
-            **_set_by(fields.get("author", ScheduledTaskAuthor.ASSISTANT)),
+            **_set_by(ScheduledTaskAuthor.ASSISTANT),
             **fields,
         }
     )

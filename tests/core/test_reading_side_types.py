@@ -22,6 +22,7 @@ from ai_assistant.core.episode_encoding import episode_extends, project_episode
 from ai_assistant.core.types import (
     ENDING_CONTROLLER_RULES,
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ActivationDigest,
     ActivationRecall,
     ActivationRerun,
@@ -155,6 +156,8 @@ def _processing(**fields: Any) -> EpisodeProcessingRecord:
                 parties=OWNERS_WORDS,
                 score=said_score(OWNERS_SAY, LOWERS_NOTHING),
             ),
+            # ADR-0418 §5:4: required, the owner's own words.
+            "requesters": (OWNER_PERSON_ID,),
             **fields,
         }
     )

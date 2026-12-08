@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     RECALLED_ITEMS_MAX,
     UNDERSTANDING_REFERENT_EXCERPT_CHARS,
     ActivationRecall,
@@ -84,6 +85,8 @@ def _record(**overrides: object) -> EpisodeProcessingRecord:
             parties=OWNERS_WORDS,
             score=said_score(OWNERS_SAY, LOWERS_NOTHING),
         ),
+        # ADR-0418 §5:4: required, the owner's own words.
+        "requesters": (OWNER_PERSON_ID,),
         "status": ProcessingStatus.COMPLETED,
         "reason": ProcessingReason.RETURNED,
         "understanding_omitted": UnderstandingOmission.NOT_REACHED,

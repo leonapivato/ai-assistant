@@ -2208,6 +2208,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     renames ``set_start_level`` to ``set_starting_viewers`` and gains six members, and
     ``PlaceView`` and ``LinkAct`` change on the wire. **The method set grows to 87.**
 
+    **162 is ADR-0418 §5's lane Q1, on a wire-carried core type**: a work's processing
+    record and a scheduled task store their requesters in place of the facts and of who
+    set it, which a peer at 161 refuses. **The method set does not move and stays at 87.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2216,7 +2220,8 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    assert (len(_method_names()), PROTOCOL_VERSION) == (87, 161), (
+    # Q1 (ADR-0418 §5): the stored requesters move the protocol version to 162.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (87, 162), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

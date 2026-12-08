@@ -10,6 +10,7 @@ store.
 
 ``PlanExport`` and ``ConversationExport`` are the labelled exports among the stores done:
 neither base document validates, so their labels moved from 35 to 36 and from 10 to 11.
+``PlanExport``'s moved again, to 37, with ADR-0418 §5's stored requesters.
 ``StoryExport``,
 ``PersonModelExport`` and ``TelegramIntakeExport`` carry records whose shape moved too,
 and a base document does not validate against any of them, but none carries a label to
@@ -49,15 +50,16 @@ def _base_document(relative: str) -> Any:
 
 
 def test_the_plan_export_moved_its_label_by_one() -> None:
-    """A base plan export is 35 and does not validate at 36, nor with its label moved."""
+    """A base plan export is 35 and does not validate at 37, nor with its label moved."""
     base = _base_document("planning/legacy/plans-before-adr-0417.json")
 
     assert base["schema_version"] == 35
-    assert PlanExport.model_fields["schema_version"].default == 36
+    # Q1 (ADR-0418 §5): a task stores its requesters, so the label moved on from 36 to 37.
+    assert PlanExport.model_fields["schema_version"].default == 37
     with pytest.raises(ValidationError):
         PlanExport.model_validate(base)
     with pytest.raises(ValidationError):
-        PlanExport.model_validate({**base, "schema_version": 36})
+        PlanExport.model_validate({**base, "schema_version": 37})
 
 
 def test_the_conversation_export_moved_its_label_by_one() -> None:
