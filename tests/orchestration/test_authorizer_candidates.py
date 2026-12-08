@@ -51,8 +51,8 @@ _NORMAL: Final = CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL)
 _OWNERS_TAP: Final = ApprovalTap(
     who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
     at=cards._AT,
-    person=OWNER_PERSON_ID,
-    level=Sureness.NORMAL,
+    speaker=OWNER_PERSON_ID,
+    sureness=Sureness.NORMAL,
 )
 
 

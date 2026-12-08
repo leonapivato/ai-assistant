@@ -1,0 +1,1859 @@
+{
+ "export": {
+  "activation_effects": [
+   {
+    "activation_id": "act-q-pending",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-pending",
+    "id": "ask-q-pending",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-pending",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "9c35ce59a8ff30c79de89c263756788f234d2696e470571bd98ffd524186c9e3"
+   },
+   {
+    "activation_id": "act-q-approved",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-approved",
+    "id": "ask-q-approved",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-approved",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "a7360bd6e95b01086b2ef8efb12421393d3b05eef784755de43ad43983d0b0de"
+   },
+   {
+    "activation_id": "act-q-denied",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-denied",
+    "id": "ask-q-denied",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-denied",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "d9adf11c9f07aa70eaac590df36612cd439ac73c5a02eb5cfcf9d397ac7da7f1"
+   },
+   {
+    "activation_id": "act-q-expired",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-expired",
+    "id": "ask-q-expired",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-expired",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "441b747f6aa207f11f9bd2559735a06707bb49e37d743dec0223f062592896f2"
+   },
+   {
+    "activation_id": "act-q-used",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-used",
+    "id": "ask-q-used",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-used",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "7d9c6e66082f45cadf0d20915bf9379c74c1dfc0683d2da09ea6b7c7815d1322"
+   },
+   {
+    "activation_id": "act-q-void",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-void",
+    "id": "ask-q-void",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-void",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "480d9f2cca3b1dba38802dd0b170d202e2cd8f5195549bf01b6d60f72180aa4b"
+   },
+   {
+    "activation_id": "act-q-pushed",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-pushed",
+    "id": "ask-q-pushed",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-pushed",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "4d8c1e16665e1db66d3b71ed880794a1e74ba2f3d82c4b5932adcd52346a0c26"
+   },
+   {
+    "activation_id": "act-q-carded",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-carded",
+    "id": "ask-q-carded",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-carded",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "7d71051fe11467a1253d4a9a68f9c41c6ddbdcace4e869b32d4e4517c7688a03"
+   },
+   {
+    "activation_id": "act-q-guest",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-guest",
+    "id": "ask-q-guest",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-guest",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "b8bc3836abcaebee2a280c7913a47666a293fa6f18d38962e413fc9de5ec22f2"
+   },
+   {
+    "activation_id": "act-approval",
+    "capability": "book_stay",
+    "claimed_at": "2026-12-08T10:00:00Z",
+    "decision_id": "d-spend-q-used",
+    "id": "spend-q-used",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "ticket": "q-used",
+    "values_digest": "4305b115e15c000fa1d12866cd887c1e325ca41534dc61fd66862ca2cd5a4634"
+   },
+   {
+    "activation_id": "act-q-tap-weak",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-weak",
+    "id": "ask-q-tap-weak",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-weak",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "96b8e59fdcbfe638a09536dc14acd758cda473536702c148eaf6f5e9d467f3a0"
+   },
+   {
+    "activation_id": "act-q-tap-strong",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-strong",
+    "id": "ask-q-tap-strong",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-strong",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "50efc2f6c1dd56a7aa40a77b66469f8dbdc246b21a324cafcad3c0872957b8dd"
+   },
+   {
+    "activation_id": "act-q-tap-none",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-none",
+    "id": "ask-q-tap-none",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-none",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "fec418d717344e04643756bdbe58b9f3ae52e72e17a3ed5f13f38c8b34a6cf18"
+   },
+   {
+    "activation_id": "act-q-tap-unrecorded",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-unrecorded",
+    "id": "ask-q-tap-unrecorded",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-unrecorded",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "2d453d9617e4f28e46ce2f053c320b70ea9ae10b09f061f8c313f0853211461c"
+   },
+   {
+    "activation_id": "act-q-tap-no-one",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-no-one",
+    "id": "ask-q-tap-no-one",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-no-one",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "3c0d1b05d8f0c59fb2a6c2a401346e62a1d581a511682df2c5f711d2617aa6b3"
+   },
+   {
+    "activation_id": "act-q-tap-no-one-none",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-no-one-none",
+    "id": "ask-q-tap-no-one-none",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-no-one-none",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "5beb814be3b0ee6959116a1188900873a93ddae6f36b0d2acc5bfa3b0a457714"
+   },
+   {
+    "activation_id": "act-q-tap-other",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-other",
+    "id": "ask-q-tap-other",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-other",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "d80f2de435ea1d44fb0975ced0d0388b51c7a8a64373348556c923b0a63f5489"
+   },
+   {
+    "activation_id": "act-q-tap-entity",
+    "capability": "request_approval",
+    "claimed_at": "2026-12-08T09:00:00Z",
+    "decision_id": "d-ask-q-tap-entity",
+    "id": "ask-q-tap-entity",
+    "outcome": null,
+    "part": null,
+    "place": null,
+    "position": null,
+    "reason": null,
+    "request": "q-tap-entity",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "values_digest": "ea5723edd99fd930e04c190cc1b1dc97e59d7a9c64594af40e461eb35a04b0ad"
+   }
+  ],
+  "approval_requests": [
+   {
+    "activation_id": "act-q-pending",
+    "answer": null,
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-pending"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-pending",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "pending",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-approved",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "normal",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-approved"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-approved",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "approved",
+    "ticket": "held",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-denied",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "normal",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-denied"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-denied",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "denied",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-expired",
+    "answer": null,
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-expired"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-expired",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "expired",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-used",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "normal",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-used"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-used",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": "spend-q-used",
+    "state": "approved",
+    "ticket": "used",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-void",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "normal",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-void"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-void",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "approved",
+    "ticket": "void",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-pushed",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "normal",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-pushed"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-pushed",
+    "person": "person:owner",
+    "pushed_to": "act-outcome-q-pushed",
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "denied",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-carded",
+    "answer": null,
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-carded"
+     }
+    },
+    "cards": [
+     {
+      "place": {
+       "channel_type": "telegram",
+       "instance_id": "line",
+       "kind": "channel"
+      },
+      "position": 7,
+      "token": "tok-carded"
+     }
+    ],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-carded",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "pending",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-guest",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "normal",
+     "person": "person:guest",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-guest"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-guest",
+    "person": "person:guest",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "approved",
+    "ticket": "held",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-weak",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "weak",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-weak"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-weak",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "approved",
+    "ticket": "held",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-strong",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "strong",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-strong"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-strong",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "approved",
+    "ticket": "held",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-none",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "none",
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-none"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-none",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "denied",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-unrecorded",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": null,
+     "person": "person:owner",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-unrecorded"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-unrecorded",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "approved",
+    "ticket": "held",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-no-one",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": null,
+     "person": null,
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-no-one"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-no-one",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "denied",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-no-one-none",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "none",
+     "person": null,
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-no-one-none"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-no-one-none",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "denied",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-other",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "normal",
+     "person": "person:guest",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-other"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-other",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "approved",
+    "ticket": "held",
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   },
+   {
+    "activation_id": "act-q-tap-entity",
+    "answer": {
+     "at": "2026-12-08T10:00:00Z",
+     "level": "weak",
+     "person": "entity:courier",
+     "who": "user_tap_on_telegram_card"
+    },
+    "call": {
+     "binding": null,
+     "deliberate_repeat": false,
+     "replaces": [],
+     "tool": {
+      "capability": "book_stay",
+      "cost": {
+       "amount": null,
+       "basis": "free",
+       "currency": null
+      },
+      "description": "Book a stay.",
+      "discloses": [],
+      "effect": "world",
+      "id": "stays",
+      "idempotency": "none",
+      "idempotency_window": null,
+      "latency": null,
+      "leaves_hub": true,
+      "outcome_can_be_unknown": true,
+      "parameters_schema": {
+       "properties": {
+        "hotel": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "hotel"
+       ],
+       "type": "object"
+      },
+      "reads": [],
+      "result": "no_outside_text",
+      "reversibility": "irreversible",
+      "risk_level": "high",
+      "safe_to_repeat": false,
+      "side_effecting": true,
+      "system_supplied": [],
+      "writes": []
+     },
+     "values": {
+      "hotel": "the hotel of q-tap-entity"
+     }
+    },
+    "cards": [],
+    "expires_at": "2026-12-09T09:00:00Z",
+    "id": "q-tap-entity",
+    "person": "person:owner",
+    "pushed_to": null,
+    "round": "r1",
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "spent_by": null,
+    "state": "denied",
+    "ticket": null,
+    "why": "You asked me to book the stay for the trip.",
+    "written_at": "2026-12-08T09:00:00Z"
+   }
+  ],
+  "exported_at": "2026-12-08T09:00:00Z",
+  "observations": [],
+  "scheduled_tasks": [],
+  "schema_version": 37,
+  "stopped_activations": [
+   "act-stopped"
+  ]
+ },
+ "written_by": "c619311b8"
+}

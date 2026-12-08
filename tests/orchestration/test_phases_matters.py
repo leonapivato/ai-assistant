@@ -63,6 +63,7 @@ from understanding_support import rendered
 from ai_assistant.core.errors import ModelError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationEnding,
     ControllerRule,
     ControllerStage,
@@ -1563,7 +1564,7 @@ async def test_a_waiting_round_is_shown_no_ticket_and_the_round_after_it_is(
     assert phases is not None
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-asking",
         round="round:asking",
         call=RequestedCall(
@@ -1580,7 +1581,7 @@ async def test_a_waiting_round_is_shown_no_ticket_and_the_round_after_it_is(
         written_at=AT,
         expires_at=AT + timedelta(days=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
         ticket=TicketState.HELD,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )

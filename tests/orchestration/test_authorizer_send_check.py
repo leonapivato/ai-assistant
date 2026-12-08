@@ -611,7 +611,7 @@ async def test_counting_a_request_for_a_send_no_one_can_pass_writes_it_and_count
 # --- a ticket ------------------------------------------------------------------------------
 
 
-async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToAuthorize:
+async def _ticketed(hub: _Hub, tapper: str = OWNER_PERSON_ID) -> RoundToAuthorize:
     """An email the owner asked about, answered by ``tapper``, run under its ticket."""
     asked = await hub.authorize(_asking(_ASK_EMAIL))
     (asking,) = asked.allowed
@@ -619,7 +619,7 @@ async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToA
     assert requested is not None
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-asker",
         round="round:ask",
         call=requested,
@@ -641,7 +641,7 @@ async def _ticketed(hub: _Hub, tapper: str | None = OWNER_PERSON_ID) -> RoundToA
     )
     await hub.plans.write_approval_request(request, effect, match=None)
     tap = ApprovalTap(
-        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, person=tapper, level=Sureness.NORMAL
+        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=tapper, sureness=Sureness.NORMAL
     )
     await hub.plans.answer_approval_request(request.id, ApprovalRequestState.APPROVED, tap)
     running = CallToAuthorize(

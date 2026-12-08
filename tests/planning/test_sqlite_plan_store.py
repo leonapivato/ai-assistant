@@ -753,7 +753,7 @@ async def test_a_newer_on_disk_schema_is_refused(tmp_path: Path) -> None:
         SqlitePlanStore(path=path, now=_fixed_now)
 
 
-async def test_a_fresh_file_is_labelled_version_28_and_holds_only_its_five_tables(
+async def test_a_fresh_file_is_labelled_version_29_and_holds_only_its_five_tables(
     tmp_path: Path,
 ) -> None:
     """The absolute figure's home, and the shape it labels (ADR-0383 §3, ADR-0386 §5).
@@ -772,13 +772,15 @@ async def test_a_fresh_file_is_labelled_version_28_and_holds_only_its_five_table
     version 27 is ADR-0417 §8:2's format step: each record stores one score in its blob in
     place of its placement, home, say, level and mark (§6), so the effect and observation
     tables lose their two home columns (§9:2); version 28 is ADR-0418 §5's: each task
-    stores its requesters in its blob in place of who set it and how sure.
+    stores its requesters in its blob in place of who set it and how sure; version 29 is
+    ADR-0418 §7's: each request stores its addressees in place of its person, and each
+    answer its speaker and sureness in place of its tapper's person and level.
     """
     path = tmp_path / "plans.db"
     SqlitePlanStore(path=path, now=_fixed_now).close()
 
-    assert sqlite_store._SCHEMA_VERSION == 28
-    assert _meta(path, "schema_version") == "28"
+    assert sqlite_store._SCHEMA_VERSION == 29
+    assert _meta(path, "schema_version") == "29"
     assert _tables(path) == {"meta", *_RECORD_TABLES}
 
 

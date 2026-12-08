@@ -1550,7 +1550,7 @@ async def _card_on_the_line(line: _Line, plans: FakePlanStore) -> ApprovalReques
     """A request written by ``act-ask``'s round ``round:1``, its card posted on the line."""
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:1",
         call=RequestedCall(
@@ -1807,7 +1807,7 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
     for n, date in ((1, "2026-11-02"), (2, "2026-11-03")):
         request = ApprovalRequest(
             id=f"approval:{n}",
-            person=OWNER_PERSON_ID,
+            addressees=(OWNER_PERSON_ID,),
             activation_id="act-ask",
             round="round:1",
             call=RequestedCall(
@@ -1861,7 +1861,7 @@ async def test_the_window_shows_a_card_as_posted_when_its_edit_did_not_land() ->
     await plans.answer_approval_request(
         "approval:1",
         ApprovalRequestState.DENIED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
     )
     line.fake.fail_next(TelegramFailure.REFUSED)
     assert line.cards is not None
@@ -1888,7 +1888,7 @@ async def test_after_a_start_the_window_shows_each_card_by_its_entry() -> None:
     for n, date in ((1, "2026-11-02"), (2, "2026-11-03")):
         request = ApprovalRequest(
             id=f"approval:{n}",
-            person=OWNER_PERSON_ID,
+            addressees=(OWNER_PERSON_ID,),
             activation_id="act-ask",
             round="round:1",
             call=RequestedCall(

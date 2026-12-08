@@ -516,7 +516,7 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
 
     request = ApprovalRequest(
         id="approval:1",
-        person="owner",
+        addressees=("person:owner",),
         activation_id="act-asking",
         round="round:asking",
         call=RequestedCall(
@@ -527,7 +527,7 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
         written_at=AT,
         expires_at=AT + timedelta(days=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
         ticket=TicketState.HELD,
         # ADR-0417 §9: a person's reach of no one converts to that person alone, so a
         # request below every cut is stamped for no one.

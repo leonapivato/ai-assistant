@@ -1,9 +1,10 @@
-"""ADR-0377 §4:1 and §8: an answer records who tapped and how sure; the panel's new outcome.
+"""ADR-0377 §4:1 and §8, as ADR-0418 §7:2 reshapes them: an answer records who tapped and how sure.
 
-``ApprovalTap`` gains ``person`` and ``level``, each optional so an answer recorded before
-them reads as §4:3 says, and ``level_read``, the level a check reads (§4:2, §4:4).
-``ApprovalPanelTapAnswer`` gains ``not_answered`` (§3:4), which shows its request still
-pending.
+``ApprovalTap`` holds ``speaker``, a ``Speaker``, and ``sureness``, the sureness the answer
+arrived at, none exactly for Unknown, in place of ``person`` and ``level`` (§7:2), and refuses
+``confirmed``; as a stamp's, its sureness is weak or normal (ADR-0417 §2:3, §2:5).
+``ApprovalPanelTapAnswer`` gains ``not_answered`` (ADR-0377 §3:4), which shows its request
+still pending.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
     ApprovalCardState,
     ApprovalGiver,
     ApprovalPanelEntry,
@@ -24,61 +26,99 @@ from ai_assistant.core.types import (
     ApprovalTap,
     Sureness,
 )
+from ai_assistant.testing.parties import tap_read_as
 
 _AT: Final = datetime(2026, 11, 24, 12, tzinfo=UTC)
 _LINE: Final = ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD
 
 
-@pytest.mark.parametrize("level", [one for one in Sureness if one is not Sureness.CONFIRMED])
-def test_a_tap_records_who_tapped_and_the_level_and_round_trips(level: Sureness) -> None:
-    """§4:1: the person and the level §2 read, beside the surface's giver and its instant."""
-    tap = ApprovalTap(who=_LINE, at=_AT, person=OWNER_PERSON_ID, level=level)
+@pytest.mark.parametrize("sureness", [Sureness.WEAK, Sureness.NORMAL])
+def test_a_tap_records_who_tapped_and_how_sure_and_round_trips(sureness: Sureness) -> None:
+    """§7:2: the speaker and the sureness §2 read, beside the surface's giver and instant."""
+    tap = ApprovalTap(who=_LINE, at=_AT, speaker=OWNER_PERSON_ID, sureness=sureness)
 
     assert ApprovalTap.model_validate_json(tap.model_dump_json()) == tap
     assert tap.model_dump(mode="json") == {
         "who": "user_tap_on_telegram_card",
         "at": "2026-11-24T12:00:00Z",
-        "person": OWNER_PERSON_ID,
-        "level": level.value,
+        "speaker": OWNER_PERSON_ID,
+        "sureness": sureness.value,
     }
-    assert tap.level_read is level
 
 
-def test_a_tap_read_as_no_ones_is_at_none() -> None:
-    """§2:1, ADR-0366 §5:6: no link names anyone, so the level is none; above it is refused."""
-    assert ApprovalTap(who=_LINE, at=_AT, person=None, level=Sureness.NONE).person is None
-    for level in (Sureness.WEAK, Sureness.NORMAL, Sureness.STRONG):
-        with pytest.raises(ValidationError, match="no one's is at none"):
-            ApprovalTap(who=_LINE, at=_AT, person=None, level=level)
+def test_an_entitys_tap_is_its_speakers() -> None:
+    """A speaker is a person's or an entity's identifier (ADR-0417 §3:2)."""
+    tap = ApprovalTap(who=_LINE, at=_AT, speaker="entity:courier", sureness=Sureness.WEAK)
+
+    assert ApprovalTap.model_validate_json(tap.model_dump_json()) == tap
 
 
-def test_a_link_lowered_to_none_keeps_whom_it_names() -> None:
-    """As ``InputSender`` keeps it: the record says what code found (ADR-0366 §5:6)."""
-    tap = ApprovalTap(who=_LINE, at=_AT, person=OWNER_PERSON_ID, level=Sureness.NONE)
+def test_unknowns_tap_holds_no_sureness_and_round_trips() -> None:
+    """§7:2: none for Unknown, which is a speaker and never a sureness (ADR-0417 §2:4)."""
+    tap = ApprovalTap(who=_LINE, at=_AT, speaker=UNKNOWN)
 
-    assert (tap.person, tap.level_read) == (OWNER_PERSON_ID, Sureness.NONE)
-
-
-def test_an_unrecorded_level_is_never_a_level_and_reads_as_none() -> None:
-    """§4:3, §4:4: an earlier answer reads as the request's person's, its level unrecorded."""
-    earlier = ApprovalTap(who=_LINE, at=_AT, person=OWNER_PERSON_ID)
-
-    assert earlier.level is None
-    assert earlier.level_read is Sureness.NONE
-    assert earlier.model_dump(mode="json")["level"] is None
-
-
-def test_a_tap_built_the_earlier_way_names_no_one_at_no_recorded_level() -> None:
-    """Each optional: a tap built with its giver and instant alone reads as none."""
-    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
-
-    assert (tap.person, tap.level, tap.level_read) == (None, None, Sureness.NONE)
+    assert tap.sureness is None
+    assert tap.model_dump(mode="json") == {
+        "who": "user_tap_on_telegram_card",
+        "at": "2026-11-24T12:00:00Z",
+        "speaker": "unknown",
+        "sureness": None,
+    }
+    assert ApprovalTap.model_validate_json(tap.model_dump_json()) == tap
+    for sureness in (Sureness.WEAK, Sureness.NORMAL):
+        with pytest.raises(ValidationError, match="exactly where its speaker is not Unknown"):
+            ApprovalTap(who=_LINE, at=_AT, speaker=UNKNOWN, sureness=sureness)
 
 
-def test_a_tap_carries_nothing_else() -> None:
-    """``extra="forbid"`` still holds: a reader at the earlier shape refuses the new fields."""
+def test_a_speakers_tap_holds_a_sureness() -> None:
+    """A tap a link establishes as a speaker's arrived at a sureness (§7:2)."""
+    with pytest.raises(ValidationError, match="exactly where its speaker is not Unknown"):
+        ApprovalTap(who=_LINE, at=_AT, speaker=OWNER_PERSON_ID)
+
+
+@pytest.mark.parametrize("sureness", [Sureness.CONFIRMED, Sureness.NONE, Sureness.STRONG])
+def test_a_tap_refuses_confirmed_and_every_sureness_a_stamp_refuses(sureness: Sureness) -> None:
+    """§7:2 refuses ``confirmed``; ``none`` is Unknown and ``strong`` reads as ``normal``
+    (ADR-0417 §2:3, §2:5), so a tap holds neither, as a stamp does not."""
+    with pytest.raises(ValidationError, match="weak or normal"):
+        ApprovalTap(who=_LINE, at=_AT, speaker=OWNER_PERSON_ID, sureness=sureness)
+
+
+def test_no_group_taps() -> None:
+    """No group is a speaker (ADR-0417 §3:2)."""
     with pytest.raises(ValidationError):
-        ApprovalTap.model_validate({"who": _LINE, "at": _AT, "links_unread": True})
+        ApprovalTap(who=_LINE, at=_AT, speaker="group:household", sureness=Sureness.NORMAL)
+
+
+def test_a_tap_holds_no_person_or_level() -> None:
+    """``extra="forbid"``: the shape before §7:2 is refused, and so is anything else."""
+    for extra in (
+        {"person": OWNER_PERSON_ID, "level": "normal"},
+        {"links_unread": True},
+    ):
+        with pytest.raises(ValidationError):
+            ApprovalTap.model_validate({"who": _LINE, "at": _AT, "speaker": "unknown", **extra})
+
+
+@pytest.mark.parametrize(
+    ("person", "level", "expected"),
+    [
+        (OWNER_PERSON_ID, Sureness.NORMAL, (OWNER_PERSON_ID, Sureness.NORMAL)),
+        (OWNER_PERSON_ID, Sureness.WEAK, (OWNER_PERSON_ID, Sureness.WEAK)),
+        (OWNER_PERSON_ID, Sureness.STRONG, (OWNER_PERSON_ID, Sureness.NORMAL)),
+        (OWNER_PERSON_ID, Sureness.NONE, (UNKNOWN, None)),
+        (OWNER_PERSON_ID, None, (UNKNOWN, None)),
+        (None, None, (UNKNOWN, None)),
+    ],
+    ids=["normal", "weak", "strong", "at-none", "unrecorded", "no-one"],
+)
+def test_a_tapper_read_as_built_converts_as_adr_0417_reads_it(
+    person: str | None, level: Sureness | None, expected: tuple[object, Sureness | None]
+) -> None:
+    """The test helper reads a built person and level as §7:5's upgrade does (§2:3)."""
+    tap = tap_read_as(_LINE, _AT, person=person, level=level)
+
+    assert (tap.speaker, tap.sureness) == expected
 
 
 # --- the panel's outcome (§3:4, §8) ---------------------------------------------------------

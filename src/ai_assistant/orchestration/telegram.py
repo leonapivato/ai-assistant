@@ -154,7 +154,6 @@ from ai_assistant.core.types import (
     ProcessingStatus,
     RecordedDelivery,
     RecordedInputMessage,
-    Sureness,
     TelegramButton,
     TelegramFailure,
     TelegramOutcome,
@@ -1464,26 +1463,27 @@ class TelegramCards:
     async def tap(
         self, callback: TelegramCallback, claim: Callable[[], Awaitable[str | None]]
     ) -> None:
-        """Carry out a tap from the request's person: mark, answer, edit and wake (§4:9).
+        """Carry out a tap from an addressee of the request: mark, answer, edit and wake (§4:9).
 
         Who tapped, and at what level, are read through the link of the account the
         callback names as its sender, as a message arriving by it now would be (ADR-0377
-        §2:1, §2:2). The tap goes ahead only where its token resolves to a request whose
-        person that is, identified (ADR-0362 §4:4, ADR-0377 §3:1). Where it resolves to none,
-        to a request of anyone else's, or the tapper is not identified, at weak or above
+        §2:1, §2:2). The tap goes ahead only where its token resolves to a request among
+        whose addressees that person is, identified (ADR-0362 §4:4, ADR-0418 §7:3). Where it
+        resolves to none, to a request that does not ask the tapper, or the tapper is not
+        identified, at weak or above
         (ADR-0368 §9:4), or the store cannot say,
         nothing is claimed, marked or answered, and the callback's spinner times out on the
         phone, as ADR-0323 §5:2 leaves another account's update (ADR-0377 §3:5).
 
-        A tap from the request's person on a request it could answer now, pending and
-        before its expiry, answers it only at or above ``normal`` (§3:1 as ADR-0413 §4:8
-        replaces it). Below it, it changes nothing: the request is not marked, no card is
+        A tap from an addressee on a request it could answer now, pending and before its
+        expiry, answers it only at or above ``normal`` (§3:1 as ADR-0413 §4:8 replaces it,
+        ADR-0418 §7:3). Below it, it changes nothing: the request is not marked, no card is
         edited, and the callback is answered with :data:`TAP_NOT_ANSWERED_LINE` alone (§3:3,
         §3:4), or, where another tap answered the request meanwhile, with its state (§4:9). On a
         request no tap can answer now the tap is carried out as before, and the store's
         step answers it with the request's state.
 
-        The answer records the person and level read (§4:1).
+        The answer records the speaker and sureness read (ADR-0418 §7:2).
 
         ``claim`` is the intake record's claim of the tap's answer, which records the
         update answered, as ``/stop``'s does: a tap the record already holds was carried
@@ -1500,9 +1500,10 @@ class TelegramCards:
         tapper = await sender_of(
             self._identities, line_account(callback.sender_id), stage="telegram_cards"
         )
-        if not tapper.identified or tapper.person != request.person:
-            # ADR-0377 §3:5: anyone else's tap, an unidentified sender's at none among
-            # them (ADR-0368 §9:4), as another account's update (§5:2).
+        if not tapper.identified or tapper.person not in request.addressees:
+            # ADR-0418 §7:3, ADR-0377 §3:5: a tap by anyone not among the request's
+            # addressees, an unidentified sender's at none among them (ADR-0368 §9:4),
+            # settles nothing, as another account's update (§5:2).
             _log.info("approval_tap_refused", stage="reader", reason="not_the_persons")
             return
         now = self._now()
@@ -1521,7 +1522,7 @@ class TelegramCards:
 
     @staticmethod
     def _falls_short(request: ApprovalRequest, tapper: ReadSender, *, now: datetime) -> bool:
-        """Whether a tap by the request's person falls below ``normal`` (§3:1).
+        """Whether a tap by an addressee of the request falls below ``normal`` (§3:1).
 
         Only a request a tap could answer now, pending and before its expiry, is weighed:
         on any other the store's step changes nothing whoever tapped. The level is
@@ -1593,9 +1594,9 @@ class TelegramCards:
         """Mark ``request`` as the tap asks; what to answer, and the request as it stands.
 
         The first tap to land wins, and a later one is answered with the request's state
-        (§4:9). The answer records ``tapper``'s person and level, and the tap's instant
-        ``at`` (ADR-0377 §4:1). Never raises but for a cancellation: a store that fails is
-        answered so.
+        (§4:9). The answer records ``tapper``'s speaker and sureness (ADR-0418 §7:2), and
+        the tap's instant ``at`` (ADR-0377 §4:1). Never raises but for a cancellation: a
+        store that fails is answered so.
         """
         try:
             step = await self._plans.answer_approval_request(
@@ -1604,8 +1605,8 @@ class TelegramCards:
                 ApprovalTap(
                     who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
                     at=at,
-                    person=tapper.person,
-                    level=tapper.sureness or Sureness.NONE,
+                    speaker=tapper.sender.speaker,
+                    sureness=tapper.sureness,
                 ),
             )
         except PlanningError:

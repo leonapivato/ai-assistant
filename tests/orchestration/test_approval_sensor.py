@@ -14,6 +14,7 @@ from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEffect,
     ApprovalGiver,
     ApprovalRequest,
@@ -40,7 +41,7 @@ from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 _AT: Final = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
 _DAY: Final = timedelta(hours=24)
 _RECHECK: Final = timedelta(seconds=30)
-_TAP: Final = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
+_TAP: Final = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN)
 
 _BOOK: Final = ToolDefinition(
     id="book",
@@ -102,7 +103,7 @@ def _sensor(
 async def _written(plans: FakePlanStore, request_id: str, *, at: datetime = _AT) -> ApprovalRequest:
     request = ApprovalRequest(
         id=request_id,
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=_BOOK, values={"date": request_id}),
@@ -186,7 +187,7 @@ async def test_an_expiry_left_unmarked_is_read_past_at_every_look() -> None:
     )
     await sensor.look()
     await _written(plans, "approval:c", at=clock.at)
-    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=clock.at)
+    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=clock.at, speaker=UNKNOWN)
     await plans.answer_approval_request("approval:c", ApprovalRequestState.DENIED, tap)
 
     await sensor.look()

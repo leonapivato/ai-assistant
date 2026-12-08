@@ -45,6 +45,7 @@ from test_phases_task_scheduler import _responder, _silent
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationEffect,
     ActivationStop,
     ApprovalGiver,
@@ -374,7 +375,7 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
     approval's own work does (§5:6)."""
     request = ApprovalRequest(
         id=_REQUEST,
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="ask",
         round="r-ask",
         call=RequestedCall(
@@ -406,7 +407,7 @@ async def _holding_the_owners_approval(harness: Harness, state: ActivationState)
     await harness.plans.answer_approval_request(
         request.id,
         ApprovalRequestState.APPROVED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_WRITTEN),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_WRITTEN, speaker=UNKNOWN),
     )
     assert state.activation_id is not None
     harness.engine._approval_inputs[state.activation_id] = request

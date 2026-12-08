@@ -123,6 +123,7 @@ from ai_assistant.testing import (
     FakePermissionTableStore,
     FakeToolCallingCompleter,
 )
+from ai_assistant.testing.parties import tap_read_as
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -410,9 +411,7 @@ async def test_a_task_that_searched_reports_into_its_conversation_end_to_end() -
 
 
 def _tap(level: Sureness, *, at: datetime = AT) -> ApprovalTap:
-    return ApprovalTap(
-        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=at, person=OWNER_PERSON_ID, level=level
-    )
+    return tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, at, person=OWNER_PERSON_ID, level=level)
 
 
 @contextlib.contextmanager

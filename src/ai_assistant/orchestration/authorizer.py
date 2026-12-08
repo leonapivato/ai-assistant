@@ -3064,7 +3064,7 @@ class AuthorizingStage:
         work was for, whatever the request was asked for; otherwise, deciding, it is
         checked as any call is. A call under a ticket writes no count.
         """
-        if not self._deciding or shown.tap.person == state.person:
+        if not self._deciding or shown.tap.speaker == state.person:
             return verdict
         return self._call_sent(call, request, verdict, state)
 
@@ -3261,7 +3261,7 @@ class AuthorizingStage:
         whose = state.person if thing is None else await self._whose(thing)
         if whose is None and thing is not None:
             return _Decided(Verdict.NOT_DONE, _NO_ONES_THING)
-        if whose is None or whose != tap.person:
+        if whose is None or whose != tap.speaker:
             return _Decided(Verdict.NOT_DONE, _NOT_THEIR_YES)
         return _Decided(Verdict.ALLOWED)
 
@@ -3506,7 +3506,7 @@ class AuthorizingStage:
             call_id=message.call_id,
             check=made,
         )
-        if not self._deciding or tap.person == state.person:
+        if not self._deciding or tap.speaker == state.person:
             # ADR-0396 §4:7: answered by its person, it passes the mark; a call under a
             # ticket writes no count (§9:3).
             return verdict

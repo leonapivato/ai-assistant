@@ -20,6 +20,7 @@ from ai_assistant.core.channel_validation import APPROVALS, declared_input, orig
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     ApprovalGiver,
@@ -87,7 +88,7 @@ if TYPE_CHECKING:
 _AT: Final = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
 _DAY: Final = timedelta(hours=24)
 _TAP: Final = ApprovalTap(
-    who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_AT + timedelta(minutes=1)
+    who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_AT + timedelta(minutes=1), speaker=UNKNOWN
 )
 
 _BOOK: Final = ToolDefinition(
@@ -332,7 +333,7 @@ def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -
     """§5:1, §5:7, §5:9, §6:1-§6:2: the outcome and the request, and no one's words."""
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=_BOOK, values={"date": "2026-11-02"}),
@@ -343,7 +344,7 @@ def test_the_input_states_the_outcome_and_a_ticket_is_held_only_while_usable() -
     )
     with pytest.raises(ValueError, match="only a request answered"):
         approval_input(request)
-    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
+    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN)
     approved = request.model_copy(
         update={"state": ApprovalRequestState.APPROVED, "answer": tap, "ticket": TicketState.HELD}
     )
@@ -363,7 +364,7 @@ def test_an_answer_makes_the_input_it_made_and_an_expiry_none() -> None:
     an expiry makes no input, and the kind and the place's description no longer say it."""
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=_BOOK, values={"date": "2026-11-02"}),
@@ -372,7 +373,7 @@ def test_an_answer_makes_the_input_it_made_and_an_expiry_none() -> None:
         expires_at=_AT + _DAY,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
-    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT)
+    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN)
     approved = request.model_copy(
         update={"state": ApprovalRequestState.APPROVED, "answer": tap, "ticket": TicketState.HELD}
     )
@@ -423,7 +424,7 @@ def _request(**fields: Any) -> ApprovalRequest:
         )
     base = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=_BOOK, values={"date": "2026-11-02"}),

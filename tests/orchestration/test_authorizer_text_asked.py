@@ -408,7 +408,7 @@ async def _pending(plans: FakePlanStore, place: str) -> None:
     """A request for the same words, pending, asked by another work under another label."""
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-0",
         round="round:0",
         call=RequestedCall(

@@ -16165,7 +16165,16 @@ class ScheduledDue(BaseModel):
 class PlanExport(BaseModel):
     """A portable snapshot of planning state (see ADR-0014 §5, ADR-0004 §6).
 
-    **``schema_version`` is 37 because a task stores its requesters** (ADR-0418 §5:5,
+    **``schema_version`` is 38 because a request stores its addressees and a tap its
+    speaker** (ADR-0418 §7:1, §7:2, ADR-0441 §3:1): ``addressees`` on every
+    ``ApprovalRequest``, required with no default, and no ``person``, derived on read and
+    never serialized; and ``speaker`` and ``sureness`` on every ``ApprovalTap``, in place of
+    its ``person`` and ``level``. No member is added, but a reader of 37 refuses them as
+    extra and a request without its person as incomplete, so the label moves. The closure
+    rule is extended by nothing: they name persons, a speaker and a sureness, none of which
+    is a record the document carries.
+
+    **It was 37 because a task stores its requesters** (ADR-0418 §5:5,
     §5:7): ``requesters`` on every ``ScheduledTask``, required with no default, and no
     ``person``, ``author``, ``author_person`` or ``setting_level``, each derived on read and
     never serialized. No member is added, but a reader of 36 refuses requesters as extra and
@@ -16347,12 +16356,12 @@ class PlanExport(BaseModel):
     # Its approval requests hold the person's call arguments (ADR-0145 §8).
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    schema_version: Literal[37] = Field(
-        default=37,
+    schema_version: Literal[38] = Field(
+        default=38,
         description=(
-            "Shape of this export, pinned to exactly 37 (ADR-0039 §10, ADR-0418 §5:5): an "
+            "Shape of this export, pinned to exactly 38 (ADR-0039 §10, ADR-0418 §7:1): an "
             "export outlives the code that wrote it, so the label must be a fact about "
-            "the document rather than a producer's unchecked claim. ``Literal[37]`` "
+            "the document rather than a producer's unchecked claim. ``Literal[38]`` "
             "refuses every other value — a document of any earlier shape does not "
             "validate against this contract at all — so the advertised version cannot "
             "be mislabelled."
@@ -21485,49 +21494,46 @@ class ApprovalTap(BaseModel):
     """A request's answer: its surface's giver, when, who tapped and how sure (ADR-0361 §4:9).
 
     ``who`` and ``at`` are the surface's :class:`ApprovalGiver` and the tap's instant.
-    ``person`` and ``level`` are who tapped and the level the tap came by, as ADR-0377
-    §2 reads them through the link of the account the tap arrived by, exactly as a
-    message arriving by that account would be read (§4:1): on the line the Telegram
-    account the callback names as its sender, on the hub page the hub chat's account for
-    the requesting device. ``person`` is ``None`` where that read named no one, and the
-    level is then none; like :class:`InputSender`'s, it keeps whom a link names even at
-    none.
+    ``speaker`` and ``sureness`` are who tapped and the sureness the answer arrived at
+    (ADR-0418 §7:2), as ADR-0377 §2 reads them through the link of the account the tap
+    arrived by, exactly as a message arriving by that account would be read (§4:1): on the
+    line the Telegram account the callback names as its sender, on the hub page the hub
+    chat's account for the requesting device. A tap the link establishes as no one's, or
+    that arrived at none, is Unknown's, which holds no sureness (ADR-0417 §2:3, §2:4).
 
-    **An answer recorded before §4:1 was built** reads as the request's person's, its
-    level not recorded (§4:3): the plan store's upgrade writes the request's person and
-    leaves ``level`` ``None``, which is never a level. A reader of the level a tap came by
-    reads :attr:`level_read`, which is none where none is recorded (§4:2, §4:4).
-
-    Each is optional, so a tap built without them names no one at no recorded level,
-    which every reader reads as none.
+    **Its sureness is a stamp's** (ADR-0417 §2:2, §2:3, §2:5): ``weak`` or ``normal``,
+    exactly where its speaker is not Unknown. ``confirmed`` is refused (ADR-0418 §7:2), as
+    no stored record holds it; and so are ``none``, which is Unknown, and ``strong``, which
+    is read as ``normal``, as a stamp refuses them. An answer stored before §7:2 reads as
+    the plan store's upgrade wrote it (§7:5): its person and level as a speaker and a
+    sureness by ADR-0417 §2:3, a person at none or at no recorded level, or naming no one,
+    becoming Unknown.
 
     Raises:
-        ValueError: If ``who`` is no tap's giver (:data:`TAP_GIVERS`), or a tap naming no
-            one is at a level above none.
+        ValueError: If ``who`` is no tap's giver (:data:`TAP_GIVERS`), it holds a
+            sureness where its speaker is Unknown or none where it is not, or a sureness
+            but ``weak`` or ``normal``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     who: ApprovalGiver
     at: UtcInstant
-    person: NonBlankEncodableText | None = None
-    level: BuiltSureness | None = None
-
-    @property
-    def level_read(self) -> Sureness:
-        """The level the tap came by, as a check reads it (ADR-0377 §4:2, §4:4).
-
-        The level recorded, or none where none is recorded, as on an answer recorded
-        before the level was (§4:3).
-        """
-        return Sureness.NONE if self.level is None else self.level
+    speaker: Speaker
+    sureness: Sureness | None = None
 
     @model_validator(mode="after")
     def _a_surfaces_tap(self) -> Self:
         if self.who not in TAP_GIVERS:
             msg = "a request is answered by a tap on one of its surfaces (ADR-0361 §4:9)"
             raise ValueError(msg)
-        if self.person is None and self.level not in {None, Sureness.NONE}:
-            msg = "a tap read as no one's is at none (ADR-0377 §2:1, ADR-0366 §5:6)"
+        if isinstance(self.speaker, Unknown) != (self.sureness is None):
+            msg = "a tap holds a sureness exactly where its speaker is not Unknown (ADR-0418 §7:2)"
+            raise ValueError(msg)
+        if self.sureness is not None and self.sureness not in _STAMP_SURENESSES:
+            msg = (
+                f"a tap's sureness is weak or normal (ADR-0418 §7:2, ADR-0417 §2:3), "
+                f"not {self.sureness}"
+            )
             raise ValueError(msg)
         return self
 
@@ -21548,18 +21554,52 @@ class ApprovalCard(BaseModel):
     token: NonBlankEncodableText | None = Field(default=None, max_length=APPROVAL_TOKEN_MAX_CHARS)
 
 
+def _addressees(value: tuple[str, ...]) -> tuple[str, ...]:
+    """Refuse addressees that are not a non-empty set in the requesters' order (§7:1).
+
+    Raises:
+        ValueError: If there is none, one repeats, or they are out of order.
+    """
+    if not value:
+        msg = "a request asks at least one addressee (ADR-0418 §7:1)"
+        raise ValueError(msg)
+    if len(set(value)) != len(value) or tuple(sorted(value, key=_requester_order)) != value:
+        msg = "a request's addressees hold each person once, in the requesters' order (§7:1)"
+        raise ValueError(msg)
+    return value
+
+
+type Addressees = Annotated[tuple[PersonIdentifier, ...], AfterValidator(_addressees)]
+"""A request's addressees: persons, at least one, each once, in the requesters' order.
+
+ADR-0418 §7:1, §6:8: the person requesters the asking call's check found could confirm,
+in the requesters' order, which for persons is by identifier.
+"""
+
+
 class ApprovalRequest(DerivesSaid, DerivesPlacement, DerivesMark):
     """One approval request, as the Approvals channel holds it (ADR-0361 §2:6, §8:1).
 
     Its call holds the person's Tier 1 arguments, so no validation error of it, or of
     any model holding it, renders its input (ADR-0145 §8).
 
-    §2:6's parts: ``id``; ``person``, whom it is for, who is the person the asking
-    activation is for; ``activation_id``, the asking activation, and ``round``, the round
-    whose ``request_approval`` call wrote it; ``call``, the call to approve; ``why``,
-    planning's explanation in its own words; ``written_at``; and ``expires_at``, 24 hours
-    on (§3:5), the composition root's constant, which the store is handed and never
-    computes.
+    §2:6's parts: ``id``; ``addressees``, the persons it asks (ADR-0418 §7:1), at least
+    one, each once, in the requesters' order; ``activation_id``, the asking activation,
+    and ``round``, the round whose ``request_approval`` call wrote it; ``call``, the call
+    to approve; ``why``, planning's explanation in its own words; ``written_at``; and
+    ``expires_at``, 24 hours on (§3:5), the composition root's constant, which the store
+    is handed and never computes.
+
+    **Whom it is for** (ADR-0441 §3:1, §3:2): ``person`` is a read-only value derived from
+    its addressees, the first of them, as a task's ``person`` is derived from its
+    requesters (ADR-0418 §5:7), never serialized or sent on the wire. It is what every
+    built reader of a request's person reads: its home, the duplicate step, a person's
+    requests and the ticket's "its person". An answer settles it only where its speaker
+    is among the addressees, at ``normal`` (ADR-0418 §7:3), never by the derived person.
+    Until the change that finds the check's addressees (ADR-0441 §2:3), a request is
+    written to the one person the build asks, so its addressees are that person alone. A
+    request stored before them reads as the plan store's upgrade wrote it: its person as
+    its addressees (ADR-0418 §7:5).
 
     Its answer: ``state`` (:class:`ApprovalRequestState`); ``answer``, the tap that
     approved or denied it (§4:9); ``ticket``, an approved request's
@@ -21595,7 +21635,7 @@ class ApprovalRequest(DerivesSaid, DerivesPlacement, DerivesMark):
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
     id: Identifier
-    person: NonBlankEncodableText
+    addressees: Addressees
     activation_id: Identifier
     round: Identifier
     call: RequestedCall
@@ -21608,6 +21648,11 @@ class ApprovalRequest(DerivesSaid, DerivesPlacement, DerivesMark):
     spent_by: Identifier | None = None
     cards: tuple[ApprovalCard, ...] = ()
     pushed_to: Identifier | None = None
+
+    @property
+    def person(self) -> str:
+        """Whom it is for: the first of its addressees (ADR-0441 §3:1), never serialized."""
+        return self.addressees[0]
 
     @property
     def ended(self) -> bool:

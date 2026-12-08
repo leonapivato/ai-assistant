@@ -50,16 +50,17 @@ def _base_document(relative: str) -> Any:
 
 
 def test_the_plan_export_moved_its_label_by_one() -> None:
-    """A base plan export is 35 and does not validate at 37, nor with its label moved."""
+    """A base plan export is 35 and does not validate at 38, nor with its label moved."""
     base = _base_document("planning/legacy/plans-before-adr-0417.json")
 
     assert base["schema_version"] == 35
-    # Q1 (ADR-0418 §5): a task stores its requesters, so the label moved on from 36 to 37.
-    assert PlanExport.model_fields["schema_version"].default == 37
+    # Q1 (ADR-0418 §5): a task stores its requesters, so the label moved on from 36 to 37;
+    # Q2b (§7:1, §7:2): a request stores its addressees and a tap its speaker, so to 38.
+    assert PlanExport.model_fields["schema_version"].default == 38
     with pytest.raises(ValidationError):
         PlanExport.model_validate(base)
     with pytest.raises(ValidationError):
-        PlanExport.model_validate({**base, "schema_version": 37})
+        PlanExport.model_validate({**base, "schema_version": 38})
 
 
 def test_the_conversation_export_moved_its_label_by_one() -> None:

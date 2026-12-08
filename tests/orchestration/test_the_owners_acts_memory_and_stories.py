@@ -519,7 +519,7 @@ async def _seed_the_supports(world: _World, *, asked_for: str) -> None:
     }
     request = ApprovalRequest(
         id=_REQUEST,
-        person=asked_for,
+        addressees=(asked_for,),
         activation_id="a-ask",
         round="round:a-ask",
         call=RequestedCall(tool=REMEMBER_CANDIDATE, values=values),

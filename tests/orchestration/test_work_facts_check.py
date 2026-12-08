@@ -282,8 +282,8 @@ def test_a_tasks_work_records_its_authors_authority_in_advance(
             ApprovalTap(
                 who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
                 at=_AT,
-                person=OWNER_PERSON_ID,
-                level=Sureness.NORMAL,
+                speaker=OWNER_PERSON_ID,
+                sureness=Sureness.NORMAL,
             ),
             CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NORMAL),
         ),
@@ -291,26 +291,26 @@ def test_a_tasks_work_records_its_authors_authority_in_advance(
             ApprovalTap(
                 who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
                 at=_AT,
-                person=OWNER_PERSON_ID,
-                level=Sureness.WEAK,
+                speaker=OWNER_PERSON_ID,
+                sureness=Sureness.WEAK,
             ),
             CheckedFor.for_person(OWNER_PERSON_ID, Sureness.WEAK),
         ),
         (
             # ADR-0377 §4:3, §4:4: an answer from before the level was recorded.
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, person=OWNER_PERSON_ID),
+            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),
             CheckedFor.for_person(OWNER_PERSON_ID, Sureness.NONE),
         ),
         (
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT),
+            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),
             CheckedFor.anyone(),
         ),
         (
             ApprovalTap(
                 who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
                 at=_AT,
-                person="person:someone",
-                level=Sureness.NORMAL,
+                speaker="person:someone",
+                sureness=Sureness.NORMAL,
             ),
             CheckedFor.no_one(),
         ),

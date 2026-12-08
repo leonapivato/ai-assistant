@@ -602,14 +602,12 @@ def requesting_persons(requesters: Iterable[Speaker] | None) -> frozenset[str]:
 
 
 def tapper(tap: ApprovalTap) -> ReadSender:
-    """Who tapped, at the level the tap came by, as a request's answer records it.
+    """Who tapped, at the sureness the answer arrived at, as a request's answer records it.
 
-    ADR-0402 §2:1: the person ADR-0377 §4:1 records, at the level the tap came by, each
-    read as ADR-0377 §4:2 to §4:4 read them: the level recorded, or none where none is
-    (:attr:`~ai_assistant.core.types.ApprovalTap.level_read`). A tapper at none, or one the
-    answer names no one, is Unknown (ADR-0417 §2:3), as a sender at none is. The tapper is
-    no sender: nothing records this as any input's sender (ADR-0402 §2:4). The tap is read
-    as built: its shape is ADR-0418 §7's, a later lane's.
+    ADR-0402 §2:1: the tapper the answer records, ADR-0418 §7:2's speaker at its sureness,
+    Unknown where the tap was no one's or arrived at none (ADR-0417 §2:3), as a sender at
+    none is. The tapper is no sender: nothing records this as any input's sender (ADR-0402
+    §2:4).
 
     Args:
         tap: The request's answer.
@@ -617,7 +615,7 @@ def tapper(tap: ApprovalTap) -> ReadSender:
     Returns:
         The tapper, with the sureness the tap came by.
     """
-    return ReadSender.of(tap.person, tap.level_read)
+    return ReadSender(InputSender(speaker=tap.speaker), tap.sureness)
 
 
 def tapper_said(tap: ApprovalTap) -> tuple[Say, Sureness]:
@@ -1034,11 +1032,11 @@ def check_runs_for(
 def tap_runs_for(tap: ApprovalTap) -> CheckedFor:
     """Whom the check runs for on a call run under a ticket, and at what level.
 
-    ADR-0367 §5:5: the person whose tap approved it, at the level that tap came by, which
-    the request's answer records (ADR-0377 §4:1, §4:2), and none where it records none
-    (§4:4). A tap read as no one's is an unidentified tapper's, a member of anyone alone at
-    none, as a message by that account would be (ADR-0377 §2, ADR-0368 §7:2). A person the
-    hub does not admit is read as no one (:data:`_ADMITTED`).
+    ADR-0367 §5:5: the person whose tap approved it, at the sureness that tap came by,
+    which the request's answer records (ADR-0418 §7:2). A tap whose speaker is Unknown is
+    an unidentified tapper's, a member of anyone alone at none, as a message by that
+    account would be (ADR-0377 §2, ADR-0368 §7:2). A speaker the hub does not admit, an
+    entity among them, is read as no one (:data:`_ADMITTED`).
 
     Args:
         tap: The request's answer, as the plan store holds it.
@@ -1046,9 +1044,10 @@ def tap_runs_for(tap: ApprovalTap) -> CheckedFor:
     Returns:
         Whom the check runs for.
     """
-    if tap.person is None:
+    speaker = tap.speaker
+    if isinstance(speaker, Unknown) or tap.sureness is None:
         return CheckedFor.anyone()
-    return _admitted(tap.person, tap.level_read)
+    return _admitted(speaker, tap.sureness)
 
 
 def links_unread(senders: Iterable[InputSender]) -> bool:

@@ -18,6 +18,7 @@ from test_planning import _call, _episode, _inputs, _stage, _understanding
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
@@ -261,7 +262,7 @@ async def test_a_ticket_is_a_block_of_its_request_s_mark() -> None:
 
     request = ApprovalRequest(
         id="approval:1",
-        person="owner",
+        addressees=("person:owner",),
         activation_id="act-asking",
         round="round:asking",
         call=RequestedCall(
@@ -272,7 +273,7 @@ async def test_a_ticket_is_a_block_of_its_request_s_mark() -> None:
         written_at=AT,
         expires_at=AT + timedelta(days=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
         ticket=TicketState.HELD,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )

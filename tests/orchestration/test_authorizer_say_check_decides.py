@@ -59,7 +59,6 @@ from ai_assistant.core.types import (
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
-    ApprovalTap,
     CallCheck,
     CallCheckKind,
     CallKind,
@@ -105,6 +104,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.tools.send_email import EMAIL
 from ai_assistant.tools.web_search import ORIGIN_ARGUMENT, QUERY_ARGUMENT, WEB_SEARCH
@@ -477,7 +477,7 @@ async def _ticketed(
     assert requested is not None
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-asker",
         round="round:ask",
         call=requested,
@@ -498,8 +498,8 @@ async def _ticketed(
         score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
     await hub.plans.write_approval_request(request, effect, match=None)
-    tap = ApprovalTap(
-        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, person=OWNER_PERSON_ID, level=tapped_at
+    tap = tap_read_as(
+        ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=OWNER_PERSON_ID, level=tapped_at
     )
     await hub.plans.answer_approval_request(request.id, ApprovalRequestState.APPROVED, tap)
     return _sends(

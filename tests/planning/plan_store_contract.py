@@ -90,6 +90,7 @@ from ai_assistant.core.types import (
     Score,
     Sight,
     SightMode,
+    Speaker,
     Stamp,
     Sureness,
     TaskRefusal,
@@ -1031,7 +1032,7 @@ def _request(  # noqa: PLR0913 — every part a case below varies
     """A request as ``request_approval`` writes it: pending, its expiry 24 hours on."""
     return ApprovalRequest(
         id=request_id,
-        person=person,
+        addressees=(person,),
         activation_id=activation,
         round="r1",
         call=RequestedCall(tool=_stay_tool(), values={"hotel": hotel}),
@@ -1066,7 +1067,7 @@ def _card(minted: str | None = None, position: int | None = None) -> ApprovalCar
 
 
 def _tap(at: datetime = _TAP_AT) -> ApprovalTap:
-    return ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=at)
+    return ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=at, speaker=UNKNOWN)
 
 
 async def _approved(store: PlanStore, request_id: str) -> ApprovalRequest:
@@ -1714,7 +1715,7 @@ class PlanStoreContract:
         await store.record_stop("act-1")
 
         export = await store.export()
-        assert export.schema_version == 37
+        assert export.schema_version == 38
         # ADR-0309 §5: the old path's sections left the document.
         assert set(export.model_dump()) == {
             "schema_version",
@@ -2343,7 +2344,7 @@ class PlanStoreContract:
         await store.finish_activation_effect("e1", ToolOutcome.SUCCEEDED)
 
         export = await store.export()
-        assert export.schema_version == 37
+        assert export.schema_version == 38
         assert [one.id for one in export.activation_effects] == ["e1", "m1"]
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -2594,7 +2595,7 @@ class PlanStoreContract:
         await store.record_stop("act-stopped")
 
         export = await store.export()
-        assert export.schema_version == 37
+        assert export.schema_version == 38
         assert export.observations == (a, b)
         assert type(export).model_validate_json(export.model_dump_json()) == export
 
@@ -3383,7 +3384,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 37
+        assert exported.schema_version == 38
         assert [one.id for one in exported.scheduled_tasks] == ["t2", "t1"]
         assert removed == 4
         cleared = await store.export()
@@ -3783,7 +3784,7 @@ class PlanStoreContract:
         exported = await store.export()
         await store.clear()
 
-        assert exported.schema_version == 37
+        assert exported.schema_version == 38
         assert exported.scheduled_tasks == (held,)
         assert len(exported.scheduled_tasks[0].occurrences) == 4
         assert (await store.export()).scheduled_tasks == ()
@@ -4010,7 +4011,7 @@ class PlanStoreContract:
         """§4:9, §5:1, §5:9: the tap, who and when, and the ticket only on a yes."""
         await _asked(store, _request("q1"))
         await _asked(store, _request("q2", hotel="the Savoy"))
-        panel = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_TAP_AT)
+        panel = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_TAP_AT, speaker=UNKNOWN)
 
         yes = await store.answer_approval_request("q1", ApprovalRequestState.APPROVED, _tap())
         no = await store.answer_approval_request("q2", ApprovalRequestState.DENIED, panel)
@@ -4021,24 +4022,28 @@ class PlanStoreContract:
         assert await store.approval_requests(["q1", "q2"]) == (yes.request, no.request)
 
     @pytest.mark.parametrize(
-        ("person", "level"),
+        ("speaker", "sureness"),
         [
             (_PERSON, Sureness.NORMAL),
-            (_PERSON, Sureness.NONE),
-            (None, Sureness.NONE),
-            (_PERSON, None),
+            (_PERSON, Sureness.WEAK),
+            (_OTHER, Sureness.NORMAL),
+            ("entity:courier", Sureness.WEAK),
+            (UNKNOWN, None),
         ],
-        ids=["identified", "lowered-to-none", "no-one", "level-not-recorded"],
+        ids=["identified", "weak", "another-person", "an-entity", "unknown"],
     )
-    async def test_a_tap_keeps_who_tapped_and_the_level_through_every_read(
-        self, store: PlanStore, person: str | None, level: Sureness | None
+    async def test_a_tap_keeps_who_tapped_and_how_sure_through_every_read(
+        self, store: PlanStore, speaker: Speaker, sureness: Sureness | None
     ) -> None:
-        """ADR-0377 §4:1: the answer holds the person and the level the surface read,
+        """ADR-0418 §7:2: the answer holds the speaker and the sureness the surface read,
         as given, through the read by id, by token, by person, and the export."""
         await _asked(store, _request("q1"))
         await store.record_approval_card("q1", _card("tok-1"))
         tap = ApprovalTap(
-            who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_TAP_AT, person=person, level=level
+            who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
+            at=_TAP_AT,
+            speaker=speaker,
+            sureness=sureness,
         )
 
         step = await store.answer_approval_request("q1", ApprovalRequestState.APPROVED, tap)
@@ -4066,7 +4071,7 @@ class PlanStoreContract:
             store.answer_approval_request(
                 "q1",
                 ApprovalRequestState.DENIED,
-                ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_TAP_AT),
+                ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_TAP_AT, speaker=UNKNOWN),
             ),
         )
 
@@ -4798,7 +4803,7 @@ class PlanStoreContract:
         exported = await store.export()
         removed = await store.clear()
 
-        assert exported.schema_version == 37
+        assert exported.schema_version == 38
         assert exported.approval_requests == held
         # Two requests and their two effect records.
         assert removed == 4

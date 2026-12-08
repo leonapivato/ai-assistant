@@ -46,7 +46,9 @@ def test_every_older_plan_file_has_its_recorded_rows() -> None:
 #: The label the base build's steps leave a file at, and the one this build writes,
 #: restated rather than imported.
 _BASE_LABEL: Final = "26"
-_LABEL: Final = "28"  # Q1 (ADR-0418 §5): the requesters step takes the format step's 27 to 28
+# Q1 (ADR-0418 §5): the requesters step takes the format step's 27 to 28; Q2b (§7:5): the
+# addressees step takes it on to 29.
+_LABEL: Final = "29"
 
 _NOW: Final = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 
@@ -74,6 +76,10 @@ def _no_requesters_step(_conn: sqlite3.Connection) -> None:
     """ADR-0418 §5:9's step, which runs after the format step, left out with it."""
 
 
+def _no_addressees_step(_conn: sqlite3.Connection) -> None:
+    """ADR-0418 §7:5's step, which runs after the format step, left out with it."""
+
+
 def _labelled(tables: dict[str, Any], label: str) -> dict[str, Any]:
     """``tables`` with the label's row in ``meta`` read as ``label``."""
     meta = tables["meta"]
@@ -95,6 +101,7 @@ def test_each_earlier_plan_step_writes_what_the_base_build_wrote(
 
     monkeypatch.setattr(SqlitePlanStore, "_format_step", _no_format_step)
     monkeypatch.setattr(SqlitePlanStore, "_record_requesters", staticmethod(_no_requesters_step))
+    monkeypatch.setattr(SqlitePlanStore, "_record_addressees", staticmethod(_no_addressees_step))
     SqlitePlanStore(path=path, now=lambda: _NOW).close()
 
     assert _tables(path) == _labelled(_AFTER[name], _LABEL)

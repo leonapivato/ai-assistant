@@ -46,7 +46,6 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ApprovalGiver,
     ApprovalRequestState,
-    ApprovalTap,
     AuthorityKind,
     CallCheck,
     CallCheckKind,
@@ -64,6 +63,7 @@ from ai_assistant.core.types import (
     holders_of,
 )
 from ai_assistant.orchestration.say_check import SayCheckMode
+from ai_assistant.testing.parties import tap_read_as
 
 if TYPE_CHECKING:
     from test_engine import Harness
@@ -91,11 +91,8 @@ async def _tapped(
 ) -> None:
     """The owner's tap at ``level``, as the hub page records it (ADR-0377 §4:1), and the
     sensor woken; ``None`` as an answer recorded before its level was (§4:3)."""
-    tap = ApprovalTap(
-        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
-        at=request.written_at,
-        person=OWNER_PERSON_ID,
-        level=level,
+    tap = tap_read_as(
+        ApprovalGiver.USER_TAP_ON_HUB_PANEL, request.written_at, person=OWNER_PERSON_ID, level=level
     )
     await harness.plans.answer_approval_request(str(request.id), state, tap)
     harness.engine.approvals_changed()

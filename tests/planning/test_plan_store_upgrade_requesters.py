@@ -73,7 +73,9 @@ _NOW: Final = datetime(2026, 12, 8, 9, 0, tzinfo=UTC)
 #: The labels, restated rather than imported: a step taken without this test noticing is
 #: the drift worth failing on.
 _BEFORE: Final = "27"
-_AFTER: Final = "28"
+# The label the open leaves: 28 is this step's, and ADR-0418 §7:5's step, which changes no
+# task, takes the file on to 29.
+_AFTER: Final = "29"
 
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
 _GUEST: Final = "person:guest"
