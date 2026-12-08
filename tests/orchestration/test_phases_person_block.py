@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 import pytest
 from exchange_support import section, tags
 from phases_support import chat_turn, event, phases_harness
-from test_activation_state import _admitted
+from test_activation_state import _admitted as _admitted_unsent
 from test_engine import AT as HARNESS_AT
 from test_engine import Harness
 from understanding_support import (
@@ -30,13 +30,18 @@ from understanding_support import (
 
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    ChannelInput,
     DiagnosticKind,
     DiagnosticSource,
+    NewConversation,
     PeopleSet,
     PersonActHow,
     PersonModelAct,
     ProfileField,
+    TextChannelPayload,
+    WholeTextReply,
 )
+from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.orchestration.understanding import UNDERSTANDING_PROMPT, UnderstandingStage
@@ -49,6 +54,7 @@ from ai_assistant.testing import (
     default_prompt,
 )
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
@@ -177,8 +183,13 @@ async def test_an_owners_turn_is_given_its_block_in_understanding_and_planning()
     assert counting.reads == 1
 
 
-async def test_a_connected_sources_event_is_the_owners_too() -> None:
-    memory_store, counting, blocks = await _wired()
+async def test_a_connected_sources_event_is_given_no_persons_block() -> None:
+    """ADR-0418 §5:1 and its derivation, the coordinator's ruling to be recorded by
+    ADR-0440: an event no person sent has Unknown as its requester and is no person's work,
+    so it is given no person block, where ``main`` gave it the owner's: nothing of the
+    profile is shown (what a work that is no person's reads of whose place it is, ADR-0375
+    §6:3, is the name alone)."""
+    memory_store, _, blocks = await _wired()
     model = FakeModelProvider(reply=STATED_PROPOSAL)
     # One round, which takes no message: a later round's news would read the person
     # model again for what changed (ADR-0360 §4:4).
@@ -191,8 +202,12 @@ async def test_a_connected_sources_event_is_the_owners_too() -> None:
 
     await event(harness)
 
-    assert "- How the owner likes to be addressed: Robin." in _understood(model).split("\n")
-    assert counting.reads == 1
+    told = _understood(model)
+    assert "Robin" not in told
+    assert (
+        "the system does not count this stimulus as one person's, so nothing kept in mind "
+        "about a person is read for this stimulus"
+    ) in told
 
 
 #: A pin placed for the owner alone: a memory about someone else (ADR-0199 §3).
@@ -219,11 +234,27 @@ async def test_the_episode_inherits_the_placement_of_what_the_block_gave_it(
     assert episode.placement.reach == reach
 
 
+def _admitted() -> ActivationState:
+    """The owner's hub chat message, its sender read as production reads one (ADR-0418
+    §5:1): an input that records no sender at all is Unknown's, no person's work."""
+    unsent = _admitted_unsent()
+    at = unsent.started_at
+    assert at is not None
+    return admit_channel(
+        ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="a request")),
+        WholeTextReply(),
+        clock=lambda: at,
+        id_factory=lambda: str(unsent.activation_id),
+        senders=(OWNER_READ,),
+    )
+
+
 async def test_an_understanding_run_again_is_given_no_memory_forgotten_since() -> None:
     """§7:10: joined input runs understanding again over the block less what is gone."""
     memory_store, counting, blocks = await _wired()
     harness = phases_harness(memory=memory_store, person_blocks=blocks)
     state = _admitted()
+    assert state.requesters == (OWNER_PERSON_ID,)
     working = SimpleNamespace(
         supply=BoundedAudienceSupply(speakable_attested_sources=frozenset()), sight=state.sight
     )

@@ -13,6 +13,7 @@ from ai_assistant.core.types import (
     LOWERS_NOTHING,
     MAX_STORY_PAGE,
     STORY_STANDING_RECENT,
+    UNKNOWN,
     ActivationEffect,
     ActivationUnderstanding,
     ChannelContext,
@@ -118,6 +119,8 @@ def _episode(  # noqa: PLR0913 — one keyword per part of the record a case var
     processing = EpisodeProcessingRecord.model_validate(
         {
             "activation_id": activation_id,
+            # ADR-0418 §5:9: a record that holds no facts has Unknown as its requester.
+            "requesters": (UNKNOWN,),
             "started_at": at,
             "trigger": _trigger(outside=outside),
             "understanding": understanding,

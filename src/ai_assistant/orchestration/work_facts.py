@@ -435,10 +435,12 @@ def _through(written: ReadSender, through: ReadSender, *, account: Account | Non
     """
     if written.links_unread or through.links_unread:
         return _unread_sender(account)
-    if written.person is None or written.person != through.person:
+    # Each by the link as read, a link at none or lowered to Unknown still naming its
+    # person (ADR-0439 §5:2, §5:4), so a lowered link ties what it ties, at none.
+    mine, theirs = written.link, through.link
+    if mine.person is None or mine.person != theirs.person:
         return NO_LINK
-    levels = [one for one in (written.sureness, through.sureness) if one is not None]
-    return ReadSender.of(written.person, min(levels) if levels else Sureness.NONE)
+    return ReadSender.of(mine.person, min(mine.level, theirs.level))
 
 
 async def chat_senders_of[K: Hashable](
