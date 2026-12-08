@@ -27,7 +27,7 @@ import pytest
 from person_model_contract import PERSON_AT, PERSON_BUDGET, fact, person_model_stores
 from story_surface_contract import act, episode
 
-from ai_assistant.core.errors import StartLevelRefusedError
+from ai_assistant.core.errors import IdentityStoreError, StartLevelRefusedError
 from ai_assistant.core.types import (
     COMMON_PROVIDERS_GROUP_ID,
     OWNER_PERSON_ID,
@@ -49,7 +49,9 @@ from ai_assistant.core.types import (
     holders_of,
     narrowed_to_the_meet,
     privacy_of,
+    score_taken_in,
     scores_together,
+    viewers_meet,
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
 from ai_assistant.testing import FakeIdentityStore, FakeStoryStore
@@ -77,6 +79,9 @@ _PANEL: Final = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
 #: A stranger's score: Unknown, seen by anyone, as a suggestion only a stranger spoke
 #: carries (ADR-0443 §10's row S5).
 A_STRANGERS: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+
+#: A stranger's stamp held at the owner alone: a member episode's narrower privacy.
+_A_STRANGER_AT_THE_OWNER: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=ONLY_ME))
 
 
 #: The contract limit each subject is built at: room for a story's members and a person's
@@ -349,7 +354,12 @@ class CommandViewersContract:
     ) -> None:
         """Row S9, §3:1 and its note: ADR-0417 §6's ``StoryHeader`` row."""
         subject = command_viewers_subject
-        first, second = episode("a1"), episode("a2", running=True)
+        # Each episode holds a stamp the other does not: the first a stranger's at the
+        # owner alone, which narrows its privacy, so dropping either is seen.
+        first = score_taken_in(episode("a1"), _A_STRANGER_AT_THE_OWNER)
+        second = episode("a2", running=True)
+        assert not set(first.score.stamps) <= set(second.score.stamps)
+        assert not set(second.score.stamps) <= set(first.score.stamps)
         await subject.memory.add(first)
         await subject.memory.add(second)
         viewers = await resolved(subject, choice)
@@ -361,6 +371,9 @@ class CommandViewersContract:
         assert header.score == scores_together(
             scores_together(stamp_of(viewers), first.score), second.score
         )
+        assert set(first.score.stamps) <= set(header.score.stamps)
+        assert set(second.score.stamps) <= set(header.score.stamps)
+        assert privacy_of(header.score) == viewers_meet(ONLY_ME, viewers)
 
     @pytest.mark.parametrize("choice", CHOICES.values(), ids=CHOICES.keys())
     @pytest.mark.parametrize("write", ["link", "unlink", "merge", "move"])
@@ -499,6 +512,48 @@ class CommandViewersContract:
             stamp_of(Viewers.named([OWNER_PERSON_ID, first, later.record_id])),
         ]
         assert all(not privacy_of(one.score).groups for one in exported.changes)
+
+    async def test_a_fault_reading_a_group_is_raised_and_nothing_is_written(
+        self, command_viewers_subject: CommandViewersSubject
+    ) -> None:
+        """§5:2: a group the store cannot read is never read as no members, which would
+        save "me and the common providers" as the owner alone without a word."""
+        subject = command_viewers_subject
+        await provided(subject)
+        await subject.memory.add(episode("a1"))
+
+        subject.identities.fail_next()
+        with pytest.raises(IdentityStoreError):
+            await subject.engine.set_profile_field(
+                OWNER_PERSON_ID,
+                field=ProfileField.NAME,
+                value="Robin",
+                viewers=ME_AND_THE_PROVIDERS,
+            )
+        subject.identities.fail_next()
+        with pytest.raises(IdentityStoreError):
+            await subject.engine.create_story([act("a1")], viewers=ME_AND_THE_PROVIDERS)
+
+        assert (await subject.people.export()).changes == ()
+        assert (await subject.stories.stories()).stories == ()
+
+    async def test_a_fault_reading_a_named_person_is_raised_and_nothing_is_written(
+        self, command_viewers_subject: CommandViewersSubject
+    ) -> None:
+        """§5:3: whether a person is held cannot be read, so nothing is written."""
+        subject = command_viewers_subject
+        subject.identities.hold_identity("person:a-housemate")
+        await subject.memory.add(fact("m:diet", "Eats no meat."))
+
+        subject.identities.fail_next()
+        with pytest.raises(IdentityStoreError):
+            await subject.engine.pin_memory(
+                OWNER_PERSON_ID,
+                memory_id="m:diet",
+                viewers=Viewers.named([OWNER_PERSON_ID, "person:a-housemate"]),
+            )
+
+        assert (await subject.people.export()).pins == ()
 
     async def test_a_group_with_no_member_leaves_the_owner_alone(
         self, command_viewers_subject: CommandViewersSubject

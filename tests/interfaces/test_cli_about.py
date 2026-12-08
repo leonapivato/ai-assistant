@@ -333,6 +333,19 @@ def test_a_save_sends_the_viewers_as_the_place_commands_read_them(
     assert (name, sent["viewers"]) == ("set_profile_field", viewers)
 
 
+def test_the_spellings_the_show_output_advertises_read_as_it_says() -> None:
+    """ADR-0443 §6:2: "me" is the owner alone, and "me,providers" the owner with the
+    common providers; "providers" alone would leave the owner out (§5:1)."""
+    words = person_inspection.VIEWERS_WORDS
+
+    assert "me for you alone" in words
+    assert "me,providers for you and the common providers" in words
+    assert cli._viewers_typed("me") == Viewers.named([OWNER_PERSON_ID])
+    assert cli._viewers_typed("me,providers") == Viewers.named(
+        [OWNER_PERSON_ID, "group:common-providers"]
+    )
+
+
 def test_a_field_is_set_cleared_and_refused_in_words(
     monkeypatch: pytest.MonkeyPatch, output: StringIO
 ) -> None:

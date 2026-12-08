@@ -260,8 +260,8 @@ VIEWERS_PLACEHOLDER: Final = "VIEWERS"
 #: the form the place commands read ``--viewers`` (ADR-0443 §6:2, §6:4).
 VIEWERS_WORDS: Final = (
     f"In a command below, put in place of {VIEWERS_PLACEHOLDER} who can see what it saves: "
-    "me, providers for you and the common providers, anyone, or identifiers, "
-    "comma-separated."
+    "me for you alone, me,providers for you and the common providers, anyone, or "
+    "identifiers, comma-separated."
 )
 
 
