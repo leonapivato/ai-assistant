@@ -3690,13 +3690,17 @@ def _stored_tap_fault(answer: Mapping[str, object]) -> str | None:
     """
     tapper = answer.get("person")
     level = answer.get("level")
-    faults = (
-        ("speaker" in answer or "sureness" in answer, "a speaker or a sureness already"),
-        (tapper is not None and not _stored_speaker(tapper), "a tapper this build cannot read"),
-        (not _stored_tap_level(level), "no level that release stored"),
-        (tapper is None and level not in {None, "none"}, "a level above none naming no one"),
-    )
-    return next((fault for broken, fault in faults if broken), None)
+    # Checked in turn, each only once those before it hold, so no check meets a value of a
+    # type it cannot weigh (an unhashable level among them).
+    if "speaker" in answer or "sureness" in answer:
+        return "a speaker or a sureness already"
+    if tapper is not None and not _stored_speaker(tapper):
+        return "a tapper this build cannot read"
+    if not _stored_tap_level(level):
+        return "no level that release stored"
+    if tapper is None and level is not None and level != "none":
+        return "a level above none naming no one"
+    return None
 
 
 def _stored_tap_level(level: object) -> bool:

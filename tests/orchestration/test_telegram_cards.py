@@ -509,6 +509,68 @@ async def _below_level(rig: _Rig, request: ApprovalRequest, update_id: int) -> N
     assert set(await rig.intake.recorded([update_id])) == {update_id}
 
 
+# --- and a tap settles a request only from among its addressees (ADR-0418 §7:3) ---------------
+
+#: A person the hub does not admit, whose identifier sorts before the owner's, so a request
+#: addressed to both derives its person as this one (ADR-0441 §3:1).
+_FIRST: Final = "person:a-first"
+
+
+def _addressed_to(
+    rig: _Rig, request: ApprovalRequest, addressees: tuple[str, ...]
+) -> ApprovalRequest:
+    """``request`` as the store holds it, asking ``addressees`` in place of its one person.
+
+    Until Q2c no writer asks more than one person (ADR-0441 §2:3), so the case is put into
+    the store directly, as a later writer would leave it.
+    """
+    asked = ApprovalRequest.model_validate({**request.model_dump(), "addressees": addressees})
+    rig.plans._requests[str(request.id)] = asked
+    return asked
+
+
+async def test_a_tap_settles_a_request_that_asks_the_tapper_beside_another() -> None:
+    """§7:3: the owner at normal is among the addressees, so the tap settles the request,
+    though its derived person, the first addressee, is someone else; the answer records
+    the owner as its speaker."""
+    rig = _Rig()
+    _, request = await rig.ask()
+    asked = _addressed_to(rig, request, (_FIRST, OWNER_PERSON_ID))
+    assert asked.person == _FIRST
+
+    await rig.tapped(rig.tap(asked))
+
+    held = await rig.request(str(request.id))
+    assert held.state is ApprovalRequestState.APPROVED
+    assert held.answer is not None
+    assert (held.answer.speaker, held.answer.sureness) == (OWNER_PERSON_ID, Sureness.NORMAL)
+    assert rig.fake.answered == (("callback-1", "Approved."),)
+
+
+async def test_a_tap_by_a_person_the_request_does_not_ask_changes_nothing() -> None:
+    """§7:3: "any other answer settles nothing": the owner is not among the addressees."""
+    rig = _Rig()
+    _, request = await rig.ask()
+    asked = _addressed_to(rig, request, (_FIRST,))
+
+    await rig.tapped(rig.tap(asked), 9)
+
+    await _changes_nothing(rig, asked, 9)
+
+
+async def test_a_tap_from_an_addressee_below_normal_does_not_answer() -> None:
+    """§7:3: among the addressees but arrived at weak, the tap settles nothing."""
+    store = FakeIdentityStore(configured=(_LINE_ACCOUNT,))
+    rig = _Rig(identities=store)
+    _, request = await rig.ask(tool=_SEND)
+    asked = _addressed_to(rig, request, (_FIRST, OWNER_PERSON_ID))
+    await _lowered(store, Sureness.WEAK)
+
+    await rig.tapped(rig.tap(asked), 9)
+
+    await _below_level(rig, asked, 9)
+
+
 @pytest.mark.parametrize("approve", [True, False], ids=["approve", "deny"])
 async def test_a_tap_from_the_person_below_the_calls_level_does_not_answer(approve: bool) -> None:
     """§3:1 as ADR-0413 §4:8 replaces it: at weak, a card is not answered, Approve and Deny
