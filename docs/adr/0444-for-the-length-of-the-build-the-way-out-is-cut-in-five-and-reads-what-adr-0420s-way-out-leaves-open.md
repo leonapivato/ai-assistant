@@ -14,7 +14,8 @@
 - Authorization: the coordinator's rulings of 2026-12-08 on gaps a survey of `main` at
   `57a8aa433` found in ADR-0420 §3 to §5, given to the lane that wrote this decision, which the
   coordinator assigned 0444; three of them (§3:3, §3:4 and §10) given anew, and §13's reach
-  widened, after that lane stopped on them (§18). The work is owner-directed and under no
+  widened, after that lane stopped on them, and §6:3 and §8:4 after the first review round
+  (§18). The work is owner-directed and under no
   milestone (the owner, 2026-12-06: "do the one build, no milestone needed"). No owner sentence
   is quoted beyond that one, and none was asked: **every rule is the coordinator's ruling and
   every wording this decision's own** (§18), for the coordinator to ratify or turn back.
@@ -87,7 +88,8 @@ We will record the coordinator's rulings for lane PO: PO built as five changes, 
 what nothing reads and then the swap and the sent record's gain, "after PI" binding the last two;
 the shapes `set_kind_audience` needs and their merged record; the command on the wire and the CLI
 with a refusal of its own; an audience that cannot be read read as unidentified on the way out;
-the score as ADR-0420 §4:2 has it with named records supplied and moving no verdict; the round's
+the score as ADR-0420 §4:2 has it with named records supplied and moving no verdict while their
+kinds keep their starting audience; the round's
 own message held on privacy; a card per surface with one build-length limit; the check run and
 recorded where the authority check is; the passing-call request kept; the sent record's score
 alone; the starting values, the label steps, a link's level and the mark; and the older clauses
@@ -264,10 +266,11 @@ narrows; on the way out it would shrink an audience and let a narrower privacy c
 > work's sight as it stands when the call is checked (ADR-0420 §4:2, §4:12), by the code beside
 > the tool's declaration and by no `ToolDefinition` field (ADR-0420 §15's row on it).
 
-> **Normative.** No verdict moves by a named record in this build: every kind whose calls name a
-> stored record has the stated audience no one and adds no provider and no target, so its calls
-> are covered whatever the score; the named records move only which surfaces a nested call's card
-> is shown on (§8:2) and what `PrivacyCheck.privacy` records.
+> **Normative.** `check_privacy` reads each kind's stated audience as the table store holds it when
+> the call is checked; and no verdict moves by a named record while every kind whose calls name a
+> stored record keeps its starting audience, no one: each such kind adds no provider and no target,
+> so its calls are covered whatever the score, and the named records move only which surfaces a
+> nested call's card is shown on (§8:2) and what `PrivacyCheck.privacy` records.
 
 The calls the declarations on `main` give that name a stored record, by the label each parameter
 reads:
@@ -282,9 +285,10 @@ reads:
 
 `send_text` names a connection, its target, and `send_email` its account and addresses; their
 words are text, not labels. `search_web`, `read_forecast`, `booking_availability`, `book_stay`,
-`report_current_time` and the look-ups by query name no record. ADR-0420 §3:2 gives every kind
-above the stated audience no one, `viewers_cover` of any privacy and no one is true, and none adds
-a provider or a target (ADR-0420 §3's note). A live stamp's viewers are anyone and so move no
+`report_current_time` and the look-ups by query name no record. ADR-0420 §3:2 starts every kind
+above at the stated audience no one, `viewers_cover` of any privacy and no one is true, and none adds
+a provider or a target (ADR-0420 §3's note). Once `set_kind_audience` widens such a kind's
+audience, a call naming a record narrower than it is short and asks (§15's row 15). A live stamp's viewers are anyone and so move no
 privacy (ADR-0441 §4:4).
 
 **Row 9 of §15.** The mark meets the shown of every run that counts, a digest's run among them
@@ -324,6 +328,11 @@ comes back to planning", which §15's row 13 lists against `main`.
 > score covers the line's chat's audience and not the panel's, no request is written and the
 > asking call comes back not done, saying that no place can show its card.
 
+> **Normative.** For the length of the build ADR-0420 §4:9 is read once, when the card is sent, and
+> a request is written only then: a later change to a place's audience or starting viewers
+> withdraws nothing already sent or listed, as a text already posted stays in a chat whose audience
+> is later widened.
+
 §8:3 partially supersedes ADR-0420 §4:9 for that case alone (§16): §4:9 would show the card on
 the line. `PlanStore.person_approval_requests` lists every pending request of its person, the
 panel reads it, and `ApprovalRequest` stores its cards and no surface. The case is reached only by
@@ -332,6 +341,14 @@ with its carrier does not (`set_place_audience` takes every place the hub holds,
 among them, `held_places`), or setting a place's starting viewers or audience without the owner. It only lowers. Since a request
 is written only where its score covers the panel, ADR-0361 §2:7's, §4:4's and §4:6's "the panel
 shows it" stays true of every written request.
+
+§8:4 is a reading of when ADR-0420 §4:9 is read, which it does not say: §4:9 makes a card "a send
+onto each surface it would be shown on", and a send is checked when it is made, as ADR-0396 §3:3
+read a card's audience "when its `request_approval` is authorized, before the request is
+written". So a request written while its score covered the panel stays listed after the owner's
+commands widen the approvals place's audience, as `main` lists it (§15's row 7b); a recheck each
+time the panel is shown, or a refusal of such a widening while a request is pending, would each be
+a mechanism no decision lists.
 
 ### 9. Where the check runs, and what a record keeps
 
@@ -492,7 +509,7 @@ ADR-0420 §8:3 and §8:10, with no record (§17).
 | §4 | At the latest the last lane; its gate with a build of ADR-0422 (ADR-0420's header) |
 | §5, §6, §7 | At the latest the last lane |
 | §8:1, §8:2 | At the latest the last lane |
-| §8:3 | With a decision that says on which surfaces a request may be shown, and at the latest the last lane |
+| §8:3, §8:4 | With a decision that says on which surfaces a request may be shown, and at the latest the last lane |
 | §9:1, §9:2, §9:4 | At the latest the last lane |
 | §9:3 | With a decision on a work whose facts cannot be decided, and at the latest the last lane |
 | §9:5 | With ADR-0441 §6 |
@@ -522,20 +539,23 @@ onto the line, until an entity is linked to the line's connection.**
 | 5 | A text into a chat whose audience the owner set wider by `set_place_audience`, from a work whose privacy does not cover it | Passes, sorted by the declared audience | Sorted by the set audience's persons (ADR-0429 §6:3); short: asks, or the message is held | Only lowers | ADR-0420 §3:4, §3:6, §8:2 | Yes |
 | 7 | A card where the asking work's whole score does not cover the line's chat's audience: a sensitive chat, or no carrier linked | A card asking for the mark's yes passes on every surface; held off the line only where the owner is outside the mark | Not posted on the line; on the panel where covered; covering neither, no request and not done | Only lowers | ADR-0420 §4:9, §4:10; §8:1 | Yes |
 | 7a | A card whose asking work's whole score covers the line's chat's audience and not the panel's | Posted where the mark lets it | No request written: not done | Only lowers; reached only by the owner's commands | §8:3 | No |
+| 7b | A request written while its score covered the panel, after the owner's commands widen the approvals place's audience or starting viewers | Stays listed: the panel lists every pending request of its person | Stays listed: §4:9 read when the card is sent | — (as `main`); reached only by the owner's commands | §8:4 | No |
 | 8 | "Couldn't finish", and planning's ADR-0412 §4:6 line, for a place whose audience with its carrier the present privacy does not cover | Written, or not listed: `PhasePath._covers` over the declared audience and the mark | Not written; listed as not covered | Only lowers | ADR-0420 §4:11; §5:4 | Yes |
 | 9 | A send after a digest's run read something narrower, before its findings are shown | The mark meets the digest's run's shown: held or asks | Covered: sent | A send can now go out; timing not verified | §6:1; ADR-0442 §4:1; ADR-0438 §2:5 | No: ADR-0442 §16 leaves it to PO |
 | 10 | A ticket's call or text whose confirmer is not the work's person | Checked against the mark | Answered by the ticket | Cannot occur: only an addressee settles a request (ADR-0418 §7:3), and every request's addressees are the one person | ADR-0420 §4:6 | Yes |
 | 12 | A work whose present privacy names no one (#4091) | Every send not done; its message held | Short: asks, and its card covers no surface, so no request and not done; its message held | A refusal becomes an ask, which writes no request | ADR-0420 §4:5, §4:9 | No |
 | 13 | A round's own message short on privacy in a work whose authority check also asks | The authority check asks first: not sent, not held | Held: back to planning for a further round | A send can now go out, a later round's; reached only where the owner's commands make the authority check ask on the round's own message, `reply`, `to_self` and `to_household` starting with Unknown may (ADR-0415 §5:7) | §7 | No |
 | 14 | A hand-built `AuthorizingStage` passing no `send_check` | Counts: every send runs | Always checked | Test-only | ADR-0420 §12:1 | — |
+| 15 | A call naming a stored record narrower than its kind's stated audience, after `set_kind_audience` widens that audience from no one | Runs: no kind's audience is read | Short: asks in a person's work; not done in one that is no person's | Only lowers; reached only by that command | §6:3; ADR-0420 §3:9, §4:2, §4:3 | No |
 
 **Changes that move no call's outcome:**
 
-- A search or forecast in a default chat whose provider is linked and among the common providers:
-  runs, as on `main` (the survey's row 2).
+- A search or forecast in a default chat whose provider is linked and among the common providers,
+  while its kind keeps its starting audience: runs, as on `main` (the survey's row 2).
 - An email: on `main` beyond the mark, so it asks; from PO-d unidentified or a linked person's
   target and a provider unresolved unless linked, so short unless anyone, and the row starts
-  `confirmed` (ADR-0415 §5:9): it asks either way (the survey's row 6).
+  `confirmed` (ADR-0415 §5:9): it asks either way, whatever its row or its kind's audience
+  (the survey's row 6).
 - A request for a call that passes both checks: raised to the same one person (§10, the survey's
   row 11).
 - Every call carries `RecordedCall.privacy` where it carries `RecordedCall.authority` (§9:2).
@@ -570,6 +590,7 @@ onto the line, until an entity is linked to the line's connection.**
 | ADR-0420 §4:2; ADR-0438 §2:5, §2:6, §7:2; ADR-0442 §4:1, §16; ADR-0441 §4:4 | Applied: the activation's score with named records, no live stamp | §6 |
 | ADR-0420 §4:5, §4:8; ADR-0412 §5:3 | Applied: the round's own message held on privacy | §7 |
 | ADR-0420 §4's note, §8:2, §8:3, §8:10; ADR-0361 §2:7, §4:4, §4:6 | Applied; the panel's clauses stay true | §8 |
+| ADR-0420 §4:9, in when it is read; ADR-0396 §3:3 | Read: a card is checked once, when it is sent, and a later change to a place's audience withdraws nothing listed | §8:4 |
 | ADR-0420 §4:5, §4:7; ADR-0414 §6:10; ADR-0418 §6:16 | Applied: the order, and the record kept where the authority check's is | §9:1, §9:2, §9:4 |
 | ADR-0441 §4:1, §6, §12; ADR-0418 §6:2 | Applied: the undecided work's reply; a work no person's | §9:3, §9:5 |
 | ADR-0441 §1:2, §7 | Applied, its §11's row read with §10 | §10 |
@@ -605,8 +626,8 @@ ADR-0441 §6, ADR-0412 §5:3 and ADR-0414 §6:10 stay true. No other sentence be
 - **PW**: widening and vouching, after PO-e (§2:9).
 - **The last lane**: the passing-call request (§10), `mark_recorded` (§12:5), and §14's other
   endings.
-- **A decision on a request's surfaces**: which surfaces a request may be shown on, which ends
-  §8:3.
+- **A decision on a request's surfaces**: which surfaces a request may be shown on, and whether a
+  later change to a place's audience withdraws a request already listed, which ends §8:3 and §8:4.
 - **The owner**: ADR-0420 §19's fifth question, which providers get an entity at deploy, the email
   account's among them.
 
@@ -630,10 +651,15 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**, giv
   written, each record in §16. The brief's list of older clauses named seven; the lane found more
   by the brief's own test, and the coordinator ruled §13: every clause recorded is one the lane
   read itself, in one table.
+- Given anew after the first review round, whose two lenses each found both: the brief had no
+  verdict move by a named record, which a kind's audience set by command makes false, and had
+  every written request listed on the panel without saying when ADR-0420 §4:9 is read. The
+  coordinator ruled §6:3's limit to the starting audience, with §15's row 15, and §8:4's reading,
+  with §15's row 7b, both on the lane's proposal.
 - Accepted from the lane's report: ADR-0418 §10:5's "the lane" read as PO whole (§2:9); "after
   PI" binding the pieces that change what a call does, what is sent or what a model is shown
   (§2's note); a group the identity store does not hold read as having no members (§5:2); the
-  tools that name a record and their moving no verdict (§6); the records on ADR-0438 for the effect
+  tools that name a record and their moving no verdict at their starting audience (§6); the records on ADR-0438 for the effect
   records (§11:2); a nested call's check stored nowhere, as its authority check is (§9:4); and
   ADR-0393 §4:4 with ADR-0396 §8 recorded (§13:2). The citation ADR-0414 §6:10 is the lane's
   correction of the brief's.
