@@ -27,10 +27,10 @@ story it mints or writes, as a member or as the other side of a merge or a move,
 refused ``another_home`` and writes nothing (ADR-0383 §4:7).
 
 **Bound to a sight** (ADR-0383 §7), a fake is a copy sharing this one's records by
-reference, with the sight set: withholding, a story is held where its sight sees its home,
-with every note, summary, version, log line and member of it (§3:2), and a story it does
-not hold answers every member as one never written; counting, it answers as unbound and
-logs the homes of the stories each read gave back, as the durable store does.
+reference, with the sight set; it withholds, whatever mode it was built in (ADR-0420
+§6:10). A story is held where its sight sees it by its score's stamps (ADR-0420 §6:7), with
+every note, summary, version, log line and member of it (§3:2), and a story it does not
+hold answers every member as one never written, as the durable store does.
 
 **Atomic by construction.** Every write computes its refusal and applies its changes
 with no ``await`` in between, so on one event loop a write is never interleaved with
@@ -111,19 +111,16 @@ from ai_assistant.core.types import (
     story_members,
     story_note_ids,
 )
-from ai_assistant.testing._home_count import count_homes
 from ai_assistant.testing.scores import home_stamps
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import Sight, Viewers
 
 __all__ = ["FakeStoryStore"]
 
-#: The store's code in ADR-0383 §11:1's count event, as the durable store writes it.
-_STORE_CODE = "stories"
 
 _IDENTIFIER: TypeAdapter[str] = TypeAdapter(Identifier)
 
@@ -534,7 +531,7 @@ class FakeStoryStore:
         *,
         now: Clock = _utcnow,
         new_id: Callable[[], str] = lambda: uuid4().hex,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Build an empty store.
 
@@ -542,12 +539,11 @@ class FakeStoryStore:
             now: The clock every change is stamped with, guarded as the durable
                 store's is.
             new_id: The source a minted story id's suffix is drawn from.
-            sight_mode: Whether a fake bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here as the durable store fixes it.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): one bound to a
+                sight withholds, whatever it is; the last lane removes it.
         """
         self._clock = checked_clock(now, owner="FakeStoryStore")
         self._new_id = new_id
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         self._shared = _Shared(state=_State())
 
@@ -567,9 +563,7 @@ class FakeStoryStore:
         A shallow copy sharing every piece of this fake's state by reference, with the
         sight set: the meet of the one it was already bound to, where it was (§6:6).
 
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        It withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this fake is already bound to a sight of another reader or
@@ -577,7 +571,6 @@ class FakeStoryStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def set_story_home(self, story_id: Identifier, home: RecordHome) -> None:
@@ -594,23 +587,19 @@ class FakeStoryStore:
         self._state.stories[story_id].score = home_stamps(home)
 
     def _withholds(self) -> bool:
-        return self._sight is not None and self._sight_mode is SightMode.WITHHOLD
+        return self._sight is not None
 
     def _holds(self, story: _Story) -> bool:
         """Whether this fake, as bound, holds ``story`` and every part of it (§7:2, §3:2)."""
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return True
-        return self._sight.sees(story.home)
+        # ADR-0420 §6:7: by its score's stamps; its parts with it (ADR-0442 §9:5).
+        return self._sight.sees(story.score)
 
     def _story(self, state: _State, story_id: str) -> _Story | None:
         """The story ``story_id`` names where this fake, as bound, holds it; else ``None``."""
         story = state.stories.get(story_id)
         return story if story is not None and self._holds(story) else None
-
-    def _counted(self, member: str, homes: Iterable[RecordHome]) -> None:
-        """Write §11:1's count of one read, where this fake is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_homes(self._sight, store=_STORE_CODE, member=member, homes=homes)
 
     # --- internals -----------------------------------------------------------
 
@@ -1452,9 +1441,7 @@ class FakeStoryStore:
         """Read a story's header (ADR-0289 §3)."""
         target = _checked_id(story_id)
         story = self._story(self._state, target)
-        header = None if story is None else self._header_of(target, story)
-        self._counted("header", () if story is None else (story.home,))
-        return header
+        return None if story is None else self._header_of(target, story)
 
     async def view(
         self,
@@ -1467,7 +1454,6 @@ class FakeStoryStore:
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
         story = self._story(self._state, target)
-        self._counted("view", () if story is None else (story.home,))
         if story is None:
             return None
         after = -1 if cursor is None else cursor
@@ -1492,7 +1478,6 @@ class FakeStoryStore:
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
         story = self._story(self._state, target)
-        self._counted("log", () if story is None else (story.home,))
         if story is None:
             return None
         after = -1 if cursor is None else cursor
@@ -1525,7 +1510,6 @@ class FakeStoryStore:
         )
         rest = [item for item in ordered if cursor is None or item[1].created_seq < cursor]
         page = rest[:limit]
-        self._counted("stories", (story.home for _, story in page))
         return StoryPage(
             stories=tuple(self._header_of(story_id, story) for story_id, story in page),
             next_cursor=page[-1][1].created_seq if len(rest) > limit else None,
@@ -1543,7 +1527,6 @@ class FakeStoryStore:
             key=lambda item: item[1].created_seq,
             reverse=True,
         )
-        self._counted("stories_of", (story.home for _, story in holding))
         return tuple(self._header_of(story_id, story) for story_id, story in holding)
 
     # --- the notes and the summary: reads (ADR-0300 §3) -----------------------
@@ -1553,7 +1536,6 @@ class FakeStoryStore:
         target = _checked_id(story_id)
         state = self._state
         story = self._story(state, target)
-        self._counted("current_summary", () if story is None else (story.home,))
         if story is None:
             return None
         notes = sorted(
@@ -1588,7 +1570,6 @@ class FakeStoryStore:
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
         story = self._story(self._state, target)
-        self._counted("notes", () if story is None else (story.home,))
         if story is None:
             return None
         after = -1 if cursor is None else cursor
@@ -1618,7 +1599,6 @@ class FakeStoryStore:
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
         story = self._story(self._state, target)
-        self._counted("summary_versions", () if story is None else (story.home,))
         if story is None:
             return None
         after = -1 if cursor is None else cursor
@@ -1641,9 +1621,7 @@ class FakeStoryStore:
         kept = self._state.kept.get(wanted)
         story = self._story(self._state, target)
         if kept is None or kept[0] != target or story is None:
-            self._counted("summary_at", ())
             return None
-        self._counted("summary_at", (story.home,))
         return kept[1]
 
     async def position(self) -> int:
@@ -1651,7 +1629,6 @@ class FakeStoryStore:
 
         A store-wide figure that counts writes, alike bound or not (ADR-0383 §8:5).
         """
-        self._counted("position", ())
         return self._state.tick
 
     # --- the export (ADR-0385 §6:4, §11) ---------------------------------------
@@ -1668,7 +1645,6 @@ class FakeStoryStore:
             key=lambda item: item[1].created_seq,
             reverse=True,
         )
-        self._counted("export", (story.home for _, story in held))
         return StoryExport(
             stories=tuple(self._exported(state, story_id, story) for story_id, story in held)
         )

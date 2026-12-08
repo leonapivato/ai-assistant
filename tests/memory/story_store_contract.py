@@ -145,7 +145,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
-from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
+from sight_equivalence import AN_ENTITY, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection
@@ -247,6 +247,24 @@ async def homed(store: StoryStore, home: RecordHome, *members: StoryMember) -> s
         actor=_OWNER,
         score=placed_home_stamps(home, OWNERS_SCORE),
     )
+    assert outcome.refusal is None, outcome
+    assert outcome.story_id is not None
+    return outcome.story_id
+
+
+#: A score whose privacy is anyone: Unknown's stamp at anyone, of the shared things.
+_ANYONES: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+
+#: A score whose privacy is an entity's alone, of the shared things: names neither the owner
+#: nor anyone (ADR-0442 §14's row A4), seen by the entity's work alone (row A3).
+_ENTITYS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
+
+
+async def scored(store: StoryStore, score: Score, *members: StoryMember) -> str:
+    """Create a story scored ``score`` holding ``members`` and return its id."""
+    outcome = await store.create(members, actor=_OWNER, score=score)
     assert outcome.refusal is None, outcome
     assert outcome.story_id is not None
     return outcome.story_id
@@ -3932,9 +3950,9 @@ class StoryStoreContract:
         """§9:3's shared obligation, for every read member (§7:2, §8:1, §8:2, §8:5).
 
         Two stores take one history; from the second every story the sight does not see
-        is removed whole, which leaves every number the rest carry as it is. The first,
-        bound to the sight and withholding, answers every call in the battery as the
-        second does: the same headers, pages walked to their end, notes, versions, kept
+        by its stamps is removed whole, which leaves every number the rest carry as it is.
+        The first, bound to the sight, answers every call in the battery as the second
+        does: the same headers, pages walked to their end, notes, versions, kept
         summaries, lists and reverse look-ups, the position, and "not found" for a story
         it does not hold.
         """
@@ -3947,7 +3965,7 @@ class StoryStoreContract:
         unheld = [
             header.story_id
             for header in await _all_headers(holding_only)
-            if not sight.sees(header.home)
+            if not sight.sees(header.score)
         ]
         remove_stories(holding_only, unheld)
         await assert_answers_alike(bound_store.bound(sight), holding_only, battery)
@@ -3957,70 +3975,75 @@ class StoryStoreContract:
     ) -> None:
         """The obligation above has something to bite on: each sight's held stories.
 
-        The owner's work holds every story; a run over the owner's domain the owner's;
-        one over the shared things, and a work for no one, the shared things'; an
-        unidentified sender's work and a producer with no facts, none, since no story is
-        recorded as made by an activation (§6, §7:4).
+        By each story's stamps (ADR-0420 §6:7): the owner's work and a run hold the owner's
+        and anyone's; an unidentified sender's, an event's with Unknown requesting and a
+        producer with no requesters, anyone's; the entity's, anyone's and its own; no story
+        is recorded as made by an activation (§7:4). The history's privacies are read off
+        each story's score, not off the predicate.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         names = await _sight_history(store)
-        owners = {names[name] for name in _OWNERS_STORIES}
-        shared = {names[name] for name in _SHARED_STORIES}
+        owners, anyones, entitys = _by_privacy(names)
+        for story in owners:
+            header = await store.header(story)
+            assert header is not None
+            assert privacy_of(header.score) == Viewers.named((OWNER_PERSON_ID,))
+        for story in anyones:
+            header = await store.header(story)
+            assert header is not None
+            assert privacy_of(header.score).is_anyone
         held = {
             name: {header.story_id for header in await _all_headers(store.bound(sight))}
             for name, sight in SIGHTS.items()
         }
         assert held == {
-            "owners-work": owners | shared,
-            "unidentified-senders-work": set(),
-            "work-for-no-one": shared,
-            "producer-with-no-facts": set(),
-            "run-over-the-shared-things": shared,
-            "run-over-the-owners-domain": owners,
+            "owners-work": owners | anyones,
+            "unidentified-senders-work": anyones,
+            "unknowns-work-with-no-sender": anyones,
+            "entitys-work": anyones | entitys,
+            "producer-with-no-facts": anyones,
+            "run-over-the-shared-things": owners | anyones,
+            "run-over-the-owners-domain": owners | anyones,
         }
 
-    async def test_a_story_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+    async def test_a_story_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """ADR-0393 §6:3: a story is seen by its home alone, whatever its score.
+        """ADR-0420 §6:7 (ADR-0442 §14's row A1): a story is seen by its stamps.
 
-        One of the owner's, scored anyone, is withheld from a work for no one, which sees
-        the shared things by home: no header lists it and its view is none; the unbound
-        store holds it.
+        One of the owner's domain scored anyone is held by an unidentified sender's work,
+        which lists it and gives its view; one scored the owner's alone is not.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
-        outcome = await store.create(
-            (act("a1"),),
-            actor=_OWNER,
-            score=placed_home_stamps(RecordHome.owners(), Placement()),
+        anyones = await scored(
+            store, placed_home_stamps(RecordHome.owners(), Placement()), act("a1")
         )
-        assert outcome.story_id is not None, outcome
-        bound = store.bound(SIGHTS["work-for-no-one"])
-        assert [header.story_id for header in await _all_headers(store)] == [outcome.story_id]
-        assert await _all_headers(bound) == []
-        assert await bound.view(outcome.story_id, limit=MAX_STORY_PAGE) is None
+        owners = await homed(store, RecordHome.owners(), act("a2"))
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        assert {header.story_id for header in await _all_headers(store)} == {anyones, owners}
+        assert [header.story_id for header in await _all_headers(bound)] == [anyones]
+        assert await bound.view(anyones, limit=MAX_STORY_PAGE) is not None
+        assert await bound.view(owners, limit=MAX_STORY_PAGE) is None
 
     async def test_a_write_naming_a_story_a_bound_store_does_not_hold_is_as_for_one_never_written(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
         """§4:8, §7:5, §8:2: ``unknown_story`` wherever a write names a story not held.
 
-        Written to or named as a member, on every write, and before ``another_home`` in
-        the fixed order; nothing is written. The same writes on stories it holds land.
+        Through a producer with no requesters, which holds anyone's stories and not the
+        owner's alone: written to or named as a member, on every write, and before
+        ``another_home`` in the fixed order; nothing is written. The same writes on stories
+        it holds land.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         names = await _sight_history(store)
         owners, shared, other = names["owners-one"], names["shared-one"], names["shared-two"]
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        bound = store.bound(SIGHTS["producer-with-no-facts"])
         before = await everything(store)
         for outcome in (
             await bound.link(owners, [act("x")], actor=_OWNER),
             await bound.link(shared, [sub(owners)], actor=_OWNER),
-            await bound.create(
-                [sub(owners)],
-                actor=_OWNER,
-                score=placed_home_stamps(RecordHome.shared(), OWNERS_SCORE),
-            ),
+            await bound.create([sub(owners)], actor=_OWNER, score=_ANYONES),
             await bound.unlink(owners, [act("a1")], actor=_OWNER),
             await bound.merge(owners, shared, actor=_OWNER),
             await bound.merge(shared, owners, actor=_OWNER),
@@ -4075,20 +4098,20 @@ class StoryStoreContract:
     async def test_another_home_is_answered_only_between_two_stories_a_bound_store_holds(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """§4:7, §4:8: the owner's work sees both homes, so it is told ``another_home``."""
+        """§4:7, §4:8: the owner's work sees anyone's story, so it is told ``another_home``;
+        the entity's alone it does not see, so of that one it is told ``unknown_story``."""
         store = sight_store_factory(SightMode.WITHHOLD)
         names = await _sight_history(store)
-        owners, shared = names["owners-one"], names["shared-one"]
-        refusal = await store.bound(SIGHTS["owners-work"]).link(owners, [sub(shared)], actor=_OWNER)
+        owners, shared, entitys = names["owners-one"], names["shared-one"], names["entitys-one"]
+        bound = store.bound(SIGHTS["owners-work"])
+        refusal = await bound.link(owners, [sub(shared)], actor=_OWNER)
         refused(refusal, StoryRefusalReason.ANOTHER_HOME)
         assert refusal.refusal is not None
         assert refusal.refusal.story_id == shared
-        hidden = await store.bound(SIGHTS["run-over-the-owners-domain"]).link(
-            owners, [sub(shared)], actor=_OWNER
-        )
+        hidden = await bound.link(owners, [sub(entitys)], actor=_OWNER)
         refused(hidden, StoryRefusalReason.UNKNOWN_STORY)
         assert hidden.refusal is not None
-        assert hidden.refusal.story_id == shared
+        assert hidden.refusal.story_id == entitys
 
     async def test_a_flag_concerning_a_story_a_bound_store_does_not_hold_is_one_never_raised(
         self,
@@ -4097,11 +4120,12 @@ class StoryStoreContract:
     ) -> None:
         """§4:8, §7:5, §8:2: ``unknown_flag``, and no ``decided`` line written anywhere.
 
-        A flag a story it holds raised naming a story it does not hold, and a flag a story
-        it does not hold raised, are each answered as never raised, by ``leave_flag``
-        and by a write given it as ``answers``, before ``another_home``. The first can be
-        held only in a file written before §4:7's refusals, so the door stands for one;
-        unbound, it is held, and refused ``another_home`` for its two homes.
+        Through a producer with no requesters, which holds anyone's stories alone: a flag a
+        story it holds raised naming a story it does not hold, and a flag a story it does
+        not hold raised, are each answered as never raised, by ``leave_flag`` and by a
+        write given it as ``answers``, before ``another_home``. The first can be held only
+        in a file written before §4:7's refusals, so the door stands for one; unbound, it
+        is held, and refused ``another_home`` for its two homes.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         names = await _sight_history(store)
@@ -4110,7 +4134,7 @@ class StoryStoreContract:
         naming = await raised(store, shared, StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=lent))
         set_story_home(store, lent, RecordHome.owners())
         owners_flag = await raised(store, owners, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        bound = store.bound(SIGHTS["producer-with-no-facts"])
         before = await everything(store)
         for flag in (naming, owners_flag):
             refused(await bound.leave_flag(flag, actor=_PASS), StoryRefusalReason.UNKNOWN_FLAG)
@@ -4127,52 +4151,52 @@ class StoryStoreContract:
     async def test_a_flag_across_homes_is_another_home_only_between_stories_a_bound_store_holds(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """§4:7, §4:8: the owner's work sees both homes, so it is told ``another_home``.
+        """§4:7, §4:8: the owner's work sees anyone's story, so it is told ``another_home``.
 
         For a decision on a flag of the shared things written from the owner's domain, and
-        for a summary of the owner's naming a story of the shared things. A run over the
-        owner's domain holds no story of the shared things, so it is told the flag was
-        never raised and the story never written. Nothing is written.
+        for a summary of the owner's naming a story of the shared things. Of the entity's
+        story alone, which it does not see (ADR-0420 §6:7), it is told the flag was never
+        raised and the story never written. Nothing is written.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         names = await _sight_history(store)
-        owners, alike, spare = names["owners-one"], names["owners-split"], names["shared-two"]
-        flag = await raised(store, spare, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
-        across = draft(
-            line("Line."), flags=(StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=spare),)
-        )
-        before = await everything(store)
-        as_of = await store.position()
+        owners, alike = names["owners-one"], names["owners-split"]
         cases = (
             (
-                SIGHTS["owners-work"],
+                names["shared-two"],
                 StoryRefusalReason.ANOTHER_HOME,
                 StorySummaryRefusalReason.ANOTHER_HOME,
             ),
             (
-                SIGHTS["run-over-the-owners-domain"],
+                names["entitys-one"],
                 StoryRefusalReason.UNKNOWN_FLAG,
                 StorySummaryRefusalReason.UNKNOWN_STORY,
             ),
         )
-        for sight, decision_reason, summary_reason in cases:
-            bound = store.bound(sight)
+        bound = store.bound(SIGHTS["owners-work"])
+        for spare, decision_reason, summary_reason in cases:
+            flag = await raised(store, spare, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
+            across = draft(
+                line("Line."), flags=(StoryFlag(kind=StoryFlagKind.LIKE_ANOTHER, story=spare),)
+            )
+            before = await everything(store)
+            as_of = await store.position()
             decision = await bound.link(owners, [sub(alike)], actor=_PASS, answers=flag)
             refused(decision, decision_reason)
             summary = await bound.write_summary(owners, across, as_of=as_of)
             summary_refused(summary, summary_reason)
             assert summary.refusal is not None
             assert summary.refusal.story_id == spare
-        assert await everything(store) == before
+            assert await everything(store) == before
 
     async def test_a_story_minted_in_a_home_the_sight_does_not_see_is_then_one_it_does_not_hold(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """§4:1, §7:4, §7:5: a create mints in the home it is handed, then is not held.
+        """§4:1, §7:4, §7:5: a create mints with the score it is handed, then is not held.
 
-        An unidentified sender's work writes into the owner's domain (§4:4) and reads
-        nothing of it (§6's second case): its second call on the story it made answers
-        as for a story never written.
+        An unidentified sender's work writes a story of the owner's alone (§4:4) and reads
+        nothing of it (ADR-0420 §6:7): its second call on the story it made answers as for
+        a story never written.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         bound = store.bound(SIGHTS["unidentified-senders-work"])
@@ -4192,92 +4216,26 @@ class StoryStoreContract:
         assert header is not None
         assert header.home == RecordHome.owners()
 
-    async def test_a_store_bound_in_the_counting_mode_answers_as_unbound_and_counts(
+    async def test_a_store_built_to_count_withholds_all_the_same(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """§7:10, §11:1 to §11:3: counting changes no answer and writes one event a read.
+        """ADR-0420 §6:10: ``SightMode`` is read by nothing from PI-a.
 
-        Every call in the battery answers through a counting binding as the unbound store
-        does, and no write is refused for the sight. A read's event carries the store,
-        the member, how many stories it gave back, how many the sight would have withheld
-        by reason, and the reader and bounds as codes, and nothing else: no id, no text.
+        A store built in the counting mode and bound to a sight answers every call in the
+        battery as one built to withhold, writes no ``sight_counted`` event, and refuses a
+        write naming a story its sight does not hold.
         """
-        store = sight_store_factory(SightMode.COUNT)
-        names = await _sight_history(store)
         sight = SIGHTS["unidentified-senders-work"]
-        battery = await _sight_battery(store, names)
-        await assert_answers_alike(store.bound(sight), store, battery)
+        counting = sight_store_factory(SightMode.COUNT)
+        withholding = sight_store_factory(SightMode.WITHHOLD)
+        names = await _sight_history(counting)
+        assert await _sight_history(withholding) == names
+        battery = await _sight_battery(counting, names)
         with structlog.testing.capture_logs() as events:
-            page = await store.bound(sight).stories(limit=MAX_STORY_PAGE)
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert len(page.stories) == len(names)
-        assert counted == [
-            {
-                "event": "sight_counted",
-                "log_level": "info",
-                "store": "stories",
-                "member": "stories",
-                "given": len(names),
-                "other_home": 0,
-                "no_home": 0,
-                "sees_nothing": len(names),
-                "reader": "work",
-                "bounds": ["anyone", "person_owner"],
-            }
-        ]
-        outcome = await store.bound(SIGHTS["run-over-the-shared-things"]).link(
-            names["owners-one"], [act("x")], actor=_OWNER
-        )
-        assert outcome.refusal is None, outcome
-
-    async def test_every_read_member_writes_one_count_event_when_counting(
-        self, sight_store_factory: Callable[[SightMode], StoryStore]
-    ) -> None:
-        """§11:1: one event for each read, named by its member, of what it gave back.
-
-        A read of one story counts that story, and a list each header; ``position``,
-        a store-wide figure, counts none. The writes write none.
-        """
-        store = sight_store_factory(SightMode.COUNT)
-        names = await _sight_history(store)
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
-        shared = names["shared-one"]
-        version = _first_version(await everything(store), shared)
-        # Each call, the member it counts, how many stories it gave back, and how many
-        # of them are of another home than the owner's domain the run tends.
-        calls: list[tuple[str, Callable[[StoryStore], Awaitable[object]], int, int]] = [
-            ("header", lambda s: s.header(shared), 1, 1),
-            ("view", lambda s: s.view(shared), 1, 1),
-            ("log", lambda s: s.log(shared), 1, 1),
-            ("current_summary", lambda s: s.current_summary(shared), 1, 1),
-            ("notes", lambda s: s.notes(shared), 1, 1),
-            ("summary_versions", lambda s: s.summary_versions(shared), 1, 1),
-            ("summary_at", lambda s: s.summary_at(shared, version), 1, 1),
-            ("stories", lambda s: s.stories(limit=MAX_STORY_PAGE), 6, 3),
-            ("stories_of", lambda s: s.stories_of(act("a1")), 2, 1),
-            ("export", lambda s: s.export(), 6, 3),
-            ("position", lambda s: s.position(), 0, 0),
-            ("header", lambda s: s.header("story:never"), 0, 0),
-        ]
-        for member, call, given, other_home in calls:
-            with structlog.testing.capture_logs() as events:
-                await call(bound)
-            counted = [event for event in events if event["event"] == "sight_counted"]
-            assert [
-                (event["member"], event["given"], event["other_home"]) for event in counted
-            ] == [(member, given, other_home)], member
-            assert counted[0]["no_home"] == counted[0]["sees_nothing"] == 0
-            assert counted[0]["bounds"] == ["domain", "person_owner"]
-            assert counted[0]["reader"] == "run"
-        with structlog.testing.capture_logs() as events:
-            await bound.link(shared, [act("later")], actor=_OWNER)
-            await bound.append_note(
-                shared,
-                "Later.",
-                author=StoryNoteAuthor.OWNER,
-                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
-            )
+            await assert_answers_alike(counting.bound(sight), withholding.bound(sight), battery)
         assert not [event for event in events if event["event"] == "sight_counted"]
+        outcome = await counting.bound(sight).link(names["owners-one"], [act("x")], actor=_OWNER)
+        refused(outcome, StoryRefusalReason.UNKNOWN_STORY)
 
     async def test_a_store_bound_twice_is_bound_to_the_meet_of_the_two_sights(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
@@ -4286,8 +4244,10 @@ class StoryStoreContract:
         store = sight_store_factory(SightMode.WITHHOLD)
         await _sight_history(store)
         owners = SIGHTS["owners-work"]
-        twice = store.bound(owners).bound(SIGHTS["unidentified-senders-work"])
-        assert await _all_headers(twice) == []
+        unidentified = SIGHTS["unidentified-senders-work"]
+        twice = store.bound(owners).bound(unidentified)
+        assert await _all_headers(twice) == await _all_headers(store.bound(unidentified))
+        assert len(await _all_headers(twice)) < len(await _all_headers(store.bound(owners)))
         with pytest.raises(ValueError, match="meet"):
             store.bound(owners).bound(SIGHTS["run-over-the-shared-things"])
 
@@ -4296,17 +4256,17 @@ class StoryStoreContract:
     ) -> None:
         """§7:1: a binding is over the store's own records, not a copy of them."""
         store = sight_store_factory(SightMode.WITHHOLD)
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
-        later = await homed(store, RecordHome.shared(), act("later"))
+        bound = store.bound(SIGHTS["producer-with-no-facts"])
+        later = await scored(store, _ANYONES, act("later"))
         assert await bound.header(later) is not None
-        merged = await homed(store, RecordHome.shared(), act("merged"))
+        merged = await scored(store, _ANYONES, act("merged"))
         assert (await bound.merge(merged, later, actor=_OWNER)).refusal is None
         header = await store.header(merged)
         assert header is not None
         assert header.merged_into == later
         assert await store.position() == await bound.position()
 
-    # --- a store bound to the owner's sight (ADR-0385 §3:3 to §3:5) ----------------
+    # --- a store bound to the owner's sight (ADR-0420 §6:9; ADR-0442 §8:4) ----------
 
     @pytest.mark.parametrize("mode", list(SightMode))
     @pytest.mark.parametrize("act_name", list(_OWNERS_ACTS))
@@ -4317,7 +4277,7 @@ class StoryStoreContract:
         act_name: str,
         mode: SightMode,
     ) -> None:
-        """ADR-0385 §3:5: bound to the owner's sight, a store withholds in either mode.
+        """ADR-0385 §3:5, ADR-0420 §6:10: bound to the owner's sight, a store withholds.
 
         §9:3's obligation, with the bound store built in ``mode``: it answers every call
         in the battery as the same store holding only what the owner's sight sees, in
@@ -4332,7 +4292,7 @@ class StoryStoreContract:
         unheld = [
             header.story_id
             for header in await _all_headers(holding_only)
-            if not sight.sees(header.home)
+            if not sight.sees(header.score)
         ]
         remove_stories(holding_only, unheld)
         with structlog.testing.capture_logs() as events:
@@ -4343,19 +4303,19 @@ class StoryStoreContract:
     async def test_the_owners_sight_holds_the_domain_it_names_and_from_none_both(
         self, sight_store_factory: Callable[[SightMode], StoryStore], mode: SightMode
     ) -> None:
-        """ADR-0385 §3:3, §3:4: from none both homes; from a domain that domain alone."""
+        """ADR-0420 §6:9, ADR-0442 §8:4: from none what the owner may see; from a domain, of
+        that, the stories whose score derives that domain; the entity's alone by none (A4)."""
         store = sight_store_factory(mode)
         names = await _sight_history(store)
-        owners = {names[name] for name in _OWNERS_STORIES}
-        shared = {names[name] for name in _SHARED_STORIES}
+        owners, anyones, _entitys = _by_privacy(names)
         held = {
             name: {header.story_id for header in await _all_headers(store.bound(sight))}
             for name, sight in _OWNERS_ACTS.items()
         }
         assert held == {
-            "from-none": owners | shared,
+            "from-none": owners | anyones,
             "from-the-owners-domain": owners,
-            "from-the-shared-things": shared,
+            "from-the-shared-things": anyones,
         }
 
     @pytest.mark.parametrize("mode", list(SightMode))
@@ -4393,27 +4353,6 @@ class StoryStoreContract:
             summary_refused(note, StorySummaryRefusalReason.UNKNOWN_STORY)
             assert await bound.header(unseen) is None
         assert await everything(store) == before
-
-    async def test_a_counting_store_bound_to_a_runs_sight_still_counts(
-        self, sight_store_factory: Callable[[SightMode], StoryStore]
-    ) -> None:
-        """ADR-0383 §7:10, §11:1 stand for every other reader of a store built to count.
-
-        Bound to the owner's sight, the store withholds and counts nothing; the same
-        store bound to a run's sight answers as unbound and counts, as before.
-        """
-        store = sight_store_factory(SightMode.COUNT)
-        names = await _sight_history(store)
-        owners = names["owners-one"]
-        with structlog.testing.capture_logs() as events:
-            withheld = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).header(owners)
-            counted_read = await store.bound(SIGHTS["run-over-the-shared-things"]).header(owners)
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert withheld is None
-        assert counted_read is not None
-        assert [(event["member"], event["reader"], event["other_home"]) for event in counted] == [
-            ("header", "run", 1)
-        ]
 
     # --- the export (ADR-0385 §6:4, §6:5, §11; ADR-0383 §3:2, §8:5) ----------------
 
@@ -4484,15 +4423,15 @@ class StoryStoreContract:
     ) -> None:
         """ADR-0385 §3:3, §3:5, §6:4: from the owner's domain nothing of the shared things.
 
-        And from the shared things nothing of the owner's domain, from none both, in either
-        build mode, with no count event. No story the export carries names, as a member,
+        And from the shared things nothing of the owner's domain, from none both, and the
+        entity's story alone by none (ADR-0442 §14's row A4), in either build mode, with no
+        count event. No story the export carries names, as a member,
         a log line's other story, a flag, a decision or a summary version read, a story it
         does not carry (ADR-0383 §8:3).
         """
         store = sight_store_factory(mode)
         names = await _sight_history(store)
-        owners = {names[name] for name in _OWNERS_STORIES}
-        shared = {names[name] for name in _SHARED_STORIES}
+        owners, shared, _entitys = _by_privacy(names)
         expected = {
             "from-none": owners | shared,
             "from-the-owners-domain": owners,
@@ -4503,7 +4442,7 @@ class StoryStoreContract:
                 exported = await store.bound(sight).export()
             carried = {one.story.story_id for one in exported.stories}
             assert carried == expected[act_name], act_name
-            assert all(sight.sees(one.story.home) for one in exported.stories)
+            assert all(sight.sees(one.story.score) for one in exported.stories)
             assert _named_stories(exported) <= carried, act_name
             assert not [event for event in events if event["event"] == "sight_counted"]
 
@@ -4822,8 +4761,8 @@ class StoryStoreContract:
         [
             "unidentified-senders-work",
             "producer-with-no-facts",
-            "work-for-no-one",
-            "run-over-the-shared-things",
+            "unknowns-work-with-no-sender",
+            "entitys-work",
         ],
     )
     async def test_a_create_with_notes_by_a_sight_not_seeing_its_home_lands_whole_unseen(
@@ -4831,13 +4770,13 @@ class StoryStoreContract:
     ) -> None:
         """ADR-0388 §3:2, ADR-0383 §7:5, §8:2: written whole, then as one never written.
 
-        Withholding, a sight that does not see the owner's domain creates a story there
-        with its first notes: the create succeeds, the unbound store holds the story
+        A sight that does not see the owner's alone (ADR-0420 §6:7) creates a story so
+        scored with its first notes: the create succeeds, the unbound store holds the story
         with every member and note, pending, as a store the same create was made on
         unbound does; and to the sight the story and its notes answer as never written.
         """
         sight = SIGHTS[sight_name]
-        assert not sight.sees(RecordHome.owners())
+        assert not sight.sees(placed_home_stamps(RecordHome.owners(), OWNERS_SCORE))
         store = sight_store_factory(SightMode.WITHHOLD)
         unbound = sight_store_factory(SightMode.WITHHOLD)
         firsts = (
@@ -4890,10 +4829,10 @@ class StoryStoreContract:
         )
         assert (await bound.export()).stories == ()
 
-    async def test_a_create_with_notes_through_a_counting_binding_is_read_as_unbound(
+    async def test_a_create_with_notes_through_a_counting_binding_is_withheld_all_the_same(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """ADR-0383 §7:10: counting, the story and its notes are read back as unbound."""
+        """ADR-0420 §6:10: a store built to count withholds, so the story it made is not held."""
         store = sight_store_factory(SightMode.COUNT)
         bound = store.bound(SIGHTS["unidentified-senders-work"])
         firsts = (
@@ -4911,34 +4850,46 @@ class StoryStoreContract:
             score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         )
         assert outcome.story_id is not None, outcome
-        assert await notes_of(bound, outcome.story_id) == await notes_of(store, outcome.story_id)
-        assert [note.text for note in await notes_of(bound, outcome.story_id)] == [
+        assert [note.text for note in await notes_of(store, outcome.story_id)] == [
             "A stranger asked."
         ]
-        assert await bound.header(outcome.story_id) == await store.header(outcome.story_id)
+        assert await bound.header(outcome.story_id) is None
 
 
-#: The stories :func:`_sight_history` writes, by name, in each home.
+#: The stories :func:`_sight_history` writes, by name: the owner's alone, anyone's, and the
+#: entity's alone.
 _OWNERS_STORIES = ("owners-one", "owners-two", "owners-split")
 _SHARED_STORIES = ("shared-one", "shared-two", "shared-merged")
+_ENTITYS_STORIES = ("entitys-one",)
+
+
+def _by_privacy(names: dict[str, str]) -> tuple[set[str], set[str], set[str]]:
+    """The history's owner's, anyone's and entity's stories, by id."""
+    return (
+        {names[name] for name in _OWNERS_STORIES},
+        {names[name] for name in _SHARED_STORIES},
+        {names[name] for name in _ENTITYS_STORIES},
+    )
 
 
 async def _sight_history(store: StoryStore) -> dict[str, str]:
-    """Write one history of stories of both homes into ``store``, by the unbound doors.
+    """Write one history of stories of every privacy into ``store``, by the unbound doors.
 
-    Members of each kind, an activation in a story of each home, notes, summaries
-    raising flags and replaced, a decided flag, a merge, a split carrying a note and a
-    move, so every read member has records of both homes to give back. Returns each
-    story's id by name.
+    The owner's alone, of the owner's domain; anyone's and one of the entity's alone, of
+    the shared things (ADR-0420 §6:7). Members of each kind, an activation in a story of
+    each, notes, summaries raising flags and replaced, a decided flag, a merge, a split
+    carrying a note and a move, so every read member has records of each to give back.
+    Returns each story's id by name.
     """
     names: dict[str, str] = {}
     names["owners-one"] = await homed(store, RecordHome.owners(), act("a1"), act("a2"))
-    names["shared-one"] = await homed(store, RecordHome.shared(), act("s1"), act("a1"))
+    names["shared-one"] = await scored(store, _ANYONES, act("s1"), act("a1"))
     names["owners-two"] = await homed(
         store, RecordHome.owners(), sub(names["owners-one"]), act("a3")
     )
-    names["shared-two"] = await homed(store, RecordHome.shared(), act("s2"))
-    names["shared-merged"] = await homed(store, RecordHome.shared(), act("s3"))
+    names["shared-two"] = await scored(store, _ANYONES, act("s2"))
+    names["shared-merged"] = await scored(store, _ANYONES, act("s3"))
+    names["entitys-one"] = await scored(store, _ENTITYS, act("e1"), act("a1"))
     owners_note = await noted(store, names["owners-one"], "An owner's note.", on="a2")
     await noted(store, names["shared-one"], "A shared note.", on="s1")
     read = await state_of(store, names["owners-one"])

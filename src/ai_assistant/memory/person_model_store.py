@@ -76,16 +76,19 @@ as one, or a profile whose score is not its parts' with the hub's stamp, is corr
 never anyone's.
 
 **A store bound to a sight** (ADR-0383 §7:1). Every record here is keyed by
-``person_id``, and that person's domain is its home (§3, §5:2): no column is added for
-it. :meth:`SqlitePersonModelStore.bound` returns this store over the same connection,
-bound to a sight; whether it withholds or only counts is fixed when the store is built
-(§7:10). Withholding, every statement keeps a row only where its person's domain is one
-the sight sees, before anything is ordered or counted, so the bound store answers as
-this store would holding only those people's records, and a write naming a person it
-does not hold is refused ``unknown_person``, as for a person never held (§7:5, §8:2).
-A write's own checks, a minted id's uniqueness above all, are decided over every row
-(§7:11). Counting, it answers as unbound and logs ``sight_counted`` for each read
-(§11:1).
+``person_id``. :meth:`SqlitePersonModelStore.bound` returns this store over the same
+connection, bound to a sight; it withholds, whatever mode it was built in (ADR-0420
+§6:10). A ``Person``, which carries no stamp, is held where every bound of the sight by
+requester and by sender is a ``person`` bound for that person (ADR-0442 §9:3,
+:meth:`~ai_assistant.core.types.Sight.holds_person`); its profile is held with it, as
+``main`` held it until PI-b; and each change, pin, mark and suggestion is held with its
+person and also by its own stamps (§9:4, :meth:`~ai_assistant.core.types.Sight.sees`).
+Every statement keeps a row only where so held, before anything is ordered or counted, so
+the bound store answers as this store would holding only those records; a write naming a
+person it does not hold is refused ``unknown_person``, and one naming a pin, a mark or a
+suggestion it does not hold ``unknown_record``, as for one never held (§7:5, §8:2). A
+write's own checks, a minted id's uniqueness above all, are decided over every row
+(§7:11).
 
 Where the file goes, and the bound on a field's length, are the composition root's.
 """
@@ -147,7 +150,13 @@ from ai_assistant.core.types import (
     said_taken_together,
     scores_together,
 )
-from ai_assistant.memory._home_columns import count_homes, seen_sql, stored_home
+from ai_assistant.memory._home_columns import (
+    held_person_sql,
+    register_score_home,
+    seen_by_score_sql,
+    stored_home,
+    stored_score,
+)
 from ai_assistant.memory._says_upgrade import SaidCounts, log_said, weak_where
 from ai_assistant.memory._transactions import transaction
 from ai_assistant.memory._voices_upgrade import (
@@ -159,7 +168,7 @@ from ai_assistant.memory._voices_upgrade import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Sequence
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.types import Sight
@@ -175,13 +184,6 @@ __all__ = [
 
 _log = structlog.get_logger(__name__)
 
-#: The store's code in ADR-0383 §11:1's event.
-_STORE_CODE: Final = "person_model"
-
-#: A person's domain's kind, as a SQL literal: the kind column every record here has by
-#: construction, read by ``seen_sql`` beside the ``person_id`` it keys by.
-_PERSON_KIND_SQL: Final = f"'{RecordHomeKind.PERSON.value}'"
-
 
 def _home_of(person_id: object) -> RecordHome | None:
     """The home of a record keyed by ``person_id``: that person's domain (ADR-0383 §3, §5:2).
@@ -191,6 +193,9 @@ def _home_of(person_id: object) -> RecordHome | None:
     """
     return stored_home(RecordHomeKind.PERSON.value, person_id)
 
+
+#: This store's code in the events its upgrade steps write.
+_STORE_CODE: Final = "person_model"
 
 _OWNER_ONLY: Final = 0o600
 
@@ -693,27 +698,6 @@ def _stored_mark(proposed: object) -> bool | None:
 type _Proposal = tuple[str, str | None, str | None, str | None]
 
 
-def _homes_of_model(model: PersonModel) -> list[RecordHome | None]:
-    """The home of each record a person's model carries, for §11:1's count.
-
-    The person, and each change, pin, mark and suggestion: all of the one person's
-    domain (ADR-0383 §3).
-    """
-    records = 1 + len(model.changes) + len(model.pins) + len(model.style_marks)
-    return [_home_of(model.person.id)] * (records + len(model.suggestions))
-
-
-def _homes_of_export(exported: PersonModelExport) -> list[RecordHome | None]:
-    """The home of each record an export carries, for §11:1's count."""
-    return [
-        *(_home_of(one.id) for one in exported.persons),
-        *(_home_of(one.person_id) for one in exported.changes),
-        *(_home_of(one.person_id) for one in exported.pins),
-        *(_home_of(one.person_id) for one in exported.style_marks),
-        *(_home_of(one.person_id) for one in exported.suggestions),
-    ]
-
-
 def _proposal(proposed: ProposedSuggestion) -> _Proposal:
     field = None if proposed.field is None else proposed.field.value
     return (proposed.kind.value, field, proposed.value, proposed.memory_id)
@@ -738,7 +722,7 @@ class SqlitePersonModelStore:
         seed_time_zone: str | None = None,
         now: Callable[[], datetime] = _utcnow,
         new_id: Callable[[str], str] = _random_id,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Open the store at ``path``, creating it, the owner and the seed if it is new.
 
@@ -752,8 +736,8 @@ class SqlitePersonModelStore:
             now: The clock every instant the store records is read from.
             new_id: Mints a record's id from its kind (``pin``, ``mark`` or
                 ``suggestion``). An id a held record already carries is minted again.
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here and read from no setting.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
 
         Raises:
             ValueError: If ``field_chars`` is not an ``int`` of at least 1, or
@@ -775,7 +759,6 @@ class SqlitePersonModelStore:
         # ADR-0026 §2: every reading aware and converted to UTC, checked where it is read.
         self._clock = checked_clock(now, owner="SqlitePersonModelStore")
         self._new_id = new_id
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         self._path = path if path == ":memory:" else str(Path(path))
         self._lock = asyncio.Lock()
@@ -804,6 +787,8 @@ class SqlitePersonModelStore:
             # Restricted before the first write: SQLite copies the file's mode onto
             # every journal it creates (ADR-0004 §4).
             self._restrict_permissions()
+            # The sight's predicates, called from the statements (ADR-0383 §7:3).
+            register_score_home(conn)
             with self._transaction("prepare the person-model store", conn=conn) as held:
                 self._prepare(held)
         except OSError as exc:
@@ -1139,11 +1124,8 @@ class SqlitePersonModelStore:
 
         A shallow copy sharing this store's connection and lock by reference, with the
         sight set: the meet of the one it was already bound to, where it was (§6:6). It
-        opens nothing, and closing either closes both.
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        opens nothing, and closing either closes both. It withholds, whatever mode it was
+        built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -1151,26 +1133,45 @@ class SqlitePersonModelStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _withholding(self) -> Sight | None:
-        """The sight this store withholds by, where it is bound and withholds."""
-        return None if self._sight_mode is SightMode.COUNT else self._sight
+        """The sight this store withholds by, where it is bound."""
+        return self._sight
 
     def _seen(self, column: str) -> tuple[str, list[object]]:
-        """The sight's condition over ``column``'s person, or ``1`` where nothing is held back."""
+        """Whether the sight holds ``column``'s person; ``1`` where nothing is held back.
+
+        ADR-0442 §9:3 (:meth:`~ai_assistant.core.types.Sight.holds_person`): a person,
+        and their profile with them until PI-b (§9:4).
+        """
         sight = self._withholding()
         if sight is None:
             return "1", []
-        # The person-model store keeps no kind column: every record's home is its
-        # person's domain (ADR-0383 §5:2), so the kind is the literal it always is.
-        return seen_sql(sight, kind_column=_PERSON_KIND_SQL, id_column=column)
+        return held_person_sql(sight, column=column)
 
-    def _counted(self, member: str, given: Iterable[RecordHome | None]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_homes(self._sight, store=_STORE_CODE, member=member, homes=given)
+    def _seen_own(self) -> tuple[str, list[object]]:
+        """Whether the sight holds a change, pin, mark or suggestion row (ADR-0442 §9:4).
+
+        Held with its person (:meth:`_seen` over ``person_id``) and also by its own
+        stamps, its ``score`` column's
+        (:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`); ``1`` where nothing
+        is held back.
+        """
+        sight = self._withholding()
+        if sight is None:
+            return "1", []
+        person, person_params = held_person_sql(sight, column="person_id")
+        stamps, stamps_params = seen_by_score_sql(sight, column="score")
+        return f"({person} AND {stamps})", [*person_params, *stamps_params]
+
+    def _sees_own(self, score: object) -> bool:
+        """Whether this store, as bound, sees a change, pin, mark or suggestion's stamps.
+
+        Its person being held is the caller's (:meth:`_holds`). Unbound, every one.
+        """
+        sight = self._withholding()
+        return sight is None or sight.sees(stored_score(score))
 
     # --- internals -----------------------------------------------------------------
 
@@ -1237,7 +1238,7 @@ class SqlitePersonModelStore:
         (ADR-0383 §7:5, §8:2).
         """
         sight = self._withholding()
-        if sight is not None and not sight.sees(_home_of(person_id)):
+        if sight is not None and (_home_of(person_id) is None or not sight.holds_person(person_id)):
             return False
         return (
             conn.execute("SELECT 1 FROM persons WHERE id = ?", (person_id,)).fetchone() is not None
@@ -1383,9 +1384,7 @@ class SqlitePersonModelStore:
             PersonModelStoreError: If the store cannot be read, or a row is corrupt.
         """
         person = _checked(person_id, name="person_id")
-        model = await self._run(self._read_sync, person)
-        self._counted("read", () if model is None else _homes_of_model(model))
-        return model
+        return await self._run(self._read_sync, person)
 
     def _read_sync(self, person_id: str) -> PersonModel | None:
         with self._transaction("read a person's model", immediate=False) as conn:
@@ -1401,22 +1400,25 @@ class SqlitePersonModelStore:
             fields = conn.execute(
                 "SELECT field, value, score FROM fields WHERE person_id = ?", where
             ).fetchall()
+            # ADR-0442 §9:4: each change, pin, mark and suggestion also by its own stamps.
+            own, own_params = self._seen_own()
             changes = conn.execute(
-                f"SELECT {_CHANGE_COLUMNS} FROM changes WHERE person_id = ? ORDER BY seq",  # noqa: S608 — only constants are interpolated
-                where,
+                f"SELECT {_CHANGE_COLUMNS} FROM changes WHERE person_id = ? AND {own} "  # noqa: S608 — module text; values bound
+                "ORDER BY seq",
+                (*where, *own_params),
             ).fetchall()
             pins = conn.execute(
-                f"SELECT {_PIN_COLUMNS} FROM pins WHERE person_id = ? ORDER BY seq",  # noqa: S608 — only constants are interpolated
-                where,
+                f"SELECT {_PIN_COLUMNS} FROM pins WHERE person_id = ? AND {own} ORDER BY seq",  # noqa: S608 — module text; values bound
+                (*where, *own_params),
             ).fetchall()
             marks = conn.execute(
-                f"SELECT {_MARK_COLUMNS} FROM marks WHERE person_id = ? ORDER BY seq",  # noqa: S608 — only constants are interpolated
-                where,
+                f"SELECT {_MARK_COLUMNS} FROM marks WHERE person_id = ? AND {own} ORDER BY seq",  # noqa: S608 — module text; values bound
+                (*where, *own_params),
             ).fetchall()
             pending = conn.execute(
-                f"SELECT {_SUGGESTION_COLUMNS} FROM suggestions "  # noqa: S608 — only constants are interpolated
-                "WHERE person_id = ? AND state = ? ORDER BY seq",
-                (person_id, SuggestionState.PENDING.value),
+                f"SELECT {_SUGGESTION_COLUMNS} FROM suggestions "  # noqa: S608 — module text; values bound
+                f"WHERE person_id = ? AND state = ? AND {own} ORDER BY seq",
+                (person_id, SuggestionState.PENDING.value, *own_params),
             ).fetchall()
         return PersonModel(
             person=_person_from(row),
@@ -1433,12 +1435,11 @@ class SqlitePersonModelStore:
         Raises:
             PersonModelStoreError: If the store cannot be read, or a row is corrupt.
         """
-        exported = await self._run(self._export_sync)
-        self._counted("export", _homes_of_export(exported))
-        return exported
+        return await self._run(self._export_sync)
 
     def _export_sync(self) -> PersonModelExport:
-        own, own_params = self._seen("person_id")
+        fields_own, fields_params = self._seen("person_id")
+        own, own_params = self._seen_own()
         person, person_params = self._seen("id")
         with self._transaction("export the person model", immediate=False) as conn:
             persons = conn.execute(
@@ -1447,8 +1448,8 @@ class SqlitePersonModelStore:
                 person_params,
             ).fetchall()
             fields = conn.execute(
-                f"SELECT person_id, field, value, score FROM fields WHERE {own}",  # noqa: S608 — module text; values bound
-                own_params,
+                f"SELECT person_id, field, value, score FROM fields WHERE {fields_own}",  # noqa: S608 — module text; values bound
+                fields_params,
             ).fetchall()
             changes = conn.execute(
                 f"SELECT {_CHANGE_COLUMNS} FROM changes WHERE {own} ORDER BY seq",  # noqa: S608 — module text; values bound
@@ -1492,6 +1493,8 @@ class SqlitePersonModelStore:
         return await self._run(self._clear_sync)
 
     def _clear_sync(self) -> int:
+        # ADR-0442 §9:3, §9:4: each person it holds is erased whole, with every record of
+        # them; a record of a person never outlives them (the change log's trigger).
         own, own_params = self._seen("person_id")
         person, person_params = self._seen("id")
         with self._transaction("clear the person model") as conn:
@@ -1705,10 +1708,11 @@ class SqlitePersonModelStore:
             if not self._holds(conn, person_id):
                 return _refused(PersonModelRefusal.UNKNOWN_PERSON)
             row = conn.execute(
-                f"SELECT removed_at FROM {table} WHERE id = ? AND person_id = ?",  # noqa: S608 — only constants are interpolated
+                f"SELECT removed_at, score FROM {table} WHERE id = ? AND person_id = ?",  # noqa: S608 — only constants are interpolated
                 (record_id, person_id),
             ).fetchone()
-            if row is None:
+            if row is None or not self._sees_own(row[1]):
+                # ADR-0442 §9:4: one the sight does not see by its stamps is not held.
                 return _refused(PersonModelRefusal.UNKNOWN_RECORD)
             if row[0] is not None:
                 return PersonModelWrite(kind=_UNCHANGED, record_id=record_id)
@@ -1855,7 +1859,8 @@ class SqlitePersonModelStore:
             f"SELECT {_SUGGESTION_COLUMNS} FROM suggestions WHERE id = ? AND person_id = ?",  # noqa: S608 — only constants are interpolated
             (suggestion_id, person_id),
         ).fetchone()
-        if row is None:
+        if row is None or not self._sees_own(row[-1]):
+            # ADR-0442 §9:4: one the sight does not see by its stamps is not held.
             return _refused(PersonModelRefusal.UNKNOWN_RECORD)
         found = _suggestion_from(row)
         if found.state is not SuggestionState.PENDING:

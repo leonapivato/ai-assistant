@@ -74,9 +74,8 @@ score as it is. A row whose score is missing or does not read as one a write may
 (:func:`~ai_assistant.memory._home_columns.stored_score`) is corrupt, never anyone's.
 
 **A story's home is derived from its score** (ADR-0383 §3, ADR-0417 §9:2,
-:func:`~ai_assistant.core.types.derived_home`), in a query by the two SQL functions
-:func:`~ai_assistant.memory._home_columns.register_score_home` adds to the connection, and
-on read by :class:`~ai_assistant.core.types.StoryHeader` itself. A note, a summary, a
+:func:`~ai_assistant.core.types.derived_home`), which the writes judge it by, and on read
+by :class:`~ai_assistant.core.types.StoryHeader` itself. A note, a summary, a
 version and a log line take their story's home (ADR-0383 §3:2). A score deriving a home
 :func:`~ai_assistant.core.types.home_may_be_written` does not allow is refused with
 ``ValueError`` before any check or write (ADR-0386 §6:2).
@@ -94,15 +93,14 @@ of two homes, are refused ``another_home``, writing nothing. Since a note takes 
 story's home and no write changes a story's, no write changes a note's either (§4:6).
 
 **A store bound to a sight** (ADR-0383 §7) is a copy of this one sharing its connection,
-lock and clock by reference, with the sight set. A story is held where the home its
-stored score derives is one the sight sees
-(:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`), and a note, a summary, a
-version, a log line and a member row are held with their story (§3:2). Withholding, every
-read finds a story by id and lists stories only among those held, and every write finds
-the stories it names alike, so a story the sight does not see answers as one never
-written; a write's own check that a minted id is fresh reads every story (§7:11).
-Counting, every statement is the unbound one, and each read logs the homes of the stories
-it gave back.
+lock and clock by reference, with the sight set; it withholds, whatever mode it was built
+in (ADR-0420 §6:10). A story is held where the sight sees it by its stored score's stamps
+(ADR-0420 §6:7, :func:`~ai_assistant.memory._home_columns.seen_by_score_sql`), and a note,
+a summary, a version, a log line and a member row are held with their story (§3:2;
+ADR-0442 §9:5). Every read finds a story by id and lists stories only among those held,
+and every write finds the stories it names alike, so a story the sight does not see
+answers as one never written; a write's own check that a minted id is fresh reads every
+story (§7:11).
 
 The file is created owner-only (ADR-0004 §4). The membership records hold
 identities and instants only (ADR-0289 §2:7); the notes and the summary hold
@@ -190,9 +188,7 @@ from ai_assistant.core.types import (
     story_note_ids,
 )
 from ai_assistant.memory._home_columns import (
-    count_homes,
     register_score_home,
-    score_home,
     seen_by_score_sql,
     stored_home,
     stored_score,
@@ -209,13 +205,13 @@ from ai_assistant.memory._voices_upgrade import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import Sight, Viewers
 
-#: This store's code in ADR-0383 §11:1's count event.
+#: This store's code in the events its upgrade steps write.
 STORE_CODE: Final = "stories"
 
 _OWNER_ONLY = 0o600
@@ -1238,7 +1234,7 @@ class SqliteStoryStore:
         path: Path | str,
         now: Clock = _utcnow,
         new_id: Callable[[], str] = _new_id,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Open (or create) the story store at ``path``.
 
@@ -1248,9 +1244,8 @@ class SqliteStoryStore:
                 guarded by :func:`~ai_assistant.core.clock.checked_clock`.
             new_id: The source a minted story id's suffix is drawn from; the id is
                 ``story:`` followed by it.
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10): fixed here, by the composition root, and read from
-                no setting and no running act.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
 
         Raises:
             StoryStoreError: If the database cannot be opened or prepared, or carries
@@ -1258,7 +1253,6 @@ class SqliteStoryStore:
         """
         self._clock = checked_clock(now, owner="SqliteStoryStore")
         self._new_id = new_id
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         self._path = path if path == ":memory:" else str(Path(path))
         self._lock = asyncio.Lock()
@@ -1351,11 +1345,8 @@ class SqliteStoryStore:
 
         A shallow copy sharing this store's connection, lock and clock by reference,
         with the sight set: the meet of the one it was already bound to, where it was
-        (§6:6). It opens nothing, and closing either closes both.
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        (§6:6). It opens nothing, and closing either closes both. It withholds, whatever
+        mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -1363,24 +1354,20 @@ class SqliteStoryStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _seen(self, *, table: str = "") -> tuple[str, list[object]] | None:
-        """The sight's condition over a ``stories`` row where this store withholds; else ``None``.
+        """The sight's condition over a ``stories`` row where this store is bound; else ``None``.
+
+        By the stamps of the story's stored score (ADR-0420 §6:7).
 
         Args:
             table: The alias the statement gives ``stories``, where it joins.
         """
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return None
         prefix = f"{table}." if table else ""
         return seen_by_score_sql(self._sight, column=f"{prefix}score")
-
-    def _counted(self, member: str, homes: Iterable[RecordHome | None]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_homes(self._sight, store=STORE_CODE, member=member, homes=homes)
 
     def _header(self, conn: sqlite3.Connection, story_id: str) -> StoryHeader | None:
         """The header of a story this store holds, or ``None`` (ADR-0383 §7:2, §8:2).
@@ -1400,9 +1387,9 @@ class SqliteStoryStore:
     def _holds_story(self, conn: sqlite3.Connection, story_id: str) -> bool:
         """Whether this store, as bound, holds the story ``story_id`` names, if any.
 
-        Unbound, and bound in the counting mode, every stored row; withholding, a row
-        whose home its sight sees. Read without decoding the row, so a corrupt row is
-        reported by the read that decodes it.
+        Unbound, every stored row; bound, a row its sight sees by its stamps. Read
+        without decoding the row, so a corrupt row is reported by the read that decodes
+        it.
         """
         seen = self._seen()
         if seen is None:
@@ -1693,8 +1680,7 @@ class SqliteStoryStore:
         the file stores it and the sight does not see it, and the walk ends at a story
         already walked, a merge target that is no id, or an id the file stores no story
         under. Whatever is wrong with a held story's records is found, or not, where the
-        unbound store finds it, so the two answer alike (§7:2). Unbound, and counting,
-        every flag is.
+        unbound store finds it, so the two answer alike (§7:2). Unbound, every flag is.
         """
         seen_where = self._seen()
         if seen_where is None:
@@ -2749,9 +2735,7 @@ class SqliteStoryStore:
     async def header(self, story_id: Identifier) -> StoryHeader | None:
         """Read a story's header (ADR-0289 §3)."""
         target = _checked_id(story_id)
-        header = await self._locked(self._header_sync, target)
-        self._counted("header", () if header is None else (header.home,))
-        return header
+        return await self._locked(self._header_sync, target)
 
     def _header_sync(self, story_id: str) -> StoryHeader | None:
         with self._transaction("read a story", immediate=False) as conn:
@@ -2767,9 +2751,7 @@ class SqliteStoryStore:
         """Read a page of a story's clean view, in link order (ADR-0289 §3)."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._view_sync, target, cursor, limit)
-        self._counted("view", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._view_sync, target, cursor, limit)
 
     def _view_sync(self, story_id: str, cursor: int | None, limit: int) -> StoryViewPage | None:
         with self._transaction("read a story's view", immediate=False) as conn:
@@ -2805,9 +2787,7 @@ class SqliteStoryStore:
         """Read a page of a story's change log, in sequence order (ADR-0289 §3)."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._log_sync, target, cursor, limit)
-        self._counted("log", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._log_sync, target, cursor, limit)
 
     def _log_sync(self, story_id: str, cursor: int | None, limit: int) -> StoryLogPage | None:
         with self._transaction("read a story's log", immediate=False) as conn:
@@ -2838,9 +2818,7 @@ class SqliteStoryStore:
     ) -> StoryPage:
         """Read a page of every story the store holds, newest first (ADR-0289 §3)."""
         check_story_page(cursor, limit)
-        page = await self._locked(self._stories_sync, cursor, limit)
-        self._counted("stories", (header.home for header in page.stories))
-        return page
+        return await self._locked(self._stories_sync, cursor, limit)
 
     def _stories_sync(self, cursor: int | None, limit: int) -> StoryPage:
         # Withholding, the sight narrows the rows before the order, the limit and the
@@ -2870,9 +2848,7 @@ class SqliteStoryStore:
     async def stories_of(self, member: StoryMember) -> tuple[StoryHeader, ...]:
         """Read the stories ``member`` belongs to directly, newest first (ADR-0289 §3)."""
         (named,) = story_members((member,))
-        headers = await self._locked(self._stories_of_sync, named)
-        self._counted("stories_of", (header.home for header in headers))
-        return headers
+        return await self._locked(self._stories_of_sync, named)
 
     def _stories_of_sync(self, member: StoryMember) -> tuple[StoryHeader, ...]:
         where, params = self._seen(table="s") or ("1", [])
@@ -2891,9 +2867,7 @@ class SqliteStoryStore:
     async def current_summary(self, story_id: Identifier) -> StorySummaryState | None:
         """Read a story's summary with the notes and episodes pending on it."""
         target = _checked_id(story_id)
-        state = await self._locked(self._current_summary_sync, target)
-        self._counted("current_summary", () if state is None else (state.story.home,))
-        return state
+        return await self._locked(self._current_summary_sync, target)
 
     def _current_summary_sync(self, story_id: str) -> StorySummaryState | None:
         with self._transaction("read a story's summary", immediate=False) as conn:
@@ -2938,9 +2912,7 @@ class SqliteStoryStore:
         """Read a page of the notes a story holds, in the order they were written."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._notes_sync, target, cursor, limit)
-        self._counted("notes", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._notes_sync, target, cursor, limit)
 
     def _notes_sync(self, story_id: str, cursor: int | None, limit: int) -> StoryNoteList | None:
         with self._transaction("read a story's notes", immediate=False) as conn:
@@ -2973,9 +2945,7 @@ class SqliteStoryStore:
         """Read a page of a story's version log, oldest first."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._versions_sync, target, cursor, limit)
-        self._counted("summary_versions", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._versions_sync, target, cursor, limit)
 
     def _versions_sync(
         self, story_id: str, cursor: int | None, limit: int
@@ -3003,43 +2973,33 @@ class SqliteStoryStore:
         """Read the summary a version of a story wrote, as it was written (ADR-0347 §2:4)."""
         target = _checked_id(story_id)
         wanted = check_story_version(version)
-        summary, home = await self._locked(self._summary_at_sync, target, wanted)
-        self._counted("summary_at", () if summary is None else (home,))
-        return summary
+        return await self._locked(self._summary_at_sync, target, wanted)
 
-    def _summary_at_sync(
-        self, story_id: str, version: int
-    ) -> tuple[StorySummary | None, RecordHome | None]:
-        """The kept summary, and the home its story's stored score derives.
+    def _summary_at_sync(self, story_id: str, version: int) -> StorySummary | None:
+        """The kept summary.
 
-        Withholding, a story this store does not hold has no summary it gives back
-        (ADR-0383 §3:2, §8:2). The home is for the count alone, so a row whose home the
-        store cannot read is counted as having none rather than raised, as the unbound
-        read never reads it.
+        Bound, a story this store does not hold has no summary it gives back (ADR-0383
+        §3:2, §8:2).
         """
         with self._transaction("read a kept summary", immediate=False) as conn:
             if not self._holds_story(conn, story_id):
-                return None, None
+                return None
             row = conn.execute(
                 "SELECT version, written_at, lines, outside FROM summaries "
                 "WHERE version = ? AND story_id = ?",
                 (version, story_id),
             ).fetchone()
             if row is None:
-                return None, None
-            scored = conn.execute("SELECT score FROM stories WHERE id = ?", (story_id,)).fetchone()
-        home = None if scored is None else score_home(scored[0])
-        return _decoded(_summary_from, row), home
+                return None
+        return _decoded(_summary_from, row)
 
     async def position(self) -> int:
         """Read where the store's one sequence stands (ADR-0347 §2:5).
 
         A store-wide figure that counts writes, answered alike bound or not (ADR-0383
-        §8:5); counting, it gives back no record and its event counts none.
+        §8:5).
         """
-        position = await self._locked(self._position_sync)
-        self._counted("position", ())
-        return position
+        return await self._locked(self._position_sync)
 
     def _position_sync(self) -> int:
         with self._transaction("read the story store's position", immediate=False) as conn:
@@ -3048,18 +3008,13 @@ class SqliteStoryStore:
     # --- the export (ADR-0385 §6:4, §11) ---------------------------------------
 
     async def export(self) -> StoryExport:
-        """Read every story this store holds, whole, for its export (ADR-0385 §11).
-
-        Counting, it writes one count event, of every story it gave back (ADR-0383 §11:1).
-        """
-        exported = await self._locked(self._export_sync)
-        self._counted("export", (one.story.home for one in exported.stories))
-        return exported
+        """Read every story this store holds, whole, for its export (ADR-0385 §11)."""
+        return await self._locked(self._export_sync)
 
     def _export_sync(self) -> StoryExport:
         # One reading for the stories and every part of each. Withholding, the sight
         # narrows the stories as :meth:`stories` narrows them, and a part is read only
-        # with its story (ADR-0383 §3:2, §7:2); unbound and counting, every story is read,
+        # with its story (ADR-0383 §3:2, §7:2); unbound, every story is read,
         # and a row whose home cannot be read reports a corrupt row, as that list does.
         where, params = self._seen() or ("1", [])
         with self._transaction("export the story store", immediate=False) as conn:

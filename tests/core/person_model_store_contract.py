@@ -36,6 +36,7 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     UNKNOWN,
     InputPart,
+    InputSender,
     PeopleSet,
     PersonActHow,
     PersonModelAct,
@@ -70,7 +71,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
-from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
+from sight_equivalence import AN_ENTITY, OWN_ACTIVATION, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -1841,50 +1842,79 @@ class PersonModelStoreContract:
             made.append(store)
         return made[0], made[1]
 
+    async def _holding_only(self, factory: SightStoreFactory, sight: Sight) -> PersonModelStore:
+        """The same store holding only what ``sight`` holds (ADR-0383 §9:3).
+
+        The history less what the sight does not hold: nothing where it does not hold the
+        owner (ADR-0442 §9:3); otherwise every record of the owner but those of the last
+        two pins it does not see by their stamps (§9:4), which the history writes last so
+        that every id and instant before them is the one the whole history gave.
+        """
+        store = factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        await _sight_history(store, keeping=sight.sees)
+        if not sight.holds_person(OWNER_PERSON_ID):
+            await store.clear()
+        return store
+
     @pytest.mark.parametrize("sight_name", list(SIGHTS))
     async def test_a_bound_store_answers_as_the_same_store_holding_only_what_its_sight_sees(
         self, sight_store_factory: SightStoreFactory, sight_name: str
     ) -> None:
         """§9:3's shared obligation, for every read member (§7:2, §8:1, §8:2).
 
-        The store holds the owner alone, so the same store holding only what a sight
-        sees is the store as it is, where the sight sees the owner's domain, and the
-        store cleared, where it does not. The first, bound and withholding, answers
-        every call in the battery as the second does, "no such person" included.
+        The store holds the owner alone. Bound to a sight, it answers every call in the
+        battery as the same store holding only what the sight holds: the owner with
+        their profile where every bound is the owner's (ADR-0442 §9:3), and of their pins
+        those it sees by their stamps (§9:4); nothing at all otherwise, "no such person"
+        included.
         """
         sight = SIGHTS[sight_name]
-        bound_store, holding_only = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
-        if not sight.sees(RecordHome.owners()):
-            await holding_only.clear()
+        bound_store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        holding_only = await self._holding_only(sight_store_factory, sight)
         await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
 
     async def test_the_sights_withhold_what_they_do_not_see(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """Each sight's held set: the owner's model where it sees the owner's domain."""
+        """Each sight's held set, read off the pins' privacies, not off the predicate.
+
+        The owner's work and a run hold the owner's model, but the pin scored the entity's
+        alone (§9:4, §14's row A4); every other sight holds nothing, an anyone bound, an
+        entity's and a work with an unidentified sender beside the owner among them, the
+        pin scored anyone included (§9:3).
+        """
         store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
         everything = await store.export()
         assert everything.persons
         assert everything.changes
-        assert everything.pins
         assert everything.style_marks
         assert everything.suggestions
+        unseen = {one.id for one in everything.pins if OWNER_PERSON_ID not in _names(one.score)}
+        anyones = {one.id for one in everything.pins if privacy_of(one.score).is_anyone}
+        assert len(unseen) == 1
+        assert anyones
         for name, sight in SIGHTS.items():
             exported = await store.bound(sight).export()
-            if name in {"owners-work", "run-over-the-owners-domain"}:
-                assert exported == everything, name
-                assert await store.bound(sight).read(OWNER_PERSON_ID) is not None, name
+            if name in {"owners-work", "run-over-the-owners-domain", "run-over-the-shared-things"}:
+                assert exported == everything.model_copy(
+                    update={"pins": tuple(one for one in everything.pins if one.id not in unseen)}
+                ), name
+                model = await store.bound(sight).read(OWNER_PERSON_ID)
+                assert model is not None, name
+                assert {one.id for one in model.pins} & unseen == set(), name
             else:
                 assert exported == type(exported)(), name
                 assert await store.bound(sight).read(OWNER_PERSON_ID) is None, name
 
-    async def test_a_model_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+    async def test_the_owners_person_and_profile_are_held_by_the_owners_work_alone(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """ADR-0393 §6:3: the person model is seen by its home alone, whatever its score.
+        """ADR-0442 §9:3, §9:4: a ``Person`` where every bound is that person's own.
 
-        The owner's model, its field and its pin scored anyone, is withheld from a work
-        for no one, which sees the shared things by home; the unbound store holds it.
+        The owner's ``Person`` and ``Profile`` are held by the owner's work and by no work
+        whose bounds are not all the owner's: an unidentified sender's beside the owner,
+        an entity's, and an event's with Unknown requesting; and so the profile's field
+        and pin scored anyone are not held by them either.
         """
         store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
         anyone = Score.of(
@@ -1898,25 +1928,64 @@ class PersonModelStoreContract:
         assert (
             await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=anyone)
         ).kind is WRITTEN
-        held = await store.read(OWNER_PERSON_ID)
+        held = await store.bound(SIGHTS["owners-work"]).read(OWNER_PERSON_ID)
         assert held is not None
-        assert held.pins[0].placement.reach.is_anyone
-        bound = store.bound(SIGHTS["work-for-no-one"])
-        assert await bound.read(OWNER_PERSON_ID) is None
-        exported = await bound.export()
-        assert exported == type(exported)()
+        assert held.profile == (await owner(store)).profile
+        owner_beside_a_stranger = Sight.of_work(
+            (OWNER_PERSON_ID,),
+            (InputSender(speaker=OWNER_PERSON_ID), InputSender(speaker=UNKNOWN)),
+            activation=OWN_ACTIVATION,
+        )
+        for sight in (
+            owner_beside_a_stranger,
+            SIGHTS["entitys-work"],
+            SIGHTS["unknowns-work-with-no-sender"],
+            SIGHTS["unidentified-senders-work"],
+        ):
+            bound = store.bound(sight)
+            assert await bound.read(OWNER_PERSON_ID) is None
+            exported = await bound.export()
+            assert exported == type(exported)()
+
+    async def test_a_pin_naming_neither_the_owner_nor_anyone_is_not_held_by_the_owners_sight(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0442 §9:4, §14's row A4: a pin is held with its person and by its stamps.
+
+        A pin scored the entity's alone is in no read of the owner's sight nor of the
+        owner's work, and ``remove_pin`` of it through them answers ``unknown_record``,
+        writing nothing; the unbound store holds it.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=_ENTITYS)
+        assert pinned.kind is WRITTEN
+        assert pinned.record_id is not None
+        for sight in (Sight.of_owners_act(None), SIGHTS["owners-work"]):
+            bound = store.bound(sight)
+            model = await bound.read(OWNER_PERSON_ID)
+            assert model is not None
+            assert model.pins == ()
+            assert (await bound.export()).pins == ()
+            removed = await bound.remove_pin(OWNER_PERSON_ID, pinned.record_id)
+            assert (removed.kind, removed.refusal) == (
+                REFUSED,
+                PersonModelRefusal.UNKNOWN_RECORD,
+            )
+        unbound = await owner(store)
+        assert [(one.id, one.removed_at) for one in unbound.pins] == [(pinned.record_id, None)]
 
     async def test_a_bound_store_refuses_a_write_for_a_person_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
         """§7:5, §8:2: every write naming a person not held is ``unknown_person``.
 
-        As for a person the store never held: nothing is written, and no second model
-        is created beside the one withheld (§7:11). ``clear`` erases and counts only
-        what it holds. The unbound store answers as before.
+        Through an unidentified sender's work, which holds no person (ADR-0442 §9:3), as
+        for a person the store never held: nothing is written, and no second model is
+        created beside the one withheld (§7:11). ``clear`` erases and counts only what it
+        holds. The unbound store answers as before.
         """
         store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
         before = await store.export()
         held = await store.read(OWNER_PERSON_ID)
         assert held is not None
@@ -1962,61 +2031,40 @@ class PersonModelStoreContract:
     async def test_a_bound_stores_clear_reaches_only_what_it_holds(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """§7:2: a binding that sees the owner's domain clears and counts it as unbound."""
+        """§7:2: a binding that holds the owner clears and counts them as unbound.
+
+        Each person it holds is erased whole, with every record of them, the pin it does
+        not see by its stamps among them, since no record of a person outlives them.
+        """
         store, twin = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
         assert await store.bound(SIGHTS["run-over-the-owners-domain"]).clear() == (
             await twin.clear()
         )
         assert await store.read(OWNER_PERSON_ID) is None
+        exported = await store.export()
+        assert exported == type(exported)()
 
-    async def test_a_store_bound_in_the_counting_mode_answers_as_unbound_and_counts(
+    async def test_a_store_built_to_count_withholds_all_the_same(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """§7:10, §11:1 to §11:3: counting changes no answer and writes one event a read.
+        """ADR-0420 §6:10: ``SightMode`` is read by nothing from PI-a.
 
-        The answers are the unbound store's, no write is refused for the sight, and each
-        read writes one ``sight_counted`` event of numbers and codes alone: the person
-        and each change, pin, mark and suggestion it gave back.
+        A store built in the counting mode and bound to a sight answers every call in the
+        battery as one built to withhold, writes no ``sight_counted`` event, and refuses a
+        write naming a person its sight does not hold.
         """
-        store, twin = await self._sight_pair(sight_store_factory, SightMode.COUNT)
-        sight = SIGHTS["run-over-the-shared-things"]
-        await assert_answers_alike(store.bound(sight), twin, _sight_battery())
-        with structlog.testing.capture_logs() as events:
-            model = await store.bound(sight).read(OWNER_PERSON_ID)
-            exported = await store.bound(sight).export()
-            await store.bound(sight).read(STRANGER)
-        assert model is not None
-        records = 1 + len(model.changes) + len(model.pins) + len(model.style_marks)
-        records += len(model.suggestions)
-        everything = len(exported.persons) + len(exported.changes) + len(exported.pins)
-        everything += len(exported.style_marks) + len(exported.suggestions)
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert counted == [
-            {
-                "event": "sight_counted",
-                "log_level": "info",
-                "store": "person_model",
-                "member": member,
-                "given": given,
-                "other_home": given,
-                "no_home": 0,
-                "sees_nothing": 0,
-                "reader": "run",
-                "bounds": ["domain", "person_owner"],
-            }
-            for member, given in (("read", records), ("export", everything), ("read", 0))
-        ]
-        bound = store.bound(sight)
-        with structlog.testing.capture_logs() as events:
-            written = await bound.set_field(
-                OWNER_PERSON_ID,
-                ProfileField.NAME,
-                "Counted",
-                act=PANEL,
-                score=OWNERS_STAMPS,
-            )
-        assert written.kind is WRITTEN
-        assert not [event for event in events if event["event"] == "sight_counted"]
+        counting, _ = await self._sight_pair(sight_store_factory, SightMode.COUNT)
+        withholding, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        for sight in (SIGHTS["owners-work"], SIGHTS["unidentified-senders-work"]):
+            with structlog.testing.capture_logs() as events:
+                await assert_answers_alike(
+                    counting.bound(sight), withholding.bound(sight), _sight_battery()
+                )
+            assert not [event for event in events if event["event"] == "sight_counted"]
+        written = await counting.bound(SIGHTS["unidentified-senders-work"]).set_field(
+            OWNER_PERSON_ID, ProfileField.NAME, "Counted", act=PANEL, score=OWNERS_STAMPS
+        )
+        assert (written.kind, written.refusal) == (REFUSED, PersonModelRefusal.UNKNOWN_PERSON)
 
     async def test_a_store_bound_twice_is_bound_to_the_meet_of_the_two_sights(
         self, sight_store_factory: SightStoreFactory
@@ -2040,24 +2088,22 @@ class PersonModelStoreContract:
         assert model is not None
         assert [one.memory_id for one in model.pins] == [MEMORY]
 
-    # --- a store bound to the owner's sight (ADR-0385 §3:3 to §3:5) ----------------
+    # --- a store bound to the owner's sight (ADR-0420 §6:9; ADR-0442 §8:4) ----------
 
     @pytest.mark.parametrize("mode", list(SightMode))
     @pytest.mark.parametrize("act", list(_OWNERS_ACTS))
     async def test_the_owners_sight_is_withheld_for_in_either_mode_and_counts_nothing(
         self, sight_store_factory: SightStoreFactory, act: str, mode: SightMode
     ) -> None:
-        """ADR-0385 §3:5: bound to the owner's sight, a store withholds in either mode.
+        """ADR-0385 §3:5, ADR-0420 §6:10: bound to the owner's sight, a store withholds.
 
         §9:3's obligation, with the bound store built in ``mode``: it answers every call
-        in the battery as the same store holding only what the owner's sight sees, in
+        in the battery as the same store holding only what the owner's sight holds, in
         the counting build too, and writes no ``sight_counted`` event (ADR-0383 §11:1).
         """
         sight = _OWNERS_ACTS[act]
         bound_store, _ = await self._sight_pair(sight_store_factory, mode)
-        _, holding_only = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
-        if not sight.sees(RecordHome.owners()):
-            await holding_only.clear()
+        holding_only = await self._holding_only(sight_store_factory, sight)
         with structlog.testing.capture_logs() as events:
             await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
         assert not [event for event in events if event["event"] == "sight_counted"]
@@ -2066,16 +2112,25 @@ class PersonModelStoreContract:
     async def test_the_owners_sight_holds_the_domain_it_names_and_from_none_both(
         self, sight_store_factory: SightStoreFactory, mode: SightMode
     ) -> None:
-        """ADR-0385 §3:3, §3:4: the owner's model from none and from the owner's domain.
+        """ADR-0420 §6:9, ADR-0442 §8:4, §9:1: the owner's model from none and from the
+        owner's domain, a ``Person`` by its person's domain for ``export_domain``.
 
-        The store holds the owner's model alone, whose home is the owner's domain
-        (ADR-0383 §5:2), so the sight from the shared things holds nothing of it.
+        The sight from the shared things holds nothing of it. Neither holds the pin scored
+        the entity's alone (§9:4, §14's row A4).
         """
         store, _ = await self._sight_pair(sight_store_factory, mode)
         everything = await store.export()
         assert everything.persons
+        seen = everything.model_copy(
+            update={
+                "pins": tuple(
+                    one for one in everything.pins if OWNER_PERSON_ID in _names(one.score)
+                )
+            }
+        )
+        assert seen != everything
         for act in ("from-none", "from-the-owners-domain"):
-            assert await store.bound(_OWNERS_ACTS[act]).export() == everything, act
+            assert await store.bound(_OWNERS_ACTS[act]).export() == seen, act
         shared = store.bound(_OWNERS_ACTS["from-the-shared-things"])
         exported = await shared.export()
         assert exported == type(exported)()
@@ -2110,26 +2165,23 @@ class PersonModelStoreContract:
         assert await bound.clear() == 0
         assert await store.export() == before
 
-    async def test_a_counting_store_bound_to_a_runs_sight_still_counts(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0383 §7:10, §11:1 stand for every other reader of a store built to count.
 
-        Bound to the owner's sight, the store withholds and counts nothing; the same
-        store bound to a run's sight answers as unbound and counts, as before.
-        """
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.COUNT)
-        with structlog.testing.capture_logs() as events:
-            withheld = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).read(
-                OWNER_PERSON_ID
-            )
-            counted_read = await store.bound(SIGHTS["run-over-the-shared-things"]).read(
-                OWNER_PERSON_ID
-            )
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert withheld is None
-        assert counted_read is not None
-        assert [(event["member"], event["reader"]) for event in counted] == [("read", "run")]
+#: A score whose privacy is the entity's alone: names neither the owner nor anyone
+#: (ADR-0442 §14's row A4).
+_ENTITYS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
+
+#: A score whose privacy is anyone: the owner's stamp at anyone.
+_ANYONES: Final = Score.of(
+    Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+)
+
+
+def _names(score: Score) -> tuple[str, ...]:
+    """Whom a score's privacy lets see: anyone as the owner's own, else whom it names."""
+    privacy = privacy_of(score)
+    return (OWNER_PERSON_ID, AN_ENTITY) if privacy.is_anyone else privacy.names
 
 
 def _numbered() -> Callable[[str], str]:
@@ -2138,8 +2190,15 @@ def _numbered() -> Callable[[str], str]:
     return lambda kind: f"{kind}-{next(numbers)}"
 
 
-async def _sight_history(store: PersonModelStore) -> None:
-    """One history touching every kind of record the store holds, in one order."""
+async def _sight_history(
+    store: PersonModelStore, *, keeping: Callable[[Score], bool] = lambda _score: True
+) -> None:
+    """One history touching every kind of record the store holds, in one order.
+
+    Last, a pin scored anyone and a pin scored the entity's alone (ADR-0420 §6:7), each
+    written only where ``keeping`` keeps its score, so a store given the history less one a
+    sight does not see is the same store holding only what it sees (ADR-0383 §9:3).
+    """
     for field, value in (
         (ProfileField.NAME, "Sam"),
         (ProfileField.TIME_ZONE, "Europe/Rome"),
@@ -2177,6 +2236,10 @@ async def _sight_history(store: PersonModelStore) -> None:
     assert pending.kind is dismissed.kind is WRITTEN
     assert dismissed.record_id is not None
     await store.dismiss_suggestion(OWNER_PERSON_ID, dismissed.record_id)
+    for memory, score in (("memory:anyones", _ANYONES), ("memory:entitys", _ENTITYS)):
+        if keeping(score):
+            pinned = await store.add_pin(OWNER_PERSON_ID, memory, act=PANEL, score=score)
+            assert pinned.kind is WRITTEN
 
 
 def _sight_battery() -> list[ReadCall[PersonModelStore]]:

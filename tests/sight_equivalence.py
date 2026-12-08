@@ -8,13 +8,18 @@ store that leaks fails it.
 **How a suite proves it.** Build two stores of one implementation, both empty, and
 write the same history into each through the unbound store: the same records, in the
 same order, by the same doors. Then delete from the second every record the sight does
-not see, by the one predicate (:meth:`~ai_assistant.core.types.Sight.withheld`). The
-second is then *the same store holding only what the sight sees*, down to every
-store-wide figure that counts writes (§8:5): a number, a revision or a key issued is
-never issued again, so the records it keeps carry exactly the values they carry in the
-first. Bind the first to the sight, in the withholding mode, and ask both every call
-in a battery covering each read member: :func:`assert_answers_alike` compares the
-outcomes, a raised error by its class.
+not see, by the one predicate: :meth:`~ai_assistant.core.types.Sight.sees` over a stamped
+record's score, and, for a record with no stamp, ADR-0442 §9's holdings
+(:meth:`~ai_assistant.core.types.Sight.holds_conversation`,
+:meth:`~ai_assistant.core.types.Sight.holds_person`). The second is then *the same store
+holding only what the sight sees*, down to every store-wide figure that counts writes
+(§8:5): a number, a revision or a key issued is never issued again, so the records it
+keeps carry exactly the values they carry in the first. Bind the first to the sight and
+ask both every call in a battery covering each read member:
+:func:`assert_answers_alike` compares the outcomes, a raised error by its class.
+
+From ADR-0420's PI-a every sight sees by stamps (ADR-0420 §6:7, ADR-0442 §10:1), and a
+store bound to a sight withholds whatever mode it was built in (ADR-0420 §6:10).
 
 Each conformance suite owns its history and its battery; this module owns the
 comparison and the sights every suite proves, so the seven bound stores are held to one
@@ -30,14 +35,9 @@ from ai_assistant.core.errors import AssistantError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     UNKNOWN,
-    AuthorityKind,
     InputSender,
     RecordHome,
     Sight,
-    Sureness,
-    WorkAuthority,
-    WorkFacts,
-    WorkFor,
 )
 
 if TYPE_CHECKING:
@@ -48,45 +48,34 @@ if TYPE_CHECKING:
 #: §7:4 half of the obligation is reached.
 OWN_ACTIVATION: Final = "own"
 
+#: An entity a work's requester or sender may be identified as (ADR-0420 §6:7, §6:8).
+AN_ENTITY: Final = "entity:a-provider"
+
 _OWNER = InputSender(speaker=OWNER_PERSON_ID)
 _UNIDENTIFIED = InputSender(speaker=UNKNOWN)
-_FOR_THE_OWNER = WorkFor.for_person(OWNER_PERSON_ID)
-
-
-def _facts(
-    authority: WorkAuthority, level: Sureness, for_whom: WorkFor = _FOR_THE_OWNER
-) -> WorkFacts:
-    return WorkFacts(for_whom=for_whom, authority=authority, level=level)
+_THE_ENTITY = InputSender(speaker=AN_ENTITY)
 
 
 #: The sights every bound store's suite proves its obligation under, by name. Each is
-#: made by a ``core`` constructor from recorded facts, as ADR-0383 §6:10 has every
-#: sight made, and together they reach every bound kind of §6:2 and each reason of
-#: §11:2.
+#: made by a ``core`` constructor from recorded requesters and senders, as ADR-0383 §6:10
+#: has every sight made, and together they reach every bound kind a sight is made of
+#: from PI-a: ``person``, ``entity`` and ``anyone`` (ADR-0420 §6:8, ADR-0442 §3:2).
 SIGHTS: Final[dict[str, Sight]] = {
-    # The owner's message: the owner's domain and the shared things (§6's first case).
-    "owners-work": Sight.of_work(
-        _facts(
-            WorkAuthority(kind=AuthorityKind.SENDERS, persons=(OWNER_PERSON_ID,)), Sureness.NORMAL
-        ),
-        (_OWNER,),
-        activation=OWN_ACTIVATION,
-    ),
-    # An unidentified sender's: nothing but its own records (§6's second case, §7:4).
+    # The owner's message: what the owner may see (ADR-0420 §6:7).
+    "owners-work": Sight.of_work((OWNER_PERSON_ID,), (_OWNER,), activation=OWN_ACTIVATION),
+    # An unidentified sender's: what anyone may see, and its own records (§14's row A1).
     "unidentified-senders-work": Sight.of_work(
-        _facts(WorkAuthority(kind=AuthorityKind.SENDERS, unidentified=True), Sureness.NONE),
-        (_UNIDENTIFIED,),
-        activation=OWN_ACTIVATION,
+        (UNKNOWN,), (_UNIDENTIFIED,), activation=OWN_ACTIVATION
     ),
-    # A work for no one with no sender: the shared things alone.
-    "work-for-no-one": Sight.of_work(
-        _facts(WorkAuthority.none(), Sureness.NONE, WorkFor.no_one()),
-        (),
-        activation=OWN_ACTIVATION,
-    ),
-    # A producer for an episode that records no facts: an anyone bound alone (§6:7).
+    # A work with no sender whose requesters are Unknown, an event's: an anyone bound
+    # alone (§14's row A2).
+    "unknowns-work-with-no-sender": Sight.of_work((UNKNOWN,), (), activation=OWN_ACTIVATION),
+    # An entity's message: what anyone may see or names that entity (§14's row A3).
+    "entitys-work": Sight.of_work((AN_ENTITY,), (_THE_ENTITY,), activation=OWN_ACTIVATION),
+    # A producer for an episode that records no requesters: an anyone bound alone (§8:2).
     "producer-with-no-facts": Sight.of_producer(None, ()),
-    # A run tending the shared things, and one tending the owner's domain (§6:8).
+    # A run tending the shared things, and one tending the owner's domain: the owner's
+    # person bound alone (ADR-0442 §8:3, §14's row A6).
     "run-over-the-shared-things": Sight.of_run(RecordHome.shared()),
     "run-over-the-owners-domain": Sight.of_run(RecordHome.owners()),
 }

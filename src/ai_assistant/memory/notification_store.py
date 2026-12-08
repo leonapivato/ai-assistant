@@ -70,18 +70,18 @@ coordinator's ruling 1 on PR #4021). A row whose score is missing or does not re
 corrupt, never anyone's. Nothing reads a score to decide a ruling (ADR-0395 §6:1).
 
 **A store bound to a sight** (ADR-0383 §7) is a copy of this one sharing its connection,
-lock, clock and trace emitter by reference, with the sight set. A record is held where the
-home its stored score derives is one the sight sees, in this store's own query
-(:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`, over the two SQL functions
-:func:`~ai_assistant.memory._home_columns.register_score_home` adds to the connection, which
-derive the home as the record's own derived value does), so what each read gives back, its
-order and its page are what they were when the home was two columns. Withholding, every
-read, every write naming a record, and every fact an admission is ruled against, the
-duplicate lookup and the cap's count, reads the held records alone, so a record the sight
-does not see answers as one never written; a write's own check that a minted id is fresh
-reads every record (§7:11), and the spend ledger, a store-wide figure that counts writes and
-no record, answers alike (§8:5). Counting, every statement is the unbound one, and each read
-logs the homes of the records it gave back.
+lock, clock and trace emitter by reference, with the sight set; it withholds, whatever mode
+it was built in (ADR-0420 §6:10). A record is held where the sight sees it by its stored
+score's stamps (ADR-0420 §6:7), in this store's own query
+(:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`, over the SQL function
+:func:`~ai_assistant.memory._home_columns.register_score_home` adds to the connection,
+which calls the one predicate). Every read, every write naming a record, and every fact an
+admission is ruled against, the duplicate lookup and the cap's count, reads the held
+records alone, so a record the sight does not see answers as one never written; a write's
+own check that a minted id is fresh reads every record (§7:11), and the spend ledger, a
+store-wide figure that counts writes and no record, answers alike (§8:5). A
+notification's standing preferences are a setting, answered alike bound or not (ADR-0442
+§9:5).
 
 **The file carries a label** (``PRAGMA user_version``, :data:`NOTIFICATION_SCHEMA_VERSION`).
 Its first, :data:`HOMES_NOTIFICATION_SCHEMA_VERSION`, the change that added the home gave it
@@ -143,7 +143,6 @@ from ai_assistant.core.types import (
     Score,
     SightMode,
     checked_stamps,
-    derived_home,
     describe_untrusted,
     home_say,
     home_score,
@@ -152,7 +151,6 @@ from ai_assistant.core.types import (
     scores_together,
 )
 from ai_assistant.memory._home_columns import (
-    count_homes,
     register_score_home,
     seen_by_score_sql,
     stored_home,
@@ -168,13 +166,13 @@ from ai_assistant.memory.notification_traces import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+    from collections.abc import AsyncIterator, Callable, Sequence
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.protocols import NotificationPolicy, TraceSink
     from ai_assistant.core.types import Sight
 
-#: This store's code in ADR-0383 §11:1's count event.
+#: This store's code in the events its upgrade steps write.
 STORE_CODE: Final = "notifications"
 
 _OWNER_ONLY = 0o600
@@ -846,26 +844,19 @@ class _StoreFacts:
     budget_frees_at: datetime | None
 
 
-def _refuse_outside_sight(sight: Sight | None, mode: SightMode, score: Score) -> None:
-    """Refuse an admission whose record lands where ``sight`` does not see (ADR-0388 §6:2).
+def _refuse_outside_sight(sight: Sight | None, score: Score) -> None:
+    """Refuse an admission whose record ``sight`` would not see (ADR-0388 §6:2).
 
-    A store bound to a sight and withholding rules an offer against the records it holds
-    alone, the cap and the duplicate lookup among them (§6:1), so a record of a home that
-    sight does not see would be ruled against records that are not its own. The record's
-    home is the one its score derives (ADR-0417 §9). An unbound store sees every home, and
-    one bound in the counting mode answers as an unbound store does (ADR-0388 §1: the
-    decision "changes nothing a bound store in the counting mode answers"; ruling A9), so
-    the refusal is the withholding mode's alone.
+    A store bound to a sight rules an offer against the records it holds alone, the cap
+    and the duplicate lookup among them (§6:1), so a record that sight does not see would
+    be ruled against records that are not its own. From ADR-0420's PI-a the sight sees the
+    record by its score's stamps (§6:7). An unbound store holds every record.
 
     Raises:
-        ValueError: If ``mode`` withholds and ``sight`` does not see the home ``score``
-            derives.
+        ValueError: If ``sight`` does not see a record of ``score``.
     """
-    if sight is not None and mode is SightMode.WITHHOLD and not sight.sees(derived_home(score)):
-        msg = (
-            "an admission whose record lands in a home the store's sight does not see "
-            "is not made (ADR-0388 §6:2)"
-        )
+    if sight is not None and not sight.sees(score):
+        msg = "an admission whose record the store's sight does not see is not made (ADR-0388 §6:2)"
         raise ValueError(msg)
 
 
@@ -881,7 +872,7 @@ class SqliteNotificationStore:
         retention: timedelta | None = _DEFAULT_RETENTION,
         cap: int = _DEFAULT_CAP,
         new_id: Callable[[], str] = _new_notification_id,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Open (or create) the notification store at ``path``.
 
@@ -914,9 +905,8 @@ class SqliteNotificationStore:
             new_id: The record-id source. The store mints every id and no caller
                 supplies one, so this exists for determinism in tests rather than
                 as a capability seam.
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10): fixed here, by the composition root, and read from
-                no setting and no running act.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
 
         Raises:
             ValueError: If ``retention`` is set and not strictly positive, or
@@ -931,7 +921,6 @@ class SqliteNotificationStore:
         self._retention = retention
         self._cap = cap
         self._new_id = new_id
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         self._path = path if path == ":memory:" else str(Path(path))
         self._lock = asyncio.Lock()
@@ -1190,11 +1179,8 @@ class SqliteNotificationStore:
 
         A shallow copy sharing this store's connection, lock, clock and trace emitter by
         reference, with the sight set: the meet of the one it was already bound to,
-        where it was (§6:6). It opens nothing, and closing either closes both.
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        where it was (§6:6). It opens nothing, and closing either closes both. It
+        withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -1202,29 +1188,17 @@ class SqliteNotificationStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _seen(self) -> tuple[str, list[object]]:
         """The sight's condition over a record's row, ``1`` where nothing is withheld.
 
-        Unbound, and bound in the counting mode, no row is held back (ADR-0383 §7:10,
-        §11:1); withholding, a row is held where the home its score derives is one the
-        sight sees.
+        Unbound, no row is held back; bound, a row is held where the sight sees it by its
+        stored score's stamps (ADR-0420 §6:7).
         """
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return "1", []
         return seen_by_score_sql(self._sight)
-
-    def _counted(self, member: str, records: Iterable[HeldNotification]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_homes(
-                self._sight,
-                store=STORE_CODE,
-                member=member,
-                homes=(record.home for record in records),
-            )
 
     # --- internals -----------------------------------------------------------
 
@@ -1662,8 +1636,7 @@ class SqliteNotificationStore:
             TypeError: If ``score`` or the candidate's is no score.
             ValueError: If the record's score is one
                 :func:`~ai_assistant.core.types.checked_stamps` refuses, or, for a store
-                bound to a sight and withholding, derives a home that sight does not see
-                (ADR-0388 §6:2); in the counting mode it is answered as unbound (§1).
+                bound to a sight, is one that sight does not see (ADR-0388 §6:2).
                 Nothing is read, ruled or written.
             NotificationStoreError: If the clock's reading is unusable, the id
                 source returns an unusable id, or the store cannot be read or
@@ -1675,11 +1648,10 @@ class SqliteNotificationStore:
         record_score = checked_stamps(
             scores_together(checked_stamps(candidate.score), checked_stamps(score))
         )
-        # ADR-0388 §6:2: withholding, the cap and the duplicate lookup are figures of the
-        # records this store holds, so the write is made only where its sight sees the home
-        # the record lands in, the one its score derives (ADR-0417 §9). Counting, the store
-        # answers as unbound (§1), so it is not refused.
-        _refuse_outside_sight(self._sight, self._sight_mode, record_score)
+        # ADR-0388 §6:2: bound, the cap and the duplicate lookup are figures of the records
+        # this store holds, so the write is made only where its sight sees the record, by
+        # its score's stamps (ADR-0420 §6:7).
+        _refuse_outside_sight(self._sight, record_score)
         # The fault path's instant, absent until the clock reads. A crossing that
         # never obtained a reading emits nothing at all (ADR-0141 §3): there is no
         # instant to stamp, `occurred_at` is not optional, and inventing one would
@@ -1940,9 +1912,7 @@ class SqliteNotificationStore:
         # mid-scan would otherwise shift every subsequent offset.
         now = self._now()
         async with self._lock:
-            due = await _run_to_completion(self._due_sync, limit, offset, now)
-        self._counted("due", due)
-        return due
+            return await _run_to_completion(self._due_sync, limit, offset, now)
 
     def _due_sync(self, limit: int, offset: int, now: datetime) -> list[HeldNotification]:
         with self._transaction("enumerate due notifications", immediate=False) as conn:
@@ -1979,9 +1949,7 @@ class SqliteNotificationStore:
         _check_page_bound("limit", limit)
         _check_page_bound("offset", offset)
         async with self._lock:
-            held = await _run_to_completion(self._held_sync, limit, offset)
-        self._counted("held", held)
-        return held
+            return await _run_to_completion(self._held_sync, limit, offset)
 
     def _held_sync(self, limit: int, offset: int) -> list[HeldNotification]:
         with self._transaction("enumerate notifications", immediate=False) as conn:
@@ -2005,9 +1973,7 @@ class SqliteNotificationStore:
                 corrupt.
         """
         async with self._lock:
-            found = await _run_to_completion(self._get_sync, notification_id)
-        self._counted("get", () if found is None else (found,))
-        return found
+            return await _run_to_completion(self._get_sync, notification_id)
 
     def _get_sync(self, notification_id: str) -> HeldNotification | None:
         with self._transaction("read a notification", immediate=False) as conn:
@@ -2062,11 +2028,9 @@ class SqliteNotificationStore:
                 value is corrupt.
         """
         async with self._lock:
-            preferences = await _run_to_completion(self._preferences_sync)
-        # A standing setting, not a record of any domain: answered alike bound or not,
-        # and its event counts no record (ADR-0383 §3, §11:1).
-        self._counted("preferences", ())
-        return preferences
+            return await _run_to_completion(self._preferences_sync)
+        # A standing setting, not a record of any domain: answered alike bound or not
+        # (ADR-0383 §3; ADR-0442 §9:5).
 
     def _preferences_sync(self) -> NotificationPreferences:
         with self._transaction("read the notification preferences", immediate=False) as conn:
@@ -2200,9 +2164,7 @@ class SqliteNotificationStore:
                 corrupt.
         """
         async with self._lock:
-            exported = await _run_to_completion(self._export_sync)
-        self._counted("export", exported)
-        return exported
+            return await _run_to_completion(self._export_sync)
 
     def _export_sync(self) -> list[HeldNotification]:
         with self._transaction("export the notification store", immediate=False) as conn:
