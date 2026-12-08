@@ -398,6 +398,10 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     What the check made of a call, ``CallCheck`` (ADR-0379 §3:2), is a closed kind and a
     ``CheckRun`` for each one it ran for: a ``CheckedFor``, a closed kind, a person's id and
     a level, and a ``CheckOutcome``, a closed kind, a line's id and a level: no carrier.
+    What ADR-0418 §6's check decided of it, ``AuthorityCheck`` (§6:16), is a ``CallKind``,
+    two identifiers, closed values, speakers' and persons' ids and a row's id, and a
+    ``VoiceCheck`` for each voice: a speaker's id, levels, a closed value and a row's id:
+    no carrier.
     The episode look-ups' results (ADR-0358 §7-§10), on ``CallOutcome``, are planning's
     own shapes: ``EpisodesFound``, a page of ``EpisodeShown``, each an ``EpisodicMemory``
     judged above and the ``MatterShown`` it belongs to, a story's id, a version, its
@@ -723,6 +727,10 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "CheckRun",
         "CheckedFor",
         "CheckOutcome",
+        # ADR-0418 §6:16: what the new check decided of a call, judged in the docstring above.
+        "AuthorityCheck",
+        "CallKind",
+        "VoiceCheck",
         # ADR-0358 §7-§10: the episode look-ups' results, judged in the docstring above.
         "EpisodeProjection",
         "EpisodeRead",
