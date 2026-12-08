@@ -5462,7 +5462,11 @@ class MemoryStoreContract:
     async def test_a_write_that_widens_a_say_and_lowers_a_level_is_kept(
         self, store: MemoryStore
     ) -> None:
-        """ADR-0395 §3:5: a fold's result, the says taken together and the lower level."""
+        """ADR-0395 §3:5: a fold's result, the says taken together and the lower level.
+
+        The fold takes the stored score and the write's own together (ADR-0437 §1:2,
+        ADR-0417 §4:5), so no stored stamp is dropped (§1:3), and the whole score reads back.
+        """
         await store.add(
             rescored(_semantic("t", "distinctive"), say=Say.owner(), level=Sureness.NORMAL)
         )
@@ -5470,11 +5474,63 @@ class MemoryStoreContract:
         assert current is not None
         # A person at ``none`` comes back a stranger (ADR-0417 §9's note), so the lower
         # level the fold keeps is ``weak``.
-        await store.add(rescored(current, say=Say.owner_with_a_stranger(), level=Sureness.WEAK))
+        contribution = rescored(current, say=Say.owner_with_a_stranger(), level=Sureness.WEAK)
+        folded = scores_together(current.score, contribution.score)
+        assert set(current.score.stamps) < set(folded.stamps)
+        await store.add(current.model_copy(update={"score": folded}))
 
         read = await store.get("t")
         assert read is not None
+        assert read.score == folded
         assert (read.say, read.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
+
+    @pytest.mark.parametrize("dropped", ["the-stranger-and-the-weak", "the-weak"])
+    async def test_a_write_that_drops_a_stored_stamp_the_say_or_level_rests_on_is_refused(
+        self, store: MemoryStore, dropped: str
+    ) -> None:
+        """ADR-0437 §1:3 under ADR-0395 §3:5: a replacement of a folded score that drops a
+        stamp its say or level rests on, the stranger's or the owner's at ``weak``, takes
+        someone out of its say or raises its level, so it is refused, by ``add`` and by a
+        batch, and the record stands whole."""
+        await store.add(
+            rescored(_semantic("t", "distinctive"), say=Say.owner(), level=Sureness.NORMAL)
+        )
+        stored = await store.get("t")
+        assert stored is not None
+        contribution = rescored(stored, say=Say.owner_with_a_stranger(), level=Sureness.WEAK)
+        await store.add(
+            stored.model_copy(update={"score": scores_together(stored.score, contribution.score)})
+        )
+        current = await store.get("t")
+        assert current is not None
+        before = await store.export()
+        # The fold's stamps less the owner's at ``weak``, which raises its level, and less
+        # Unknown's too, which takes the stranger out of its say besides.
+        dropping = Score(
+            stamps=tuple(
+                stamp
+                for stamp in current.score.stamps
+                if stamp.sureness is not Sureness.WEAK
+                and (dropped == "the-weak" or stamp.speaker is not UNKNOWN)
+            )
+        )
+        assert set(dropping.stamps) < set(current.score.stamps)
+        replacing = current.model_copy(update={"score": dropping})
+
+        with pytest.raises(MemoryStoreError):
+            await store.add(replacing)
+        with pytest.raises(MemoryStoreError):
+            await store.write_atomic(
+                [
+                    MemoryWrite(
+                        record=replacing,
+                        mode=MemoryWriteMode.IF_UNCHANGED,
+                        expected_revision=current.revision,
+                    )
+                ]
+            )
+
+        assert await store.export() == before
 
     # --- ADR-0394 §3:2, §4:6: each run's shown, and the re-run --------------------------
 
