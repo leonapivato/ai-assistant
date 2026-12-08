@@ -778,6 +778,12 @@ _MALFORMED: Final[dict[str, tuple[str, _Damage]]] = {
     "sender-level-missing": ("line-mixed", _set(_trigger_sender, "level", _MISSING)),
     "sender-person-a-list": ("line-mixed", _set(_trigger_sender, "person", [])),
     "sender-person-blank": ("line-mixed", _set(_trigger_sender, "person", "")),
+    "sender-person-a-group": ("hub-chat-owner", _set(_trigger_sender, "person", "group:family")),
+    "sender-person-no-scheme": ("hub-chat-owner", _set(_trigger_sender, "person", "someone")),
+    "sender-person-unencodable": ("hub-chat-owner", _set(_trigger_sender, "person", "\ud800")),
+    "message-sender-a-group": ("line-mixed", _set(_message_sender, "person", "group:family")),
+    "persons-a-group": ("hub-chat-owner", _set(_authority, "persons", ["group:family"])),
+    "persons-no-scheme": ("hub-chat-owner", _set(_authority, "persons", ["someone"])),
     "sender-no-person-above-none": (
         "line-no-one",
         _set(_trigger_sender, "level", "normal"),

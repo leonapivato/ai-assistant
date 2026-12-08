@@ -58,7 +58,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ai_assistant.core.clock import ClockReadingError, checked_clock
 from ai_assistant.core.errors import PlanningError
@@ -81,6 +81,7 @@ from ai_assistant.core.types import (
     ScheduledTaskWrite,
     ScoredRecord,
     SightMode,
+    SpeakerIdentifier,
     Sureness,
     TaskWriteAnswer,
     TicketClaim,
@@ -3563,6 +3564,25 @@ def _stored_non_blank(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+#: A speaker's identifier as this build reads one (ADR-0417 §3:2): what a converted
+#: task's requester must be, or the task is unreadable.
+_STORED_SPEAKER: Final[TypeAdapter[str]] = TypeAdapter(SpeakerIdentifier)
+
+
+def _stored_speaker(value: object) -> bool:
+    """Whether ``value`` is a speaker's identifier this build reads.
+
+    A person's or an entity's, of the scheme, encodable, and no group's (ADR-0417 §3:2).
+    """
+    if not isinstance(value, str):
+        return False
+    try:
+        _STORED_SPEAKER.validate_python(value)
+    except ValidationError:
+        return False
+    return True
+
+
 def _stored_setter_fault(held: Mapping[str, object]) -> str | None:
     """What of who set a stored task is not as the release before ADR-0418 §5 wrote it."""
     author = held.get("author")
@@ -3573,9 +3593,10 @@ def _stored_setter_fault(held: Mapping[str, object]) -> str | None:
         (not isinstance(author, str) or author not in {"person", "assistant"}, "no author"),
         (
             "author_person" not in held
-            or (author == "person") != _stored_non_blank(author_person)
+            or (author == "person") != _stored_speaker(author_person)
             or (author != "person" and author_person is not None),
-            "its author's person where its author is not the person, or none where it is",
+            "its author's person where its author is not the person, or no speaker this "
+            "build reads where it is",
         ),
         (
             not isinstance(level, str) or level not in _STORED_SETTING_LEVELS,

@@ -35,7 +35,10 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Final
 
+from pydantic import TypeAdapter, ValidationError
+
 from ai_assistant.core.errors import MemoryStoreError
+from ai_assistant.core.types import SpeakerIdentifier
 
 if TYPE_CHECKING:
     import sqlite3
@@ -71,9 +74,23 @@ def _damaged(why: str) -> MemoryStoreError:
     return MemoryStoreError(f"a stored episode cannot be carried to its requesters: {why}")
 
 
+#: A speaker's identifier as this build reads one (ADR-0417 §3:2): what a converted
+#: speaker or requester must be, or the record it lands in is unreadable.
+_IDENTIFIER: Final[TypeAdapter[str]] = TypeAdapter(SpeakerIdentifier)
+
+
 def _text(value: object) -> bool:
-    """Whether ``value`` is non-blank text, as an identity's id is stored."""
-    return isinstance(value, str) and bool(value.strip())
+    """Whether ``value`` is a speaker's identifier this build reads.
+
+    A person's or an entity's, of the scheme, encodable, and no group's (ADR-0417 §3:2).
+    """
+    if not isinstance(value, str):
+        return False
+    try:
+        _IDENTIFIER.validate_python(value)
+    except ValidationError:
+        return False
+    return True
 
 
 def _speaker(sender: _Json) -> _Json:
@@ -90,7 +107,7 @@ def _speaker(sender: _Json) -> _Json:
     level = sender["level"]
     unread = sender.get("links_unread", False)
     if person is not None and not _text(person):
-        raise _damaged("a sender names no person by text")
+        raise _damaged("a sender names no speaker this build reads")
     if not isinstance(level, str) or level not in _LEVELS:
         raise _damaged("a sender's level is no level that release stored")
     if not isinstance(unread, bool):
@@ -146,7 +163,7 @@ def _authority(facts: object) -> tuple[str, list[str], bool]:
     if not isinstance(kind, str) or kind not in _KINDS:
         raise _damaged("its authority is of no kind that release stored")
     if not isinstance(persons, list) or not all(_text(one) for one in persons):
-        raise _damaged("its authority names no persons by text")
+        raise _damaged("its authority names a person who is no speaker this build reads")
     if persons != sorted(set(persons)):
         raise _damaged("its authority names a person twice or out of order")
     if not isinstance(unidentified, bool):
