@@ -39,15 +39,17 @@ database file, restricted before the first write (ADR-0004 §4).
   rest, and nothing is registered.
 * *Purge* (ADR-0126 §1): the unit is the directory, with no per-store list, so deleting
   the owner's data destroys this file with everything else, and nothing is registered.
-* *Upgrades* (ADR-0326): the schema is version 2, written as ``PRAGMA user_version``. A
-  version-1 file, the only earlier one a release wrote, is stepped to version 2 in the
-  transaction that opens it, before any read or write is admitted, carrying every record
-  (:mod:`ai_assistant.memory._identity_upgrade`, ADR-0417 §8:5). A file first created
-  takes the same step over the version-1 tables it has just made, so both have one
-  schema. A file carrying tables under any other version is refused before anything is
-  written: a later version is one this code does not understand (§5:3), and no release
-  wrote another. Every later schema change ships its upgrade from the version it
-  replaces (§4:1). The upgrade check covers it (§7:3, ``scripts/upgrade_stores.py``).
+* *Upgrades* (ADR-0326): the schema is version 3, written as ``PRAGMA user_version``. A
+  version-1 or version-2 file, the earlier ones a release wrote, is stepped to version 3
+  in the transaction that opens it, before any read or write is admitted, carrying every
+  record (:mod:`ai_assistant.memory._identity_upgrade`): version 1 to 2 as ADR-0417 §8:5
+  has it, and version 2 to 3, which converts nothing, admitting a link from the owner's
+  command (ADR-0420 §8:8). A file first created takes the same steps over the version-1
+  tables it has just made, so all have one schema. A file carrying tables under any
+  other version is refused before anything is written: a later version is one this code
+  does not understand (§5:3), and no release wrote another. Every later schema change
+  ships its upgrade from the version it replaces (§4:1). The upgrade check covers it
+  (§7:3, ``scripts/upgrade_stores.py``).
 
 Where the file goes, and which accounts are configured, are the composition root's.
 """
@@ -96,7 +98,7 @@ from ai_assistant.core.types import (
     encodable_text,
     identity_kind,
 )
-from ai_assistant.memory._identity_upgrade import VERSION_1_SCHEMA, upgrade_to_2
+from ai_assistant.memory._identity_upgrade import VERSION_1_SCHEMA, upgrade_to_2, upgrade_to_3
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
@@ -113,12 +115,12 @@ _OWNER_ONLY: Final = 0o600
 #: the database does, so ADR-0004 §4 reaches them too (#490).
 _SIDECARS: Final = ("-journal", "-wal", "-shm")
 
-#: The schema this code writes (ADR-0326 §5:3). Version 1, the one earlier version a
-#: release wrote, is stepped to it when the store opens (ADR-0417 §8:5).
-IDENTITY_SCHEMA_VERSION: Final = 2
+#: The schema this code writes (ADR-0326 §5:3). Versions 1 and 2, the earlier versions a
+#: release wrote, are stepped to it when the store opens (ADR-0417 §8:5, ADR-0420 §8:8).
+IDENTITY_SCHEMA_VERSION: Final = 3
 
-#: The earlier version this code steps, and the step.
-_STEPPED_FROM: Final = 1
+#: The earlier versions this code steps.
+_STEPPED_FROM: Final = frozenset({1, 2})
 
 #: How many times a write re-mints an id that a held record already carries before it
 #: fails as a store fault.
@@ -455,8 +457,8 @@ class SqliteIdentityStore:
     def _prepare(self, conn: sqlite3.Connection) -> None:
         """Check the file's version; create the tables and the first identities if new.
 
-        A version-1 file is stepped to version 2 here, in the opening transaction
-        (ADR-0417 §8:5, ADR-0326 §4:1, §4:3).
+        A version-1 file is stepped to version 2 and a version-2 file to version 3 here,
+        in the opening transaction (ADR-0417 §8:5, ADR-0420 §8:8, ADR-0326 §4:1, §4:3).
 
         Raises:
             IdentityStoreError: If the file carries tables under another version, a
@@ -467,19 +469,22 @@ class SqliteIdentityStore:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         # A file is created only where it holds no table and no label. Every other label
         # is refused before anything is written, a table-free file's included, save the
-        # one earlier label a release wrote, which is stepped: a newer one is a label this
+        # earlier labels a release wrote, which are stepped: a newer one is a label this
         # code does not understand (ADR-0326 §5:3), and a file that holds tables under any
         # other version, or a label with no tables, is not one any release wrote.
         if tables[0] or version != 0:
-            if not tables[0] or version not in {_STEPPED_FROM, IDENTITY_SCHEMA_VERSION}:
+            if not tables[0] or version not in {*_STEPPED_FROM, IDENTITY_SCHEMA_VERSION}:
                 msg = (
                     f"the identity store at {self._path!r} has schema version {version}; "
-                    f"this build opens versions {_STEPPED_FROM} and {IDENTITY_SCHEMA_VERSION}"
+                    f"this build opens versions 1 to {IDENTITY_SCHEMA_VERSION}"
                 )
                 raise IdentityStoreError(msg)
-            if version == _STEPPED_FROM:
+            if version == 1:
                 carried = upgrade_to_2(conn, path=str(self._path))
                 _log.info("identity_store_upgraded", to=2, lowerings_to_unknown=carried)
+            if version < IDENTITY_SCHEMA_VERSION:
+                upgrade_to_3(conn)
+                _log.info("identity_store_upgraded", to=3)
             return
         # The version-1 tables, the owner's identity, then the step every version-1 file
         # takes, which adds the hub's entity and the common providers at the owner's
@@ -491,6 +496,7 @@ class SqliteIdentityStore:
             (OWNER_PERSON_ID, _instant(self._now())),
         )
         upgrade_to_2(conn, path=str(self._path))
+        upgrade_to_3(conn)
         _log.info("identity_store_created")
 
     def _follow_configured(self, conn: sqlite3.Connection) -> None:

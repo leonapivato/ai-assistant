@@ -110,7 +110,7 @@ async def test_every_record_is_carried_and_the_first_identities_added(tmp_path: 
     finally:
         store.close()
 
-    assert _label(path) == 2
+    assert _label(path) == 3  # through version 2, then ADR-0420 §8:8's empty step
     assert exported == IdentityExport(
         identities=(
             _carried_owner(),
@@ -173,7 +173,7 @@ async def test_after_a_reopen_it_takes_a_read_and_a_write(tmp_path: Path) -> Non
     finally:
         again.close()
     assert owner is not None
-    assert _label(path) == 2
+    assert _label(path) == 3
     assert [one.level for one in owner.links[0].standing_lowerings] == [Sureness.WEAK, UNKNOWN]
     assert group is not None
     assert group.members == (entity.record_id,)

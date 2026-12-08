@@ -1,4 +1,4 @@
-"""The identity store's upgrade of a version-1 file to version 2 (ADR-0417 §5, §8:5).
+"""The identity store's upgrades: version 1 to 2 (ADR-0417 §5, §8:5), and 2 to 3 (ADR-0420 §8:8).
 
 ADR-0417 §8:5 makes the identity store's change its own schema change, outside the
 format step, "whose upgrade converts every record, a lowering to none becoming a
@@ -24,6 +24,12 @@ The step runs inside the transaction that opens the store, before any read or wr
 admitted, so it completes or leaves the file as it found it (ADR-0326 §4:3). A store
 first created runs the same step over the version-1 tables it has just made, so a file
 first created and one upgraded have one schema and hold the same first records.
+
+**Version 3** adds no table, column or row: it admits a link recorded from an act of
+``LinkActHow.command``, the owner's command (ADR-0420 §8:8). A version-2 file reads
+correctly as it stands, so its step converts nothing and only writes the label
+(ADR-0326 §4's note): the label is what keeps a build before it, which cannot read a
+``command`` act, from opening a file that may hold one (ADR-0326 §5:3, §5:4).
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ from ai_assistant.core.types import (
 if TYPE_CHECKING:
     import sqlite3
 
-__all__ = ["VERSION_1_SCHEMA", "upgrade_to_2"]
+__all__ = ["VERSION_1_SCHEMA", "upgrade_to_2", "upgrade_to_3"]
 
 #: The tables version 1 wrote: the schema a store first created starts from, before
 #: :func:`upgrade_to_2` steps it, exactly as an upgraded file does.
@@ -122,3 +128,20 @@ def upgrade_to_2(conn: sqlite3.Connection, *, path: str) -> int:
     )
     conn.execute("PRAGMA user_version = 2")
     return int(carried)
+
+
+def upgrade_to_3(conn: sqlite3.Connection) -> None:
+    """Step a version-2 file to version 3, in the caller's transaction (ADR-0420 §8:8).
+
+    Every record is kept byte for byte: version 3 differs only in admitting a link
+    recorded from a ``command`` act, which no version-2 file holds, so nothing is
+    converted (ADR-0326 §4's note) and only the label is written.
+
+    Args:
+        conn: The connection, inside the transaction that opens the store.
+
+    Raises:
+        sqlite3.Error: If the statement fails; the caller's transaction translates it and
+            rolls the step back whole.
+    """
+    conn.execute("PRAGMA user_version = 3")

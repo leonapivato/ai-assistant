@@ -3131,6 +3131,14 @@ async def _write_identities(directory: Path, moment: Moment) -> None:
             await store.mark_trusted(entity.record_id, by=OWNER_PERSON_ID)
             await store.withdraw_trust(entity.record_id, by=OWNER_PERSON_ID)
             await store.mark_trusted(entity.record_id, by=OWNER_PERSON_ID)
+            # A connection's account tied to the entity by the owner's command, which no
+            # following of the configuration or of a device's admission ends (ADR-0420
+            # §8:8): a link a build before the identity store's version 3 cannot read.
+            await store.link(
+                entity.record_id,
+                Account(kind="connection", identifier="account:search-upgrade"),
+                act=LinkAct(how=LinkActHow.COMMAND, by=OWNER_PERSON_ID),
+            )
     finally:
         store.close()
 

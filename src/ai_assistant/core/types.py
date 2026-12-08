@@ -29701,6 +29701,11 @@ class LinkActHow(StrEnum):
     DEVICE = "device"
     """The owner's admitting a device the hub chat is written from: its enrolment at the
     hub, or its registration by a gateway. Ended when that admission is revoked."""
+    COMMAND = "command"
+    """The owner's command, ``AssistantEngine.link_entity`` tying the account of a
+    connection the hub holds to an entity (ADR-0420 §8:8). It stands until a command ends
+    it: no following of the configuration and no device's admission ends it, and no
+    command of this build ends one."""
 
 
 class LinkAct(BaseModel):
