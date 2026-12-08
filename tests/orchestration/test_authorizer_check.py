@@ -90,6 +90,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 from ai_assistant.tools.send_email import EMAIL, FROM_THE_PERSONS_ACCOUNT
 
@@ -1142,7 +1143,7 @@ async def test_a_call_falling_short_is_asked_about() -> None:
 async def _answered(plans: FakePlanStore, tap: ApprovalTap) -> ApprovalRequest:
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-asker",
         round="round:ask",
         call=RequestedCall(tool=_BOOKING, values={"q": "a table"}),
@@ -1201,7 +1202,7 @@ async def _run_ticket(
 
 
 def _tap(level: Sureness | None, person: str | None = OWNER_PERSON_ID) -> ApprovalTap:
-    return ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, person=person, level=level)
+    return tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=person, level=level)
 
 
 _TAPPED_SHORT: Final = _outcome(CheckOutcomeKind.NEEDS_YES_SHORTFALL, bar=Sureness.NORMAL)

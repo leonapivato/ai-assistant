@@ -1910,7 +1910,7 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
     for request_id, hotel in (("q-upgrade-waiting", "the Savoy"), ("q-upgrade-approved", "Ritz")):
         request = ApprovalRequest(
             id=request_id,
-            person=OWNER_PERSON_ID,
+            addressees=(OWNER_PERSON_ID,),
             activation_id="act-upgrade-asking",
             round="r1",
             call=RequestedCall(tool=_tool(), values={"hotel": hotel}),
@@ -1946,8 +1946,8 @@ async def _write_approval_requests(store: SqlitePlanStore, moment: Moment) -> No
     tap = ApprovalTap(
         who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
         at=moment.ago(minutes=11),
-        person=OWNER_PERSON_ID,
-        level=Sureness.NORMAL,
+        speaker=OWNER_PERSON_ID,
+        sureness=Sureness.NORMAL,
     )
     steps = [
         (
@@ -2025,6 +2025,40 @@ def _task_requesters_back(task: Json) -> Json:
     }
     person = task.get("author_person")
     held["requesters"] = [person] if task.get("author") == "person" else ["unknown"]
+    return held
+
+
+def _plans_addressees_carry(records: Records) -> Records:
+    """ADR-0418 §7:5: what the head's upgrade of a shape-13 plan store reads back.
+
+    Every request reads back its ``addressees``, its person alone, in place of its
+    ``person``; and its answer, where it was answered, its ``speaker`` and ``sureness`` in
+    place of its tapper's ``person`` and ``level``, by ADR-0417 §2:3: a tap naming no one,
+    or a person at none or at no recorded level, Unknown with no sureness, and ``strong``
+    read as ``normal``. Nothing else moves.
+    """
+    return {
+        key: _request_addressees_back(value) if key.startswith("approval/") else value
+        for key, value in records.items()
+    }
+
+
+def _request_addressees_back(request: Json) -> Json:
+    """One request's read-back, given what ADR-0418 §7:5's step writes of it."""
+    if not isinstance(request, dict):
+        return request
+    held = {key: value for key, value in request.items() if key != "person"}
+    held["addressees"] = [request.get("person")]
+    answer = request.get("answer")
+    if isinstance(answer, dict):
+        tapper = answer.get("person")
+        level = answer.get("level")
+        spoken = {key: value for key, value in answer.items() if key not in {"person", "level"}}
+        if tapper is None or level in {None, "none"}:
+            spoken.update(speaker="unknown", sureness=None)
+        else:
+            spoken.update(speaker=tapper, sureness="normal" if level == "strong" else level)
+        held["answer"] = spoken
     return held
 
 
@@ -3520,7 +3554,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("plans.db",),
         _write_plans,
         _read_plans,
-        shape=13,
+        shape=14,
         carries={
             1: _plans_observations_carry,
             2: _plans_finding_carry,
@@ -3534,6 +3568,7 @@ STORES: Final[tuple[Store, ...]] = (
             10: _plans_sure_carry,
             11: _plans_dropped_carry,
             12: _plans_requesters_carry,
+            13: _plans_addressees_carry,
         },
     ),
     Store(

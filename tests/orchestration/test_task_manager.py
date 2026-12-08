@@ -42,7 +42,6 @@ from ai_assistant.core.types import (
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
-    ApprovalTap,
     ApprovalWriteAnswer,
     ChannelIdentity,
     ChannelInput,
@@ -100,7 +99,7 @@ from ai_assistant.testing import (
     FakeMemoryStore,
     FakePlanStore,
 )
-from ai_assistant.testing.parties import OWNER_READ
+from ai_assistant.testing.parties import OWNER_READ, tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -1028,7 +1027,7 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
     asking = activation()
     request = ApprovalRequest(
         id=f"request:{activation()}",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id=asking,
         round="round:ask",
         call=RequestedCall(
@@ -1053,9 +1052,7 @@ async def _ticket(  # noqa: PLR0913 — the call, and how its tap answered and w
     written = await world.plans.write_approval_request(request, effect, match=None)
     assert written.answer is ApprovalWriteAnswer.WRITTEN, written
     if approve:
-        tap = ApprovalTap(
-            who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, person=tapper, level=level
-        )
+        tap = tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, AT, person=tapper, level=level)
         await world.plans.answer_approval_request(request.id, ApprovalRequestState.APPROVED, tap)
     return request
 

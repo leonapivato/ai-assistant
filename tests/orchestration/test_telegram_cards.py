@@ -402,8 +402,8 @@ async def test_a_tap_approves_answers_edits_the_card_and_wakes_the_sensor() -> N
     assert held.answer == ApprovalTap(
         who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
         at=AT + timedelta(minutes=3),
-        person=OWNER_PERSON_ID,
-        level=Sureness.NORMAL,
+        speaker=OWNER_PERSON_ID,
+        sureness=Sureness.NORMAL,
     )
     assert held.ticket is TicketState.HELD
     assert rig.fake.answered == (("callback-1", "Approved."),)
@@ -435,7 +435,7 @@ async def test_a_tap_records_its_link_at_the_level_it_now_stands_at() -> None:
     held = await rig.request(str(request.id))
     assert held.state is ApprovalRequestState.APPROVED
     assert held.answer is not None
-    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
+    assert (held.answer.speaker, held.answer.sureness) == (OWNER_PERSON_ID, Sureness.NORMAL)
     assert rig.fake.answered == (("callback-1", "Approved."),)
 
 
@@ -533,7 +533,7 @@ async def test_a_tap_at_the_calls_level_answers_it() -> None:
     held = await rig.request(str(request.id))
     assert held.state is ApprovalRequestState.APPROVED
     assert held.answer is not None
-    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
+    assert (held.answer.speaker, held.answer.sureness) == (OWNER_PERSON_ID, Sureness.NORMAL)
     assert rig.fake.answered == (("callback-1", "Approved."),)
     assert rig.woken == 1
 
@@ -592,7 +592,7 @@ async def test_below_the_level_a_tap_another_answered_meanwhile_is_answered_its_
     await rig.plans.answer_approval_request(
         str(request.id),
         ApprovalRequestState.DENIED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
     )
     holding.go.set()
     await weak
@@ -755,7 +755,7 @@ async def _guests_request(rig: _Rig, person: str) -> ApprovalRequest:
     """
     request = ApprovalRequest(
         id="approval:guest",
-        person=person,
+        addressees=(person,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=_BOOK, values={"date": "2026-11-02"}),
@@ -835,7 +835,7 @@ async def test_the_card_is_edited_on_each_state_change_and_not_when_nothing_chan
     _, voided = await rig.ask(date="2026-11-03")
     await rig.cards.refresh()
     assert rig.edits() == 0, "nothing changed since each card was posted"
-    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT)
+    tap = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN)
     for one in (used, voided):
         step = await rig.plans.answer_approval_request(
             str(one.id), ApprovalRequestState.APPROVED, tap
@@ -861,7 +861,7 @@ async def test_an_expiry_and_a_deny_on_the_panel_are_shown_on_their_cards() -> N
     await rig.plans.answer_approval_request(
         str(denied.id),
         ApprovalRequestState.DENIED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
     )
     rig.clock.at = AT + DAY
     await rig.plans.expire_approval_request(str(expiring.id), AT + DAY)
@@ -943,7 +943,7 @@ async def test_a_failed_edit_changes_nothing_in_the_store_and_a_retryable_one_is
     await rig.plans.answer_approval_request(
         str(request.id),
         ApprovalRequestState.DENIED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
     )
     before = await rig.request(str(request.id))
     rig.fake.fail_next(TelegramFailure.NOT_WRITTEN)
@@ -966,7 +966,7 @@ async def test_after_a_start_a_card_whose_request_changed_meanwhile_is_edited() 
     await rig.plans.answer_approval_request(
         str(request.id),
         ApprovalRequestState.APPROVED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
     )
     restarted = rig.over(rig.fake)
 
@@ -1002,7 +1002,7 @@ async def test_a_card_posted_while_a_refresh_reads_stays_watched() -> None:
     await rig.plans.answer_approval_request(
         str(second.id),
         ApprovalRequestState.DENIED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
     )
 
     await rig.cards.refresh()
@@ -1035,7 +1035,7 @@ async def test_a_card_at_the_limit_whose_state_outgrows_it_shows_the_short_card(
     rig = _Rig()
     probe = ApprovalRequest(
         id="approval:probe",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=_BOOK, values={"date": ""}),
@@ -1083,7 +1083,7 @@ async def test_a_starts_checks_of_settled_cards_are_made_a_few_at_each_read() ->
         await rig.plans.answer_approval_request(
             str(one.id),
             ApprovalRequestState.DENIED,
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
         )
     restarted = rig.over(rig.fake)
 
@@ -1106,7 +1106,7 @@ async def test_edits_failing_again_and_again_stay_within_a_reads_bound() -> None
         await rig.plans.answer_approval_request(
             str(one.id),
             ApprovalRequestState.DENIED,
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
         )
     restarted = rig.over(rig.fake)
     for _ in range(100):
@@ -1130,7 +1130,7 @@ async def test_pending_cards_never_starve_a_starts_check_of_a_settled_one() -> N
     await rig.plans.answer_approval_request(
         str(denied.id),
         ApprovalRequestState.DENIED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
     )
     restarted = rig.over(rig.fake)
 

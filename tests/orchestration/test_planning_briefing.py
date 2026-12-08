@@ -25,6 +25,7 @@ from identity_support import recorded_requesters
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActivationUnderstanding,
     ApprovalGiver,
     ApprovalRequest,
@@ -1009,7 +1010,7 @@ async def test_an_approved_profile_change_is_not_named_again() -> None:
     """ADR-0360 §4:5, ADR-0361 §5:2, review round 5: a ticket's call is the call it ran."""
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-asking",
         round="round:asking",
         call=RequestedCall(tool=SET_PROFILE, values={"field": "address", "value": "Lee"}),
@@ -1017,7 +1018,7 @@ async def test_an_approved_profile_change_is_not_named_again() -> None:
         written_at=NOW,
         expires_at=NOW + timedelta(days=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=NOW),
+        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=NOW, speaker=UNKNOWN),
         ticket=TicketState.HELD,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )

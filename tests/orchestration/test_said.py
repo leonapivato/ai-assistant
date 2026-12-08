@@ -19,6 +19,7 @@ from structlog.testing import capture_logs
 from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     ActivationRecall,
     ActivationUnderstanding,
     ChannelContext,
@@ -256,7 +257,7 @@ def test_an_approval_s_outcome_offered_to_the_work_that_asked_adds_no_one() -> N
 
     request = ApprovalRequest(
         id="approval:1",
-        person="owner",
+        addressees=("person:owner",),
         activation_id="act-asking",
         round="round:asking",
         call=RequestedCall(
@@ -267,7 +268,7 @@ def test_an_approval_s_outcome_offered_to_the_work_that_asked_adds_no_one() -> N
         written_at=AT,
         expires_at=AT + timedelta(days=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT),
+        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, speaker=UNKNOWN),
         ticket=TicketState.HELD,
         score=converted_score(BOTH, Sureness.NONE, OWNERS_SCORE),
     )

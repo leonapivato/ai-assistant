@@ -68,6 +68,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolRegistry,
 )
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -130,7 +131,7 @@ class _Hub:
 def _tap(
     level: Sureness | None = Sureness.NORMAL, person: str | None = OWNER_PERSON_ID
 ) -> ApprovalTap:
-    return ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, person=person, level=level)
+    return tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=person, level=level)
 
 
 async def _ticket(
@@ -144,7 +145,7 @@ async def _ticket(
     for one until lane C (ADR-0408 §9:2)."""
     request = ApprovalRequest(
         id=_REQUEST,
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-asker",
         round="round:ask",
         call=RequestedCall(

@@ -169,7 +169,7 @@ async def hold_request(  # noqa: PLR0913 — one knob per part of a request a ca
     at = APPROVALS_AT - ago
     request = ApprovalRequest(
         id=request_id,
-        person=person,
+        addressees=(person,),
         activation_id=activation,
         round=f"round:{activation}",
         call=RequestedCall(tool=tool, values={"date": date}),
@@ -272,7 +272,7 @@ async def card_tap(
 ) -> None:
     """Answer a request as the line's card does, ``ago`` before the subject's now."""
     step = await plans.answer_approval_request(
-        request_id, state, ApprovalTap(who=CARD, at=APPROVALS_AT - ago)
+        request_id, state, ApprovalTap(who=CARD, at=APPROVALS_AT - ago, speaker=UNKNOWN)
     )
     assert step.answer is ApprovalStepAnswer.CHANGED
 
@@ -609,8 +609,8 @@ class ApprovalsPanelContract:
         )
         # ADR-0377 §2:4, §4:1: read through the requesting device's hub chat account, here
         # the hub's own machine, which is the owner's however the links read (ADR-0374 §3).
-        assert held.answer.person == OWNER_PERSON_ID
-        assert held.answer.level is not None
+        assert held.answer.speaker == OWNER_PERSON_ID
+        assert held.answer.sureness is not None
 
     async def test_a_deny_grants_no_ticket(self, approvals_subject: ApprovalsPanelSubject) -> None:
         """§5:9."""
@@ -691,7 +691,9 @@ class ApprovalsPanelContract:
         tapped, carded = await asyncio.gather(
             subject.engine.tap_approval("approval:1", choice=ApprovalChoice.APPROVE),
             subject.plans.answer_approval_request(
-                "approval:1", ApprovalRequestState.DENIED, ApprovalTap(who=CARD, at=APPROVALS_AT)
+                "approval:1",
+                ApprovalRequestState.DENIED,
+                ApprovalTap(who=CARD, at=APPROVALS_AT, speaker=UNKNOWN),
             ),
         )
 
@@ -783,7 +785,7 @@ class ApprovalsPanelContract:
             else ApprovalRequestState.DENIED
         )
         assert held.answer is not None
-        assert held.answer.level is Sureness.NORMAL
+        assert held.answer.sureness is Sureness.NORMAL
 
     async def test_the_request_id_is_normalised(
         self, approvals_subject: ApprovalsPanelSubject

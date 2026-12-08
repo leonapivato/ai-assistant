@@ -427,7 +427,7 @@ async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None
     assert requested is not None
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-asker",
         round="round:ask",
         call=requested,
@@ -451,8 +451,8 @@ async def test_a_call_under_a_ticket_is_not_worked_out_and_writes_none() -> None
     tap = ApprovalTap(
         who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
         at=_AT,
-        person=OWNER_PERSON_ID,
-        level=Sureness.NORMAL,
+        speaker=OWNER_PERSON_ID,
+        sureness=Sureness.NORMAL,
     )
     await hub.plans.answer_approval_request(request.id, ApprovalRequestState.APPROVED, tap)
     given = _sends(

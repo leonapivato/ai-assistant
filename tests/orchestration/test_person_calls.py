@@ -22,6 +22,7 @@ from ai_assistant.core.errors import PersonModelStoreError, PlanningError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     Approval,
     ApprovalEnd,
@@ -586,7 +587,7 @@ def _request(tool: ToolDefinition, **arguments: Any) -> ApprovalRequest:
     """A request for ``tool``'s call, approved by a tap, its ticket spent, its outcome pushed."""
     return ApprovalRequest(
         id="request:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=tool, values=arguments),
@@ -594,7 +595,7 @@ def _request(tool: ToolDefinition, **arguments: Any) -> ApprovalRequest:
         written_at=_ASKED_AT,
         expires_at=_ASKED_AT + timedelta(hours=24),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_YES_AT),
+        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_YES_AT, speaker=UNKNOWN),
         ticket=TicketState.USED,
         spent_by="effect:1",
         pushed_to=_APPROVALS_OWN,

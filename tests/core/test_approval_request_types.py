@@ -10,6 +10,7 @@ parties empty (§3:6).
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
@@ -20,6 +21,7 @@ from ai_assistant.core.channel_validation import APPROVALS, declared_input, sent
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     TAP_GIVERS,
+    UNKNOWN,
     ActivationEffect,
     Approval,
     ApprovalCard,
@@ -59,7 +61,7 @@ _AT: Final = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 _EXPIRY: Final = _AT + timedelta(hours=24)
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1/42")
 _APPROVALS: Final = ChannelIdentity(channel_type=APPROVALS, instance_id="approvals")
-_TAP: Final = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_AT)
+_TAP: Final = ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=_AT, speaker=UNKNOWN)
 
 
 def _tool(**overrides: object) -> ToolDefinition:
@@ -98,7 +100,7 @@ def _call(**overrides: Any) -> RequestedCall:
 def _request(**overrides: Any) -> ApprovalRequest:
     fields: dict[str, Any] = {
         "id": "q1",
-        "person": "person:owner",
+        "addressees": ("person:owner",),
         "activation_id": "act-ask",
         "round": "r1",
         "call": _call(),
@@ -222,10 +224,52 @@ def test_a_request_that_could_not_be_held_is_refused(overrides: dict[str, Any], 
         _request(**overrides)
 
 
+def test_a_request_asks_its_addressees_and_derives_its_person_from_the_first() -> None:
+    """ADR-0418 §7:1, ADR-0441 §3:1: addressees in place of the stored person, at least
+    one, each once, in the requesters' order; ``person`` the first, never serialized."""
+    request = _request(addressees=("person:a-one", "person:b-two"))
+
+    assert request.person == "person:a-one"
+    dumped = request.model_dump(mode="json")
+    assert dumped["addressees"] == ["person:a-one", "person:b-two"]
+    assert "person" not in dumped
+    assert "person" not in json.loads(request.model_dump_json())
+    assert ApprovalRequest.model_validate_json(request.model_dump_json()) == request
+
+
+@pytest.mark.parametrize(
+    ("addressees", "match"),
+    [
+        pytest.param((), "at least one addressee", id="none"),
+        pytest.param(("person:b-two", "person:a-one"), "requesters' order", id="out-of-order"),
+        pytest.param(("person:a-one", "person:a-one"), "requesters' order", id="twice"),
+        pytest.param(("entity:courier",), "person", id="an-entity"),
+        pytest.param(("owner",), "person", id="no-scheme"),
+    ],
+)
+def test_a_requests_addressees_are_persons_held_once_in_order(
+    addressees: tuple[str, ...], match: str
+) -> None:
+    with pytest.raises(ValidationError, match=match):
+        _request(addressees=addressees)
+
+
+def test_a_request_stores_no_person() -> None:
+    """The shape before §7:1 is refused: a person is derived, never written."""
+    dumped = _request().model_dump(mode="json")
+    with pytest.raises(ValidationError):
+        ApprovalRequest.model_validate({**dumped, "person": "person:owner"})
+    with pytest.raises(ValidationError):
+        ApprovalRequest.model_validate(
+            {key: value for key, value in dumped.items() if key != "addressees"}
+            | {"person": "person:owner"}
+        )
+
+
 def test_a_tap_is_a_surfaces() -> None:
     """§4:9: who answered is the giver of the surface tapped, never a message's."""
     with pytest.raises(ValidationError, match="surfaces"):
-        ApprovalTap(who=ApprovalGiver.USER_THROUGH_HUB_CHAT, at=_AT)
+        ApprovalTap(who=ApprovalGiver.USER_THROUGH_HUB_CHAT, at=_AT, speaker=UNKNOWN)
 
 
 def test_a_requested_call_is_one_that_could_be_ruled_on() -> None:

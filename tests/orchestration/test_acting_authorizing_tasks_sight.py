@@ -37,6 +37,7 @@ from test_engine import Harness
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     ApprovalCard,
@@ -178,7 +179,7 @@ class _Withholding(_Hub):
         """
         request = ApprovalRequest(
             id=_REQUEST,
-            person=OWNER_PERSON_ID,
+            addressees=(OWNER_PERSON_ID,),
             activation_id=_ASKING,
             round="round:ask",
             call=call,
@@ -203,7 +204,7 @@ class _Withholding(_Hub):
         step = await self.plans.answer_approval_request(
             request.id,
             ApprovalRequestState.APPROVED,
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT),
+            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),
         )
         return step.request
 

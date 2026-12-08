@@ -87,6 +87,7 @@ from ai_assistant.core.types import (
     TaskWriteAnswer,
     ToolOutcome,
     ToolResult,
+    Unknown,
     converted_score,
     home_score,
     parties_are_assistants,
@@ -1935,12 +1936,11 @@ def _ticket_caller(spawner: Spawner, tap: ApprovalTap | None) -> Spawner:
 
     ADR-0362 §3:5: for a call run under a ticket, the rules reading whether the calling
     activation's input carries the person's authority read it as carried, for that call
-    alone. ADR-0367 §5:5 and ADR-0368 §6:1 make that authority the tapper's, at the level
-    the tap came by, which the answer records (ADR-0377 §4:1, §4:2): so where the tapper
-    is the person, the task it spawns is the person's (ADR-0350 §3:7), records them at
-    that level, and the call may replace or cancel any of the person's tasks (§4:4). An
-    answer recorded before its level was reads as the request's person's at none (§4:3,
-    §4:4). A tap read as no one's, or as anyone but the person, carries no authority over
+    alone. ADR-0367 §5:5 and ADR-0368 §6:1 make that authority the tapper's, at the
+    sureness the tap came by, which the answer records (ADR-0418 §7:2): so where the
+    tapper is the person, the task it spawns is the person's (ADR-0350 §3:7), records them
+    at that sureness, and the call may replace or cancel any of the person's tasks (§4:4).
+    A tap whose speaker is Unknown, or anyone but the person, carries no authority over
     the person's tasks, so the task it spawns is the assistant's, at none. No connection
     is recorded: a tap arrived by no connection a grant's condition names (ADR-0368 §4:2).
     """
@@ -1949,8 +1949,9 @@ def _ticket_caller(spawner: Spawner, tap: ApprovalTap | None) -> Spawner:
     # ADR-0418 §5:3: a task a confirmed call set has its confirmer alone as requesters; a
     # tap by anyone but the person carries no authority over the person's tasks, so its
     # confirmer reads as Unknown, as built (ADR-0439 §7:2, §9:3).
-    confirmer = tapper(tap).sender.speaker if tap.person == spawner.person else UNKNOWN
-    return replace(spawner, authority=tap.person, requesters=(confirmer,), connection=None)
+    named = None if isinstance(tap.speaker, Unknown) else tap.speaker
+    confirmer = tapper(tap).sender.speaker if named == spawner.person else UNKNOWN
+    return replace(spawner, authority=named, requesters=(confirmer,), connection=None)
 
 
 def _suggested(

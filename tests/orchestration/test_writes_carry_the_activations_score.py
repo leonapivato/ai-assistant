@@ -154,7 +154,7 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeToolCallingCompleter,
 )
-from ai_assistant.testing.parties import OWNER_READ
+from ai_assistant.testing.parties import OWNER_READ, tap_read_as
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -254,9 +254,7 @@ def _version(version: int, *, relayed: bool = False) -> ActivationUnderstanding:
 
 
 def _tap(level: Sureness) -> ApprovalTap:
-    return ApprovalTap(
-        who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, person=OWNER_PERSON_ID, level=level
-    )
+    return tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, AT, person=OWNER_PERSON_ID, level=level)
 
 
 # --- the cases §2:5, §2:6 and §11 name --------------------------------------------------------

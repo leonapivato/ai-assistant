@@ -17,6 +17,7 @@ from sight_support import SIGHT, holder
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ActionRequest,
     ActivationEffect,
     ApprovalGiver,
@@ -249,7 +250,7 @@ async def _approved(
     by ``tap`` where given, else by a tap recording no one."""
     request = ApprovalRequest(
         id="approval:1",
-        person=person,
+        addressees=(person,),
         activation_id=_ASKER,
         round="round:ask",
         call=RequestedCall(tool=_BOOK, values={"date": "2026-11-02"}) if call is None else call,
@@ -273,7 +274,9 @@ async def _approved(
     step = await plans.answer_approval_request(
         request.id,
         state,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT) if tap is None else tap,
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN)
+        if tap is None
+        else tap,
     )
     return step.request
 
@@ -402,7 +405,7 @@ async def test_a_direct_call_a_pending_request_holds_waits_on_the_card() -> None
     await _approved(hub.plans, state=ApprovalRequestState.APPROVED)
     pending = ApprovalRequest(
         id="approval:2",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id=_ASKER,
         round="round:ask",
         call=RequestedCall(tool=_ALLOWED, values={"date": "2026-11-02"}),
@@ -482,7 +485,7 @@ async def test_a_pending_request_from_before_the_renames_still_holds_its_call() 
     hub = _Hub(tools=(current,))
     pending = ApprovalRequest(
         id="approval:2",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id=_ASKER,
         round="round:ask",
         call=RequestedCall(tool=before, values={"date": "2026-11-02"}),

@@ -49,8 +49,8 @@ _OWNER: Final = CheckSubject(runs=(CheckedFor.for_person(OWNER_PERSON_ID, Surene
 _OWNERS_TAP: Final = ApprovalTap(
     who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
     at=cards._AT,
-    person=OWNER_PERSON_ID,
-    level=Sureness.NORMAL,
+    speaker=OWNER_PERSON_ID,
+    sureness=Sureness.NORMAL,
 )
 
 

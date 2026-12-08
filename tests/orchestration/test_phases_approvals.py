@@ -250,8 +250,8 @@ def _owners_tap(request: ApprovalRequest) -> ApprovalTap:
     return ApprovalTap(
         who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
         at=request.written_at,
-        person=OWNER_PERSON_ID,
-        level=Sureness.NORMAL,
+        speaker=OWNER_PERSON_ID,
+        sureness=Sureness.NORMAL,
     )
 
 

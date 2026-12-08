@@ -2201,7 +2201,7 @@ async def test_a_ticket_no_longer_offered_shows_planning_none_of_its_arguments(
     at = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
     request = ApprovalRequest(
         id="approval:1",
-        person="owner",
+        addressees=("person:owner",),
         activation_id="act-asking",
         round="round:asking",
         call=RequestedCall(tool=tool, values=values),
@@ -2209,7 +2209,7 @@ async def test_a_ticket_no_longer_offered_shows_planning_none_of_its_arguments(
         written_at=at,
         expires_at=at + timedelta(days=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=at),
+        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=at, speaker=UNKNOWN),
         ticket=TicketState.HELD,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )

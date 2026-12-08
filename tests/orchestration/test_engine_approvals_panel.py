@@ -187,7 +187,7 @@ async def test_a_tap_records_the_requesting_devices_link_at_its_level() -> None:
     assert answer is ApprovalPanelTapAnswer.ANSWERED
     assert held.state is ApprovalRequestState.APPROVED
     assert held.answer is not None
-    assert (held.answer.person, held.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
+    assert (held.answer.speaker, held.answer.sureness) == (OWNER_PERSON_ID, Sureness.NORMAL)
 
     lowered, untouched = await _tapped_from("phone", await _phone_at(Sureness.WEAK))
 
@@ -225,7 +225,7 @@ async def test_where_the_links_cannot_be_read_the_hubs_machine_is_the_owners() -
     phone, from_phone = await _tapped_from("phone", None)
 
     assert from_hub.answer is not None
-    assert (from_hub.answer.person, from_hub.answer.level) == (
+    assert (from_hub.answer.speaker, from_hub.answer.sureness) == (
         OWNER_PERSON_ID,
         most_sureness(CHAT_ACCOUNT_KIND),
     )
@@ -253,7 +253,7 @@ async def test_a_tap_through_a_gateway_is_read_from_both_devices() -> None:
     assert answer is ApprovalPanelTapAnswer.NOT_ANSWERED
     assert held.answer is None
     assert alone.answer is not None
-    assert (alone.answer.person, alone.answer.level) == (OWNER_PERSON_ID, Sureness.NORMAL)
+    assert (alone.answer.speaker, alone.answer.sureness) == (OWNER_PERSON_ID, Sureness.NORMAL)
 
 
 async def test_a_tap_through_a_gateway_no_link_ties_is_anyone_elses() -> None:
@@ -296,8 +296,8 @@ async def test_the_fake_reads_the_tapper_as_the_engine_does() -> None:
 
     (held,) = await fake.plan_store.approval_requests(["approval:1"])
     assert held.answer is not None
-    assert held.answer.person == OWNER_PERSON_ID
-    assert held.answer.level is not None
+    assert held.answer.speaker == OWNER_PERSON_ID
+    assert held.answer.sureness is not None
 
 
 # --- a tap answers only at normal or above (ADR-0377 §3:1 as ADR-0413 §4:8 replaces it) ---

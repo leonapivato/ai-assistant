@@ -262,7 +262,7 @@ class _Hub:
         """A request for ``call``, written and approved by a tap (ADR-0361 §2:6, §4:9)."""
         request = ApprovalRequest(
             id=_REQUEST,
-            person=OWNER_PERSON_ID,
+            addressees=(OWNER_PERSON_ID,),
             activation_id=_ASKING,
             round="round:ask",
             call=call,
@@ -286,7 +286,7 @@ class _Hub:
         step = await self.plans.answer_approval_request(
             request.id,
             ApprovalRequestState.APPROVED,
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT),
+            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, speaker=UNKNOWN),
         )
         return step.request
 

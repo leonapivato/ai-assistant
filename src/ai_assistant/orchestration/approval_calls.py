@@ -125,7 +125,8 @@ class ApprovalAsker:
     """What the phases know of the activation calling ``request_approval`` (§2:5-§2:6).
 
     Attributes:
-        person: The person the activation is for, whom the request is for.
+        person: The person the activation is for, whom the request is for: its one
+            addressee until the check's addressees are found (ADR-0441 §2:3).
         activation_id: The asking activation.
         round_id: The round whose calls acting runs.
         requested: The call each ``request_approval`` call of the round asks about, by
@@ -351,7 +352,9 @@ class ApprovalCalls:
             home = RecordHome.person(asker.person)
             request = ApprovalRequest(
                 id=f"approval:{uuid4().hex}",
-                person=asker.person,
+                # ADR-0441 §2:3: until the check's addressees are found (Q2c), the
+                # request asks the one person the build asks, whose work this is.
+                addressees=(asker.person,),
                 activation_id=asker.activation_id,
                 round=asker.round_id,
                 call=requested,

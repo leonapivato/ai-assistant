@@ -75,6 +75,7 @@ from ai_assistant.orchestration.remembering import REMEMBER_CANDIDATE
 from ai_assistant.orchestration.task_scheduler import TASK_SCHEDULER_CALLS
 from ai_assistant.permissions.starting_tables import starting_tables
 from ai_assistant.testing import OWNERS_SCORE, FakeConversationStore, FakeMemoryStore
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 from ai_assistant.testing.searching import FAKE_WEB_SEARCH
 from ai_assistant.tools.send_email import EMAIL
@@ -338,16 +339,16 @@ def test_tables_that_cannot_be_read_leave_only_the_own_place() -> None:
 
 
 def _ticket(level: Sureness) -> Ticket:
-    tap = ApprovalTap(
-        who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
-        at=_AT + timedelta(minutes=1),
+    tap = tap_read_as(
+        ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
+        _AT + timedelta(minutes=1),
         person=OWNER_PERSON_ID,
         level=level,
     )
     return Ticket(
         request=ApprovalRequest(
             id="approval:1",
-            person=OWNER_PERSON_ID,
+            addressees=(OWNER_PERSON_ID,),
             activation_id="act-asker",
             round="round:ask",
             call=RequestedCall(
@@ -575,14 +576,14 @@ def test_a_ticket_the_work_holds_shows_the_connection_its_call_acts_in() -> None
     tap = ApprovalTap(
         who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
         at=_AT + timedelta(minutes=1),
-        person=OWNER_PERSON_ID,
-        level=Sureness.NORMAL,
+        speaker=OWNER_PERSON_ID,
+        sureness=Sureness.NORMAL,
     )
     listing = next(one for one in TASK_SCHEDULER_CALLS if str(one.capability) == "list_tasks")
     ticket = Ticket(
         request=ApprovalRequest(
             id="approval:2",
-            person=OWNER_PERSON_ID,
+            addressees=(OWNER_PERSON_ID,),
             activation_id="act-asker",
             round="round:ask",
             call=RequestedCall(tool=listing, values={}),

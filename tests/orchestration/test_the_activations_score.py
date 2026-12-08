@@ -322,8 +322,8 @@ def test_a_held_tap_is_no_step_of_the_score() -> None:
     tap = ApprovalTap(
         who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
         at=AT + timedelta(minutes=1),
-        person=OWNER_PERSON_ID,
-        level=Sureness.WEAK,
+        speaker=OWNER_PERSON_ID,
+        sureness=Sureness.WEAK,
     )
     state.hold_taps((("approval:1", tap),))
     assert state.activation_score == state.trigger.score

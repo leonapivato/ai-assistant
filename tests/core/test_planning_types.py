@@ -280,28 +280,28 @@ def test_a_scalar_output_with_a_lone_surrogate_is_rejected() -> None:
 
 def test_export_is_versioned_and_defaults_to_empty() -> None:
     export = PlanExport(exported_at=_WHEN)
-    assert export.schema_version == 37
+    assert export.schema_version == 38
     assert export.activation_effects == ()
     assert export.observations == ()
     assert export.scheduled_tasks == ()
     assert export.approval_requests == ()
 
 
-def test_export_pins_the_schema_version_to_exactly_thirty_seven() -> None:
+def test_export_pins_the_schema_version_to_exactly_thirty_eight() -> None:
     """The label is a fact about the document, not a producer's claim (ADR-0039 §10).
 
-    ``Literal[37]`` refuses an explicit ``36`` (a document whose task records carry their
-    built who-set-it fields and no requesters, ADR-0418 §5:7) and any other value, so the advertised
-    version cannot be mislabelled. The positive default is what a producer gets for free;
-    only the rejections pin it.
+    ``Literal[38]`` refuses an explicit ``37`` (a document whose requests carry their
+    ``person`` and whose taps their tapper's person and level, ADR-0418 §7:1, §7:2) and
+    any other value, so the advertised version cannot be mislabelled. The positive
+    default is what a producer gets for free; only the rejections pin it.
 
-    **The neighbour on each side is asserted and not only the far ones**: ``36`` is
-    the shape this contract had one decision ago and ``38`` is the shape nobody has
+    **The neighbour on each side is asserted and not only the far ones**: ``37`` is
+    the shape this contract had one decision ago and ``39`` is the shape nobody has
     decided, and a ``Literal`` that admitted either would be a document announcing a
     shape it does not have.
     """
-    assert PlanExport(exported_at=_WHEN, schema_version=37).schema_version == 37
-    for stale in (*range(1, 37), 38):
+    assert PlanExport(exported_at=_WHEN, schema_version=38).schema_version == 38
+    for stale in (*range(1, 38), 39):
         with pytest.raises(ValidationError):
             PlanExport(exported_at=_WHEN, schema_version=stale)
 

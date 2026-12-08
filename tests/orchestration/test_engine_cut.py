@@ -139,7 +139,7 @@ async def test_an_approval_s_context_item_carries_its_request_s_mark() -> None:
 
     request = ApprovalRequest(
         id="approval:1",
-        person="owner",
+        addressees=("person:owner",),
         activation_id="act-asking",
         round="round:asking",
         call=RequestedCall(

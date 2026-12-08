@@ -453,7 +453,20 @@ _SIDECARS = ("-journal", "-wal", "-shm")
 #: person has that person, its ``author_person``, as its requesters, and one the assistant
 #: set has Unknown; every other byte is kept (ADR-0326 §4:4). A build reading 27 refuses a
 #: task with requesters and no author, so it must refuse a file at 28 at the open (§5:3).
-_SCHEMA_VERSION = 28
+#:
+#: **Version 29 is ADR-0418 §7's** (§7:1, §7:2, §7:5, as ADR-0441 §2:3 and §3 cut and read
+#: them): an approval request stores its ``addressees`` in place of its ``person``, which is
+#: derived from them, the first, and stored by no record (ADR-0441 §3:1); the ``person``
+#: column stays, promoted from the derived person as before. A request's answer, its tap,
+#: stores its ``speaker`` and ``sureness`` in place of its ``person`` and ``level``. **A
+#: version 28 file is upgraded in place** (ADR-0326 §4:1, ADR-0418 §7:5), in a step of its
+#: own, by rewriting each request's blob (:func:`_addressed_request`): its person becomes
+#: that person as its addressees, and its answer's person and level a speaker and a
+#: sureness by ADR-0417 §2:3, a person at none or at no recorded level, or a tap naming no
+#: one, becoming Unknown, and ``strong`` read as ``normal``; every other byte is kept
+#: (ADR-0326 §4:4). A build reading 28 refuses a request with addressees and no person, so
+#: it must refuse a file at 29 at the open (§5:3).
+_SCHEMA_VERSION = 29
 
 #: The labels :meth:`SqlitePlanStore._verify_or_init_meta` upgrades from, each to the
 #: next, in order (ADR-0326 §4:5). Every label from ADR-0309 §6:1's deploy to the one
@@ -476,11 +489,18 @@ _UPGRADABLE: tuple[int, ...] = (
     25,
     26,
     27,
+    28,
 )
 
 #: The last label whose tasks store who set them as an author and a level, not as
 #: requesters (ADR-0418 §5:5, §5:9): a file at it is given its tasks' requesters by the open.
 _LAST_AUTHORED_LABEL = 27
+
+#: The last label whose requests store whom they are for as a ``person`` and whose answers
+#: store a tapper's person and level, not addressees and a speaker and a sureness (ADR-0418
+#: §7:1, §7:2, §7:5): a file at it is given each request's addressees and each answer's
+#: speaker and sureness by the open.
+_LAST_UNADDRESSED_LABEL = 28
 
 #: The last label whose records store a placement, a say, a level, a mark or a home
 #: (ADR-0417 §8:2): a file at it or below is carried through every earlier step, then
@@ -979,8 +999,7 @@ class SqlitePlanStore:
                 if held is not None:
                     self._rewrite_upgraded(conn, held)
                     self._format_step(conn, held)
-                    if held <= _LAST_AUTHORED_LABEL:
-                        self._record_requesters(conn)
+                    self._record_requesters_steps(conn, held)
         except _ClockFailedError as carried:
             conn.close()
             clock_failure = carried.failure
@@ -1000,6 +1019,18 @@ class SqlitePlanStore:
         if clock_failure is not None:
             raise clock_failure
         return conn
+
+    def _record_requesters_steps(self, conn: sqlite3.Connection, held: int) -> None:
+        """ADR-0418's steps for a file upgraded from ``held``, after the format step.
+
+        §5:9's, giving each task its requesters, then §7:5's, giving each request its
+        addressees and each answer its speaker and sureness, each where the file was
+        written before it.
+        """
+        if held <= _LAST_AUTHORED_LABEL:
+            self._record_requesters(conn)
+        if held <= _LAST_UNADDRESSED_LABEL:
+            self._record_addressees(conn)
 
     @staticmethod
     def _record_requesters(conn: sqlite3.Connection) -> None:
@@ -1032,6 +1063,30 @@ class SqlitePlanStore:
                     persons[0] if persons else OWNER_PERSON_ID,
                     task_id,
                 ),
+            )
+
+    @staticmethod
+    def _record_addressees(conn: sqlite3.Connection) -> None:
+        """Give every request a file at :data:`_LAST_UNADDRESSED_LABEL` holds its addressees.
+
+        ADR-0418 §7:5, run in the open's transaction after every earlier step (a file the
+        format step emptied holds no request). Each request's stored JSON is rewritten
+        (:func:`_addressed_request`), not read through this build's model, and every other
+        byte's value is kept (ADR-0326 §4:4). The promoted ``person`` column already holds
+        the person that becomes the first addressee, which the derived person reads back
+        (ADR-0441 §3:1), so it is not rewritten. A row that is not a request as the previous
+        release wrote one, its column and its record disagreeing among them, is refused as
+        damage (§5:1), and the open is rolled back (§4:3).
+
+        Raises:
+            PlanningError: If a stored request is not as that release wrote one.
+        """
+        rows = conn.execute("SELECT id, person, data FROM approval_requests").fetchall()
+        for request_id, person, data in rows:
+            held = _addressed_request(request_id, person, data)
+            conn.execute(
+                "UPDATE approval_requests SET data = ? WHERE id = ?",
+                (json.dumps(held, separators=(",", ":")), request_id),
             )
 
     def _format_step(self, conn: sqlite3.Connection, held: int) -> None:
@@ -1279,6 +1334,12 @@ class SqlitePlanStore:
         **27 → 28** (ADR-0418 §5:5, §5:9): each scheduled task stores its requesters in
         place of who set it. The step moves the label here, and :meth:`_record_requesters`
         rewrites each task's blob once every earlier step has run, in this same transaction.
+
+        **28 → 29** (ADR-0418 §7:1, §7:2, §7:5): each approval request stores its addressees
+        in place of its person, and each answer its speaker and sureness in place of its
+        person and level. The step moves the label here, and :meth:`_record_addressees`
+        rewrites each request's blob once every earlier step has run, in this same
+        transaction.
         """
         for step in range(held, _SCHEMA_VERSION):
             conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(step + 1),))
@@ -3559,6 +3620,117 @@ def _requesters_task(task_id: str, data: str) -> dict[str, object]:
         held.pop(key, None)
     held["requesters"] = [person] if author == "person" else ["unknown"]
     return held
+
+
+def _addressed_request(request_id: str, person: object, data: str) -> dict[str, object]:
+    """One stored request as ADR-0418 §7:5's step leaves it.
+
+    Its ``person`` becomes that person as its ``addressees``, and its answer's ``person``
+    and ``level``, where it was answered, a ``speaker`` and a ``sureness`` by ADR-0417
+    §2:3 (:func:`_spoken_tap`).
+
+    What it converts is checked first, as that release's ``ApprovalRequest`` and
+    ``ApprovalTap`` held them, so nothing malformed is converted: a ``person`` that is a
+    person's identifier this build reads, the one its promoted column names, and no
+    addressees; an answer absent, ``None`` or an object, checked by
+    :func:`_stored_tap_fault`.
+
+    Raises:
+        PlanningError: If it is not a JSON object recording whom it is for and its answer
+            as that release wrote them.
+    """
+    try:
+        record = json.loads(data)
+    except (TypeError, ValueError) as exc:
+        msg = f"the stored request {request_id!r} is not JSON; refusing to carry it (ADR-0326 §5:1)"
+        raise PlanningError(msg) from exc
+    if not isinstance(record, dict):
+        msg = (
+            f"the stored request {request_id!r} is no object; refusing to carry it (ADR-0326 §5:1)"
+        )
+        raise PlanningError(msg)
+    held: dict[str, object] = {str(key): value for key, value in record.items()}
+    answer = held.get("answer")
+    tap_fault = _stored_tap_fault(answer) if isinstance(answer, dict) else None
+    faults = (
+        (
+            not _stored_person(held.get("person")),
+            "no person it is for that this build reads as a person",
+        ),
+        (held.get("person") != person, "a person its promoted column does not name"),
+        ("addressees" in held, "addressees beside its person"),
+        (answer is not None and not isinstance(answer, dict), "an answer that is no object"),
+        (tap_fault is not None, f"an answer with {tap_fault}"),
+    )
+    fault = next((fault for broken, fault in faults if broken), None)
+    if fault is not None:
+        msg = (
+            f"the stored request {request_id!r} records {fault}, not as ADR-0361 §2:6 and "
+            "ADR-0377 §4:1 wrote it; refusing to carry it (ADR-0326 §5:1)"
+        )
+        raise PlanningError(msg)
+    held["addressees"] = [held.pop("person")]
+    if isinstance(answer, dict):
+        held["answer"] = _spoken_tap({str(key): value for key, value in answer.items()})
+    return held
+
+
+#: The levels the release before ADR-0418 §7 stored on a tap, as it stored them
+#: (``BuiltSureness``), or none recorded.
+_STORED_TAP_LEVELS: Final = frozenset({"none", "weak", "normal", "strong", None})
+
+
+def _stored_tap_fault(answer: Mapping[str, object]) -> str | None:
+    """What of a stored tap's tapper is not as the release before ADR-0418 §7 wrote it.
+
+    That release's ``ApprovalTap`` held ``person``, text or ``None``, and ``level``, a
+    built level or ``None``, a tap naming no one being at none or at no recorded level;
+    either key absent read as ``None``. A tapper is carried only where this build reads it
+    as a speaker, a person's or an entity's identifier (ADR-0417 §3:2).
+    """
+    tapper = answer.get("person")
+    level = answer.get("level")
+    faults = (
+        ("speaker" in answer or "sureness" in answer, "a speaker or a sureness already"),
+        (tapper is not None and not _stored_speaker(tapper), "a tapper this build cannot read"),
+        (not _stored_tap_level(level), "no level that release stored"),
+        (tapper is None and level not in {None, "none"}, "a level above none naming no one"),
+    )
+    return next((fault for broken, fault in faults if broken), None)
+
+
+def _stored_tap_level(level: object) -> bool:
+    """Whether ``level`` is a level that release stored on a tap, or none recorded."""
+    return level is None or (isinstance(level, str) and level in _STORED_TAP_LEVELS)
+
+
+def _spoken_tap(answer: dict[str, object]) -> dict[str, object]:
+    """A stored tap's tapper as a speaker and a sureness (ADR-0418 §7:5, ADR-0417 §2:3).
+
+    A tap naming no one, or naming a person at none or at no recorded level, is Unknown's,
+    with no sureness; ``strong`` is read as ``normal``; ``weak`` and ``normal`` stay. Its
+    ``who`` and ``at`` are kept as they are.
+    """
+    tapper = answer.pop("person", None)
+    level = answer.pop("level", None)
+    if tapper is None or level in {None, "none"}:
+        answer["speaker"] = "unknown"
+        answer["sureness"] = None
+    else:
+        answer["speaker"] = tapper
+        answer["sureness"] = "normal" if level == "strong" else level
+    return answer
+
+
+def _stored_speaker(value: object) -> bool:
+    """Whether ``value`` is a person's or an entity's identifier this build reads (§3:2)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        _STORED_SPEAKER.validate_python(value)
+    except ValidationError:
+        return False
+    return True
 
 
 #: The levels the release before ADR-0418 §5 stored on a task, as it stored them

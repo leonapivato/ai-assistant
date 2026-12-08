@@ -19,6 +19,7 @@ from understanding_support import OWNERS_SIGHT, bound_stores
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ApprovalGiver,
     ApprovalRequest,
     ApprovalRequestState,
@@ -415,7 +416,7 @@ async def test_an_approved_searchs_looking_for_survives_a_restart_and_reaches_it
     )
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="asker",
         round="r1",
         call=requested,
@@ -423,7 +424,9 @@ async def test_an_approved_searchs_looking_for_survives_a_restart_and_reaches_it
         written_at=_AT - timedelta(minutes=5),
         expires_at=_AT + timedelta(hours=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT - timedelta(minutes=1)),
+        answer=ApprovalTap(
+            who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT - timedelta(minutes=1), speaker=UNKNOWN
+        ),
         ticket=TicketState.HELD,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
@@ -604,7 +607,7 @@ async def test_a_ticket_from_before_the_build_shows_the_call_it_runs() -> None:
     under ``send_email``, the tool it runs as, the hub's own left out."""
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="asker",
         round="r1",
         call=_waiting(
@@ -619,7 +622,9 @@ async def test_a_ticket_from_before_the_build_shows_the_call_it_runs() -> None:
         written_at=_AT - timedelta(minutes=5),
         expires_at=_AT + timedelta(hours=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT - timedelta(minutes=1)),
+        answer=ApprovalTap(
+            who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT - timedelta(minutes=1), speaker=UNKNOWN
+        ),
         ticket=TicketState.HELD,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )
@@ -678,7 +683,7 @@ async def test_a_forecast_ticket_from_before_the_build_shows_no_coordinate() -> 
     old = FORECAST_READ.model_copy(update={"capability": "forecast_read"})
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="asker",
         round="r1",
         call=RequestedCall(
@@ -690,7 +695,9 @@ async def test_a_forecast_ticket_from_before_the_build_shows_no_coordinate() -> 
         written_at=_AT - timedelta(minutes=5),
         expires_at=_AT + timedelta(hours=1),
         state=ApprovalRequestState.APPROVED,
-        answer=ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT - timedelta(minutes=1)),
+        answer=ApprovalTap(
+            who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT - timedelta(minutes=1), speaker=UNKNOWN
+        ),
         ticket=TicketState.HELD,
         score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
     )

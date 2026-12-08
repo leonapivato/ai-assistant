@@ -42,17 +42,20 @@ _FIXTURE: Final = _LEGACY / "plans-before-adr-0417.db"
 _READ_BACK: Final = _LEGACY / "plans-before-adr-0417.json"
 
 #: Every plan file an earlier release wrote that the tree keeps, by the label it holds,
-#: save the requesters step's, written at the format step's own label 27 and so never
-#: through it (``test_plan_store_upgrade_requesters.py`` opens it).
+#: save the requesters step's and the addressees step's, written at the format step's own
+#: label 27 and at 28 and so never through it (``test_plan_store_upgrade_requesters.py`` and
+#: ``test_plan_store_upgrade_addressees.py`` open them).
 _EARLIER: Final = {
     path.name.removeprefix("plans-").removesuffix(".db"): path
     for path in sorted(_LEGACY.glob("plans-before-*.db"))
-    if path.name != "plans-before-requesters.db"
+    if path.name not in {"plans-before-requesters.db", "plans-before-addressees.db"}
 }
 
 #: The label this build writes, restated rather than imported: a step taken without this
 #: test noticing is the drift worth failing on.
-_LABEL: Final = 28  # Q1 (ADR-0418 §5): the requesters step takes the format step's 27 to 28
+# Q1 (ADR-0418 §5): the requesters step takes the format step's 27 to 28; Q2b (§7:5): the
+# addressees step takes it on to 29.
+_LABEL: Final = 29
 
 _NOW: Final = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 

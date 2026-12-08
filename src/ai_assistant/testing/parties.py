@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Final
 from ai_assistant.core.channel_validation import declared_input
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
+    UNKNOWN,
+    ApprovalTap,
     AuthorityKind,
     ChannelIdentity,
     InputSender,
@@ -34,8 +36,9 @@ from ai_assistant.orchestration.work_facts import ReadSender
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import datetime
 
-    from ai_assistant.core.types import RecordedInputMessage
+    from ai_assistant.core.types import ApprovalGiver, RecordedInputMessage
 
 __all__ = [
     "ASSISTANTS_WORDS",
@@ -46,6 +49,7 @@ __all__ = [
     "UNIDENTIFIED_WORDS",
     "line_input",
     "owners_facts",
+    "tap_read_as",
 ]
 
 #: The owner's words: the hub chat's input, or a message the line's account wrote.
@@ -124,3 +128,19 @@ def line_input(
         one if given.sender is not None else one.model_copy(update={"sender": None})
         for one, given in zip(stamped, messages, strict=True)
     )
+
+
+def tap_read_as(
+    who: ApprovalGiver, at: datetime, *, person: str | None, level: Sureness | None
+) -> ApprovalTap:
+    """A request's answer by a tapper a surface read as ``person`` at ``level``.
+
+    The tapper as ADR-0418 §7:2 records one, by ADR-0417 §2:3's reading of a built person
+    and level, as the plan store's upgrade converts a stored one (§7:5): no one, a person at
+    none or at no recorded level, is Unknown, with no sureness; ``strong`` is read as
+    ``normal``; ``weak`` and ``normal`` stay.
+    """
+    if person is None or level is None or level is Sureness.NONE:
+        return ApprovalTap(who=who, at=at, speaker=UNKNOWN)
+    read = Sureness.NORMAL if level is Sureness.STRONG else level
+    return ApprovalTap(who=who, at=at, speaker=person, sureness=read)

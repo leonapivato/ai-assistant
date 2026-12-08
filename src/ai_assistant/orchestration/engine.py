@@ -10561,21 +10561,22 @@ async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the
     Who tapped, and the level, are read through the hub chat's account for the requesting
     device, exactly as a message written from that device is read (ADR-0377 §2:1, §2:4,
     ADR-0378 §4:7): the device's link, or ADR-0374's reading where the links cannot be
-    read. The request is read first, and a tap on none, or on one whose person is not the
-    one read, identified at weak or above (ADR-0368 §9:4), changes nothing and shows
-    nothing of it, as a request that is not the person's (ADR-0377 §3:5).
+    read. The request is read first, and a tap on none, or on one whose addressees do not
+    hold the person read, identified at weak or above (ADR-0368 §9:4), changes nothing and
+    shows nothing of it, as a request that is not the person's (ADR-0377 §3:5, ADR-0418
+    §7:3).
 
-    A tap from the request's person on a request it could answer now, pending and before
-    its expiry, answers it only at or above ``normal`` (§3:1 as ADR-0413 §4:8 replaces it,
+    A tap from an addressee on a request it could answer now, pending and before its
+    expiry, answers it only at or above ``normal`` (§3:1 as ADR-0413 §4:8 replaces it,
     :data:`~ai_assistant.orchestration.permission_check.TAP_LEVEL_NEEDED`). Below it, it
     changes nothing and wakes nothing, and is answered
     ``not_answered`` beside the request as the panel shows it (§3:3, §3:4); where another
     tap answered the request meanwhile, with its state, as a later tap is (§4:9).
 
     Otherwise the request is marked approved or denied, with the tap's instant and the
-    person and level read (§4:1), in the store's one step that refuses where the request
-    is no longer pending, so the first tap to land wins and a later one is answered with
-    the request's state.
+    speaker and sureness read (ADR-0418 §7:2), in the store's one step that refuses where
+    the request is no longer pending, so the first tap to land wins and a later one is
+    answered with the request's state.
 
     Args:
         plans: The plan store, bound to the sight of the act that taps (ADR-0385 §3:1): a
@@ -10603,7 +10604,7 @@ async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the
     tapper = await chat_sender_of(
         identities, device.device_id, device.connecting_device_id, stage="approval_panel"
     )
-    if not found or not tapper.identified or found[0].person != tapper.person:
+    if not found or not tapper.identified or tapper.person not in found[0].addressees:
         if found:
             _log.info("approval_tap_refused", stage="approval_panel", reason="not_the_persons")
         return ApprovalPanelTap(answer=ApprovalPanelTapAnswer.UNKNOWN), False
@@ -10630,8 +10631,8 @@ async def tap_on_approval_panel(  # noqa: PLR0913 — the store, the reader, the
         ApprovalTap(
             who=ApprovalGiver.USER_TAP_ON_HUB_PANEL,
             at=now,
-            person=tapper.person,
-            level=tapper.sureness or Sureness.NONE,
+            speaker=tapper.sender.speaker,
+            sureness=tapper.sureness,
         ),
     )
     facts = await facts_of((step.request,))
@@ -10657,7 +10658,7 @@ def _unanswered(entry: ApprovalPanelEntry) -> ApprovalPanelTapAnswer:
 
 
 def _panel_tap_falls_short(request: ApprovalRequest, tapper: ReadSender, *, now: datetime) -> bool:
-    """Whether a panel tap by the request's person falls below ``normal`` (§3:1).
+    """Whether a panel tap by an addressee of the request falls below ``normal`` (§3:1).
 
     Only a request a tap could answer now, pending and before its expiry, is weighed: on
     any other the store's step changes nothing whoever tapped. The level a tap must reach

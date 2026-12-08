@@ -75,6 +75,7 @@ from ai_assistant.orchestration.work_facts import (
     started,
     tapper,
 )
+from ai_assistant.testing.parties import tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_SCORE
 
 if TYPE_CHECKING:
@@ -101,7 +102,7 @@ _MODES: Final = pytest.mark.parametrize("decides", [False, True], ids=["counting
 def _tap(level: Sureness | None, *, person: str | None = OWNER_PERSON_ID) -> ApprovalTap:
     """A tap as its surface records it (ADR-0377 §4:1); ``level`` ``None`` as an answer
     recorded before the level was (§4:3)."""
-    return ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=_AT, person=person, level=level)
+    return tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=person, level=level)
 
 
 def _answered(

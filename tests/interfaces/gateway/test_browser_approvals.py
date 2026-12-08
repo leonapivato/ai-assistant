@@ -33,6 +33,7 @@ from ai_assistant.core.types import (
     APPROVAL_WHY_MAX_CHARS,
     HUB_DEVICE_ID,
     OWNER_PERSON_ID,
+    UNKNOWN,
     Account,
     ApprovalGiver,
     ApprovalRequestState,
@@ -116,7 +117,9 @@ async def test_the_panel_shows_what_waits_and_what_was_answered(
             "approval:2",
             ApprovalRequestState.DENIED,
             ApprovalTap(
-                who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=APPROVALS_AT - timedelta(hours=3)
+                who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD,
+                at=APPROVALS_AT - timedelta(hours=3),
+                speaker=UNKNOWN,
             ),
         )
 
@@ -191,7 +194,9 @@ async def test_a_tap_after_the_cards_is_answered_with_the_requests_state(
         await plans.answer_approval_request(
             "approval:1",
             ApprovalRequestState.APPROVED,
-            ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=APPROVALS_AT),
+            ApprovalTap(
+                who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=APPROVALS_AT, speaker=UNKNOWN
+            ),
         )
 
         async with drive.page.expect_response("**/approval/tap"):

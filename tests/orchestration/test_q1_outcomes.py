@@ -132,7 +132,7 @@ from ai_assistant.orchestration.work_facts import (
     tap_runs_for,
 )
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakePlanStore
-from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER
+from ai_assistant.testing.parties import OWNER_READ, OWNER_SENDER, tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
 
 if TYPE_CHECKING:
@@ -387,7 +387,7 @@ async def _approved(
     """A request for one call of ``tool``, written with its effect and approved by ``tap``."""
     request = ApprovalRequest(
         id=f"request:{_activation()}",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id=_activation(),
         round="round:ask",
         call=RequestedCall(tool=tool, values=values),
@@ -414,7 +414,7 @@ async def _approved(
 
 
 def _tap(level: Sureness, *, person: str = OWNER_PERSON_ID) -> ApprovalTap:
-    return ApprovalTap(who=ApprovalGiver.USER_TAP_ON_HUB_PANEL, at=AT, person=person, level=level)
+    return tap_read_as(ApprovalGiver.USER_TAP_ON_HUB_PANEL, AT, person=person, level=level)
 
 
 # --- row 1: a work no person sent has Unknown as its requester ------------------------------
@@ -461,7 +461,7 @@ def test_row_2_a_tap_at_normal_of_a_weak_request_works_at_weak_and_the_ticket_is
     tap = _tap(Sureness.NORMAL)
     request = ApprovalRequest(
         id="approval:1",
-        person=OWNER_PERSON_ID,
+        addressees=(OWNER_PERSON_ID,),
         activation_id="act-ask",
         round="round:ask",
         call=RequestedCall(tool=SPAWN, values={"instruction": "check back"}),

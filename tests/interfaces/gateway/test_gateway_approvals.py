@@ -18,6 +18,7 @@ from test_gateway_streams import _harness
 
 from ai_assistant.core.errors import DeviceRefusal, DeviceRefusedError
 from ai_assistant.core.types import (
+    UNKNOWN,
     ApprovalGiver,
     ApprovalRequestState,
     ApprovalTap,
@@ -82,7 +83,7 @@ async def test_the_read_carries_each_request_as_its_card_shows_it() -> None:
     await engine.plan_store.answer_approval_request(
         "approval:2",
         ApprovalRequestState.DENIED,
-        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=APPROVALS_AT),
+        ApprovalTap(who=ApprovalGiver.USER_TAP_ON_TELEGRAM_CARD, at=APPROVALS_AT, speaker=UNKNOWN),
     )
 
     async with _harness(engine) as one:

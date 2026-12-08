@@ -3146,7 +3146,16 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     frame carrying any call's entry is invalid for the older peer; an entry recorded
 #:     before it decodes unchanged as one carrying no such record. No export label moves:
 #:     the memory store's records are exported with none.
-PROTOCOL_VERSION: Final[int] = 164
+#: 165: ADR-0124 §9:2 advances the version, as ADR-0418 §10:7 has each lane of its build do,
+#:     once, in lane Q2b's change (ADR-0418 §7:1, §7:2, as ADR-0441 §2:3 cuts it), on the
+#:     type limb alone; no member changes its signature. On every plan export a frame
+#:     carries (``DomainExport.plans``), an ``ApprovalRequest`` carries ``addressees``,
+#:     required, a non-empty tuple of persons, and no ``person``, which is derived and never
+#:     sent (ADR-0441 §3:1); and its answer, an ``ApprovalTap``, carries ``speaker`` and
+#:     ``sureness`` and no ``person`` or ``level``. ``PlanExport``'s own label moves from 37
+#:     to 38 for it, riding this step. A peer at 164 refuses each as missing its fields and
+#:     extra, so a frame carrying any is invalid for the older peer.
+PROTOCOL_VERSION: Final[int] = 165
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

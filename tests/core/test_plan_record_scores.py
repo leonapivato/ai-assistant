@@ -140,7 +140,7 @@ def _task() -> ScheduledTask:
 def _request() -> ApprovalRequest:
     return ApprovalRequest(
         id="q1",
-        person="person:owner",
+        addressees=("person:owner",),
         activation_id="act-ask",
         round="r1",
         call=RequestedCall(tool=_tool(), values={}),

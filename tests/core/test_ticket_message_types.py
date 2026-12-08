@@ -157,7 +157,7 @@ def test_the_export_carries_a_requested_text_and_a_texts_record_at_35() -> None:
     """§7:3: a reader of 34 refuses either, so the label moves; both round-trip."""
     request = ApprovalRequest(
         id="q1",
-        person="person:owner",
+        addressees=("person:owner",),
         activation_id="act-ask",
         round="r1",
         call=_text(),
@@ -170,5 +170,5 @@ def test_the_export_carries_a_requested_text_and_a_texts_record_at_35() -> None:
         exported_at=_AT, activation_effects=(_message(),), approval_requests=(request,)
     )
 
-    assert export.schema_version == 37
+    assert export.schema_version == 38
     assert PlanExport.model_validate_json(export.model_dump_json()) == export
