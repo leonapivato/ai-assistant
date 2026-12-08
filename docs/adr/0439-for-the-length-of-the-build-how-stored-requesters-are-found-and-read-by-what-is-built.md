@@ -1,6 +1,6 @@
 # 439. For the length of the build, how stored requesters are found and read by what is built
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: the readings lane Q's first change (ADR-0418 §5, lane Q1, #4092) is built on, holding
   for the length of the build alone, each ending where §11 says. It states its status and scope
