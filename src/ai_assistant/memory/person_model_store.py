@@ -59,12 +59,15 @@ its score in its person's ``score``, and each field it sets holds its part's sco
 its value, in the field's row (ADR-0419 §2:3): the score of the change that set it,
 written in the same step as that change. Each member that mints a record writes the score
 it is handed; each that changes one gives it its score and the one handed taken together
-(:func:`~ai_assistant.core.types.scores_together`, ADR-0417 §4:5); a field's write sets
-the profile's score to its parts' as they then stand with the hub's stamp (ADR-0419
-§2:4); and the change an accepted field suggestion makes names it, and so carries its
-score as recorded (ADR-0417 §4:14), accepting being no review (ADR-0395 §3:6), taken
-together with the hub's stamp whose viewers are the acceptance's privacy, so it narrows
-with the suggestion in the same step (ADR-0390 §5:5). The owner's first profile sets no
+(:func:`~ai_assistant.core.types.scores_together`, ADR-0417 §4:5), save a suggestion a
+write decides, which narrows to the privacy of the score handed and takes in no stamp of
+it (:func:`~ai_assistant.core.types.narrowed_to_the_meet`, ADR-0436 §2:1, §2:2; ADR-0443
+§4:1, §8:1), so its persons, Unknown and their sureness stay as they were; a field's
+write sets the profile's score to its parts' as they then stand with the hub's stamp
+(ADR-0419 §2:4); and the change an accepted field suggestion makes names it, and so
+carries its score as recorded (ADR-0417 §4:14), accepting being no review (ADR-0395
+§3:6), narrowed the same way, so it narrows with the suggestion in the same step
+(ADR-0390 §5:5; ADR-0443 §4:2). The owner's first profile sets no
 field and carries the hub's stamp alone, and the hub's seed's change, which code writes
 from the hub's configuration, carries the hub's stamp (ADR-0414 §3:6). A score
 :func:`~ai_assistant.core.types.checked_stamps` refuses is a ``ValueError``, and one that
@@ -1321,6 +1324,27 @@ class SqlitePersonModelStore:
             (_score_text(profile_score(parts)), person_id),
         )
 
+    def _decided_narrowed(self, conn: sqlite3.Connection, key: str, score: Score | None) -> None:
+        """Narrow one suggestion a write decides, by id, to the privacy of ``score``.
+
+        ADR-0443 §4:1 and §8:1: the decision narrows the suggestion as ADR-0436 §2:1 and
+        §2:2 have it (:func:`~ai_assistant.core.types.narrowed_to_the_meet`), a stamp under
+        each of its own speakers with that privacy and the hub's hold where those cannot
+        carry it, and takes in no stamp of ``score``: its persons, Unknown and their
+        sureness stay what they were, and no stored stamp is dropped (ADR-0417 §4:5).
+        ``None`` narrows nothing, and writes nothing.
+
+        Raises:
+            PersonModelStoreError: If the row holds no score that reads as one.
+        """
+        if score is None:
+            return
+        held = self._held_score(conn, "suggestions", "id", key)
+        conn.execute(
+            "UPDATE suggestions SET score = ? WHERE id = ?",
+            (_score_text(narrowed_to_the_meet(held, privacy_of(score))), key),
+        )
+
     def _accept_equal(
         self,
         conn: sqlite3.Connection,
@@ -1331,8 +1355,8 @@ class SqlitePersonModelStore:
     ) -> None:
         """Mark every pending suggestion equal to ``proposal`` accepted (§8:9).
 
-        Each takes its score and ``score``, the accepting write's, together (ADR-0417
-        §4:5).
+        Each narrows to the privacy of ``score``, the accepting write's, and takes in no
+        stamp of it (ADR-0443 §4:1, §8:1; :meth:`_decided_narrowed`).
 
         Raises:
             PersonModelStoreError: If such a suggestion holds no score that reads as one.
@@ -1343,7 +1367,7 @@ class SqlitePersonModelStore:
             (person_id, SuggestionState.PENDING.value, *proposal),
         ).fetchall()
         for (suggestion_id,) in accepted:
-            self._together_into(conn, "suggestions", suggestion_id, score)
+            self._decided_narrowed(conn, suggestion_id, score)
             conn.execute(
                 "UPDATE suggestions SET state = ?, decided_at = ? WHERE id = ?",
                 (SuggestionState.ACCEPTED.value, _instant(at), suggestion_id),
@@ -1550,9 +1574,9 @@ class SqlitePersonModelStore:
         The change carries ``score``, and so does the field's part, written beside its
         value in the same step, or unset with it where the field is cleared (ADR-0419
         §2:2, §2:3); the profile's score is then its parts' as they stand with the hub's
-        stamp (§2:4, :meth:`_profile_score_now`). Each suggestion the write takes up takes
-        its score and ``accepting`` together (ADR-0417 §4:5): the accepting write's score,
-        ``score`` where none is given.
+        stamp (§2:4, :meth:`_profile_score_now`). Each suggestion the write takes up
+        narrows to the privacy of ``accepting`` and takes in no stamp of it (ADR-0443 §4:1,
+        :meth:`_accept_equal`): the accepting write's score, ``score`` where none is given.
         """
         old = self._held_value(conn, person_id, field)
         at = self._now()
@@ -1868,9 +1892,11 @@ class SqlitePersonModelStore:
             # acceptance's privacy exactly (`narrowed_to_the_meet`, ADR-0436 §2): a stamp under its
             # own speakers and the hub's
             # where those alone would not reach the meet. The suggestion narrows in this
-            # step, so the change and its part narrow with it (ADR-0390 §5:5).
+            # step the same way, taking in no stamp of the acceptance's (ADR-0443 §4:1), so
+            # the change and its part narrow with it (ADR-0390 §5:5, ADR-0443 §4:2).
             # Accepting is no review (ADR-0395 §3:6): the hub adds no speaker to the say and
-            # level the person block chooses fields by (ADR-0410 §3:1).
+            # level the person block chooses fields by (ADR-0410 §3:1). The pin a pin
+            # suggestion makes is a pin `add_pin` makes, taking ``score`` (ADR-0443 §4:3).
             named = narrowed_to_the_meet(found.score, privacy_of(score))
             if proposed.kind is SuggestionKind.FIELD:
                 assert proposed.field is not None  # noqa: S101 — the type requires it
@@ -1924,7 +1950,7 @@ class SqlitePersonModelStore:
             found = self._pending(conn, person_id, suggestion_id)
             if isinstance(found, PersonModelWrite):
                 return found
-            self._together_into(conn, "suggestions", found.id, score)
+            self._decided_narrowed(conn, found.id, score)
             conn.execute(
                 "UPDATE suggestions SET state = ?, decided_at = ? WHERE id = ?",
                 (SuggestionState.DISMISSED.value, _instant(self._now()), found.id),
