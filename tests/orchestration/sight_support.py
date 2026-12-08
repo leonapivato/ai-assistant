@@ -13,13 +13,20 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from ai_assistant.core.types import (
+    LOWERS_NOTHING,
     OWNER_PERSON_ID,
     ChannelInput,
     InputSender,
     NewConversation,
+    RecordHome,
+    Say,
     Sureness,
     TextChannelPayload,
     WholeTextReply,
+    converted_score,
+    home_say,
+    home_score,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_state import (
     CURRENT_ACTIVATION,
@@ -40,7 +47,7 @@ if TYPE_CHECKING:
         PlanStore,
         StoryStore,
     )
-    from ai_assistant.core.types import Sight
+    from ai_assistant.core.types import Score, Sight, ToolCall
     from ai_assistant.orchestration.activation_state import ActivationState
 
 #: The activation a case's work is admitted as.
@@ -108,3 +115,19 @@ def holder(
 #: The sight admission makes for the owner's work at normal: a case that drives a stage
 #: for the owner, where the sight's facts are not what it tests, reads by it.
 SIGHT: Final = sight_of(at=datetime(2026, 1, 1, tzinfo=UTC))
+
+
+def a_works_scoring(_call: ToolCall, home: RecordHome, at: datetime) -> Score:
+    """The scoring a work hands acting, for a case that drives a round with no work running.
+
+    Acting claims an effect record only under the scoring its round is handed (ADR-0417
+    §6's plans row, ADR-0431 §2:2); the engine hands the running work's
+    (``_running_scores`` in ``orchestration/phase_path.py``). A case whose subject is not
+    that score hands this one in its place: the score of a work whose say is ``home``'s
+    people's lowering nothing, a stranger's at none for the shared things, at the home's
+    reach, with the hub's stamp, so the record derives the home it was claimed in.
+    """
+    placement = home_score(home, at=at)
+    if home == RecordHome.shared():
+        return with_hubs_stamp(converted_score(Say.a_stranger(), Sureness.NONE, placement))
+    return with_hubs_stamp(converted_score(home_say(home), LOWERS_NOTHING, placement))

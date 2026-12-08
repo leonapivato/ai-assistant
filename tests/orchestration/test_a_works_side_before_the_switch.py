@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Final, Self
 from zoneinfo import ZoneInfo
 
 import pytest
-from sight_support import UNIDENTIFIED, holder, in_a_work
+from sight_support import UNIDENTIFIED, a_works_scoring, holder, in_a_work
 from story_support import AT, WORK_ACTIVATION, address, episode, owners_work, work_of
 from structlog.testing import capture_logs
 from task_support import CHAT, LIMITS, activation, pushed, spawn_effect, write_task
@@ -695,6 +695,7 @@ async def _again(
         home=RecordHome.owners(),
         sight=sight,
         held=HeldResults(),
+        scores=a_works_scoring,
     )
     (one,) = acted.calls
     return one

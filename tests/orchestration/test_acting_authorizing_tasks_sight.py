@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from phases_support import chat_turn
-from sight_support import OWNER_WEAK, UNIDENTIFIED, holder, in_a_work, sight_of
+from sight_support import OWNER_WEAK, UNIDENTIFIED, a_works_scoring, holder, in_a_work, sight_of
 from structlog.testing import capture_logs
 from task_support import CHAT, LIMITS, OWNERS_SIGHT, activation, pushed, write_task
 from test_authorizer_ticket_rules import (
@@ -254,7 +254,11 @@ async def test_an_approvals_work_reads_the_asking_works_request_and_effects(
     assert verdict.verdict is Verdict.ALLOWED, verdict.reason
     ran = _Ran()
     acted = await _acting(hub.plans, ran).act(
-        authorized_round(decided), home=RecordHome.owners(), sight=sight, held=HeldResults()
+        authorized_round(decided),
+        home=RecordHome.owners(),
+        sight=sight,
+        held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     (one,) = acted.calls
@@ -343,7 +347,11 @@ def _booking(activation_id: str, *, stories: tuple[str, ...] = ()) -> Authorized
 
 async def _booked(plans: FakePlanStore, sight: Sight, activation_id: str, **round_: Any) -> Any:
     acted = await _acting(plans).act(
-        _booking(activation_id, **round_), home=RecordHome.owners(), sight=sight, held=HeldResults()
+        _booking(activation_id, **round_),
+        home=RecordHome.owners(),
+        sight=sight,
+        held=HeldResults(),
+        scores=a_works_scoring,
     )
     (one,) = acted.calls
     return one

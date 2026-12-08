@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from sight_support import SIGHT, holder
+from sight_support import SIGHT, a_works_scoring, holder
 from structlog.testing import capture_logs
 
 from ai_assistant.core.errors import (
@@ -268,7 +268,11 @@ async def test_a_call_that_changes_nothing_runs_unclaimed_and_goes_to_a_digest()
     held = HeldResults()
 
     acted = await _stage(plans, invoker).act(
-        home=RecordHome.owners(), sight=SIGHT, held=held, authorized=_round(_authorized("lookup"))
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=held,
+        authorized=_round(_authorized("lookup")),
     )
 
     (call,) = acted.calls
@@ -292,7 +296,11 @@ async def test_a_call_in_the_world_is_claimed_and_finished() -> None:
     booking = _authorized("book", effect="e1")
 
     acted = await _stage(plans).act(
-        home=RecordHome.owners(), sight=SIGHT, held=HeldResults(), authorized=_round(booking)
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        authorized=_round(booking),
     )
 
     (call,) = acted.calls
@@ -315,6 +323,7 @@ async def test_the_record_takes_the_home_acting_is_handed() -> None:
     plans = FakePlanStore(now=_now)
 
     await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.shared(),
         sight=SIGHT,
         held=HeldResults(),
@@ -340,6 +349,7 @@ async def test_a_call_whose_work_writes_in_a_home_no_write_may_carry_is_not_done
     invoker = _Invoker()
 
     acted = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=home,
         sight=SIGHT,
         held=HeldResults(),
@@ -381,6 +391,7 @@ async def test_two_equal_calls_in_one_round_run_once() -> None:
     invoker = _Invoker()
 
     acted = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -405,16 +416,22 @@ async def test_an_effect_done_in_the_matter_refuses_a_repeat_unless_deliberate()
         activation_id="act-0", round_id="r0", calls=(_authorized("book", effect="e0"),)
     )
     await _stage(plans).act(
-        home=RecordHome.owners(), sight=SIGHT, held=HeldResults(), authorized=earlier
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        authorized=earlier,
     )
 
     refused = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
         authorized=_round(_authorized("book", decision="d1", effect="e1"), stories=("act-0",)),
     )
     repeated = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -432,6 +449,7 @@ async def test_an_activation_in_no_story_is_matched_against_its_own_effects() ->
     """§5:9: another activation's effect, outside every story, does not refuse it."""
     plans = FakePlanStore(now=_now)
     await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -441,6 +459,7 @@ async def test_an_activation_in_no_story_is_matched_against_its_own_effects() ->
     )
 
     acted = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -457,6 +476,7 @@ async def test_a_stopped_activation_starts_nothing_it_must_claim() -> None:
     invoker = _Invoker()
 
     acted = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -479,6 +499,7 @@ async def test_a_failed_call_is_not_done_with_a_code_owned_reason() -> None:
     invoker = _Invoker(lambda _: ToolResult(outcome=ToolOutcome.FAILED, failure=failure))
 
     acted = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -499,6 +520,7 @@ async def test_an_unknown_outcome_is_recorded_and_never_retried() -> None:
     invoker = _Invoker(lambda _: ToolResult(outcome=ToolOutcome.INDETERMINATE, failure=failure))
 
     acted = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -520,6 +542,7 @@ async def test_a_refusal_before_the_call_is_not_done() -> None:
         raise AuthorisationSpentError("spent")
 
     acted = await _stage(plans, _Invoker(spent)).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -548,6 +571,7 @@ async def test_a_call_the_invocation_seam_stopped_is_shown_refused(refusal: Exce
         raise refusal
 
     acted = await _stage(FakePlanStore(now=_now), _Invoker(refuse)).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -570,6 +594,7 @@ async def test_a_call_its_tools_own_check_would_not_take_is_not_done() -> None:
         raise ToolBindingError("both coordinates or neither")
 
     acted = await _stage(plans, _Invoker(refuse)).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -597,6 +622,7 @@ async def test_a_refusal_logs_no_class_name_it_did_not_author() -> None:
 
     with capture_logs() as logs:
         acted = await _stage(FakePlanStore(now=_now), _Invoker(refuse)).act(
+            scores=a_works_scoring,
             home=RecordHome.owners(),
             sight=SIGHT,
             held=HeldResults(),
@@ -614,6 +640,7 @@ async def test_a_call_on_the_assistants_own_records_runs_directly() -> None:
     invoker, own = _Invoker(), _OwnRecords()
 
     acted = await _stage(plans, invoker, own).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -635,6 +662,7 @@ async def test_a_call_on_the_assistants_own_records_is_awaited_to_its_end() -> N
     own.release = asyncio.Event()
     task = asyncio.ensure_future(
         _stage(plans, own=own).act(
+            scores=a_works_scoring,
             home=RecordHome.owners(),
             sight=SIGHT,
             held=HeldResults(),
@@ -666,6 +694,7 @@ async def test_a_cancelled_invocation_leaves_its_record_unfinished() -> None:
     invoker.release = asyncio.Event()
     task = asyncio.ensure_future(
         _stage(plans, invoker).act(
+            scores=a_works_scoring,
             home=RecordHome.owners(),
             sight=SIGHT,
             held=HeldResults(),
@@ -681,6 +710,7 @@ async def test_a_cancelled_invocation_leaves_its_record_unfinished() -> None:
     (record,) = await plans.activation_effects(["act-1"])
     assert record.outcome is None
     repeat = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -722,7 +752,11 @@ async def test_the_call_claimed_is_the_call_invoked_whatever_the_caller_rewrites
     expected = values_digest(original.call)
 
     await _stage(plans, invoker).act(
-        home=RecordHome.owners(), sight=SIGHT, held=HeldResults(), authorized=_round(original)
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        authorized=_round(original),
     )
 
     (invoked,) = invoker.calls
@@ -743,6 +777,7 @@ async def test_a_sibling_that_raises_does_not_abandon_a_claimed_call() -> None:
 
     with pytest.raises(RuntimeError, match="unexpected"):
         await _stage(plans, _Invoker(answer)).act(
+            scores=a_works_scoring,
             home=RecordHome.owners(),
             sight=SIGHT,
             held=HeldResults(),
@@ -769,6 +804,7 @@ async def test_each_call_is_handed_back_as_it_finishes_where_a_sibling_raises() 
     handed: list[ActedCall] = []
     with pytest.raises(RuntimeError, match="unexpected"):
         await _stage(plans, _Invoker(answer)).act(
+            scores=a_works_scoring,
             home=RecordHome.owners(),
             sight=SIGHT,
             held=HeldResults(),
@@ -794,6 +830,7 @@ async def test_a_call_finished_before_a_cancellation_is_handed_back_once() -> No
     handed: list[ActedCall] = []
     task = asyncio.ensure_future(
         _stage(plans, invoker, own).act(
+            scores=a_works_scoring,
             home=RecordHome.owners(),
             sight=SIGHT,
             held=HeldResults(),
@@ -828,6 +865,7 @@ async def test_each_call_is_handed_back_once_on_a_round_that_returns() -> None:
     handed: list[ActedCall] = []
 
     acted = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -862,6 +900,7 @@ async def test_a_result_is_held_as_soon_as_its_call_is_recorded() -> None:
 
     task = asyncio.create_task(
         stage.act(
+            scores=a_works_scoring,
             home=RecordHome.owners(),
             sight=SIGHT,
             held=held,
@@ -893,6 +932,7 @@ async def test_each_result_takes_its_own_id() -> None:
     held = HeldResults()
 
     acted = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=held,
@@ -917,7 +957,11 @@ async def test_a_null_result_is_held_as_it_arrived() -> None:
     held = HeldResults()
 
     acted = await _stage(plans).act(
-        home=RecordHome.owners(), sight=SIGHT, held=held, authorized=_round(_authorized("lookup"))
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=held,
+        authorized=_round(_authorized("lookup")),
     )
 
     assert acted.calls[0].route is ResultRoute.DIGEST
@@ -936,7 +980,11 @@ async def test_a_call_not_done_brings_no_result_and_holds_nothing() -> None:
     held = HeldResults()
 
     acted = await _stage(plans, _Invoker(lambda _: failed)).act(
-        home=RecordHome.owners(), sight=SIGHT, held=held, authorized=_round(_authorized("lookup"))
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=held,
+        authorized=_round(_authorized("lookup")),
     )
 
     assert (acted.calls[0].outcome, acted.calls[0].result_id) == (ActedOutcome.NOT_DONE, None)
@@ -948,6 +996,7 @@ async def test_a_capability_with_no_result_mints_no_id() -> None:
     plans = FakePlanStore(now=_now)
 
     acted = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -963,6 +1012,7 @@ async def test_an_own_records_result_that_may_carry_outside_text_is_held_whole()
     held = HeldResults()
 
     acted = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=held,
@@ -1028,7 +1078,11 @@ async def test_a_read_of_own_records_holds_its_outside_records_by_id() -> None:
     answer = HeldByIds(output={"records": ["said"]}, outside=("reported", "mailed"))
 
     acted = await _acting(answer).act(
-        home=RecordHome.owners(), sight=SIGHT, held=held, authorized=_round(_read())
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=held,
+        authorized=_round(_read()),
     )
 
     (one,) = acted.calls
@@ -1054,7 +1108,11 @@ async def test_a_read_of_own_records_with_no_outside_record_goes_to_planning() -
     held = HeldResults()
 
     acted = await _acting(HeldByIds(output={"records": ["said"]})).act(
-        home=RecordHome.owners(), sight=SIGHT, held=held, authorized=_round(_read())
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=held,
+        authorized=_round(_read()),
     )
 
     (one,) = acted.calls
@@ -1072,6 +1130,7 @@ async def test_a_read_declared_to_carry_no_outside_text_holds_nothing() -> None:
     answer = HeldByIds(output={"story": "s1"}, outside=("reported",))
 
     acted = await _acting(answer).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=held,
@@ -1096,7 +1155,11 @@ async def test_a_follow_up_offers_the_result_it_names_again_as_held() -> None:
     told.clear()
 
     acted = await _acting(NamedResult(result_id="result:9")).act(
-        home=RecordHome.owners(), sight=SIGHT, held=held, authorized=_round(_read())
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=held,
+        authorized=_round(_read()),
     )
 
     (one,) = acted.calls
@@ -1119,7 +1182,11 @@ async def test_a_follow_up_naming_a_result_with_nothing_held_is_not_done() -> No
     held = HeldResults(on_hold=told.append)
 
     acted = await _acting(NamedResult(result_id="result:9")).act(
-        home=RecordHome.owners(), sight=SIGHT, held=held, authorized=_round(_read())
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=held,
+        authorized=_round(_read()),
     )
 
     (one,) = acted.calls
@@ -1145,7 +1212,11 @@ async def test_a_round_rewritten_to_share_a_decision_runs_nothing() -> None:
 
     with pytest.raises(ValueError, match="its own decision"):
         await _stage(plans, invoker).act(
-            home=RecordHome.owners(), sight=SIGHT, held=HeldResults(), authorized=authorized
+            scores=a_works_scoring,
+            home=RecordHome.owners(),
+            sight=SIGHT,
+            held=HeldResults(),
+            authorized=authorized,
         )
 
     assert invoker.calls == []
@@ -1221,6 +1292,7 @@ async def test_a_call_under_an_approval_is_claimed_with_its_part_key() -> None:
     plans = FakePlanStore(now=_now)
 
     acted = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1240,6 +1312,7 @@ async def test_every_call_under_an_approval_gets_a_record_whatever_its_capabilit
     assert not gets_effect_record(_tool("lookup"))
 
     acted = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1263,6 +1336,7 @@ async def test_an_approval_given_to_another_activation_runs_nothing() -> None:
     invoker = _Invoker()
 
     acted = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1284,6 +1358,7 @@ async def test_a_second_yes_to_one_part_does_not_run_it_again() -> None:
     plans = FakePlanStore(now=_now)
     invoker = _Invoker()
     await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1291,6 +1366,7 @@ async def test_a_second_yes_to_one_part_does_not_run_it_again() -> None:
     )
 
     again = await _stage(plans, invoker).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1317,10 +1393,15 @@ async def test_a_deliberate_retry_under_an_approval_passes_an_unknown_outcome() 
         activation_id="act-0", round_id="r0", calls=(_authorized("book", effect="e0"),)
     )
     await _stage(plans, unknown).act(
-        home=RecordHome.owners(), sight=SIGHT, held=HeldResults(), authorized=earlier
+        scores=a_works_scoring,
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        authorized=earlier,
     )
 
     unapproved = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1330,6 +1411,7 @@ async def test_a_deliberate_retry_under_an_approval_passes_an_unknown_outcome() 
         ),
     )
     approved = await _stage(plans).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1380,6 +1462,7 @@ async def test_a_call_that_needs_you_is_reported_so_with_what_it_replaces() -> N
     seam = _Approving(NeedsYou(replaces=(_assertion(),)))
 
     acted = await _over(plans, seam).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1403,6 +1486,7 @@ async def test_a_call_that_needs_you_carries_detached_records() -> None:
     seam = _Approving(NeedsYou(replaces=(assertion,)))
 
     acted = await _over(FakePlanStore(now=_now), seam).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),
@@ -1419,6 +1503,7 @@ async def test_an_approved_call_runs_through_the_seams_plain_run() -> None:
     seam = _Approving()
 
     await _over(FakePlanStore(now=_now), seam).act(
+        scores=a_works_scoring,
         home=RecordHome.owners(),
         sight=SIGHT,
         held=HeldResults(),

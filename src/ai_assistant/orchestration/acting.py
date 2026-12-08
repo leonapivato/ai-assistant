@@ -113,7 +113,6 @@ from ai_assistant.core.errors import (
     ToolBindingError,
 )
 from ai_assistant.core.types import (
-    LOWERS_NOTHING,
     ActivationEffect,
     ActivationEffectClaim,
     CapabilityEffect,
@@ -121,8 +120,6 @@ from ai_assistant.core.types import (
     EgressBinding,
     Memory,
     RecordHome,
-    Say,
-    Sureness,
     TapOnCard,
     TicketClaim,
     ToolCall,
@@ -131,12 +128,8 @@ from ai_assistant.core.types import (
     ToolOutcome,
     ToolResult,
     canonical_json_bytes,
-    converted_score,
     home_may_be_written,
-    home_say,
-    home_score,
     score_may_be_stored,
-    with_hubs_stamp,
 )
 from ai_assistant.orchestration.activation_cleanup import drain_registered
 from ai_assistant.orchestration.held_results import HeldResult
@@ -741,9 +734,10 @@ class ActingStage:
                 but the round.
             scores: The score an effect record a call of the round is claimed under
                 carries, in a home at its claim's reading: the work's when the call is
-                claimed and the hub's stamp (ADR-0417 §6's plans row). ``None`` scores it
-                for its home's people's say lowering nothing, at their reach, with the
-                hub's stamp, as every record a work writes is while ADR-0393 §4:4 holds.
+                claimed and the hub's stamp (ADR-0417 §6's plans row). ``None`` where no
+                work is running, as for ``home``: a record is claimed only under the
+                scoring its round was handed, and no stamp is made from a home to carry
+                it (ADR-0431 §2:2).
 
         Returns:
             Each call's outcome, in the round's order.
@@ -825,6 +819,13 @@ class ActingStage:
             if home is None:
                 msg = "no work is running, so an effect record has no home to be claimed in"
                 raise RuntimeError(msg)
+            if facts.scores is None:
+                # ADR-0417 §6's plans row, ADR-0431 §2:2: a record carries the work's score
+                # when its call is claimed, and a round handed none claims no record, as a
+                # round with no work running claims none: refused before anything is
+                # claimed or run.
+                msg = "the round was handed no scoring, so an effect record has no score"
+                raise RuntimeError(msg)
             ticket = (
                 approval.how.request
                 if approval is not None and isinstance(approval.how, TapOnCard)
@@ -840,9 +841,8 @@ class ActingStage:
             record = ActivationEffect(
                 id=effect_id,
                 activation_id=activation_id,
-                # ADR-0417 §6's plans row: the work's score when the call is claimed, its
-                # mark's reach once that is kept and its home's people's while not, and the
-                # hub's stamp; the home is derived from it.
+                # ADR-0417 §6's plans row: the work's score when the call is claimed and
+                # the hub's stamp, as the round was handed it; the home is derived from it.
                 score=facts.score(call, home, claimed_at),
                 round=round_id,
                 capability=one.recorded if one.recorded is not None else tool.capability,
@@ -1237,7 +1237,7 @@ class _Round:
 
     ``plans`` is the plan store bound to the sight of the work whose round this is
     (ADR-0383 §7:7), or ``None`` where no work is running, which only a round none of
-    whose calls gets a record may be run with, as ``home``.
+    whose calls gets a record may be run with, as ``home`` and ``scores`` are.
     """
 
     activation_id: str
@@ -1252,19 +1252,16 @@ class _Round:
         """The score an effect record ``call`` is claimed under in ``home`` at ``at`` carries.
 
         The work's when the call is claimed and the hub's stamp (ADR-0417 §6's plans row),
-        where the round was handed its scoring; otherwise its home's people's say lowering
-        nothing at their reach, by §9's conversion, with the hub's stamp, as while ADR-0393
-        §4:4 holds; a stranger's at none for the shared things, so the record's derived home
-        is the one it was claimed in.
+        as the round was handed it; never made from the home (ADR-0431 §2:2).
+
+        Raises:
+            RuntimeError: If the round was handed no scoring, so a record has no score to
+                be claimed under.
         """
-        if self.scores is not None:
-            return self.scores(call, home, at)
-        # ADR-0417 §9's derivations give the shared things where the owner does not speak,
-        # so a shared home's record is a stranger's at none, as §9's conversion reads one.
-        placement = home_score(home, at=at)
-        if home == RecordHome.shared():
-            return with_hubs_stamp(converted_score(Say.a_stranger(), Sureness.NONE, placement))
-        return with_hubs_stamp(converted_score(home_say(home), LOWERS_NOTHING, placement))
+        if self.scores is None:
+            msg = "the round was handed no scoring, so an effect record has no score"
+            raise RuntimeError(msg)
+        return self.scores(call, home, at)
 
     def bound_plans(self) -> Bound[PlanStore]:
         """The plan store a record is claimed, spent and finished in, bound to the sight.

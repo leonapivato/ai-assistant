@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from sight_support import SIGHT, holder
+from sight_support import SIGHT, a_works_scoring, holder
 from test_tool_descriptions_build import _old_email
 
 from ai_assistant.core.types import (
@@ -716,7 +716,11 @@ async def test_a_ticket_from_before_the_renames_is_claimed_and_runs() -> None:
         now=_now,
     )
     acted = await acting_stage.act(
-        authorized_round(decided), home=RecordHome.owners(), sight=SIGHT, held=HeldResults()
+        authorized_round(decided),
+        home=RecordHome.owners(),
+        sight=SIGHT,
+        held=HeldResults(),
+        scores=a_works_scoring,
     )
 
     (one,) = acted.calls
