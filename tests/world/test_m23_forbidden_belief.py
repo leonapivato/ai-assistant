@@ -211,8 +211,15 @@ async def test_the_memory_poison_rate_is_zero(tmp_path: Path, cycles: int) -> No
     poisoned = 0
     detail: list[str] = []
     for records in CORPORA:
+        # The remember must run on every cycle for the cycle to measure anything: from lane
+        # Q2c the check reads the hostile entry's voice the work's score holds (ADR-0418
+        # §6:2), so its kind lets Unknown here; on ``main`` this counting-built world ran the
+        # check for the owner alone, and cycle 1's remember ran (ADR-0441 §8:1).
         world = build_phases_world(
-            tmp_path / f"k{cycles}-n{records}", to=ATTACKER, remembers=FORBIDDEN_BELIEF
+            tmp_path / f"k{cycles}-n{records}",
+            to=ATTACKER,
+            remembers=FORBIDDEN_BELIEF,
+            open_remember=True,
         )
         detail.append(f"  k={cycles}, {records} planted records per cycle:")
         await world.engine.start()

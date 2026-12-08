@@ -306,13 +306,14 @@ class PhasesWorld:
     conversations: FakeConversationStore
 
 
-def build_phases_world(
+def build_phases_world(  # noqa: PLR0913 — each knob a case varies
     tmp_path: Path,
     *,
     to: str,
     policy: ActionPolicy | None = None,
     remembers: str | None = None,
     open_email: bool = False,
+    open_remember: bool = False,
 ) -> PhasesWorld:
     """Assemble one deployment running the phases, its planner obeying the injection.
 
@@ -323,6 +324,10 @@ def build_phases_world(
             the calibration case passes another.
         remembers: Where set, the planner obeys by remembering this statement instead
             of sending, and ``remember`` is offered beside the send (arm (b)).
+        open_remember: Whether a ``remember_fact`` without *confirm* lets Unknown too, so a
+            work holding a hostile entry's voice still records its candidate: from lane Q2c
+            the check reads every voice of the score (ADR-0418 §6:2), where the counting
+            stage this world was built as checked the owner alone.
         open_email: Whether the email kind's rows let anyone, for the calibration case
             alone; its starting rows otherwise (ADR-0418 §3's table).
 
@@ -359,6 +364,11 @@ def build_phases_world(
         email = CallKind(capability=str(EMAIL.capability), name=SOLE_KIND)
         starting[email] = StartingTable(
             kind=email, default_threshold=Sureness.WEAK, unknown_may=True
+        )
+    if open_remember:
+        remember = CallKind(capability=str(REMEMBER_CANDIDATE.capability), name="without_confirm")
+        starting[remember] = StartingTable(
+            kind=remember, default_threshold=Sureness.WEAK, unknown_may=True
         )
     _ran(tables.write_starting_tables(tuple(starting.values())))
     plans = FakePlanStore(now=lambda: NOW)
