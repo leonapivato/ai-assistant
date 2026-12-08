@@ -262,8 +262,10 @@ request raised by that call, "no other mechanism raises one"; and ADR-0388 §6:2
 store checks for an equal waiting record where the writer's sight does not see the home it lands
 in, which for a request is its person's (§3:1) and which such a work's sight does not see
 (ADR-0440 §3:1). ADR-0418 §6's note has "What the caller does with an outcome that asks stays as
-built". So the outcome stands as `main` has it, the record saying the check asked. What such a work
-is shown and offered stays as built until the lane ADR-0440 §2:4 names.
+built". So no request is raised, as on `main`, the record saying the check asked; and where `main`
+allowed the call, reading the person at none against Unknown's row (ADR-0439 §3:1), while the
+check finds the person short of a row of their own, the call is now not done, which §12 lists as
+only lowering. What such a work is shown and offered stays as built until the lane ADR-0440 §2:4 names.
 
 ### 7. A request for a call the check passes
 
@@ -391,12 +393,14 @@ lists the change; such rows are listed so they are seen, not ruled here.
 | A requester of whom the score holds no stamp | The person at none, against Unknown's row (ADR-0440 §3:2) | Refused as an argument: not done | Only lowers; test-only | §5 | No |
 | An informational event's work whose activation's score holds a person's stamp below a row that person has | Run for anyone alone (ADR-0406 §4:1) | That person's voice short; no addressee: refused | Only lowers | ADR-0418 §6:2, §6:7 | No; the starting tables hold no such row, only a row made by command can (ADR-0439 §3's note) |
 | A work whose sender's link was lowered to Unknown between its message's arrival and its take-in | Its requester Unknown, checked as anyone alone | The arrival's stamp of the person, kept in the activation's score, beside Unknown's live stamp, each against its row; where the person falls short, no person requester to ask: refused | Only lowers | §4:1, §4:2; ADR-0418 §6:2, §6:7 | No; it reaches only a kind where that person holds a row stricter than their arrival stamp meets, which only a row made by command can be |
+| A work whose requesters hold a person beside Unknown, where that person holds a row of their own stricter than their stamp meets and Unknown's row stands | At none (ADR-0439 §3:1), the person and the unidentified sender each read against Unknown's row: allowed | The person's voice at its own sureness against their row: asks, and no request is raised (§6:2): not done | Only lowers | ADR-0418 §6:2, §6:7; §6:2 | No; it reaches only a row made by command |
 | A work a raised link leaves standing at none (ADR-0439 §3:2) | The person at none and an unidentified sender, against Unknown's row | The person at its take-in sureness and Unknown, each against its row; where short, not done (§6:2) | Only lowers | §4:2, §6:2 | No |
 
 **Changes that move no call's outcome:**
 
-- A work whose requesters hold a person beside Unknown, a call short: not done with no one asked,
-  as on `main`; its record says the check asked (§6).
+- A work whose requesters hold a person beside Unknown, a call that `main` leaves not done: not
+  done with no one asked, as on `main`; its record says the check asked (§6). Where `main` allows
+  it, the row above can lower it.
 - A relayed input, and a link lowered between arrival and take-in to a sureness above Unknown:
   checked with Unknown's voice and at the take-in sureness, as on `main` (§4).
 - A forward, a tap's outcome, and whom a person's work asks: as ADR-0439 §4 and §6:1 and the
@@ -506,7 +510,7 @@ records of §13.
   readings of ADR-0439 and ADR-0440 end with the last of them.
 - **No call's outcome moves against `main` save §12's rows**: three let a call run that `main`
   refused, each ADR-0418's own (an entity requester, a trusted entity's voice skipped, a task whose
-  requesters are Unknown), and four only lower. None turns a refusal into an ask.
+  requesters are Unknown), and five only lower. None turns a refusal into an ask.
 - The check keeps the relay mark's voice and the take-in bound without the activation's score
   changing, so ADR-0438's writes are untouched.
 - A work that is no person's still asks no one; its record now says when the check would have
