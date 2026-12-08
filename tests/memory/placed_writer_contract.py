@@ -157,6 +157,9 @@ _OWNER_ANYONE: Final = Stamp(
     speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL
 )
 _UNKNOWN_ANYONE: Final = Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())
+_OWNER_ONLY: Final = Stamp(
+    speaker=OWNER_PERSON_ID, viewers=Viewers.named((OWNER_PERSON_ID,)), sureness=Sureness.NORMAL
+)
 #: The hub's stamp with the hub alone its viewers: a record the hub alone may view.
 _HUB_ONLY: Final = Stamp(
     speaker=HUB_ENTITY_ID, viewers=Viewers.named((HUB_ENTITY_ID,)), sureness=Sureness.NORMAL
@@ -2092,6 +2095,83 @@ class PlacedWriterContract:
         assert privacy_of(after.score) == Viewers.no_one()
         assert after.placement.reach == PeopleSet.no_one()
         assert after.home == porto.home
+
+    async def test_an_owner_only_proposal_retiring_a_memory_anyone_may_see_leaves_it_owner_only(
+        self, make_placed_writer: PlacedWriterFactory
+    ) -> None:
+        """Ruling M1: a change that is not a fold takes the proposal's score in whole, with
+        the memory's own narrowed to the proposal's privacy, as a fold does. The owner's
+        owner-only no-longer-true ends their memory anyone may see, and leaves it
+        owner-only: its own stamp kept, the owner's narrowing stamp beside it, and the
+        proposal's, which is the same stamp; its say, level and home stay."""
+        store = await self._world("owner", "later")
+        lisbon = await self._hold(
+            make_placed_writer,
+            store,
+            memory(
+                "m-lisbon", "Ana lives in Lisbon", _said("owner"), score=Score.of(_OWNER_ANYONE)
+            ),
+        )
+
+        await self._write(
+            make_placed_writer,
+            store,
+            _placed(
+                memory(
+                    "m-porto", "Ana lives in Porto", _said("later"), score=Score.of(_OWNER_ONLY)
+                ),
+                _pair(lisbon, PlacedRelation.NO_LONGER_TRUE),
+            ),
+        )
+
+        ended = (await _all(store))["m-lisbon"]
+        assert ended.status is MemoryStatus.ENDED
+        assert ended.score == Score.of(_OWNER_ANYONE, _OWNER_ONLY)
+        assert privacy_of(ended.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert (ended.say, ended.level, ended.home) == (lisbon.say, lisbon.level, lisbon.home)
+
+    async def test_another_holders_owner_only_no_longer_true_narrows_the_memory_it_leaves_current(
+        self, make_placed_writer: PlacedWriterFactory
+    ) -> None:
+        """Ruling M1: Tom's no-longer-true changes the owner's memory without retiring it
+        (§3:3), so the memory takes the proposal's score in as every change by a proposal
+        does: the proposal's stamps whole, and the memory's own speakers narrowed to its
+        privacy, here the owner and Unknown at the owner alone."""
+        store = await self._world("owner", "tom")
+        await store.add(
+            memory(
+                "m-lisbon",
+                "Ana lives in Lisbon",
+                _said("owner"),
+                score=Score.of(_OWNER_ANYONE, _UNKNOWN_ANYONE),
+            )
+        )
+        lisbon = (await _all(store))["m-lisbon"]
+
+        await self._write(
+            make_placed_writer,
+            store,
+            _placed(
+                memory(
+                    "m-porto",
+                    "Ana lives in Porto",
+                    _said("tom", _TOM),
+                    score=Score.of(_OWNER_ONLY),
+                ),
+                _pair(lisbon, PlacedRelation.NO_LONGER_TRUE),
+            ),
+        )
+
+        after = (await _all(store))["m-lisbon"]
+        assert after.status is MemoryStatus.CURRENT
+        assert after.score == Score.of(
+            _OWNER_ANYONE,
+            _UNKNOWN_ANYONE,
+            _OWNER_ONLY,
+            Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,))),
+        )
+        assert privacy_of(after.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert (after.say, after.level, after.home) == (lisbon.say, lisbon.level, lisbon.home)
 
     async def test_a_confirmed_supersede_on_a_stale_placement_writes_nothing(
         self, make_placed_writer: PlacedWriterFactory

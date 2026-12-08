@@ -314,6 +314,12 @@ async def test_a_supersession_writes_the_proposals_placement_beside_a_retained_t
     A ratchet that made the correction inherit its target's placement would contradict
     the differential; one that widened the target's would contradict the retention.
     Both directions are asserted, so neither is satisfiable by the other's rule.
+
+    Ruling M1 (2026-12-08): the end copies the correction's first support into the target
+    (ADR-0328 §11:7), so the target takes the correction's score in, its own narrowed to
+    the correction's privacy (ADR-0417 §6's ``Memory`` row). The retained target's
+    placement is therefore the meet of the two (ADR-0217 §3): a narrower correction
+    narrows it, and a wider one leaves it as it was, never widened.
     """
     store = await _seeded(
         _target(
@@ -339,7 +345,8 @@ async def test_a_supersession_writes_the_proposals_placement_beside_a_retained_t
     assert {"target", _CORRECTION} <= set(stored), "two records, at distinct ids"
     retained = stored["target"]
     assert retained.validity.valid_until is not None, "the target is retained, not edited"
-    assert retained.placement == _read_back(target)
+    assert retained.placement == _read_back(target.folded_with(incoming))
+    assert retained.placement == _NARROWED, "narrowed to the meet, and never widened"
     correction = stored[_CORRECTION]
     assert correction.validity.valid_until is None, "the correction is live"
     assert correction.placement == _read_back(incoming)

@@ -185,6 +185,7 @@ from ai_assistant.core.errors import (
 from ai_assistant.core.protocols import MemoryWriter
 from ai_assistant.core.types import (
     HUB_ENTITY_ID,
+    HUB_STAMP,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNKNOWN,
@@ -229,6 +230,7 @@ from ai_assistant.core.types import (
     Validity,
     Viewers,
     band_of,
+    holders_of,
     privacy_of,
 )
 from ai_assistant.memory._reconciler import ReconcilerOutcome
@@ -273,6 +275,14 @@ _UNKNOWN_ANYONE: Final = Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())
 _HUB_ONLY: Final = Stamp(
     speaker=HUB_ENTITY_ID, viewers=Viewers.named((HUB_ENTITY_ID,)), sureness=Sureness.NORMAL
 )
+#: The owner's and Unknown's stamps narrowed to the owner alone (§4:3, ruling M1).
+_OWNER_ONLY: Final = Stamp(
+    speaker=OWNER_PERSON_ID, viewers=Viewers.named((OWNER_PERSON_ID,)), sureness=Sureness.NORMAL
+)
+_UNKNOWN_OWNER_ONLY: Final = Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,)))
+#: Unknown seen by no one, and the hub's stamp seen by the hub alone that ADR-0436 §2:2 adds
+#: where a narrowing to no one would otherwise keep a lone speaker among its viewers.
+_UNKNOWN_NO_ONE: Final = Stamp(speaker=UNKNOWN, viewers=Viewers.no_one())
 
 
 class StubReconciler(Protocol):
@@ -1641,12 +1651,78 @@ class MemoryWriterContract:
         # owner at normal, beside the correction's speakers at anyone; nothing is rebuilt.
         assert ended.score == Score.of(_OWNER_ANYONE, _OWNER_ANYONE_WEAK, _UNKNOWN_ANYONE)
 
+    async def test_supersede_narrows_the_ended_target_to_an_owner_only_correction(
+        self, make_writer: WriterFactory
+    ) -> None:
+        """Ruling M1, ADR-0417 §6's ``Memory`` row: the end copies the correction's first
+        support into the target, so the target takes the correction's score in whole, with
+        its own narrowed to the correction's privacy. An owner-only correction retiring a
+        memory anyone may see leaves the retired memory owner-only; its say and level stay."""
+        store = FakeMemoryStore(now=_after_close)
+        await _cite(store)
+        await store.add(_episodic(_OTHER_CITED, "a second exchange"))
+        target = _preference(
+            "existing", "prefers concise emails, an older note", evidence=(_OTHER_CITED,)
+        ).model_copy(update={"score": Score.of(_OWNER_ANYONE)})
+        await store.add(target)
+        proposed = _preference(
+            "new", source=MemorySource.OBSERVED, last_updated=datetime(2026, 2, 1, tzinfo=UTC)
+        ).model_copy(update={"score": Score.of(_OWNER_ONLY)})
+        writer = make_writer(
+            store, FakeMemoryPolicy(MemoryDecisionKind.SUPERSEDE), id_factory=_scripted("corrected")
+        )
+
+        await writer.ingest(_proposal(proposed))
+
+        ended = {record.id: record for record in await _memories(store)}["existing"]
+        assert isinstance(ended, Memory)
+        assert ended.status is MemoryStatus.ENDED
+        assert ended.score == Score.of(_OWNER_ANYONE, _OWNER_ONLY)
+        assert privacy_of(ended.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert (ended.say, ended.level) == (Say.owner(), Sureness.NORMAL)
+
+    async def test_a_reinforce_by_a_proposal_no_one_may_view_narrows_to_no_one_exactly(
+        self, make_writer: WriterFactory
+    ) -> None:
+        """Ruling M1, ADR-0436 §2:1, §2:2, ADR-0437 §1:2: a reinforcement is a fold, so the
+        target is narrowed to the meet as a fold's is, and the incoming score is taken in
+        whole. The narrowing stamp under the owner names the owner (ADR-0417 §4:3), so the
+        hub's stamp is added, seen by the hub alone at the incoming privacy, no one."""
+        store = FakeMemoryStore(now=_long_ago)
+        await _cite(store)
+        await store.add(_episodic(_OTHER_CITED, "a second exchange"))
+        target = _preference("existing", evidence=(_OTHER_CITED,)).model_copy(
+            update={"score": Score.of(_OWNER_ANYONE)}
+        )
+        await store.add(target)
+        writer = make_writer(store, FakeMemoryPolicy(MemoryDecisionKind.REINFORCE))
+        no_ones = Score.of(_OWNER_ONLY_WEAK, _UNKNOWN_NO_ONE)
+        incoming = _preference("new").model_copy(update={"score": no_ones})
+
+        result = await writer.ingest(_proposal(incoming))
+
+        assert result.record_id == "existing"
+        stored = await store.get("existing")
+        assert isinstance(stored, Memory)
+        assert privacy_of(no_ones) == Viewers.no_one()
+        assert stored.score == Score.of(
+            _OWNER_ANYONE, _OWNER_ONLY, _HUB_ONLY, _OWNER_ONLY_WEAK, _UNKNOWN_NO_ONE
+        )
+        assert holders_of(stored.score) == {OWNER_PERSON_ID, UNKNOWN, HUB_ENTITY_ID}
+        assert privacy_of(stored.score) == Viewers.no_one()
+        assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
+        assert stored.home == target.home
+
     async def test_a_reinforce_keeps_every_stamp_its_target_holds(
         self, make_writer: WriterFactory
     ) -> None:
         """Ruling A4, ADR-0417 §4:5, ADR-0414 §5:8: a fold adds the incoming score to the
         target's and drops none of its stamps, so a public owner's restating keeps a target
-        the owner said publicly and the hub alone may view seen by the hub alone."""
+        the owner said publicly and the hub alone may view seen by the hub alone.
+
+        Ruling M1: the target is narrowed to the incoming privacy, anyone, which adds each
+        of its speakers at anyone beside its own stamps (``narrowed_to``): the hub's stamp
+        at anyone. Its privacy stays the hub alone."""
         store = FakeMemoryStore(now=_long_ago)
         await _cite(store)
         await store.add(_episodic(_OTHER_CITED, "a second exchange"))
@@ -1662,14 +1738,18 @@ class MemoryWriterContract:
         assert result.record_id == "existing"
         stored = await store.get("existing")
         assert isinstance(stored, Memory)
-        assert stored.score == Score.of(_OWNER_ANYONE, _HUB_ONLY)
+        assert stored.score == Score.of(_OWNER_ANYONE, _HUB_ONLY, HUB_STAMP)
         assert privacy_of(stored.score) == Viewers.named((HUB_ENTITY_ID,))
 
     async def test_a_reinforce_adds_the_incoming_stamps_beside_the_targets(
         self, make_writer: WriterFactory
     ) -> None:
         """Ruling A4: the incoming score is taken in whole, its narrower viewers too, and
-        every stamp the target held stays."""
+        every stamp the target held stays.
+
+        Ruling M1 (ADR-0436 §2:1): the target is narrowed to the incoming privacy, the owner
+        alone, as a fold's is: each of its speakers at the owner alone beside its own stamps.
+        The derived say and level are the union's, as before."""
         store = FakeMemoryStore(now=_long_ago)
         await _cite(store)
         await store.add(_episodic(_OTHER_CITED, "a second exchange"))
@@ -1684,7 +1764,13 @@ class MemoryWriterContract:
 
         stored = await store.get("existing")
         assert isinstance(stored, Memory)
-        assert stored.score == Score.of(_OWNER_ANYONE, _UNKNOWN_ANYONE, _OWNER_ONLY_WEAK)
+        assert stored.score == Score.of(
+            _OWNER_ANYONE,
+            _UNKNOWN_ANYONE,
+            _OWNER_ONLY,
+            _UNKNOWN_OWNER_ONLY,
+            _OWNER_ONLY_WEAK,
+        )
         assert privacy_of(stored.score) == Viewers.named((OWNER_PERSON_ID,))
         assert (stored.say, stored.level) == (Say.owner_with_a_stranger(), Sureness.WEAK)
 
@@ -4848,9 +4934,12 @@ class MemoryWriterContract:
     async def test_a_retiring_proposal_keeps_a_hub_only_stamp_on_the_retired_memory(
         self, make_writer: WriterFactory
     ) -> None:
-        """Ruling A4, ADR-0417 §4:5: the retiring write takes the new memory's speakers into
-        the retired memory's score and keeps every stamp it held, so one the hub alone may
-        view stays so; a rebuild from its derived values would widen it to the owner."""
+        """Ruling A4, ADR-0417 §4:5: the retiring write takes the new memory's score into
+        the retired memory's and keeps every stamp it held, so one the hub alone may view
+        stays so; a rebuild from its derived values would widen it to the owner.
+
+        Ruling M1: the retired memory is narrowed to the new memory's privacy, anyone, which
+        adds its hub's stamp at anyone beside the hub-only one (``narrowed_to``)."""
         store = await self._two_homes_store()
         ours = await self._stored(
             store,
@@ -4867,8 +4956,37 @@ class MemoryWriterContract:
         )
 
         retired = {record.id: record for record in await _memories(store)}["ours"]
-        assert retired.score == Score.of(_OWNER_ANYONE, _HUB_ONLY)
+        assert retired.score == Score.of(_OWNER_ANYONE, _HUB_ONLY, HUB_STAMP)
         assert privacy_of(retired.score) == Viewers.named((HUB_ENTITY_ID,))
+
+    async def test_a_retiring_proposal_narrows_the_retired_memory_to_an_owner_only_successor(
+        self, make_writer: WriterFactory
+    ) -> None:
+        """Ruling M1: the retiring write takes the new memory's score in whole, with the
+        retired memory's own narrowed to its privacy, so an owner-only new memory retiring
+        a memory anyone may see leaves the retired memory owner-only; its say and level
+        stay."""
+        store = await self._two_homes_store()
+        ours = await self._stored(
+            store,
+            _preference("ours", evidence=(_THIRD_CITED,)).model_copy(
+                update={"score": Score.of(_OWNER_ANYONE)}
+            ),
+        )
+        new = _preference("new", _DISAGREEING, evidence=(_OTHER_CITED,)).model_copy(
+            update={"score": Score.of(_OWNER_ONLY)}
+        )
+
+        await make_writer(store, FakeMemoryPolicy(MemoryDecisionKind.ACCEPT)).ingest(
+            _retiring(new, ours, MemoryOperationKind.END)
+        )
+
+        retired = {record.id: record for record in await _memories(store)}["ours"]
+        assert isinstance(retired, Memory)
+        assert retired.status is MemoryStatus.ENDED
+        assert retired.score == Score.of(_OWNER_ANYONE, _OWNER_ONLY)
+        assert privacy_of(retired.score) == Viewers.named((OWNER_PERSON_ID,))
+        assert (retired.say, retired.level) == (ours.say, ours.level)
 
     @pytest.mark.parametrize("name", ["support", "successor"])
     async def test_apply_naming_a_record_of_another_home_is_refused(
