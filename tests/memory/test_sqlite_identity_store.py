@@ -325,7 +325,7 @@ async def test_a_file_of_another_schema_is_refused_untouched(tmp_path: Path, ver
         assert conn.execute("PRAGMA user_version").fetchone()[0] == version
 
 
-@pytest.mark.parametrize("version", [1, IDENTITY_SCHEMA_VERSION, IDENTITY_SCHEMA_VERSION + 1, 7])
+@pytest.mark.parametrize("version", [1, 2, IDENTITY_SCHEMA_VERSION, IDENTITY_SCHEMA_VERSION + 1, 7])
 def test_a_labelled_file_with_no_tables_is_refused_untouched(tmp_path: Path, version: int) -> None:
     """ADR-0326 §5:3: a newer label is refused whether or not the file holds a table."""
     path = tmp_path / "identities.db"
@@ -344,7 +344,7 @@ def test_a_new_store_writes_its_schema_version(tmp_path: Path) -> None:
     _open(path).close()
 
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == IDENTITY_SCHEMA_VERSION == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == IDENTITY_SCHEMA_VERSION == 3
 
 
 def test_a_path_that_cannot_be_opened_is_the_seams_error(tmp_path: Path) -> None:
