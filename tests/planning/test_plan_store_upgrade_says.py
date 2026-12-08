@@ -186,6 +186,58 @@ async def test_a_record_in_no_shape_the_previous_release_wrote_is_refused_unchan
     assert {name: _blobs(legacy, name) for name in _TABLES} == before
 
 
+def _without_placement(memory: dict[str, Any]) -> None:
+    del memory["placement"]
+
+
+def _withheld_in_place_of_placement(memory: dict[str, Any]) -> None:
+    del memory["placement"]
+    memory["provenance"] = {"supplied_withheld_content": True}
+
+
+def _without_home(memory: dict[str, Any]) -> None:
+    del memory["home"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [_without_placement, _withheld_in_place_of_placement, _without_home],
+    ids=["no-placement", "the-legacy-withheld-flag-in-its-place", "no-home"],
+)
+def test_a_framed_memory_missing_a_field_the_previous_release_required_is_refused(
+    legacy: Path, change: Any
+) -> None:
+    """ADR-0326 §5:1, ADR-0417 §8:8 (the last round's adversarial 3 on tree
+    ``44ed76ddc7f4``): a framed memory missing its ``placement`` or its ``home``, each of
+    which the previous release's ``Memory`` required with no default, is refused as
+    damage and the file left byte for byte as it was, as the previous release refused
+    it. The legacy withheld flag never stood in for a framed memory's placement there:
+    a ``Memory`` refuses the ``provenance`` that flag is carried in, so that form is
+    refused too, as it was."""
+    import json  # noqa: PLC0415 — this case's alone
+
+    blobs = _blobs(legacy, "observations")
+    key, blob = next(
+        (key, blob)
+        for key, blob in blobs.items()
+        if any(finding.get("framed") for finding in blob.get("findings", []))
+    )
+    framed = next(finding["framed"] for finding in blob["findings"] if finding.get("framed"))
+    change(framed[0]["memory"])
+    with sqlite3.connect(legacy) as conn:
+        conn.execute(
+            "UPDATE observations SET data = ? WHERE episode_id = ?", (json.dumps(blob), key)
+        )
+    conn.close()
+    before = legacy.read_bytes()
+
+    with pytest.raises(PlanningError, match="damaged"):
+        _open(legacy)
+
+    assert legacy.read_bytes() == before
+    assert _label(legacy) == "23"
+
+
 def test_the_rule_is_weak_by_the_mark_and_lowers_nothing_otherwise() -> None:
     """§3's last row, stated from the ADR: the one rule the plan store's upgrade gives a
     record's level by, the same words the memory store's upgrade reads (§4:5)."""
