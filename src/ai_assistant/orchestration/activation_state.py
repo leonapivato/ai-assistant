@@ -1283,7 +1283,8 @@ class ActivationState:
         """
         reads = (*self.sender_reads.trigger.values(), *self.sender_reads.joined.values())
         live = [_live_stamp(one) for one in reads]
-        if self._relayed:
+        if self._relayed or any(one.relayed for one in self.joined):
+            # §4:3: a relay mark standing in the work, its trigger's or a joined input's.
             live.append(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
         score = self.activation_score
         if not live:

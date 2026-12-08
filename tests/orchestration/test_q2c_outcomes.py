@@ -19,6 +19,7 @@ from typing import Any, Final
 
 import pytest
 from say_support import _BOOK, _BOOK_KIND, _STARTING, _calls, _Hub
+from structlog.testing import capture_logs
 from test_authorizer import _ACTIVATION, _AT, _now
 from test_authorizer_send_check import _ASK_EMAIL, _asking
 from voices_support import heard, owners, voiced
@@ -332,3 +333,89 @@ async def test_unmoved_each_calls_record_carries_its_authority_check() -> None:
     assert verdict.authority is not None
     assert verdict.authority.kind == _BOOK_KIND
     assert verdict.authority.verdict is CheckVerdict.PASSES
+
+
+# --- the identity store, read for each call's check (ADR-0418 §6:1, ADR-0441 §10:1) ----------
+
+
+class _Withdrawing:
+    """An identity store's trust read, the owner withdrawing their mark once it was read."""
+
+    def __init__(self, entity: str) -> None:
+        self.entity = entity
+        self.reads = 0
+
+    async def trusted_by(self, person_id: str) -> tuple[str, ...]:
+        self.reads += 1
+        return (self.entity,) if self.reads == 1 else ()
+
+
+def _two_bookings(**voices: Any) -> Any:
+    given = _calls("book", "book", person=OWNER_PERSON_ID, **voices)
+    second = given.calls[1].call.model_copy(update={"arguments": {"q": "another table"}})
+    return replace(given, calls=(given.calls[0], replace(given.calls[1], call=second)))
+
+
+async def test_trust_that_cannot_be_read_leaves_the_call_and_the_rest_not_done() -> None:
+    """ADR-0441 §10:1: where a person requester's trusted entities cannot be read, the check
+    is not run and the call is not done, logged once, and no later call of the round reads
+    them again: each is not done."""
+    identities = FakeIdentityStore(now=_now)
+    hub = await _hub(("default", Sureness.WEAK), identities=identities)
+    identities.fail_next()
+    with capture_logs() as logs:
+        decided = await hub.authorize(_two_bookings(**owners(Sureness.NORMAL)))
+    assert [(one.verdict, one.reason) for one in decided.verdicts] == [
+        (Verdict.NOT_DONE, authorizer._CHECK_UNREAD),
+        (Verdict.NOT_DONE, authorizer._CHECK_UNREAD),
+    ]
+    assert decided.allowed == ()
+    assert [one["reason"] for one in logs if one["event"] == "permission_check_unrun"] == [
+        "trust_unread"
+    ]
+
+
+async def test_trust_withdrawn_between_two_calls_bears_on_the_later_one() -> None:
+    """ADR-0418 §6:1, §6:4: the trusted entities are read for each call's check, so a mark
+    withdrawn while a round is authorized stops the entity's voice being skipped on its
+    later calls."""
+    entity = "entity:doorbell"
+    identities = _Withdrawing(entity)
+    hub = await _hub((OWNER_PERSON_ID, Sureness.WEAK), identities=identities)
+    voices = voiced(
+        (OWNER_PERSON_ID, Sureness.NORMAL), (entity, Sureness.NORMAL), requesters=_OWNERS
+    )
+    first, second = (await hub.authorize(_two_bookings(**voices))).verdicts
+    assert first.verdict is Verdict.ALLOWED
+    assert (entity, Sureness.NORMAL, VoiceOutcome.SKIPPED, None) in heard(first.authority)
+    assert second.verdict is not Verdict.ALLOWED
+    assert (entity, Sureness.NORMAL, VoiceOutcome.SHORT_BY_SPEAKER, None) in heard(second.authority)
+    assert identities.reads == 2
+
+
+async def test_a_deliberate_repeat_rests_on_no_row() -> None:
+    """ADR-0418 §6:14, §6:15: a call under a fixed ground never passes, so its request and
+    its ruling name no row, whatever the voices alone would rest on."""
+    hub = await _hub((OWNER_PERSON_ID, Sureness.WEAK))
+    request = ActionRequest(tool=_BOOK, parameters={"q": "a table"})
+    effect = ActivationEffect(
+        id="effect:earlier",
+        activation_id=_ACTIVATION,
+        round="round:earlier",
+        capability="book",
+        values_digest=values_digest(request),
+        decision_id="decision:earlier",
+        claimed_at=_AT,
+        score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
+    )
+    await hub.plans.claim_activation_effect(effect, match=None)
+    given = _calls("book", person=OWNER_PERSON_ID, **owners(Sureness.NORMAL))
+    decided = await hub.authorize(
+        replace(given, calls=(replace(given.calls[0], deliberate_repeat=True),))
+    )
+    (verdict,) = decided.verdicts
+    assert (verdict.verdict, verdict.reason) == (Verdict.NEEDS_YOU, authorizer._UNKNOWN_REPEAT)
+    assert verdict.authority is not None
+    assert verdict.authority.rests_on is None
+    (decision,) = await hub.trail.export()
+    assert decision.ruling.authorised_by is None

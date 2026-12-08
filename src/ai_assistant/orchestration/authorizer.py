@@ -2362,6 +2362,10 @@ class AuthorizingStage:
             call.call_id, str(request.tool.capability), kind, state, grounds=grounds, keep=keep
         )
         decided = _decided_by(checked, state)
+        if grounds and checked.authority is not None:
+            # ADR-0418 §6:14, §6:15: a call under a fixed ground never passes, so it rests on
+            # no row, whatever its voices alone would rest on.
+            decided = replace(decided, rests_on=checked.authority.rests_on)
         if decided.verdict is Verdict.NOT_DONE:
             return _not_done(call, decided.reason or _CHECK_FAILED)
         if decided.rests_on is not None:
