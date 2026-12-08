@@ -1,6 +1,6 @@
 # 441. For the length of the build, the check's swap is cut in three and reads what ADR-0418's check leaves open
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Scope: the readings lane Q's second half (ADR-0418 §6, §7 and §10:3's swap, lane Q2) is built
   on, holding for the length of the build alone, each ending where §11 says. It states its status
