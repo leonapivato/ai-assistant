@@ -18,6 +18,9 @@ import json
 from datetime import UTC, datetime
 from typing import Final
 
+import pytest
+from pydantic import BaseModel, ValidationError
+
 from ai_assistant.core.types import (
     ANY_KNOWN_SPEAKER,
     HUB_ENTITY_ID,
@@ -74,14 +77,37 @@ def test_the_log_carries_an_entry_naming_this_decision_and_its_ground() -> None:
     )
 
 
+class _TableBefore(BaseModel):
+    """``KindTable`` as a peer at the earlier version declares it: its kind and rows, and
+    extra fields forbidden, as ``KindTable``'s own configuration still has them."""
+
+    model_config = KindTable.model_config
+    kind: CallKind
+    rows: tuple[Row, ...]
+
+
 def test_a_tables_audience_crosses_the_wire_and_comes_back_whole() -> None:
-    """ADR-0124 §9:2's type limb: the audience crosses, so a peer at the earlier version,
-    which forbids extra fields, refuses the listing; no one and a group cross as named."""
+    """ADR-0124 §9:2's type limb: the audience crosses and comes back whole; no one and a
+    group cross as named."""
     for audience in (Viewers.no_one(), Viewers.named(["group:household", "person:owner"])):
         table = KindTable(kind=_KIND, rows=(_DEFAULT,), audience=audience)
         sent = _sent(table)
         assert sent["audience"] == audience.model_dump(mode="json")
         assert KindTable.model_validate(sent) == table
+
+
+def test_a_peer_at_the_earlier_version_refuses_the_listing_and_one_at_this_refuses_less() -> None:
+    """Each peer refuses the other's table: the earlier, which forbids extra fields, the
+    audience it does not declare; this one, a table without the audience it requires."""
+    sent = _sent(KindTable(kind=_KIND, rows=(_DEFAULT,), audience=Viewers.no_one()))
+    assert KindTable.model_config.get("extra") == "forbid"
+
+    with pytest.raises(ValidationError, match="audience"):
+        _TableBefore.model_validate(sent)
+    before = {key: value for key, value in sent.items() if key != "audience"}
+    assert _TableBefore.model_validate(before).kind == _KIND
+    with pytest.raises(ValidationError, match="audience"):
+        KindTable.model_validate(before)
 
 
 def test_a_row_change_that_sets_no_audience_crosses_as_it_did() -> None:

@@ -17195,9 +17195,11 @@ class PermissionTableStore(Protocol):
     async def audience_history(self, kind: CallKind) -> tuple[KindAudience, ...]:
         """Every value one kind's stated audience has held, in the order made (ADR-0444 §3:2).
 
-        The first is the one its starting table gave, made by the hub; each after it is one
-        :meth:`set_audience` changed it to; the last is the table's audience. Each is held
-        as named, a group included (ADR-0444 §4:3). :meth:`history` stays rows alone.
+        The first is made by the hub: the one its starting table gave, or, on a store
+        stepped from the label before the audience, no one at that step's reading of the
+        clock (ADR-0444 §12:2); each after it is one :meth:`set_audience` changed it to;
+        the last is the table's audience. Each is held as named, a group included (ADR-0444
+        §4:3). :meth:`history` stays rows alone.
 
         Args:
             kind: The kind.

@@ -13,9 +13,9 @@ never changes (§2:7).
 
 **Each held kind's stated audience** (ADR-0420 §3:1, §3:10; ADR-0444 §3:2) is kept beside
 its rows: every value it has held, with who made it and when, the latest being the
-table's. The starting tables write the first, made by the hub; ``set_audience`` each one
-after. A value is stored as named, a group included (ADR-0444 §4:3), as the canonical JSON
-of its ``Viewers``.
+table's. The first is made by the hub: the starting table's, or, on a file stepped from
+label ``2``, the step's no one; ``set_audience`` writes each one after. A value is stored
+as named, a group included (ADR-0444 §4:3), as the canonical JSON of its ``Viewers``.
 
 **The file is the line store's** (ADR-0418 §3:12): the table store is the line store's
 successor in ``permission_lines.db``, and its schema advances that file's label, from the

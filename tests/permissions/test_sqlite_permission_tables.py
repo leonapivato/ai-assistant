@@ -46,12 +46,12 @@ from permission_table_store_contract import (
 
 from ai_assistant.core.errors import PermissionTableStoreError
 from ai_assistant.core.types import (
+    ANY_KNOWN_SPEAKER,
     HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
     CallKind,
     KindAudience,
-    KindTable,
     Row,
     RowChange,
     RowChangeKind,
@@ -1345,7 +1345,9 @@ async def test_the_line_stores_file_steps_to_this_label_holding_no_kind(
     finally:
         store.close()
 
-    assert table == KindTable(
-        kind=EMAIL, rows=table.rows if table else (), audience=Viewers.no_one()
-    )
+    assert table is not None
+    assert (table.kind, table.audience) == (EMAIL, Viewers.no_one())
+    assert [(one.subject, one.threshold, one.made_by) for one in table.rows] == [
+        (ANY_KNOWN_SPEAKER, Sureness.CONFIRMED, HUB_ENTITY_ID)
+    ]
     assert _label_and_tables(legacy_lines)[1] == {"kinds", "rows", "audiences", "sqlite_sequence"}
