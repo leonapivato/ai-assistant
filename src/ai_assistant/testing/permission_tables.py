@@ -37,6 +37,7 @@ from ai_assistant.core.types import (
     AnyKnownSpeaker,
     CallKind,
     IdentityKind,
+    KindAudience,
     KindTable,
     Row,
     RowChange,
@@ -45,6 +46,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     Unknown,
+    Viewers,
     describe_untrusted,
     encodable_text,
     identity_kind,
@@ -125,6 +127,18 @@ def _threshold(value: object, *, name: str) -> Sureness:
     raise ValueError(msg)
 
 
+def _viewers(value: object) -> Viewers:
+    """``value`` as a ``Viewers`` whose every field passes validation, or a ``ValueError``."""
+    if not isinstance(value, Viewers):
+        msg = f"audience must be a Viewers, got {describe_untrusted(value)}"
+        raise ValueError(msg)
+    try:
+        return Viewers.model_validate(value.model_dump())
+    except ValidationError as exc:
+        msg = "audience is not a valid Viewers"
+        raise ValueError(msg) from exc
+
+
 def _starting(value: object) -> tuple[StartingTable, ...]:
     """The starting tables, each validated again and each kind once, or a ``ValueError``."""
     if not isinstance(value, Sequence) or isinstance(value, str | bytes):
@@ -141,7 +155,7 @@ def _starting(value: object) -> tuple[StartingTable, ...]:
             msg = "a starting table is not a valid StartingTable"
             raise ValueError(msg) from exc
         if held.setdefault(table.kind, table) != table:
-            msg = "two starting tables name one kind with different starting rows"
+            msg = "two starting tables name one kind with different starting rows or audiences"
             raise ValueError(msg)
     return tuple(held.values())
 
@@ -232,6 +246,8 @@ class FakePermissionTableStore:
         self._new_id = new_id or (lambda: f"row:{next(numbers)}")
         #: Every held kind's rows, ever made, in the order made.
         self._held: dict[CallKind, list[Row]] = {}
+        #: Every held kind's stated audience, every value it has held, in the order made.
+        self._audiences: dict[CallKind, list[KindAudience]] = {}
         self._fail = False
 
     def fail_next(self) -> None:
@@ -276,7 +292,11 @@ class FakePermissionTableStore:
         return minted
 
     def _table(self, kind: CallKind) -> KindTable:
-        return KindTable(kind=kind, rows=tuple(one for one in self._held[kind] if one.standing))
+        return KindTable(
+            kind=kind,
+            rows=tuple(one for one in self._held[kind] if one.standing),
+            audience=self._audiences[kind][-1].audience,
+        )
 
     def _apply(self, kind: CallKind, plan: _Plan, *, by: str) -> RowChange:
         """Write what ``plan`` decided, in one step, and answer what it did."""
@@ -361,6 +381,17 @@ class FakePermissionTableStore:
         self._fault()
         return tuple(self._held.get(held, ()))
 
+    async def audience_history(self, kind: CallKind) -> tuple[KindAudience, ...]:
+        """Every value one kind's stated audience has held, in the order made.
+
+        Raises:
+            ValueError: If ``kind`` is malformed.
+            PermissionTableStoreError: If told to fail.
+        """
+        held = _kind(kind)
+        self._fault()
+        return tuple(self._audiences.get(held, ()))
+
     # --- writes ------------------------------------------------------------------------
 
     async def write_starting_tables(self, tables: Sequence[StartingTable]) -> tuple[CallKind, ...]:
@@ -386,6 +417,17 @@ class FakePermissionTableStore:
                 rows.append(self._starting_row(one.kind, UNKNOWN, one, at, taken))
             written[one.kind] = rows
         self._held.update(written)
+        self._audiences.update(
+            (
+                one.kind,
+                [
+                    KindAudience(
+                        kind=one.kind, audience=one.audience, made_by=HUB_ENTITY_ID, made_at=at
+                    )
+                ],
+            )
+            for one in fresh
+        )
         return tuple(written)
 
     def _starting_row(
@@ -473,3 +515,20 @@ class FakePermissionTableStore:
         else:
             plan = _plan_defaults(self._table(held), level, unknown_may=unknown_may)
         return self._apply(held, plan, by=maker)
+
+    async def set_audience(self, kind: CallKind, audience: Viewers, *, by: str) -> RowChange:
+        """Set a held kind's stated audience, keeping every earlier value, in one step.
+
+        Raises:
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If told to fail, or a reading fails.
+        """
+        held, value, maker = _kind(kind), _viewers(audience), _by(by)
+        self._fault()
+        if held not in self._held:
+            return RowChange(kind=RowChangeKind.REFUSED, refusal=RowRefusal.KIND_NOT_HELD)
+        values = self._audiences[held]
+        if values[-1].audience == value:
+            return RowChange(kind=RowChangeKind.UNCHANGED)
+        values.append(KindAudience(kind=held, audience=value, made_by=maker, made_at=self._now()))
+        return RowChange(kind=RowChangeKind.CHANGED, audience=value)

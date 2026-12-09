@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     RecordHome,
     StartingTable,
     Sureness,
+    Viewers,
     converted_score,
     reach_score,
 )
@@ -124,11 +125,17 @@ class _Hub:
         self.tables = FakePermissionTableStore(now=_now)
         self._starting = (
             *starting_tables((TEXT_CALL,)),
-            StartingTable(kind=_EMAIL_KIND, default_threshold=email_row, unknown_may=False),
+            StartingTable(
+                kind=_EMAIL_KIND,
+                default_threshold=email_row,
+                unknown_may=False,
+                audience=Viewers.no_one(),
+            ),
             StartingTable(
                 kind=CallKind(capability="lookup", name="any"),
                 default_threshold=Sureness.WEAK,
                 unknown_may=True,
+                audience=Viewers.no_one(),
             ),
         )
         self.binder = FakeEgressBinder()

@@ -32,6 +32,7 @@ from ai_assistant.core.types import (
     Row,
     RowFor,
     Sureness,
+    Viewers,
 )
 from ai_assistant.orchestration.permission_check import (
     TAP_LEVEL_NEEDED,
@@ -61,7 +62,7 @@ def _row(subject: RowFor, threshold: Sureness | None) -> Row:
 
 
 def _table(*rows: Row) -> KindTable:
-    return KindTable(kind=_KIND, rows=rows)
+    return KindTable(kind=_KIND, rows=rows, audience=Viewers.no_one())
 
 
 def _you(level: Sureness) -> CheckedFor:

@@ -79,6 +79,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     Unknown,
+    Viewers,
     VoiceOutcome,
     converted_score,
     reach_score,
@@ -133,6 +134,7 @@ _HUBS_STARTING: Final = (
         kind=CallKind(capability="search_web", name="any"),
         default_threshold=Sureness.WEAK,
         unknown_may=True,
+        audience=Viewers.no_one(),
     ),
 )
 

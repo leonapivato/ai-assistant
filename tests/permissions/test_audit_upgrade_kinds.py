@@ -42,6 +42,7 @@ from ai_assistant.core.types import (
     PermissionRuling,
     StartingTable,
     Sureness,
+    Viewers,
 )
 from ai_assistant.orchestration.lookups import SEARCH_MEMORY
 from ai_assistant.permissions import SqliteAuditTrail
@@ -139,7 +140,14 @@ async def test_a_decision_recorded_after_rests_on_a_row_beside_the_old_ones(lega
     tables = FakePermissionTableStore(now=lambda: _NOW - timedelta(minutes=5))
     kind = CallKind(capability="search_memories", name=SOLE_KIND)
     await tables.write_starting_tables(
-        [StartingTable(kind=kind, default_threshold=Sureness.WEAK, unknown_may=True)]
+        [
+            StartingTable(
+                kind=kind,
+                default_threshold=Sureness.WEAK,
+                unknown_may=True,
+                audience=Viewers.no_one(),
+            )
+        ]
     )
     own = (await tables.add_row(kind, OWNER_PERSON_ID, by=OWNER_PERSON_ID)).made[0]
     recorded = PermissionDecision.from_request(

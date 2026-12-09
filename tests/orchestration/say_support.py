@@ -33,6 +33,7 @@ from ai_assistant.core.types import (
     Say,
     StartingTable,
     Sureness,
+    Viewers,
     reach_score,
 )
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
@@ -80,8 +81,11 @@ _STARTING: Final = (
         kind=CallKind(capability="lookup", name="any"),
         default_threshold=Sureness.WEAK,
         unknown_may=True,
+        audience=Viewers.no_one(),
     ),
-    StartingTable(kind=_BOOK_KIND, default_threshold=None, unknown_may=False),
+    StartingTable(
+        kind=_BOOK_KIND, default_threshold=None, unknown_may=False, audience=Viewers.no_one()
+    ),
     *starting_tables((EMAIL, TEXT_CALL)),
 )
 

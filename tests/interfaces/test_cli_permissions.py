@@ -24,6 +24,7 @@ from ai_assistant.core.types import (
     CallKind,
     StartingTable,
     Sureness,
+    Viewers,
 )
 from ai_assistant.interfaces import cli, table_inspection
 from ai_assistant.orchestration.message_tools import TEXT_CALL
@@ -58,7 +59,14 @@ def _engine() -> tuple[FakeAssistantEngine, FakePermissionTableStore]:
     tables = FakePermissionTableStore()
     asyncio.run(
         tables.write_starting_tables(
-            [StartingTable(kind=_REPLY, default_threshold=Sureness.WEAK, unknown_may=True)]
+            [
+                StartingTable(
+                    kind=_REPLY,
+                    default_threshold=Sureness.WEAK,
+                    unknown_may=True,
+                    audience=Viewers.no_one(),
+                )
+            ]
         )
     )
     identities = FakeIdentityStore()

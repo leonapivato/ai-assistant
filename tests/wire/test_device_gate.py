@@ -490,7 +490,14 @@ async def _tables_engine() -> FakeAssistantEngine:
     engine = FakeAssistantEngine()
     tables = FakePermissionTableStore()
     await tables.write_starting_tables(
-        [StartingTable(kind=_REPLY, default_threshold=Sureness.WEAK, unknown_may=True)]
+        [
+            StartingTable(
+                kind=_REPLY,
+                default_threshold=Sureness.WEAK,
+                unknown_may=True,
+                audience=Viewers.no_one(),
+            )
+        ]
     )
     engine.tables = tables
     engine.identities = FakeIdentityStore()

@@ -4,11 +4,15 @@ The binding runs the store through
 :class:`~permission_table_store_contract.PermissionTableStoreContract`. Below it, what only
 a persistent store has: an owner-only file that holds no kind until its starting tables
 are written, kinds and rows and removals that survive a reopen, two handles on one file
-deciding as one store, the schema label that advances the line store's file's (§3:12),
+deciding as one store, the schema label that advances the line store's file's (§3:12)
+and then the table store's own for each kind's stated audience (ADR-0420 §12:3),
 **a file the line store wrote stepped in place, every line dropped** (§3:13, over the
-file the previous release's own line store wrote, ADR-0326 §4:2), the seam's error
-for a backend fault and a corrupt row, identifiers minted again rather than reused, and a
-cancelled call that keeps the connection until its worker is done.
+file the previous release's own line store wrote, ADR-0326 §4:2), **a file the table store
+wrote before the audience stepped in place, no one written on every held kind and every
+row kept** (ADR-0444 §12:1, §12:2, over the file the previous release's own table store
+wrote), the seam's error for a backend fault and a corrupt row or audience, identifiers
+minted again rather than reused, and a cancelled call that keeps the connection until its
+worker is done.
 """
 
 from __future__ import annotations
@@ -42,17 +46,25 @@ from permission_table_store_contract import (
 
 from ai_assistant.core.errors import PermissionTableStoreError
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
+    CallKind,
+    KindAudience,
+    KindTable,
+    Row,
     RowChange,
     RowChangeKind,
     Sureness,
+    Viewers,
 )
 from ai_assistant.permissions import tables as tables_module
 from ai_assistant.permissions.tables import (
     LINE_STORE_SCHEMA_VERSION,
     PERMISSION_TABLES_SCHEMA_VERSION,
+    ROWS_ONLY_SCHEMA_VERSION,
     SqlitePermissionTableStore,
+    _audience_from,
     _row_from,
 )
 
@@ -296,7 +308,8 @@ async def test_two_handles_contending_for_one_speakers_row_make_one(tmp_path: Pa
 
 
 def test_a_new_store_advances_the_line_stores_label(tmp_path: Path) -> None:
-    """ADR-0418 §3:12: the table store's schema change advances the file's label."""
+    """ADR-0418 §3:12: the table store's schema change advances the file's label, and
+    ADR-0420 §12:3's advances it once more, for each kind's stated audience."""
     path = tmp_path / "permission_lines.db"
     _open(path).close()
 
@@ -304,7 +317,8 @@ def test_a_new_store_advances_the_line_stores_label(tmp_path: Path) -> None:
         assert (
             conn.execute("PRAGMA user_version").fetchone()[0]
             == PERMISSION_TABLES_SCHEMA_VERSION
-            == LINE_STORE_SCHEMA_VERSION + 1
+            == ROWS_ONLY_SCHEMA_VERSION + 1
+            == LINE_STORE_SCHEMA_VERSION + 2
         )
 
 
@@ -466,7 +480,9 @@ async def test_a_file_of_another_schema_is_refused_untouched(tmp_path: Path, ver
         assert conn.execute("PRAGMA user_version").fetchone()[0] == version
 
 
-@pytest.mark.parametrize("version", [1, PERMISSION_TABLES_SCHEMA_VERSION, 7])
+@pytest.mark.parametrize(
+    "version", [1, ROWS_ONLY_SCHEMA_VERSION, PERMISSION_TABLES_SCHEMA_VERSION, 7]
+)
 def test_a_labelled_file_with_no_tables_is_refused_untouched(tmp_path: Path, version: int) -> None:
     """ADR-0326 §5:3: a label is refused where the file holds no table, its own included."""
     path = tmp_path / "permission_lines.db"
@@ -499,11 +515,13 @@ async def test_a_closed_backend_is_the_seams_error() -> None:
         lambda: store.table(EMAIL),
         lambda: store.row("row:1"),
         lambda: store.history(EMAIL),
+        lambda: store.audience_history(EMAIL),
         lambda: store.write_starting_tables([EMAIL_START]),
         lambda: store.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
         lambda: store.set_threshold(EMAIL, SOMEONE, Sureness.WEAK, by=OWNER_PERSON_ID),
         lambda: store.remove_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
         lambda: store.set_default_rows(EMAIL, None, unknown_may=False, by=OWNER_PERSON_ID),
+        lambda: store.set_audience(EMAIL, Viewers.anyone(), by=OWNER_PERSON_ID),
     ):
         with pytest.raises(PermissionTableStoreError):
             await member()
@@ -904,3 +922,430 @@ async def test_a_cancelled_call_keeps_the_connection_until_its_worker_is_done(
     finally:
         release.set()
         store.close()
+
+
+# --- a kind's stated audience, as the file keeps it (ADR-0420 §3:10, ADR-0444 §3:2) ------
+
+
+async def test_every_audience_and_its_history_survive_a_reopen(tmp_path: Path) -> None:
+    path = tmp_path / "permission_lines.db"
+    first = _open(path)
+    try:
+        await first.write_starting_tables([EMAIL_START, SEARCH_START])
+        named = Viewers.named(["group:household", SOMEONE])
+        changed(await first.set_audience(EMAIL, named, by=OWNER_PERSON_ID))
+        changed(await first.set_audience(SEARCH, Viewers.anyone(), by=OWNER_PERSON_ID))
+        tables = await first.tables()
+        history = await first.audience_history(EMAIL)
+    finally:
+        first.close()
+
+    again = _open(path)
+    try:
+        assert await again.tables() == tables
+        assert await again.audience_history(EMAIL) == history
+        assert [one.audience for one in history] == [Viewers.no_one(), named]
+        # What the reopened store holds still decides.
+        repeat = await again.set_audience(EMAIL, named, by=OWNER_PERSON_ID)
+        assert repeat == RowChange(kind=RowChangeKind.UNCHANGED)
+    finally:
+        again.close()
+
+
+class _HoldingClock:
+    """A clock whose first reading waits, inside its write's step, until released."""
+
+    def __init__(self) -> None:
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self._readings = 0
+
+    def __call__(self) -> datetime:
+        self._readings += 1
+        if self._readings == 1:
+            self.entered.set()
+            self.release.wait(timeout=5)
+        return START
+
+
+async def test_two_handles_contending_for_one_audience_set_it_once(tmp_path: Path) -> None:
+    """``set_audience``'s one step holds across handles, as across processes."""
+    path = tmp_path / "permission_lines.db"
+    seed = _open(path)
+    try:
+        await seed.write_starting_tables([EMAIL_START])
+    finally:
+        seed.close()
+    clock = _HoldingClock()
+    one = _open(path, now=clock)
+    other = _open(path)
+    audience = Viewers.named([OWNER_PERSON_ID])
+    try:
+        first: asyncio.Future[RowChange] = asyncio.ensure_future(
+            one.set_audience(EMAIL, audience, by=OWNER_PERSON_ID)
+        )
+        assert await asyncio.to_thread(clock.entered.wait, 5)
+        watching = _Watching(other)
+        second: asyncio.Future[RowChange] = asyncio.ensure_future(
+            other.set_audience(EMAIL, audience, by=OWNER_PERSON_ID)
+        )
+        assert await asyncio.to_thread(watching.began.wait, 5)
+        assert not await asyncio.to_thread(watching.read.wait, 0.3)
+        clock.release.set()
+
+        assert await first == RowChange(kind=RowChangeKind.CHANGED, audience=audience)
+        assert await second == RowChange(kind=RowChangeKind.UNCHANGED)
+        assert len(await other.audience_history(EMAIL)) == 2
+    finally:
+        clock.release.set()
+        one.close()
+        other.close()
+
+
+async def test_an_audience_whose_clock_fails_writes_nothing(tmp_path: Path) -> None:
+    readings = iter([START, datetime(2026, 12, 6)])  # noqa: DTZ001  # the naive reading under test
+    path = tmp_path / "permission_lines.db"
+    store = _open(path, now=lambda: next(readings))
+    try:
+        await store.write_starting_tables([SEARCH_START])
+        before = await store.audience_history(SEARCH)
+
+        with pytest.raises(PermissionTableStoreError, match="clock"):
+            await store.set_audience(SEARCH, Viewers.anyone(), by=OWNER_PERSON_ID)
+
+        assert await store.audience_history(SEARCH) == before
+    finally:
+        store.close()
+    assert _count(path, "audiences") == 1
+
+
+async def test_the_file_holds_an_audience_as_named_in_canonical_json(tmp_path: Path) -> None:
+    """A stored no one round-trips as no one; a group is held as named, never resolved."""
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+        changed(
+            await store.set_audience(
+                EMAIL, Viewers.named([SOMEONE, "group:household"]), by=OWNER_PERSON_ID
+            )
+        )
+    finally:
+        store.close()
+
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        held = [one[0] for one in conn.execute("SELECT audience FROM audiences ORDER BY seq")]
+    assert held == [
+        '{"kind":"named","names":[]}',
+        '{"kind":"named","names":["group:household","person:someone-else"]}',
+    ]
+
+
+_AN_AUDIENCE = (
+    "INSERT INTO audiences(capability, name, audience, made_by, made_at) "
+    "VALUES ({capability}, 'any', {audience}, {made_by}, {made_at})"
+)
+
+
+def _audience(**values: str) -> str:
+    fields = {
+        "capability": "'send_email'",
+        "audience": """'{"kind":"anyone","names":[]}'""",
+        "made_by": "'person:owner'",
+        "made_at": "'2026-12-06T09:00:05+00:00'",
+    }
+    return _AN_AUDIENCE.format(**(fields | values))
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        _audience(audience="'not json'"),
+        _audience(audience="""'{"kind":"anyone","names":["person:owner"]}'"""),
+        _audience(audience="""'{"kind":"named","names":["group:anyone"]}'"""),
+        _audience(audience="""'{"kind":"named","names":["someone"]}'"""),
+        _audience(made_by="'group:household'"),
+        _audience(made_at="'not-an-instant'"),
+        _audience(capability="'search_web'"),
+        "DELETE FROM audiences",
+    ],
+    ids=[
+        "not-json",
+        "anyone-naming",
+        "anyone-group",
+        "no-identifier",
+        "maker",
+        "instant",
+        "of-no-held-kind",
+        "a-held-kind-with-none",
+    ],
+)
+async def test_a_corrupt_audience_is_the_seams_error(tmp_path: Path, damage: str) -> None:
+    """A stored value that is not one fails the read rather than leave an earlier value,
+    or none, standing in for it; and the write that would decide on it."""
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+    finally:
+        store.close()
+    _sql(path, damage)
+
+    store = _open(path)
+    try:
+        for member in (
+            store.tables,
+            lambda: store.table(EMAIL),
+            lambda: store.audience_history(EMAIL),
+            lambda: store.set_audience(EMAIL, Viewers.no_one(), by=OWNER_PERSON_ID),
+            lambda: store.add_row(EMAIL, OWNER_PERSON_ID, by=OWNER_PERSON_ID),
+        ):
+            with pytest.raises(PermissionTableStoreError, match="corrupt"):
+                await member()
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("column", ["capability", "name", "audience", "made_by", "made_at"])
+async def test_the_file_refuses_an_audience_column_that_holds_no_text(
+    tmp_path: Path, column: str
+) -> None:
+    path = tmp_path / "permission_lines.db"
+    store = _open(path)
+    try:
+        await store.write_starting_tables([EMAIL_START])
+        history = await store.audience_history(EMAIL)
+    finally:
+        store.close()
+
+    with pytest.raises(sqlite3.IntegrityError, match="cannot store BLOB"):
+        _sql(path, f"UPDATE audiences SET {column} = CAST({column} AS BLOB)")  # noqa: S608 — the test's own values
+
+    store = _open(path)
+    try:
+        assert await store.audience_history(EMAIL) == history
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("column", range(5))
+def test_a_stored_audience_value_that_is_not_text_is_corrupt(column: int) -> None:
+    stored: list[object] = [
+        "send_email",
+        "any",
+        '{"kind":"named","names":[]}',
+        OWNER_PERSON_ID,
+        "2026-12-06T09:00:00+00:00",
+    ]
+    stored[column] = b"x"
+
+    with pytest.raises(PermissionTableStoreError, match="corrupt"):
+        _audience_from(stored)
+
+
+# --- a file the table store wrote before the audience (ADR-0444 §12:1, §12:2) -----------
+#
+# ``tests/permissions/legacy/permission_lines-before-adr-0444.db`` was written by the
+# previous release's own ``SqlitePermissionTableStore`` (the build at ``1705cd148``, at its
+# label ``2``), through its public members alone, never by hand-built SQL, on a clock
+# ticking a second from 2026-12-09 09:00 UTC: three kinds' starting tables, by the hub
+# (``send_email``'s at confirmed, ``send_text``/``reply``'s anyone, ``spawn_task``/
+# ``with_rule``'s with no rows); then the owner's own row on ``send_email``, raised to
+# normal, an entity's row on ``reply`` made and removed, and ``with_rule``'s default row
+# set to normal. Beside it, ``permission_lines-before-adr-0444.json`` is what that build
+# read back: every table and every kind's history. The step keeps every kind and row and
+# writes no one on every held kind, made by the hub (ADR-0420 §3:2, ADR-0444 §12:1).
+
+_ROWS_FIXTURE: Final = _LEGACY / "permission_lines-before-adr-0444.db"
+_ROWS_READ_BACK: Final = _LEGACY / "permission_lines-before-adr-0444.json"
+
+#: The instant the step reads from the clock it is opened on.
+_STEPPED_AT: Final = datetime(2026, 12, 9, 12, 0, tzinfo=START.tzinfo)
+
+
+@pytest.fixture
+def legacy_rows(tmp_path: Path) -> Path:
+    """A copy of the file the previous release wrote, so the fixture itself never changes."""
+    target = tmp_path / "permission_lines.db"
+    shutil.copyfile(_ROWS_FIXTURE, target)
+    return target
+
+
+def _read_back() -> tuple[tuple[CallKind, ...], dict[CallKind, tuple[Row, ...]], list[object]]:
+    """The kinds, their histories and their tables as the previous release read them."""
+    read = json.loads(_ROWS_READ_BACK.read_text())
+    tables: list[object] = read["tables"]
+    kinds = tuple(CallKind.model_validate(one["kind"]) for one in read["tables"])
+    histories = {
+        CallKind.model_validate(rows[0]["kind"]): tuple(Row.model_validate(one) for one in rows)
+        for rows in read["history"].values()
+    }
+    return kinds, histories, tables
+
+
+def test_the_fixture_is_the_previous_releases_table_store_file() -> None:
+    """Labelled 2, holding the kinds, the rows and SQLite's sequence alone, three kinds."""
+    label, names = _label_and_tables(_ROWS_FIXTURE)
+    assert label == ROWS_ONLY_SCHEMA_VERSION == 2
+    assert names == {"kinds", "rows", "sqlite_sequence"}
+    kinds, histories, _ = _read_back()
+    assert [str(one) for one in kinds] == [
+        str(CallKind(capability="send_email", name="any")),
+        str(CallKind(capability="send_text", name="reply")),
+        str(CallKind(capability="spawn_task", name="with_rule")),
+    ]
+    assert sum(len(one) for one in histories.values()) == 7
+    assert sum(1 for rows in histories.values() for one in rows if not one.standing) == 2
+
+
+async def test_the_step_writes_no_one_on_every_held_kind_and_keeps_every_row(
+    legacy_rows: Path,
+) -> None:
+    """ADR-0444 §12:2: every kind and row read back as that build read them, each kind's
+    stated audience no one, made by the hub at the step's one reading of the clock, at the
+    store's own label; no refusal (ADR-0326 §5:1)."""
+    kinds, histories, tables = _read_back()
+    with structlog.testing.capture_logs() as logs:
+        store = _open(legacy_rows, now=lambda: _STEPPED_AT)
+    try:
+        held = await store.tables()
+        assert tuple(one.kind for one in held) == kinds
+        assert [one.model_dump(mode="json", exclude={"audience"}) for one in held] == tables
+        assert {one.audience for one in held} == {Viewers.no_one()}
+        for kind in kinds:
+            assert await store.history(kind) == histories[kind]
+            assert await store.audience_history(kind) == (
+                KindAudience(
+                    kind=kind,
+                    audience=Viewers.no_one(),
+                    made_by=HUB_ENTITY_ID,
+                    made_at=_STEPPED_AT,
+                ),
+            )
+    finally:
+        store.close()
+
+    label, names = _label_and_tables(legacy_rows)
+    assert label == PERMISSION_TABLES_SCHEMA_VERSION
+    assert names == {"kinds", "rows", "audiences", "sqlite_sequence"}
+    (written,) = [one for one in logs if one["event"] == "permission_audiences_written"]
+    assert written["kinds"] == 3
+
+
+async def test_the_stepped_file_decides_and_a_second_open_steps_nothing(
+    legacy_rows: Path,
+) -> None:
+    """The step runs once; the rows it kept still decide, and a new audience is kept
+    beside the one the step wrote."""
+    kinds, _, _ = _read_back()
+    email = kinds[0]
+    store = _open(legacy_rows, now=lambda: _STEPPED_AT)
+    try:
+        assert await store.write_starting_tables([EMAIL_START]) == ()
+        repeat = await store.set_threshold(email, OWNER_PERSON_ID, Sureness.NORMAL, by=SOMEONE)
+        assert repeat == RowChange(kind=RowChangeKind.UNCHANGED)
+        changed(await store.set_audience(email, Viewers.anyone(), by=OWNER_PERSON_ID))
+        held = await store.tables()
+    finally:
+        store.close()
+    once = _digest(legacy_rows)
+
+    again = _open(legacy_rows)
+    try:
+        assert await again.tables() == held
+        assert [one.audience for one in await again.audience_history(email)] == [
+            Viewers.no_one(),
+            Viewers.anyone(),
+        ]
+    finally:
+        again.close()
+    assert _digest(legacy_rows) == once
+
+
+async def test_a_step_that_fails_leaves_the_file_as_it_was_and_is_retried(
+    legacy_rows: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0326 §4:3: the audiences, the values written and the new label land together or
+    not at all."""
+    before = _digest(legacy_rows)
+    monkeypatch.setattr(
+        tables_module, "_AUDIENCE_SCHEMA", (*tables_module._AUDIENCE_SCHEMA, "NOT SQL")
+    )
+
+    with pytest.raises(PermissionTableStoreError):
+        _open(legacy_rows)
+
+    assert _digest(legacy_rows) == before
+    assert _label_and_tables(legacy_rows) == (
+        ROWS_ONLY_SCHEMA_VERSION,
+        {"kinds", "rows", "sqlite_sequence"},
+    )
+
+    monkeypatch.undo()
+    store = _open(legacy_rows)
+    try:
+        assert {one.audience for one in await store.tables()} == {Viewers.no_one()}
+    finally:
+        store.close()
+
+
+async def test_a_step_whose_clock_fails_leaves_the_file_as_it_was(legacy_rows: Path) -> None:
+    before = _digest(legacy_rows)
+
+    with pytest.raises(PermissionTableStoreError, match="clock"):
+        _open(legacy_rows, now=lambda: datetime(2026, 12, 9))  # noqa: DTZ001  # the naive reading under test
+
+    assert _digest(legacy_rows) == before
+
+
+async def test_a_file_at_the_earlier_label_holding_no_kind_is_stepped(tmp_path: Path) -> None:
+    """A file the hub never started on: the step writes no value and reads no clock.
+
+    Its tables are the earlier label's, which this store's row tables still are.
+    """
+    path = tmp_path / "permission_lines.db"
+    _sql(path, *tables_module._SCHEMA, f"PRAGMA user_version = {ROWS_ONLY_SCHEMA_VERSION}")
+
+    def no_clock() -> datetime:
+        raise AssertionError
+
+    _open(path, now=no_clock).close()
+
+    assert _label_and_tables(path) == (
+        PERMISSION_TABLES_SCHEMA_VERSION,
+        {"kinds", "rows", "audiences", "sqlite_sequence"},
+    )
+    assert _count(path, "audiences") == 0
+
+
+@pytest.mark.parametrize("extra", ["CREATE TABLE audiences(x TEXT)", "CREATE TABLE other(x TEXT)"])
+async def test_a_file_at_the_earlier_label_beside_other_tables_is_refused_untouched(
+    legacy_rows: Path, extra: str
+) -> None:
+    """A file no release wrote is not stepped: refused before anything is written."""
+    _sql(legacy_rows, extra)
+    before = _digest(legacy_rows)
+
+    with pytest.raises(PermissionTableStoreError, match="never wrote"):
+        _open(legacy_rows)
+
+    assert _digest(legacy_rows) == before
+
+
+async def test_the_line_stores_file_steps_to_this_label_holding_no_kind(
+    legacy_lines: Path,
+) -> None:
+    """Upgrades chain (ADR-0326 §4:5): a file at label 1 comes to this label in one open,
+    with the audiences, holding no kind."""
+    store = _open(legacy_lines)
+    try:
+        assert await store.tables() == ()
+        assert await store.write_starting_tables([EMAIL_START]) == (EMAIL,)
+        table = await store.table(EMAIL)
+    finally:
+        store.close()
+
+    assert table == KindTable(
+        kind=EMAIL, rows=table.rows if table else (), audience=Viewers.no_one()
+    )
+    assert _label_and_tables(legacy_lines)[1] == {"kinds", "rows", "audiences", "sqlite_sequence"}

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final, final
 
-from ai_assistant.core.types import SOLE_KIND, CallKind, StartingTable, Sureness
+from ai_assistant.core.types import SOLE_KIND, CallKind, StartingTable, Sureness, Viewers
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
 from ai_assistant.orchestration.lookups import LOOK_UPS
 from ai_assistant.orchestration.matter_calls import MATTER_CALLS
@@ -56,6 +56,7 @@ BOOK_STARTS: Final = StartingTable(
     kind=CallKind(capability="book", name=SOLE_KIND),
     default_threshold=Sureness.NORMAL,
     unknown_may=False,
+    audience=Viewers.no_one(),
 )
 
 
@@ -90,7 +91,9 @@ def open_kinds(declarations: Iterable[ToolDefinition] = ()) -> tuple[StartingTab
         for name in declaration.kinds or ():
             kinds[CallKind(capability=declaration.capability, name=name)] = None
     return tuple(
-        StartingTable(kind=kind, default_threshold=Sureness.WEAK, unknown_may=True)
+        StartingTable(
+            kind=kind, default_threshold=Sureness.WEAK, unknown_may=True, audience=Viewers.no_one()
+        )
         for kind in kinds
     )
 

@@ -4,7 +4,8 @@ One table of values in ``permissions/`` gives each kind's starting rows as §3's
 gives them; :func:`starting_tables` gives the starting table of every kind the
 declarations name and no other; a kind of a tool whose cost basis is ``unknown`` starts
 at ``confirmed`` with Unknown may not (§3:15); a kind no value covers is written with no
-rows (§3:16); and no catch-all is written (ADR-0423 §3:5).
+rows (§3:16); no catch-all is written (ADR-0423 §3:5); and every kind's starting stated
+audience is no one (ADR-0420 §3:2, ADR-0444 §12:1).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     ToolCost,
+    Viewers,
 )
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL
 from ai_assistant.orchestration.message_tools import TEXT_CALL
@@ -31,7 +33,10 @@ _ANYONE: Final = (Sureness.WEAK, True)
 
 def _table(capability: str, name: str, default: Sureness | None, may: bool) -> StartingTable:
     return StartingTable(
-        kind=CallKind(capability=capability, name=name), default_threshold=default, unknown_may=may
+        kind=CallKind(capability=capability, name=name),
+        default_threshold=default,
+        unknown_may=may,
+        audience=Viewers.no_one(),
     )
 
 
@@ -146,3 +151,11 @@ def test_the_strictest_rows_win_in_either_order() -> None:
 
     assert starting_tables((free, unknown)) == strictest
     assert starting_tables((unknown, free)) == strictest
+
+
+def test_every_kind_starts_with_no_one_as_its_stated_audience() -> None:
+    """ADR-0444 §12:1: "the starting tables give no kind another value"."""
+    written = starting_tables((TEXT_CALL, EMAIL, FAKE_WEB_SEARCH, SPAWN, LIST_TASKS))
+
+    assert written
+    assert {one.audience for one in written} == {Viewers.no_one()}

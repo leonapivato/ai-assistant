@@ -30,6 +30,7 @@ from ai_assistant.core.types import (
     Row,
     Sureness,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     WorkAuthority,
     WorkFacts,
@@ -92,7 +93,7 @@ def _kind_table(
         rows.append(_row(kind, ANY_KNOWN_SPEAKER, default, 2))
     if unknown_may:
         rows.append(_row(kind, UNKNOWN, None, 3))
-    return KindTable(kind=kind, rows=tuple(rows))
+    return KindTable(kind=kind, rows=tuple(rows), audience=Viewers.no_one())
 
 
 #: A look-up's kind, as every look-up's starts: anyone (ADR-0418 §3's table).

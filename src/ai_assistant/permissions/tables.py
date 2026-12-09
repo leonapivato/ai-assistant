@@ -11,17 +11,27 @@ rules of its own that only the step that writes can decide against every other w
 a kind's table is written once (§3:2), a speaker has at most one standing row, and a row
 never changes (§2:7).
 
+**Each held kind's stated audience** (ADR-0420 §3:1, §3:10; ADR-0444 §3:2) is kept beside
+its rows: every value it has held, with who made it and when, the latest being the
+table's. The starting tables write the first, made by the hub; ``set_audience`` each one
+after. A value is stored as named, a group included (ADR-0444 §4:3), as the canonical JSON
+of its ``Viewers``.
+
 **The file is the line store's** (ADR-0418 §3:12): the table store is the line store's
 successor in ``permission_lines.db``, and its schema advances that file's label, from the
-line store's ``1`` to ``2``. **This store opens a file at its own label, creates its
-tables on a new file, and steps a file at the line store's label in place** (§3:13): the
-step **drops every line the file holds, standing or removed**, on the owner's ruling
-recorded on issue #4008 (ADR-0326 §3:4, §4:4), since a made line cannot be carried whole
-into rows (ADR-0418 §3's note), and creates this store's tables holding no kind, all in
-the one transaction that opens the file. Rows then start from the starting tables the
-hub writes as it starts (§3:14 to §3:16). A file at any other label, or one at the line
-store's label that does not hold the line store's table alone, is refused before
-anything is written, as ADR-0326 §5:3 refuses a label this code does not step.
+line store's ``1`` to ``2``, and then, for the audience (ADR-0420 §12:3, ADR-0444 §12:2),
+to ``3``. **This store opens a file at its own label, creates its tables on a new file,
+and steps a file at either earlier label in place.** A file at the line store's label
+(§3:13): the step **drops every line the file holds, standing or removed**, on the owner's
+ruling recorded on issue #4008 (ADR-0326 §3:4, §4:4), since a made line cannot be carried
+whole into rows (ADR-0418 §3's note), and creates this store's tables holding no kind.
+Rows then start from the starting tables the hub writes as it starts (§3:14 to §3:16). A
+file at label ``2``: the step adds the audiences and **writes no one as the stated
+audience of every held kind** (ADR-0444 §12:1, §12:2), made by the hub at one reading of
+the store's clock, keeping every row as it was. Each step runs in the one transaction that
+opens the file. A file at any other label, or one at an earlier label that does not hold
+that label's tables alone, is refused before anything is written, as ADR-0326 §5:3 refuses
+a label this code does not step.
 
 **The house style** of the stores beside this one: one owned connection, an
 :class:`asyncio.Lock` around SQL run in a worker thread that the lock outlives (ADR-0054),
@@ -38,10 +48,11 @@ compared as given, since SQLite's text comparison is exact.
   rest, and nothing is registered.
 * *Purge* (ADR-0126 §1): the unit is the directory, with no per-store list, so deleting
   the owner's data destroys this file with everything else, and nothing is registered.
-* *Upgrades* (ADR-0326): the schema is version 2, written as ``PRAGMA user_version`` when
-  the tables are created, and the step from the line store's version 1 drops its lines
-  (§3:13). Its entry in ``scripts/upgrade_stores.py`` is the line store's, raised, with the
-  carry that restates the drop.
+* *Upgrades* (ADR-0326): the schema is version 3, written as ``PRAGMA user_version`` when
+  the tables are created; the step from the line store's version 1 drops its lines
+  (§3:13), and the step from version 2 writes no one on every held kind (ADR-0444 §12:2).
+  Its entry in ``scripts/upgrade_stores.py`` is the line store's, raised, with the carries
+  that restate the drop and the audience.
 
 Where the file goes is the composition root's.
 """
@@ -50,6 +61,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import sqlite3
 import threading
 from collections.abc import Sequence
@@ -71,6 +83,7 @@ from ai_assistant.core.types import (
     AnyKnownSpeaker,
     CallKind,
     IdentityKind,
+    KindAudience,
     KindTable,
     Row,
     RowChange,
@@ -79,6 +92,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     Unknown,
+    Viewers,
     describe_untrusted,
     encodable_text,
     identity_kind,
@@ -92,6 +106,7 @@ if TYPE_CHECKING:
 __all__ = [
     "LINE_STORE_SCHEMA_VERSION",
     "PERMISSION_TABLES_SCHEMA_VERSION",
+    "ROWS_ONLY_SCHEMA_VERSION",
     "SqlitePermissionTableStore",
 ]
 
@@ -104,8 +119,12 @@ _OWNER_ONLY: Final = 0o600
 _SIDECARS: Final = ("-journal", "-wal", "-shm")
 
 #: The schema this code writes (ADR-0326 §5:3): the line store's file's label advanced
-#: (ADR-0418 §3:12).
-PERMISSION_TABLES_SCHEMA_VERSION: Final = 2
+#: (ADR-0418 §3:12), then again for each kind's stated audience (ADR-0420 §12:3).
+PERMISSION_TABLES_SCHEMA_VERSION: Final = 3
+
+#: The table store's label before each kind's stated audience, which this store steps
+#: from, writing no one on every held kind (ADR-0444 §12:2).
+ROWS_ONLY_SCHEMA_VERSION: Final = 2
 
 #: The line store's label, the one this store steps from, dropping its lines (§3:13).
 LINE_STORE_SCHEMA_VERSION: Final = 1
@@ -113,6 +132,10 @@ LINE_STORE_SCHEMA_VERSION: Final = 1
 #: What a file the line store wrote holds: its one table of lines, whose index goes with it,
 #: and SQLite's own sequence table, which its ``AUTOINCREMENT`` made.
 _LINE_STORE_TABLES: Final = frozenset({"lines", "sqlite_sequence"})
+
+#: What a file at :data:`ROWS_ONLY_SCHEMA_VERSION` holds: the kinds, the rows, and SQLite's
+#: own sequence table.
+_ROWS_ONLY_TABLES: Final = frozenset({"kinds", "rows", "sqlite_sequence"})
 
 #: How many times a write re-mints an identifier that a row already carries before it
 #: fails as a store fault.
@@ -144,6 +167,18 @@ _SCHEMA: Final = (
     # A kind's history, in the order made, without walking every other kind's.
     "CREATE INDEX rows_by_kind ON rows(capability, name, seq)",
 )
+
+#: Each held kind's stated audience, every value it has held, in the order made: the
+#: latest is the table's (ADR-0420 §3:10, ADR-0444 §3:2). Created with the tables above on
+#: a new file, and by the step from :data:`ROWS_ONLY_SCHEMA_VERSION`.
+_AUDIENCE_SCHEMA: Final = (
+    "CREATE TABLE audiences(seq INTEGER PRIMARY KEY AUTOINCREMENT, capability TEXT NOT NULL, "
+    "name TEXT NOT NULL, audience TEXT NOT NULL, made_by TEXT NOT NULL, "
+    "made_at TEXT NOT NULL) STRICT",
+    "CREATE INDEX audiences_by_kind ON audiences(capability, name, seq)",
+)
+
+_AUDIENCE_COLUMNS: Final = "capability, name, audience, made_by, made_at"
 
 _COLUMNS: Final = (
     "id, capability, name, subject, threshold, made_by, made_at, removed_by, removed_at"
@@ -276,6 +311,18 @@ def _threshold(value: object, *, name: str) -> Sureness:
     raise ValueError(msg)
 
 
+def _viewers(value: object) -> Viewers:
+    """``value`` as a ``Viewers`` whose every field passes validation, or a ``ValueError``."""
+    if not isinstance(value, Viewers):
+        msg = f"audience must be a Viewers, got {describe_untrusted(value)}"
+        raise ValueError(msg)
+    try:
+        return Viewers.model_validate(value.model_dump())
+    except ValidationError as exc:
+        msg = "audience is not a valid Viewers"
+        raise ValueError(msg) from exc
+
+
 def _starting(value: object) -> tuple[StartingTable, ...]:
     """The starting tables, each validated again and each kind once, or a ``ValueError``."""
     if not isinstance(value, Sequence) or isinstance(value, str | bytes):
@@ -292,7 +339,7 @@ def _starting(value: object) -> tuple[StartingTable, ...]:
             msg = "a starting table is not a valid StartingTable"
             raise ValueError(msg) from exc
         if held.setdefault(table.kind, table) != table:
-            msg = "two starting tables name one kind with different starting rows"
+            msg = "two starting tables name one kind with different starting rows or audiences"
             raise ValueError(msg)
     return tuple(held.values())
 
@@ -433,8 +480,41 @@ def _row_from(stored: Sequence[Any]) -> Row:
         raise PermissionTableStoreError(msg) from exc
 
 
+def _audience_text(audience: Viewers) -> str:
+    """A stated audience as the file holds it: its ``Viewers``' canonical JSON, as named."""
+    return json.dumps(
+        audience.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+
+
+def _audience_from(stored: Sequence[Any]) -> KindAudience:
+    """One value of a kind's stated audience from its stored record.
+
+    Raises:
+        PermissionTableStoreError: If the record does not make a value.
+    """
+    if len(stored) != len(_AUDIENCE_COLUMNS.split(",")) or any(
+        not isinstance(value, str) for value in stored
+    ):
+        msg = "a stored audience is corrupt: a column holds no text"
+        raise PermissionTableStoreError(msg)
+    try:
+        capability, name, audience, made_by, made_at = stored
+        return KindAudience.model_validate(
+            {
+                "kind": {"capability": capability, "name": name},
+                "audience": Viewers.model_validate_json(audience),
+                "made_by": made_by,
+                "made_at": made_at,
+            }
+        )
+    except (ValidationError, ValueError) as exc:
+        msg = "a stored audience is corrupt"
+        raise PermissionTableStoreError(msg) from exc
+
+
 class SqlitePermissionTableStore:
-    """Every kind's table of rows, on SQLite (ADR-0418 §2, §3)."""
+    """Every kind's table of rows and its stated audience, on SQLite (ADR-0418 §2, §3)."""
 
     def __init__(
         self,
@@ -497,11 +577,12 @@ class SqlitePermissionTableStore:
         return conn
 
     def _prepare(self, conn: sqlite3.Connection) -> None:
-        """Check the file's version, step the line store's, and create the tables where new.
+        """Check the file's version, step an earlier one, and create the tables where new.
 
         Raises:
             PermissionTableStoreError: If the file carries tables under a version this build
-                neither opens nor steps, or the line store's label over other tables.
+                neither opens nor steps, or an earlier label over other tables, or the step
+                cannot read its clock.
         """
         tables = {
             str(name)
@@ -509,11 +590,12 @@ class SqlitePermissionTableStore:
         }
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         # A file is created only where it holds no table and no label, and stepped only
-        # where it holds the line store's table at the line store's label (ADR-0418 §3:13).
-        # Every other label is refused before anything is written, a table-free file's
-        # included: a newer one is a label this code does not understand (ADR-0326 §5:3),
-        # and a file that holds tables under any other version, or a label with no tables,
-        # is not one any release wrote.
+        # where it holds an earlier label's tables at that label: the line store's
+        # (ADR-0418 §3:13) or the table store's before the audience (ADR-0444 §12:2). Every
+        # other label is refused before anything is written, a table-free file's included:
+        # a newer one is a label this code does not understand (ADR-0326 §5:3), and a file
+        # that holds tables under any other version, or a label with no tables, is not one
+        # any release wrote.
         if version == LINE_STORE_SCHEMA_VERSION and "lines" in tables:
             if not tables <= _LINE_STORE_TABLES:
                 msg = (
@@ -522,19 +604,54 @@ class SqlitePermissionTableStore:
                 )
                 raise PermissionTableStoreError(msg)
             self._drop_the_lines(conn, sequenced="sqlite_sequence" in tables)
+        elif version == ROWS_ONLY_SCHEMA_VERSION and tables:
+            if tables != _ROWS_ONLY_TABLES:
+                msg = (
+                    f"the file at {self._path!r} holds the table store's label "
+                    f"{ROWS_ONLY_SCHEMA_VERSION} beside tables it never wrote, so it is not "
+                    "stepped"
+                )
+                raise PermissionTableStoreError(msg)
+            self._write_no_one(conn)
+            return
         elif tables or version != 0:
             if not tables or version != PERMISSION_TABLES_SCHEMA_VERSION:
                 msg = (
                     f"the table store at {self._path!r} has schema version {version}; "
                     f"this build opens only version {PERMISSION_TABLES_SCHEMA_VERSION}, and "
-                    f"steps only the line store's version {LINE_STORE_SCHEMA_VERSION}"
+                    f"steps only versions {LINE_STORE_SCHEMA_VERSION} and "
+                    f"{ROWS_ONLY_SCHEMA_VERSION}"
                 )
                 raise PermissionTableStoreError(msg)
             return
-        for statement in _SCHEMA:
+        for statement in (*_SCHEMA, *_AUDIENCE_SCHEMA):
             conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {PERMISSION_TABLES_SCHEMA_VERSION}")
         _log.info("permission_table_store_created")
+
+    def _write_no_one(self, conn: sqlite3.Connection) -> None:
+        """Step a file at :data:`ROWS_ONLY_SCHEMA_VERSION`: no one on every held kind.
+
+        ADR-0444 §12:1, §12:2 (ADR-0420 §3:2, §12:3): the audiences are created and every
+        held kind's stated audience written as no one, made by the hub at one reading of
+        the store's clock, in the order the kinds were first held; every kind and row is
+        kept as it was. Inside the transaction that opens the file, so the audiences and the
+        new label land together or not at all (ADR-0326 §4:3). The count alone is logged.
+
+        Raises:
+            PermissionTableStoreError: If the clock's reading is not an aware instant.
+        """
+        kinds = conn.execute("SELECT capability, name FROM kinds ORDER BY seq").fetchall()
+        for statement in _AUDIENCE_SCHEMA:
+            conn.execute(statement)
+        if kinds:
+            at, no_one = _instant(self._now()), _audience_text(Viewers.no_one())
+            conn.executemany(
+                f"INSERT INTO audiences({_AUDIENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?)",  # noqa: S608 — only constants are interpolated
+                [(capability, name, no_one, HUB_ENTITY_ID, at) for capability, name in kinds],
+            )
+        conn.execute(f"PRAGMA user_version = {PERMISSION_TABLES_SCHEMA_VERSION}")
+        _log.info("permission_audiences_written", kinds=len(kinds))
 
     @staticmethod
     def _drop_the_lines(conn: sqlite3.Connection, *, sequenced: bool) -> None:
@@ -637,15 +754,15 @@ class SqlitePermissionTableStore:
 
     @staticmethod
     def _intact(conn: sqlite3.Connection) -> sqlite3.Connection:
-        """``conn``, once no row is held under a kind the store does not hold.
+        """``conn``, once every row and audience is of a held kind, and each has an audience.
 
-        Run first in every member that reads by kind, inside its own step: a row whose
-        kind's text is damaged, or whose kind's record is gone, falls outside every query
-        by kind, so it would be a row hidden, from a table, a history or a listing, rather
-        than a row refused.
+        Run first in every member that reads by kind, inside its own step: a row or an
+        audience whose kind's text is damaged, or whose kind's record is gone, falls outside
+        every query by kind, so it would be one hidden, from a table, a history or a
+        listing, rather than one refused; and a held kind with no audience has no table.
 
         Raises:
-            PermissionTableStoreError: If such a row is held.
+            PermissionTableStoreError: If such a row or audience is held, or such a kind.
         """
         orphaned = conn.execute(
             "SELECT 1 FROM rows WHERE NOT EXISTS (SELECT 1 FROM kinds "
@@ -653,6 +770,22 @@ class SqlitePermissionTableStore:
         ).fetchone()
         if orphaned is not None:
             msg = "a stored row is corrupt: it is of no kind the store holds"
+            raise PermissionTableStoreError(msg)
+        stray = conn.execute(
+            "SELECT 1 FROM audiences WHERE NOT EXISTS (SELECT 1 FROM kinds "
+            "WHERE kinds.capability = audiences.capability AND kinds.name = audiences.name) "
+            "LIMIT 1"
+        ).fetchone()
+        if stray is not None:
+            msg = "a stored audience is corrupt: it is of no kind the store holds"
+            raise PermissionTableStoreError(msg)
+        bare = conn.execute(
+            "SELECT 1 FROM kinds WHERE NOT EXISTS (SELECT 1 FROM audiences "
+            "WHERE audiences.capability = kinds.capability AND audiences.name = kinds.name) "
+            "LIMIT 1"
+        ).fetchone()
+        if bare is not None:
+            msg = "a stored kind is corrupt: it holds no stated audience"
             raise PermissionTableStoreError(msg)
         return conn
 
@@ -664,8 +797,38 @@ class SqlitePermissionTableStore:
         return found is not None
 
     @staticmethod
-    def _table_of(conn: sqlite3.Connection, kind: CallKind) -> KindTable:
-        """The standing table of a held kind.
+    def _audiences_of(conn: sqlite3.Connection, kind: CallKind) -> tuple[KindAudience, ...]:
+        """Every value of a kind's stated audience, in the order made, each validated.
+
+        Raises:
+            PermissionTableStoreError: If a stored value is corrupt.
+        """
+        stored = conn.execute(
+            f"SELECT {_AUDIENCE_COLUMNS} FROM audiences WHERE capability = ? AND name = ? "  # noqa: S608 — only constants are interpolated
+            "ORDER BY seq",
+            (kind.capability, kind.name),
+        ).fetchall()
+        return tuple(map(_audience_from, stored))
+
+    @classmethod
+    def _audience_now(cls, conn: sqlite3.Connection, kind: CallKind) -> Viewers:
+        """A held kind's stated audience: the latest value of its history.
+
+        Every value is read and validated, so a corrupt one fails the read rather than
+        leave an earlier value standing in for it.
+
+        Raises:
+            PermissionTableStoreError: If a stored value is corrupt, or there is none.
+        """
+        values = cls._audiences_of(conn, kind)
+        if not values:
+            msg = "a stored kind is corrupt: it holds no stated audience"
+            raise PermissionTableStoreError(msg)
+        return values[-1].audience
+
+    @classmethod
+    def _table_of(cls, conn: sqlite3.Connection, kind: CallKind) -> KindTable:
+        """The standing table of a held kind, with its stated audience.
 
         Every row the kind ever had is read and validated, and the standing ones chosen
         from the rows as validated, never by the file's ``removed_at`` alone: a removal
@@ -673,8 +836,8 @@ class SqlitePermissionTableStore:
         than the default it would leave a speaker reading.
 
         Raises:
-            PermissionTableStoreError: If a stored row is corrupt, or the rows standing do
-                not make a table.
+            PermissionTableStoreError: If a stored row or audience is corrupt, or the rows
+                standing do not make a table.
         """
         stored = conn.execute(
             f"SELECT {_COLUMNS} FROM rows WHERE capability = ? AND name = ? "  # noqa: S608 — only constants are interpolated
@@ -682,8 +845,9 @@ class SqlitePermissionTableStore:
             (kind.capability, kind.name),
         ).fetchall()
         rows = tuple(one for one in map(_row_from, stored) if one.standing)
+        audience = cls._audience_now(conn, kind)
         try:
-            return KindTable(kind=kind, rows=rows)
+            return KindTable(kind=kind, rows=rows, audience=audience)
         except ValidationError as exc:
             msg = "the stored rows of a kind do not make a table"
             raise PermissionTableStoreError(msg) from exc
@@ -722,6 +886,22 @@ class SqlitePermissionTableStore:
                 ),
             )
         return made
+
+    @staticmethod
+    def _write_audience(
+        conn: sqlite3.Connection, kind: CallKind, audience: Viewers, step: _Step
+    ) -> None:
+        """Keep ``audience`` as ``kind``'s latest value, by ``step``'s maker at its instant."""
+        conn.execute(
+            f"INSERT INTO audiences({_AUDIENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?)",  # noqa: S608 — only constants are interpolated
+            (
+                kind.capability,
+                kind.name,
+                _audience_text(audience),
+                step.by,
+                _instant(step.at),
+            ),
+        )
 
     def _apply(self, conn: sqlite3.Connection, kind: CallKind, plan: _Plan, by: str) -> RowChange:
         """Write what ``plan`` decided inside the open step, and answer what it did."""
@@ -840,6 +1020,21 @@ class SqlitePermissionTableStore:
             ).fetchall()
         return tuple(_row_from(one) for one in stored)
 
+    async def audience_history(self, kind: CallKind) -> tuple[KindAudience, ...]:
+        """Every value one kind's stated audience has held, in the order made.
+
+        Raises:
+            ValueError: If ``kind`` is malformed.
+            PermissionTableStoreError: If the store cannot be read, or a value is corrupt.
+        """
+        held = _kind(kind)
+        return await self._run(self._audience_history_sync, held)
+
+    def _audience_history_sync(self, kind: CallKind) -> tuple[KindAudience, ...]:
+        with self._transaction("read a kind's audience history", immediate=False) as conn:
+            self._intact(conn)
+            return self._audiences_of(conn, kind)
+
     # --- writes --------------------------------------------------------------------
 
     async def write_starting_tables(self, tables: Sequence[StartingTable]) -> tuple[CallKind, ...]:
@@ -870,6 +1065,7 @@ class SqlitePermissionTableStore:
                 if one.unknown_may:
                     rows.append((UNKNOWN, None))
                 self._write(conn, one.kind, rows, step)
+                self._write_audience(conn, one.kind, one.audience, step)
         _log.info("permission_starting_tables_written", kinds=len(fresh))
         return tuple(one.kind for one in fresh)
 
@@ -958,3 +1154,24 @@ class SqlitePermissionTableStore:
             else:
                 plan = _plan_defaults(self._table_of(conn, kind), default, unknown_may=unknown_may)
             return self._apply(conn, kind, plan, by)
+
+    async def set_audience(self, kind: CallKind, audience: Viewers, *, by: str) -> RowChange:
+        """Set a held kind's stated audience, keeping every earlier value, in one step.
+
+        Raises:
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If the store cannot be read or written.
+        """
+        held, value, maker = _kind(kind), _viewers(audience), _by(by)
+        return await self._run(self._audience_sync, held, value, maker)
+
+    def _audience_sync(self, kind: CallKind, audience: Viewers, by: str) -> RowChange:
+        with self._transaction("set a kind's stated audience") as conn:
+            self._intact(conn)
+            if not self._held(conn, kind):
+                return RowChange(kind=RowChangeKind.REFUSED, refusal=RowRefusal.KIND_NOT_HELD)
+            if self._audience_now(conn, kind) == audience:
+                return RowChange(kind=RowChangeKind.UNCHANGED)
+            self._write_audience(conn, kind, audience, _Step(by=by, at=self._now()))
+        _log.info("permission_audience_changed")
+        return RowChange(kind=RowChangeKind.CHANGED, audience=audience)

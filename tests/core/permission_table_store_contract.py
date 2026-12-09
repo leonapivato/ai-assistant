@@ -12,10 +12,15 @@ removed and kept (§3:6); the default row and Unknown's row set together, a defa
 ``weak`` while Unknown may refused (§2:9, §3:7); every change recorded with its maker and
 the store's clock, and answered as a ``RowChange`` (§3:8); the refusals in their order
 (§3:9); each write one step, concurrent ones included (§3:10); malformed arguments refused
-before anything is read; and **§2:10's and §2:11's laws checked on the tables the store
-returns** (§3:11). What only one implementation owes — a persistent store's file, what
-survives its reopening, its schema label, what it does with a file the line store wrote,
-a backend fault; the fake's arranged fault — is that implementation's own test.
+before anything is read; **§2:10's and §2:11's laws checked on the tables the store
+returns** (§3:11); and **each kind's stated audience** (ADR-0420 §3:1, §3:2, §3:10;
+ADR-0444 §3:1, §3:2, §4:3): the starting table's, made by the hub, kept as the first value
+of its history; ``set_audience`` answering ``changed`` with the audience as left,
+``unchanged`` or ``kind_not_held``, keeping every earlier value with its maker and instant,
+in one step, a group kept as named; and no row member's answer changed by it. What only
+one implementation owes — a persistent store's file, what survives its reopening, its
+schema label, what it does with a file an earlier label wrote, a backend fault; the fake's
+arranged fault — is that implementation's own test.
 
 Named ``*_contract`` (not ``test_*``) so pytest collects it only via a ``Test``-prefixed
 subclass.
@@ -38,6 +43,7 @@ from ai_assistant.core.types import (
     SOLE_KIND,
     UNKNOWN,
     CallKind,
+    KindAudience,
     KindTable,
     Row,
     RowChange,
@@ -45,6 +51,8 @@ from ai_assistant.core.types import (
     RowRefusal,
     StartingTable,
     Sureness,
+    Viewers,
+    ViewersKind,
     read_row,
 )
 
@@ -72,16 +80,29 @@ NOT_HELD: Final = CallKind(capability="book_stay", name=SOLE_KIND)
 
 #: ADR-0418 §3's starting rows for three kinds: confirmed; anyone; normal; and a kind with none.
 EMAIL_START: Final = StartingTable(
-    kind=EMAIL, default_threshold=Sureness.CONFIRMED, unknown_may=False
+    kind=EMAIL, default_threshold=Sureness.CONFIRMED, unknown_may=False, audience=Viewers.no_one()
 )
-SEARCH_START: Final = StartingTable(kind=SEARCH, default_threshold=Sureness.WEAK, unknown_may=True)
+SEARCH_START: Final = StartingTable(
+    kind=SEARCH, default_threshold=Sureness.WEAK, unknown_may=True, audience=Viewers.no_one()
+)
 CONTACT_START: Final = StartingTable(
-    kind=TO_CONTACT, default_threshold=Sureness.NORMAL, unknown_may=False
+    kind=TO_CONTACT, default_threshold=Sureness.NORMAL, unknown_may=False, audience=Viewers.no_one()
 )
 #: A kind written with no rows, which nobody may call (ADR-0415 §3:5): no starting table is
 #: written with none (ADR-0423 §3:5), and a kind is left with none by the row commands.
 NOBODYS: Final = CallKind(capability="send_text", name="to_household")
-NONE_START: Final = StartingTable(kind=NOBODYS, default_threshold=None, unknown_may=False)
+NONE_START: Final = StartingTable(
+    kind=NOBODYS, default_threshold=None, unknown_may=False, audience=Viewers.no_one()
+)
+
+#: The stated audience every kind starts at (ADR-0420 §3:2), and one naming a group and a
+#: person, kept as named (ADR-0444 §4:3).
+NO_ONE: Final = Viewers.no_one()
+HOUSEHOLDS: Final = Viewers.named([HOUSEHOLD, OWNER_PERSON_ID])
+#: A starting table giving its kind an audience other than no one, as no hub's does.
+GROUPS_START: Final = StartingTable(
+    kind=REPLY, default_threshold=Sureness.WEAK, unknown_may=True, audience=HOUSEHOLDS
+)
 
 #: Every valid pair of a default row's threshold and whether Unknown may (§2:9).
 PAIRS: Final = tuple(
@@ -206,16 +227,22 @@ class PermissionTableStoreContract:
     ) -> None:
         assert await store.write_starting_tables([NONE_START]) == (NOBODYS,)
 
-        assert await store.table(NOBODYS) == KindTable(kind=NOBODYS, rows=())
+        assert await store.table(NOBODYS) == KindTable(
+            kind=NOBODYS, rows=(), audience=Viewers.no_one()
+        )
         assert await store.history(NOBODYS) == ()
-        assert await store.tables() == (KindTable(kind=NOBODYS, rows=()),)
+        assert await store.tables() == (
+            KindTable(kind=NOBODYS, rows=(), audience=Viewers.no_one()),
+        )
 
     async def test_no_kinds_table_is_written_twice(self, held: PermissionTableStore) -> None:
         changed(await held.set_default_rows(EMAIL, None, unknown_may=False, by=OWNER_PERSON_ID))
         before = await held.tables()
         history = await held.history(EMAIL)
 
-        again = StartingTable(kind=EMAIL, default_threshold=Sureness.WEAK, unknown_may=True)
+        again = StartingTable(
+            kind=EMAIL, default_threshold=Sureness.WEAK, unknown_may=True, audience=Viewers.no_one()
+        )
         written = await held.write_starting_tables([again, NONE_START, CONTACT_START])
 
         assert written == ()
@@ -225,7 +252,9 @@ class PermissionTableStoreContract:
     async def test_a_step_writes_only_the_kinds_never_held(
         self, held: PermissionTableStore
     ) -> None:
-        reply = StartingTable(kind=REPLY, default_threshold=Sureness.WEAK, unknown_may=True)
+        reply = StartingTable(
+            kind=REPLY, default_threshold=Sureness.WEAK, unknown_may=True, audience=Viewers.no_one()
+        )
 
         written = await held.write_starting_tables([EMAIL_START, reply, SEARCH_START])
 
@@ -243,7 +272,12 @@ class PermissionTableStoreContract:
     async def test_a_kind_named_twice_unalike_is_refused_and_writes_nothing(
         self, store: PermissionTableStore
     ) -> None:
-        other = StartingTable(kind=EMAIL, default_threshold=Sureness.NORMAL, unknown_may=False)
+        other = StartingTable(
+            kind=EMAIL,
+            default_threshold=Sureness.NORMAL,
+            unknown_may=False,
+            audience=Viewers.no_one(),
+        )
 
         with pytest.raises(ValueError, match="different starting rows"):
             await store.write_starting_tables([SEARCH_START, EMAIL_START, other])
@@ -286,6 +320,7 @@ class PermissionTableStoreContract:
                     kind=CallKind(capability="x", name="y"),
                     default_threshold=None,
                     unknown_may=True,
+                    audience=Viewers.no_one(),
                 ),
             ]
         )
@@ -704,6 +739,7 @@ class PermissionTableStoreContract:
                 kind=CallKind(capability=f"cap_{index}", name=f"own_{own}"),
                 default_threshold=default,
                 unknown_may=may,
+                audience=Viewers.no_one(),
             )
             for index, (default, may) in enumerate(PAIRS)
             for own in ("none", *THRESHOLDS)
@@ -822,3 +858,241 @@ class PermissionTableStoreContract:
         for table in bare:
             assert read_row(table, SOMEONE) is None
             assert read_row(table, UNKNOWN) is None
+
+    # --- a kind's stated audience (ADR-0420 §3:10; ADR-0444 §3:1, §3:2, §4:3) ---------
+
+    async def test_starting_tables_give_each_kind_its_audience_made_by_the_hub(
+        self, store: PermissionTableStore
+    ) -> None:
+        """The starting table's audience is the kind's, and the first value of its
+        history, made by the hub at the step's one reading of the clock; a group is kept
+        as named."""
+        await store.write_starting_tables([EMAIL_START, GROUPS_START])
+
+        email, reply = await store.table(EMAIL), await store.table(REPLY)
+        assert email is not None
+        assert reply is not None
+        assert email.audience == NO_ONE
+        assert reply.audience == HOUSEHOLDS
+        assert await store.audience_history(EMAIL) == (
+            KindAudience(kind=EMAIL, audience=NO_ONE, made_by=HUB_ENTITY_ID, made_at=START),
+        )
+        assert await store.audience_history(REPLY) == (
+            KindAudience(kind=REPLY, audience=HOUSEHOLDS, made_by=HUB_ENTITY_ID, made_at=START),
+        )
+        assert [one.audience for one in await store.tables()] == [NO_ONE, HOUSEHOLDS]
+
+    async def test_a_kind_not_held_has_no_audience_history(
+        self, held: PermissionTableStore
+    ) -> None:
+        assert await held.audience_history(NOT_HELD) == ()
+
+    async def test_a_kind_already_held_keeps_its_audience_when_its_start_comes_again(
+        self, held: PermissionTableStore
+    ) -> None:
+        """§3:2: no kind's table is written twice, its audience included."""
+        before = await held.audience_history(EMAIL)
+        again = StartingTable(
+            kind=EMAIL,
+            default_threshold=Sureness.CONFIRMED,
+            unknown_may=False,
+            audience=Viewers.anyone(),
+        )
+
+        assert await held.write_starting_tables([again]) == ()
+        assert await held.audience_history(EMAIL) == before
+
+    async def test_a_kind_named_twice_with_two_audiences_is_refused_and_writes_nothing(
+        self, store: PermissionTableStore
+    ) -> None:
+        other = EMAIL_START.model_copy(update={"audience": Viewers.anyone()})
+
+        with pytest.raises(ValueError, match="different starting rows or audiences"):
+            await store.write_starting_tables([EMAIL_START, other])
+
+        assert await store.tables() == ()
+
+    @pytest.mark.parametrize(
+        "audience",
+        [
+            Viewers.anyone(),
+            Viewers.named([OWNER_PERSON_ID]),
+            Viewers.named([HOUSEHOLD, SOMEONE, WEATHER]),
+        ],
+        ids=["anyone", "a-person", "a-group-a-person-an-entity"],
+    )
+    async def test_setting_an_audience_changes_it_and_keeps_the_one_before(
+        self, held: PermissionTableStore, audience: Viewers
+    ) -> None:
+        """§3:10: ``changed`` with the audience as left and no row, recorded with its
+        maker and the store's clock; the value before is kept; a group is kept as named."""
+        rows = await held.history(EMAIL)
+        (start,) = await held.audience_history(EMAIL)
+
+        change = await held.set_audience(EMAIL, audience, by=OWNER_PERSON_ID)
+
+        assert change == RowChange(kind=RowChangeKind.CHANGED, audience=audience)
+        table = await held.table(EMAIL)
+        assert table is not None
+        assert table.audience == audience
+        assert await held.audience_history(EMAIL) == (
+            start,
+            KindAudience(
+                kind=EMAIL, audience=audience, made_by=OWNER_PERSON_ID, made_at=START + STEP
+            ),
+        )
+        assert await held.history(EMAIL) == rows
+
+    async def test_setting_the_audience_a_kind_holds_writes_nothing(
+        self, held: PermissionTableStore
+    ) -> None:
+        changed(await held.set_audience(EMAIL, HOUSEHOLDS, by=OWNER_PERSON_ID))
+        before = await held.audience_history(EMAIL)
+        same = Viewers.named(reversed(HOUSEHOLDS.names))
+
+        assert await held.set_audience(EMAIL, same, by=WEATHER) == RowChange(
+            kind=RowChangeKind.UNCHANGED
+        )
+        assert await held.set_audience(NOBODYS, NO_ONE, by=OWNER_PERSON_ID) == RowChange(
+            kind=RowChangeKind.UNCHANGED
+        )
+        assert await held.audience_history(EMAIL) == before
+
+    async def test_every_value_is_kept_in_the_order_made_with_its_maker_and_instant(
+        self, store: PermissionTableStore
+    ) -> None:
+        """Setting a kind back to an earlier value is a new value, not a return to the old."""
+        await store.write_starting_tables([EMAIL_START, SEARCH_START])
+        changed(await store.set_audience(EMAIL, Viewers.anyone(), by=OWNER_PERSON_ID))
+        changed(await store.set_audience(SEARCH, HOUSEHOLDS, by=OWNER_PERSON_ID))
+        changed(await store.set_audience(EMAIL, NO_ONE, by=WEATHER))
+
+        history = await store.audience_history(EMAIL)
+
+        assert [(one.audience, one.made_by, one.made_at) for one in history] == [
+            (NO_ONE, HUB_ENTITY_ID, START),
+            (Viewers.anyone(), OWNER_PERSON_ID, START + STEP),
+            (NO_ONE, WEATHER, START + 3 * STEP),
+        ]
+        assert {one.kind for one in history} == {EMAIL}
+        table = await store.table(EMAIL)
+        assert table is not None
+        assert table.audience == NO_ONE
+
+    async def test_setting_an_audience_on_a_kind_not_held_is_refused(
+        self, held: PermissionTableStore
+    ) -> None:
+        before = await held.tables()
+
+        change = await held.set_audience(NOT_HELD, Viewers.anyone(), by=OWNER_PERSON_ID)
+
+        assert refused(change) is RowRefusal.KIND_NOT_HELD
+        assert change.audience is None
+        assert await held.tables() == before
+        assert await held.audience_history(NOT_HELD) == ()
+
+    async def test_an_audience_naming_anyone_the_store_does_not_know_is_kept_as_named(
+        self, held: PermissionTableStore
+    ) -> None:
+        """The store checks no identity and resolves no group (ADR-0444 §4:2, §4:3)."""
+        named = Viewers.named(["person:nobody-known", "group:nobody-defined"])
+
+        assert changed(await held.set_audience(SEARCH, named, by=OWNER_PERSON_ID)).audience == (
+            named
+        )
+
+    async def test_setting_an_audience_changes_no_row_members_answer(
+        self, held: PermissionTableStore
+    ) -> None:
+        """Each row member answers as before, with no audience, on a kind whose audience
+        was set (ADR-0418 §3:8 stays true)."""
+        changed(await held.set_audience(EMAIL, Viewers.anyone(), by=OWNER_PERSON_ID))
+
+        added = changed(await held.add_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID))
+        raised = changed(
+            await held.set_threshold(EMAIL, SOMEONE, Sureness.NORMAL, by=OWNER_PERSON_ID)
+        )
+        gone = changed(await held.remove_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID))
+        defaults = changed(
+            await held.set_default_rows(EMAIL, None, unknown_may=True, by=OWNER_PERSON_ID)
+        )
+
+        for one in (added, raised, gone, defaults):
+            assert one.audience is None
+        table = await held.table(EMAIL)
+        assert table is not None
+        assert table.audience == Viewers.anyone()
+        assert len(await held.audience_history(EMAIL)) == 2
+
+    @pytest.mark.parametrize(
+        "kind",
+        ["send_email/any", CallKind.model_construct(capability=" ", name=SOLE_KIND), None],
+    )
+    async def test_a_kind_that_is_not_one_is_malformed_for_the_audience(
+        self, held: PermissionTableStore, kind: object
+    ) -> None:
+        bad: CallKind = kind  # type: ignore[assignment]  # the malformed argument under test
+
+        with pytest.raises(ValueError, match="kind"):
+            await held.audience_history(bad)
+        with pytest.raises(ValueError, match="kind"):
+            await held.set_audience(bad, NO_ONE, by=OWNER_PERSON_ID)
+
+    @pytest.mark.parametrize(
+        "audience",
+        [
+            None,
+            "anyone",
+            (HOUSEHOLD,),
+            Viewers.model_construct(kind=ViewersKind.ANYONE, names=(SOMEONE,)),
+            Viewers.model_construct(kind=ViewersKind.NAMED, names=("group:anyone",)),
+            Viewers.model_construct(kind=ViewersKind.NAMED, names=("someone",)),
+        ],
+        ids=["none", "text", "a-tuple", "anyone-naming", "anyone-group", "no-identifier"],
+    )
+    async def test_an_audience_that_is_not_one_is_malformed(
+        self, held: PermissionTableStore, audience: object
+    ) -> None:
+        before = await held.audience_history(EMAIL)
+
+        with pytest.raises(ValueError, match="audience"):
+            await held.set_audience(EMAIL, audience, by=OWNER_PERSON_ID)  # type: ignore[arg-type]  # the malformed argument under test
+
+        assert await held.audience_history(EMAIL) == before
+
+    @pytest.mark.parametrize("by", ["", "owner", HOUSEHOLD, UNKNOWN, None])
+    async def test_a_maker_of_an_audience_that_is_no_person_or_entity_is_malformed(
+        self, held: PermissionTableStore, by: object
+    ) -> None:
+        before = await held.audience_history(EMAIL)
+
+        with pytest.raises(ValueError, match="by"):
+            await held.set_audience(EMAIL, Viewers.anyone(), by=by)  # type: ignore[arg-type]  # the malformed argument under test
+
+        assert await held.audience_history(EMAIL) == before
+
+    async def test_concurrent_settings_of_one_audience_make_one_value(
+        self, held: PermissionTableStore
+    ) -> None:
+        """One step against every other writer: one ``changed``, the rest ``unchanged``."""
+        changes = await asyncio.gather(
+            *(held.set_audience(EMAIL, HOUSEHOLDS, by=OWNER_PERSON_ID) for _ in range(5))
+        )
+
+        assert (
+            sorted(one.kind for one in changes)
+            == [RowChangeKind.CHANGED] + [RowChangeKind.UNCHANGED] * 4
+        )
+        assert len(await held.audience_history(EMAIL)) == 2
+
+    async def test_an_audience_history_read_earlier_is_not_changed_by_a_later_write(
+        self, held: PermissionTableStore
+    ) -> None:
+        before = await held.audience_history(EMAIL)
+        table = await held.table(EMAIL)
+
+        changed(await held.set_audience(EMAIL, Viewers.anyone(), by=OWNER_PERSON_ID))
+
+        assert len(before) == 1
+        assert table is not None
+        assert table.audience == NO_ONE
