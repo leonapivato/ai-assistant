@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     said_may_be_written,
     scores_together,
 )
+from ai_assistant.memory import sqlite_store
 from ai_assistant.memory._channel_item_scores_upgrade import channel_item_scores_record
 from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.models import HashingEmbedder
@@ -409,6 +410,15 @@ def _episode_damaged(value: object) -> Callable[[dict[str, Any]], None]:
             ),
             id="a-referent-source-no-text",
         ),
+        # Round 3's adversarial 1: a lone surrogate a JSON escape holds is no text SQLite
+        # stores, refused before the row is written.
+        pytest.param(
+            _EVENT,
+            _version_damaged(
+                {"meaning_referents": [{"kind": "channel_item", "excerpt": "\ud800"}]}
+            ),
+            id="an-excerpt-no-unicode",
+        ),
         pytest.param(_EVENT, _trigger_damaged({"score": None}), id="a-trigger-with-no-score"),
         # Round 1's adversarial 1: a score this build would not read back is damage.
         pytest.param(
@@ -450,6 +460,29 @@ def test_a_damaged_episode_is_refused_and_the_open_rolled_back(
     with pytest.raises(MemoryStoreError):
         _store(base_file)
 
+    assert _label(base_file) == _BEFORE
+    assert _rows(base_file) == before
+
+
+def test_an_open_that_fails_otherwise_releases_the_file(
+    base_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0326 §4:3 (round 3's adversarial 1): an open that fails with anything but a store
+    error closes its connection, so its transaction is discarded and the file left as it was
+    found, free for the next writer."""
+    before = _rows(base_file)
+
+    def failing(conn: sqlite3.Connection) -> int:
+        conn.execute("UPDATE records SET data = 'half' WHERE id = ?", (_LINE,))
+        raise RuntimeError
+
+    monkeypatch.setattr(sqlite_store, "upgrade_channel_item_scores", failing)
+    with pytest.raises(RuntimeError):
+        _store(base_file)
+
+    with contextlib.closing(sqlite3.connect(base_file, timeout=0.5)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.rollback()
     assert _label(base_file) == _BEFORE
     assert _rows(base_file) == before
 

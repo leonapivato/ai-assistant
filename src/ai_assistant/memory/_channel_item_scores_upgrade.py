@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import copy
 import json
+import sqlite3
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
@@ -55,7 +56,6 @@ from ai_assistant.core.types import (
 )
 
 if TYPE_CHECKING:
-    import sqlite3
     from collections.abc import Callable
 
 __all__ = ["channel_item_scores_record", "upgrade_channel_item_scores"]
@@ -233,23 +233,43 @@ def upgrade_channel_item_scores(conn: sqlite3.Connection) -> int:
         How many records were rewritten.
 
     Raises:
-        MemoryStoreError: If a stored record is not JSON, or an episode is damaged.
+        MemoryStoreError: If a stored record is not JSON, an episode is damaged, or a
+            carried record cannot be written back; any failure but the connection's own
+            is refused as damage, so the open's handlers roll it back (ADR-0326 §4:3, §5:1).
     """
     rewritten = 0
     for rowid, data in conn.execute("SELECT rowid, data FROM records").fetchall():
         try:
-            record = json.loads(data)
-        except (TypeError, ValueError) as exc:
-            msg = "a stored record is not JSON; refusing to carry it (ADR-0326 §5:1)"
+            rewritten += _carry_row(conn, rowid, data)
+        except MemoryStoreError, sqlite3.Error:
+            raise
+        except Exception as exc:
+            # Every other failure of a row is damage the open's handlers roll back.
+            msg = "a stored record cannot be carried to its items' scores (ADR-0326 §5:1)"
             raise MemoryStoreError(msg) from exc
-        if not isinstance(record, dict) or "processing_record" not in record:
-            continue
-        before = copy.deepcopy(record)
-        if channel_item_scores_record(record) == before:
-            continue
-        # Compact UTF-8, as the store's own writer stores a record; a row with nothing to
-        # carry is left byte for byte.
-        converted = json.dumps(record, separators=(",", ":"), ensure_ascii=False)
-        conn.execute("UPDATE records SET data = ? WHERE rowid = ?", (converted, rowid))
-        rewritten += 1
     return rewritten
+
+
+def _carry_row(conn: sqlite3.Connection, rowid: object, data: object) -> int:
+    """Carry one stored row, written back where it changed: 1 where it was, 0 otherwise."""
+    try:
+        record = json.loads(data)  # type: ignore[arg-type]  # a stored row's text, checked by the decoder
+    except (TypeError, ValueError) as exc:
+        msg = "a stored record is not JSON; refusing to carry it (ADR-0326 §5:1)"
+        raise MemoryStoreError(msg) from exc
+    if not isinstance(record, dict) or "processing_record" not in record:
+        return 0
+    before = copy.deepcopy(record)
+    if channel_item_scores_record(record) == before:
+        return 0
+    # Compact UTF-8, as the store's own writer stores a record; a row with nothing to carry
+    # is left byte for byte. Encoded first, so a text SQLite cannot store (a lone surrogate
+    # a JSON escape held) is refused as damage before the row is touched.
+    converted = json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+    try:
+        converted.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        msg = "a stored record holds a text that is no Unicode (ADR-0326 §5:1)"
+        raise MemoryStoreError(msg) from exc
+    conn.execute("UPDATE records SET data = ? WHERE rowid = ?", (converted, rowid))
+    return 1
