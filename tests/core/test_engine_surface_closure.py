@@ -2258,6 +2258,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     so a peer at 169 refuses an episode a peer at 168 may send with one carrying none.
     **The method set does not move and stays at 88.**
 
+    **170 is ADR-0420 §3:1's change PO-a, on a wire-carried core type** (ADR-0420 §12:5,
+    ADR-0444 §2:2, §3:4): a listed ``KindTable`` carries its stated audience, which a peer
+    at 169 refuses as extra. **The method set does not move and stays at 88.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2266,9 +2270,9 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    # BK2 (ADR-0417 §6:2): a channel item holding a text requires its score, which moves the
-    # protocol version to 169.
-    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 169), (
+    # PO-a (ADR-0444 §3:4): a listed kind's table's stated audience moves the protocol
+    # version to 170.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 170), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

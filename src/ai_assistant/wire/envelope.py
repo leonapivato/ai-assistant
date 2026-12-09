@@ -3190,7 +3190,17 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     referent carrying none, which a peer at 169 refuses, so a frame carrying one is
 #:     invalid for the newer peer. No export label moves: the memory store's records are
 #:     exported with none.
-PROTOCOL_VERSION: Final[int] = 169
+#: 170: ADR-0124 §9:2 advances the version, as ADR-0420 §12:5 has each lane of its build do,
+#:     once, in PO-a's change (ADR-0420 §3:1, §12:3, as ADR-0444 §2:2 and §3:4 cut it), on
+#:     the type limb alone; no member a frame reaches changes its signature. On
+#:     ``permission_tables``' listing each ``KindTable`` carries ``audience``, the kind's
+#:     stated audience, a ``Viewers``, required: a peer at 169 refuses it as extra, so every
+#:     listing is invalid for the older peer, and one at 170 refuses a table without it.
+#:     ``RowChange`` gains ``audience``, left out of the frame where it is unset, so the row
+#:     commands' answers cross as they did; it is set only by ``set_audience``, which no
+#:     frame reaches before PO-b's ``set_kind_audience``. ``KindAudience`` and
+#:     ``PermissionTableStore.audience_history`` are carried by no frame (ADR-0444 §3:4).
+PROTOCOL_VERSION: Final[int] = 170
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client
