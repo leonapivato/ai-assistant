@@ -48,6 +48,7 @@ from ai_assistant.core.types import (
     DeviceRole,
     DevicesChangedChange,
     MessageAddedChange,
+    MessageDeletedChange,
     RecordHome,
     RequestingDevice,
     SightMode,
@@ -392,9 +393,17 @@ def _adding_the_tablet(stream: Sequence[ChatStreamChunk]) -> DeviceChange:
 
 
 def _withheld(change: ChatChange) -> bool:
-    """Whether a change is of what :func:`_crowd` altered."""
-    if change.conversation_id in {_NO_HOME, _SAM}:
+    """Whether a change is of what :func:`_crowd` altered and the owner's sight does not see.
+
+    ADR-0442 §9:2: the owner's sight holds every conversation whose home reads, so another
+    person's conversation is held and only its messages, scored that person's, are not.
+    A conversation of another person's home cannot occur with one person admitted
+    (ADR-0425 §2:2); it is planted here alone.
+    """
+    if change.conversation_id == _NO_HOME:
         return True
+    if change.conversation_id == _SAM:
+        return isinstance(change, MessageAddedChange | MessageDeletedChange)
     if isinstance(change, ConversationDeletedChange):
         return change.conversation_id == _GONE
     if isinstance(change, MessageAddedChange):
@@ -472,9 +481,14 @@ async def test_no_read_gives_back_a_record_the_owners_sight_does_not_see(
     mode: SightMode, worlds: list[_World]
 ) -> None:
     """ADR-0383 §5:3, ADR-0389 §2, §3:4: beside the owner's records, a conversation and a
-    message with no home, another person's conversation and a dropped conversation's
-    deletion with no home are in no listing, page, stream or state; every other change
-    is given back, and no walk ends at another cursor for them."""
+    message with no home, another person's messages and a dropped conversation's deletion
+    with no home are in no listing, page, stream or state; every other change is given
+    back, and no walk ends at another cursor for them.
+
+    ADR-0442 §9:2 (Normative, reading no stored home): the owner's sight holds every
+    conversation whose home reads, so another person's conversation itself is listed and
+    sent its state, and its messages are not. That conversation cannot occur with one
+    person admitted (ADR-0425 §2:2); it is planted here alone."""
     clean = await _opened(mode)
     crowded = await _opened(mode, crowded=True)
     worlds.extend((clean, crowded))
@@ -486,9 +500,8 @@ async def test_no_read_gives_back_a_record_the_owners_sight_does_not_see(
 
     for name in _DEVICE_IDS:
         listed = [one.id for one in seen.listings[name].whole]
-        assert listed == [
-            one.id for one in expected.listings[name].whole if one.id not in {_NO_HOME, _SAM}
-        ]
+        assert listed == [one.id for one in expected.listings[name].whole if one.id != _NO_HOME]
+        assert _SAM in listed
         assert [one.id for page in seen.listings[name].one_at_a_time for one in page] == listed
 
     for name in _CALLER_IDS:
@@ -501,9 +514,8 @@ async def test_no_read_gives_back_a_record_the_owners_sight_does_not_see(
         assert [one.change for one in _sent_changes(stream)] == [
             one.change for one in _sent_changes(expected.streams[name]) if not _withheld(one.change)
         ], name
-        assert {one.state.conversation_id for one in stream if one.state is not None}.isdisjoint(
-            {_NO_HOME, _SAM}
-        )
+        states = {one.state.conversation_id for one in stream if one.state is not None}
+        assert _NO_HOME not in states
 
 
 @_MODES
