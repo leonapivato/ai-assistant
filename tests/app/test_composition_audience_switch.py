@@ -154,7 +154,8 @@ async def test_the_engine_the_authorizer_and_the_conversation_store_are_built_in
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each value reaches the one object it is constructed into, and ADR-0393 §4:4 has
-    ended: the engine records the mark (ADR-0396 §8:2)."""
+    ended: the engine records the mark (ADR-0396 §8:2). The stores' two sight modes are
+    read by nothing from ADR-0420's PI-a (§6:10)."""
     built = build_phased(tmp_path, monkeypatch)
     try:
         engine = built.engine
@@ -167,8 +168,9 @@ async def test_the_engine_the_authorizer_and_the_conversation_store_are_built_in
         assert engine._records_mark is True
         store = built.conversations
         assert isinstance(store, SqliteConversationStore)
-        assert vars(store)["_score_mode"] is ScoreSightMode.ADD
-        assert vars(store)["_sight_mode"] is SightMode.WITHHOLD
+        # ADR-0420 §6:10: no store reads a sight mode from PI-a, so none keeps one.
+        assert "_score_mode" not in vars(store)
+        assert "_sight_mode" not in vars(store)
     finally:
         await built.engine.aclose()
 
@@ -620,15 +622,19 @@ async def test_an_events_work_is_shown_only_what_is_not_below_its_floor(
 ) -> None:
     """ADR-0394 §2:2's last limb, §2:5: a work with no sender is bounded by its floor from
     its first pass. An informational event's place declares no private audience, so its
-    work's floor is anyone, and it is shown none of the owner's records, which the counting
-    build shows it. No source pushes such an event on a hub today (#3798's choice 2); a
-    task's work and an approval's take their floor from the mark their record holds."""
+    work's floor is anyone, and it is shown none of the owner's records. No source pushes
+    such an event on a hub today (#3798's choice 2); a task's work and an approval's take
+    their floor from the mark their record holds.
+
+    The counting build showed it them on ``main``, its sight then the owner's
+    (``_its_owner``); from ADR-0420's PI-a Unknown requests it, so its sight is an
+    ``anyone`` bound (§6:8, ADR-0442 §14's row A2), and the counting build shows it the
+    owner's records, each the owner's alone, no more."""
     deciding, logs = await _event_after_the_owner(tmp_path / "decide", monkeypatch, deciding=True)
     counted, _ = await _event_after_the_owner(tmp_path / "count", monkeypatch, deciding=False)
 
     assert counted
-    assert any("blue tin" in one for one in counted)
-    assert any(_SAID in one for one in counted)
+    assert not any("blue tin" in one for one in counted)
     assert deciding
     assert not any("blue tin" in one or _SAID in one for one in deciding)
     decided = [one for one in logs if one["event"] == "reading_run_decided"]
