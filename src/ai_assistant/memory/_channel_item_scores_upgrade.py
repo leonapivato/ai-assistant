@@ -30,7 +30,10 @@ import copy
 import json
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from ai_assistant.core.errors import MemoryStoreError
+from ai_assistant.core.types import Score, checked_stamps
 
 if TYPE_CHECKING:
     import sqlite3
@@ -64,7 +67,21 @@ def _referents(version: object) -> None:
         if not isinstance(excerpt, str):
             raise _damaged("a channel item's excerpt is no text")
         if excerpt:
+            _readable(score)
             referent["score"] = copy.deepcopy(score)
+
+
+def _readable(score: _Json) -> None:
+    """Refuse a version's stored score this build would not read back, before it is copied.
+
+    Read as this build's ``Score`` and judged as a write would judge it
+    (:func:`~ai_assistant.core.types.checked_stamps`), so a malformed score is refused as
+    damage and never copied into a referent of an episode the step would leave unreadable.
+    """
+    try:
+        checked_stamps(Score.model_validate(score))
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise _damaged("an understanding version's score is no score this build reads") from exc
 
 
 def channel_item_scores_record(record: _Json) -> _Json:

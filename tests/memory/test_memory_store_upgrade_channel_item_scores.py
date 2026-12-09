@@ -220,6 +220,9 @@ def test_the_base_file_reopens_as_it_is(base_file: Path) -> None:
     "damage",
     [
         pytest.param({"score": None}, id="a-version-with-no-score"),
+        # Round 1's adversarial 1: a score this build would not read back is damage.
+        pytest.param({"score": {"stamps": []}}, id="a-score-holding-no-stamp"),
+        pytest.param({"score": {"stamps": [{"speaker": 5}]}}, id="a-malformed-stamp"),
         pytest.param({"meaning_referents": {}}, id="referents-no-list"),
         pytest.param({"meaning_referents": [[]]}, id="a-referent-no-object"),
         pytest.param(
