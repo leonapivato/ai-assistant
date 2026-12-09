@@ -4,11 +4,11 @@ An ``UnderstandingReferent`` of kind ``channel_item`` holding a text, a non-empt
 requires its ``score``, that text's (issue #4081); a later lane of the build that changes a
 stored shape ships its own upgrade and test (ADR-0428 §5:2). The step
 (``ai_assistant.memory._channel_item_scores_upgrade``, run by ``SqliteMemoryStore``'s open)
-gives each such referent stored with none its text's score where the store recorded it, the
-trigger's in an episode whose window was supplied, and where it did not, in a hub chat's or
-a line's episode, its own version's score taken together with the episode's own; each is a
-score the episode already takes in as it takes that version, so no stored score moves;
-every other byte is kept (ADR-0326 §4:4).
+gives each such referent stored with none what ADR-0446 §2 gives it: the trigger's stored
+score where it names an item the trigger supplied in its ``context`` (§2:1), and otherwise its
+own version's score taken together with the episode's own (§2:2, §2:3). No stored episode's
+score moves, and each upgraded record is one the store's write check admits (§4:2, §4:3,
+§4:4's four cases); every other byte is kept (ADR-0326 §4:4).
 
 **The file the previous release wrote.** ``tests/memory/legacy/memory-before-channel-item-
 scores.db`` was written by the build at ``7dbdcceb3``, this step's base, at its label 38,
@@ -18,7 +18,8 @@ code too. It holds five episodes and one memory: the owner's line work understoo
 its first version citing a line's window message and a deleted message's marker, its second
 another window message, a message the input quoted (stored alike) and a hub chat message
 read with its own score, the two versions scored differently; an event's work, its window
-supplied, citing a supplied item holding text and a supplied reference holding none; a
+supplied, citing a supplied item holding text, a supplied reference holding none, and an
+item its trigger's context does not hold (§2:3); a
 line work that re-ran, whose replaced first version cites a line message with a stranger's
 voice the episode, taking the second pass's say alone, does not hold; a line work that stood
 at none, whose episode holds its parts' persons as Unknown; and a work that recorded no
@@ -139,7 +140,7 @@ def base_file(tmp_path: Path) -> Path:
 
 
 def test_the_base_file_holds_what_its_read_back_names() -> None:
-    """The fixture is what the base wrote: its label 38, seven items holding a text and
+    """The fixture is what the base wrote: its label 38, eight items holding a text and
     carrying no score, two holding none, and one hub chat message carrying its own; a re-run
     episode whose replaced version's voice its score lacks, and one written at none."""
     read_back = _read_back()
@@ -148,6 +149,7 @@ def test_the_base_file_holds_what_its_read_back_names() -> None:
     items = [one for record in read_back["export"] for _, one in _items(record)]
     unscored = sorted(one["id"] or "" for one in items if "score" not in one and one["excerpt"])
     assert unscored == [
+        "",
         "",
         "message:2",
         "message:3",
@@ -226,7 +228,15 @@ async def test_each_item_reads_back_with_its_texts_score_or_its_versions_and_epi
     event = exported[_EVENT].model_dump(mode="json")
     trigger = event["processing_record"]["trigger"]["score"]
     assert trigger != event["score"]
-    assert [one.get("score") for _, one in _items(event)] == [trigger, None]
+    (version,) = event["processing_record"]["understanding"]
+    # ADR-0446 §2:1 for the item its trigger's context supplied, none for the text-less
+    # reference, and §2:3 for an item the context does not hold.
+    assert [one.get("score") for _, one in _items(event)] == [
+        trigger,
+        None,
+        _together(version["score"], event["score"]),
+    ]
+    assert trigger != _together(version["score"], event["score"])
     # The re-run's replaced version's item holds the stranger's voice its run was shown,
     # which the episode's score lacks; the at-none episode's item, the owner's weak stamp the
     # episode holds only as Unknown.
@@ -241,34 +251,72 @@ async def test_each_item_reads_back_with_its_texts_score_or_its_versions_and_epi
     assert set(weak.stamps) < set(_score(item["score"]).stamps)
 
 
-def test_a_supplied_item_takes_its_trigger_s_score_not_its_version_s() -> None:
-    """In an episode whose window was supplied, the item's text came with the trigger, so
-    the trigger's score is the text's own, whichever version cites it; in a line's or the
-    hub chat's episode the version's score taken together with the episode's, the text's own
-    never having been kept."""
+@pytest.mark.parametrize(
+    ("named", "supplied"),
+    [
+        pytest.param({"id": None, "source": "feed"}, True, id="its-history-item"),
+        pytest.param({"id": "f-2", "source": "feed"}, True, id="the-item-it-replies-to"),
+        pytest.param({"id": "f-3", "source": "feed"}, False, id="another-identifier"),
+        pytest.param({"id": None, "source": "other"}, False, id="another-source"),
+        pytest.param({"id": "message:4", "source": "chat"}, False, id="a-line-message"),
+    ],
+)
+def test_an_item_its_trigger_supplied_takes_the_trigger_s_score(
+    named: dict[str, Any], *, supplied: bool
+) -> None:
+    """ADR-0446 §2:1: a referent naming an item its stored trigger supplied in its
+    ``context``, by its identifier, source and excerpt, takes the trigger's stored score;
+    §2:2, §2:3: every other, its version's score taken together with the episode's, which
+    is neither alone."""
     trigger = {"stamps": [{"speaker": "unknown", "sureness": None, "viewers": _ANYONE}]}
     version = {"stamps": [{"speaker": OWNER_PERSON_ID, "sureness": "weak", "viewers": _ANYONE}]}
     whole = {"stamps": [{"speaker": OWNER_PERSON_ID, "sureness": "normal", "viewers": _ANYONE}]}
+    context = {
+        "history": [{"item_id": None, "source": "feed", "text": "Shut."}],
+        "reply_to": {"item_id": "f-2", "source": "feed", "text": "Shut."},
+    }
+    item = {"kind": "channel_item", "excerpt": "Shut.", **named}
+    record: dict[str, Any] = {
+        "score": whole,
+        "processing_record": {
+            "trigger": {"context": context, "score": trigger},
+            "understanding": [{"score": version, "meaning_referents": [item]}],
+        },
+    }
+
+    channel_item_scores_record(record)
+
+    cited = record["processing_record"]["understanding"][0]["meaning_referents"][0]["score"]
     both = _together(version, whole)
-
-    def episode(channel_type: str) -> dict[str, object]:
-        item = {"kind": "channel_item", "id": None, "source": "feed", "excerpt": "Shut."}
-        return {
-            "score": whole,
-            "processing_record": {
-                "trigger": {"channel": {"channel_type": channel_type}, "score": trigger},
-                "understanding": [{"score": version, "meaning_referents": [item]}],
-            },
-        }
-
-    def cited(record: dict[str, Any]) -> object:
-        return record["processing_record"]["understanding"][0]["meaning_referents"][0]["score"]
-
-    assert cited(channel_item_scores_record(episode("informational_event"))) == trigger
-    assert cited(channel_item_scores_record(episode("task_scheduler"))) == trigger
-    assert cited(channel_item_scores_record(episode("telegram"))) == both
-    assert cited(channel_item_scores_record(episode("conversation"))) == both
     assert both not in (version, whole)
+    assert cited == (trigger if supplied else both)
+
+
+def test_an_item_whose_excerpt_differs_from_the_supplied_text_takes_the_bound() -> None:
+    """ADR-0446 §2:3: an item the match cannot place, its excerpt not the supplied text's,
+    takes §2:2's score."""
+    trigger = {"stamps": [{"speaker": "unknown", "sureness": None, "viewers": _ANYONE}]}
+    whole = {"stamps": [{"speaker": OWNER_PERSON_ID, "sureness": "normal", "viewers": _ANYONE}]}
+    item: dict[str, Any] = {
+        "kind": "channel_item",
+        "id": None,
+        "source": "feed",
+        "excerpt": "Open.",
+    }
+    record: dict[str, Any] = {
+        "score": whole,
+        "processing_record": {
+            "trigger": {
+                "context": {"history": [{"source": "feed", "text": "Shut."}]},
+                "score": trigger,
+            },
+            "understanding": [{"score": trigger, "meaning_referents": [item]}],
+        },
+    }
+
+    channel_item_scores_record(record)
+
+    assert item["score"] == _together(trigger, whole)
 
 
 async def test_no_stored_episodes_score_moves(base_file: Path) -> None:
@@ -323,7 +371,18 @@ def _episode_damaged(value: object) -> Callable[[dict[str, Any]], None]:
             _version_damaged({"meaning_referents": [{"kind": "channel_item", "excerpt": 5}]}),
             id="an-excerpt-no-text",
         ),
-        pytest.param(_EVENT, _trigger_damaged({"channel": None}), id="a-trigger-on-no-channel"),
+        pytest.param(_EVENT, _trigger_damaged({"context": []}), id="a-context-no-object"),
+        pytest.param(
+            _EVENT, _trigger_damaged({"context": {"history": {}}}), id="a-history-no-list"
+        ),
+        pytest.param(
+            _EVENT, _trigger_damaged({"context": {"history": [[]]}}), id="an-item-no-object"
+        ),
+        pytest.param(
+            _EVENT,
+            _trigger_damaged({"context": {"history": [{"text": 5}]}}),
+            id="an-item-text-no-text",
+        ),
         pytest.param(_EVENT, _trigger_damaged({"score": None}), id="a-trigger-with-no-score"),
         # Round 1's adversarial 1: a score this build would not read back is damage.
         pytest.param(
@@ -400,19 +459,27 @@ def _together(one: object, other: object) -> dict[str, Any]:
 
 def _carried(record: dict[str, Any]) -> dict[str, Any]:
     """``record`` as the base exported it, each text-holding item stored with no score given
-    its trigger's score in an event's episode, and its version's taken together with its
-    episode's in a line's."""
+    ADR-0446 §2's: its trigger's where the trigger's context supplied it, and otherwise its
+    version's taken together with its episode's."""
     processing = record.get("processing_record")
     if not isinstance(processing, dict):
         return record
-    line = processing["trigger"]["channel"]["channel_type"] in {"telegram", "conversation"}
+    trigger = processing["trigger"]
+    context = trigger["context"]
+    supplied = {
+        (one.get("item_id"), one.get("source"), (one.get("text") or "")[:240])
+        for one in [*context["history"], *[context["reply_to"]] * (context["reply_to"] is not None)]
+    }
     versions = []
     for version in processing["understanding"]:
-        taken = (
-            _together(version["score"], record["score"]) if line else processing["trigger"]["score"]
-        )
+
+        def taken(one: dict[str, Any], version: dict[str, Any] = version) -> object:
+            if (one.get("id"), one.get("source"), one["excerpt"]) in supplied:
+                return trigger["score"]
+            return _together(version["score"], record["score"])
+
         referents = [
-            {**one, "score": taken}
+            {**one, "score": taken(one)}
             if one["kind"] == "channel_item" and one["excerpt"] and "score" not in one
             else one
             for one in version["meaning_referents"]

@@ -1361,14 +1361,14 @@ def _requesters_back(record: Json) -> Json:
 
 
 def _memory_channel_item_scores_carry(records: Records) -> Records:
-    """ADR-0417 §6:2: what the head's upgrade of a shape-11 memory store reads back.
+    """ADR-0417 §6:2, ADR-0446 §2: what the head's upgrade of a shape-11 memory store reads back.
 
     Every record is carried whole (``memory._channel_item_scores_upgrade``, issue #4081):
     each ``channel_item`` referent of an understanding version that holds a text and was
-    stored with no score reads back with its trigger's score where the episode's window was
-    supplied, and with its version's score taken together with the episode's own where it
-    was a hub chat's or a line's transcript; one holding no text, and one carrying a score,
-    reads back as it was. Nothing else moves.
+    stored with no score reads back with ADR-0446 §2's score: its trigger's stored score
+    where it names an item the trigger supplied in its ``context``, and otherwise its
+    version's score taken together with the episode's own; one holding no text, and one
+    carrying a score, reads back as it was. Nothing else moves.
     """
     return {
         key: _channel_item_scores_back(value) if key.startswith("record/") else value
