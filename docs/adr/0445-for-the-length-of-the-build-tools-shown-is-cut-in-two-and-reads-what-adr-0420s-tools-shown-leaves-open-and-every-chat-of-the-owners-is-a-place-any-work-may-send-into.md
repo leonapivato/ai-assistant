@@ -76,12 +76,15 @@ the same for lanes Q2, PI and PO.
   passes a text into the input's place, a taken input's place or any shown place that takes one,
   and, in a work that keeps a list, a place on the list alone. Production planning writes no
   round's own message (`PlannedRound.message`, `PhaseWorking.latest_message_held`): every message
-  a person receives is a `send_text` call.
-- **An event's work.** It is offered `send_text` and shown the owner's chats wherever Unknown's
-  rows let a text run (`_EVENTS_TOOLS_ON_MAIN` in
-  `tests/world/test_household_sender_wording.py`), so it can send into them, though
-  `Engine._phases_event` still says it "cannot message the user (ADR-0309 §5:6)". Its own place
-  takes no message.
+  a person receives is a `send_text` call. A text into a place that is not the work's own is
+  written through the store bound to the work's sight (`ChatWriter._store_for`, ADR-0387 §3:2),
+  and the recent conversations a work is listed are read through it too
+  (`Engine._shown_connections`, ADR-0387 §4:3).
+- **An event's work.** It is offered `send_text` (`_EVENTS_TOOLS_ON_MAIN` in
+  `tests/world/test_household_sender_wording.py`), and a text it sends into a place it is shown
+  passes authorizing, though `Engine._phases_event` still says it "cannot message the user
+  (ADR-0309 §5:6)". Its sight lists it no hub chat conversation of the owner's and writes into
+  none (§3's note). Its own place takes no message.
 - **Stamps.** No tool, connection, system prompt or time carries a stamp, and `HUB_STAMP` is in no
   activation's score (`ActivationState.activation_score`: the trigger's score, each join's, each
   counted run's block contributions, and lane M's lowering as a kept step after admission).
@@ -97,9 +100,10 @@ as §3:1, is to this decision.
 We will record the owner's ruling, that a work started by an event, by a stranger or in a shared
 chat may send a message into the owner's own chat, checked like any other send, and the
 coordinator's: PT built as two changes, the hub's stamps first and then the swap; every chat of
-the owner's offered to every work as a send target, within a list where the work keeps one, shown
-by its own stamp where that changes nothing and otherwise by an entry the hub writes from nothing
-private; what the chat holds kept hidden and every text checked as a call; the start fixed at
+the owner's a work is listed offered to it as a send target, within a list where the work keeps
+one, shown by its own stamp where that changes nothing and otherwise by an entry the hub writes
+from nothing private; a hub chat conversation the work's sight does not hold still neither listed
+nor written, as on `main`, its write owed by a decision of its own before the deploy; what the chat holds kept hidden and every text checked as a call; the start fixed at
 admission; a chat whose stamp cannot be formed shown only where the work must be able to answer;
 a call naming a tool not shown answered as one naming no tool; the search and an item's `where`
 by §10:4; a work that is no person's offered every declaration and refused as before; and the
@@ -113,7 +117,7 @@ changes against `main`.
 
 > **Normative.** §2, §5 to §7 and §9 to §11 hold from this decision's merge, each until the moment
 > §12 names for it and at the latest until the last lane, and decide nothing about the finished
-> design; §3, §4 and §8 hold from PT-b's merge and do not end with the build.
+> design; §3, §4 and §8 hold from PT-b's merge and, save §3:4, do not end with the build.
 
 > **Normative.** A lane building this decision changes no Protocol member and adds no `core` type,
 > field, value, stored shape or wire frame: `ToolDefinition` gains no stamp field (ADR-0420 §15's
@@ -177,8 +181,9 @@ ADR-0420 §17 is not marked (ADR-0089 §3:1), so nothing there binds PT to one c
 
 ### 3. The owner's own chat as a send target
 
-> **Normative.** From PT-b, every chat that is the owner's own is offered to every work as a place
-> a text may be sent into, whatever that work's start holds.
+> **Normative.** From PT-b, every chat that is the owner's own and that the hub lists to a work is
+> offered to that work as a place a text may be sent into, whatever its start holds: ADR-0420
+> §10:4 hides none of them.
 
 > **Normative.** In a work that keeps a list, a task's or an approval's, §3:1 reaches the places on
 > its list alone: ADR-0364 §9:4 and ADR-0350 §6:7 stand, and a chat off the list may be shown and a
@@ -187,6 +192,12 @@ ADR-0420 §17 is not marked (ADR-0089 §3:1), so nothing there binds PT to one c
 > **Normative.** For a chat that is the owner's own as a send target, ADR-0420 §10:2, §10:4's first
 > and third limbs and ruling 17, ADR-0424 §2:4 and ADR-0414 §15:3, a connection being reached as a
 > tool (ADR-0414 §15:1), give way to §3:1 and §4, and ADR-0309 §5:6 gives way to §3:1.
+
+> **Normative.** This decision supersedes nothing of ADR-0387 or ADR-0442: a hub chat conversation
+> a work's sight does not hold is not listed to it (ADR-0387 §4:1, §4:3), and a text into one that
+> is not the work's own place is written through the store bound to its sight (ADR-0387 §3:2; from
+> PI, ADR-0442 §9:2's holding), so its write is not made, as on `main`, and the work is told only
+> that it was not made.
 
 **The owner's ruling.** Asked on 2026-12-08 whether a work started by an event, a stranger or a
 shared chat may send a message into the owner's own chat, the owner answered on 2026-12-09 "Yes,
@@ -198,14 +209,40 @@ owner's sentences reach works started by an event, a stranger or a shared chat; 
 every other work, an entity requester's, a task's and an approval's among them, is the
 coordinator's.
 
-**What it moves against `main`: nothing a call does.** `main` already offers these sends: a work
-whose start holds no stamp of the owner is shown the owner's chats wherever Unknown's rows let a
-text run, its origin always, and an event's work is offered `send_text` and can send into a shown
-chat (§13's rows 1, 3 and 4). §3:1 stops ADR-0420 §10:4 from hiding them, and the records of §14
-bring the text to the code. ADR-0309 §5:6, "An event cannot message the user (ADR-0307 §3:8)",
-describes no build since ADR-0356 §7:3 made every message a call; the question put to the owner
-named "a work started by an event", and its second choice read "An event's work could then message
-no one".
+**What PT delivers of it, and what it does not.** From PT-b every chat of the owner's that a work
+is listed is offered to it and a text into it reaches the checks (§5:2); §10:4 no longer hides it.
+The write of a text into a hub chat conversation the work's sight does not hold is not made, as on
+`main` (§3:4), and delivering it is owed by a decision and a lane of its own before the build's
+deploy (§15). Read on `main` at `38441e8bf`, case by case (§13's rows 1, 3, 4 and 20):
+
+- **An event's work.** Its sight holds an `anyone` bound for its unidentified sender, which sees no
+  home (`SightBound.homes_seen`), and a sight sees a record only where every bound sees it
+  (`Sight.withheld`). A hub chat conversation takes the owner's home and is held by such a sight
+  only where it keeps a message every bound sees by its score, which a conversation whose messages
+  name the owner does not (`SqliteConversationStore`'s `_conversation_seen`). So
+  `Engine._shown_connections`, which reads the recent conversations through the store bound to the
+  work's sight, lists it none; were one named, `ChatWriter._store_for` would write it through that
+  store, whose append raises `UnknownConversationError`, logged as `chat_message_unwritten`, and the
+  work is told "the place took no message" (`_ConversationWriter.deliver`). Its own place is no chat.
+  The line's chat is listed where its connection is active, and a text into it passes
+  `AuthorizingStage._message` among the shown places and goes by `PhasePath._target` to the line's
+  target from `Engine._place_target`, claimed through the plan store (which refuses no claim by
+  sight) and sent by `TelegramWriter.deliver`, which refuses only a chat other than the line's; no
+  conversation store is on that path. That is read from the code, not run.
+- **A stranger's work** (an unlinked device's message in the owner's hub chat). A reply into its
+  own origin is written unbound, the origin being its own place (`ActivationState.owns`), and is
+  delivered; every other hub chat conversation is as for an event's work; the line's chat as above.
+- **A work started in a wider place** (a default chat's work and a sensitive chat). The owner's own
+  work holds a `person` bound for the owner, which sees the owner's home, so the conversation is
+  listed, and a text into it is written through the bound store and delivered.
+
+So, against `main`, nothing a call does moves: each send offered is checked as before, and each
+write that fails on `main` fails identically from PT-b. ADR-0309 §5:6, "An event cannot message the
+user (ADR-0307 §3:8)", describes no build since ADR-0356 §7:3 made every message a call: on `main`
+an event's work is offered `send_text` and its send passes authorizing, its write failing only into
+a hub chat conversation it does not hold. The record on it brings the text to what is offered and
+checked. The question put to the owner named "a work started by an event", and its second choice
+read "An event's work could then message no one".
 
 **Not ruled by the owner's sentences**, and not by this decision: another person's chat as a send
 target, there being none before a second person is admitted; whether a work that is no person's
@@ -405,7 +442,8 @@ reader goes as the offer's; its `things` reader may stay to read a chat's record
 | Clause | Ends |
 | --- | --- |
 | §2 | When PT-b merges |
-| §3, §4 | Do not end with the build; with a decision that rules what a work is shown of a chat it may send into, or that admits a second person's chats as send targets |
+| §3:1 to §3:3, §4 | Do not end with the build; with a decision that rules what a work is shown of a chat it may send into, or that admits a second person's chats as send targets |
+| §3:4 | With the decision §15 owes on the write into a hub chat conversation a work's sight does not hold |
 | §5 | At the latest the last lane |
 | §6 | At the latest the last lane |
 | §7 | At the latest the last lane |
@@ -429,10 +467,10 @@ ruled here. "V" is read on `main` at `38441e8bf`; "U" is not verified.
 
 | Row | Case | `main` | From PT | Piece | Mark | Rests on | Own | V/U |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | A default chat's work, and a sensitive chat (starting viewers the owner alone) | Shown; a text into it offered and checked | Shown by the entry; a text into it offered and checked; a search does not find it (row 12) | PT-b | — | §3:1, §4:2 | No: ADR-0420's Consequences hid it | V |
+| 1 | A default chat's work, and a sensitive chat (starting viewers the owner alone) | Shown; a text into it offered, checked, and written through the store bound to the work's sight, which holds it | Shown by the entry; a text into it offered, checked and written as on `main`; a search does not find it (row 12) | PT-b | — | §3:1, §4:2 | No: ADR-0420's Consequences hid it | V by reading |
 | 2 | A sensitive chat's work, and a default chat | Shown | Shown at its own stamp, which changes nothing | PT-b | — | ADR-0420 §10:2, §10:4 | Yes | V |
-| 3 | An unidentified sender's work in the owner's hub chat: its origin and the owner's other chats | Shown, `send_text` offered (`test_phases_could_use.py`) | Shown by the entry, the owner not being in the start; a text checked as on `main` | PT-b | — | §3, §4, §5:2 | No | V |
-| 4 | An informational event's work: the owner's chats | Shown where Unknown's rows let a text run; `send_text` offered; a text into a shown chat passes `AuthorizingStage._message` | Shown by the entry; a text checked as on `main`; its own place, no chat, takes none | PT-b | — | §3; §5:3 | No | V offer and place check; U no test pins an event's send |
+| 3 | A stranger's work (an unlinked device's message in the owner's hub chat), and its origin | Shown, added without the filter; `send_text` offered; a reply written unbound, the origin being its own place | Shown by the entry, the owner not being in the start; a reply checked and written as on `main` | PT-b | — | §3, §4, §5:2 | No | V |
+| 4 | An event's or a stranger's work, and the line's chat | Listed where its connection is active; a text into it passes `AuthorizingStage._message` and goes to `TelegramWriter.deliver`, no conversation store on the path | Shown by the entry; a text checked and sent as on `main` | PT-b | — | §3; §5:2 | No | Read from the code, not run |
 | 5 | An event's work: `request_approval`, the Task Scheduler's calls, kinds needing a yes, the schedule, the approvals and the accounts | Not offered | Offered; each call refused by `PhasePath._not_here` or not done | PT-b | Something is now offered that was not; no call moves | §10:3 | No | V offer; U look-ups as wired in production |
 | 6 | A work whose requesters hold the owner beside Unknown | `request_approval` and spawn not offered | Offered; refused by `PhasePath._not_here`; an ask raises no request | PT-b | Something is now offered that was not; no call moves | §10:2; ADR-0441 §6:2 | No | V |
 | 7 | An entity requester's work, on a kind whose default row its sureness meets | Withheld by the ceiling, anyone at none; a call made anyway checked (ADR-0368 §8:5) | Offered; runs where made; the owner's chats shown by the entry | PT-b | Something is now offered that was not | ADR-0420 §10:5; ADR-0441 §12's first row; §3:1 | ADR-0418's own | V code; U entity inputs in production |
@@ -448,6 +486,7 @@ ruled here. "V" is read on `main` at `38441e8bf`; "U" is not verified.
 | 17 | Every `AuthorityCheck` | The start's voices | One more voice, `entity:hub`, `skipped` | PT-a | Test-only (a record's content) | §2's note; ADR-0418 §6:3 | No | V |
 | 18 | Every write's score | No stamp from what was shown | `HUB_STAMP` (PT-a) and each chat's own stamp where §10:4 holds (PT-b); no derived value moves; holders gain `entity:hub` | PT-a, PT-b | Test-only | §2's note; §6 | No | V |
 | 19 | A phase harness with no table store | Nothing narrowed | The stamps and §10:4 apply | PT-b | Test-only | ADR-0420 §10:4 | — | V |
+| 20 | An event's or a stranger's work, and an owner's hub chat conversation that is not its own | Not listed, the store bound to its sight holding none (`Engine._shown_connections`); were one named, its write not made (`ChatWriter._store_for`, logged `chat_message_unwritten`), the work told the place took no message | The same: not listed and not written; the owner's ruling not delivered there (§3:4, §15) | PT-b | — | ADR-0387 §3:2, §4:3; §3:4 | No | V by reading production's withholding stores (`SIGHT_MODE`, `SCORE_SIGHT_MODE` in `app/composition.py`); the phase harness's fake store counts and does not withhold, so it lists them (`test_phases_could_use.py`) |
 
 **No row is *a refusal becomes an ask*:** in a person's work `main` already offers every call a
 card could ask about, and a call naming what it was not offered already reached the check
@@ -468,7 +507,7 @@ weighed; and `run_approved`, at `HUB_STAMP` (§6:3).
 
 | Decision | Clauses | What a reader holding them alone would expect that the hub no longer does |
 | --- | --- | --- |
-| ADR-0309 | §5:6 | An event's work never messaging the user; from PT-b, by the owner's ruling, it may send into the owner's own chat, checked as any send (§3:1). `main` already lets it, so this record brings the text to the code and moves no outcome |
+| ADR-0309 | §5:6 | An event's work never messaging the user; from PT-b, by the owner's ruling, it may send into the owner's own chat it is listed, checked as any send (§3:1). On `main` it is offered `send_text` and its send passes authorizing, its write failing only into a hub chat conversation it does not hold (§3:4), so this record brings the text to what is offered and checked, and moves no outcome: that write fails identically before and after PT-b |
 | ADR-0368 | §8:5, for a call naming a tool not shown | Every call checked whatever it was shown; from PT-b such a call is answered as naming no tool (§8) |
 | ADR-0414 | §15:3, for a chat that is the owner's own as a send target (a connection being reached as a tool, §15:1) | A chat whose stamp would change the start not shown and looked for; from PT-b it is offered as a send target and shown by the entry, what it holds staying hidden (§3, §4, §5:1) |
 | ADR-0420 | §10:2 and §10:4's first and third limbs, ruling 17 (§21), §10's note on it and the Consequence *A strict effect ...*, for such a chat; and §10:2's *and `HUB_STAMP` where none does*, for a chat whose record is missing or cannot be read, for the length of the build | A chat shown only at its own stamp and only where it changes nothing, from a wider place no send into a narrower one; and a chat with no readable record shown everywhere at `HUB_STAMP` (§3, §4, §7:3) |
@@ -487,6 +526,7 @@ weighed; and `run_approved`, at `HUB_STAMP` (§6:3).
 | ADR-0394 §5; ADR-0442 §12's row on `owner_records` | Applied: the gate removed where it filters the search | §9 |
 | ADR-0440 §2:1 to §2:4; ADR-0441 §6; ADR-0442 §7; ADR-0414 §14:4 and its note | Read: the lane named; §2:2 binds what being no person's gives | §10 |
 | ADR-0420 §10:5; ADR-0418 §6:21, §10:1, §10:3, §10:6; ADR-0441 §8, §9, §11; ADR-0416 §6 | Applied | §11 |
+| ADR-0387 §3:2, §4:1, §4:3; ADR-0442 §9:2 | Applied, and left standing: a hub chat conversation a work's sight does not hold is neither listed to it nor written | §3:4 |
 | ADR-0070 §1, §4; ADR-0082 §1, §2 | Applied: each clause tested; no scope names another decision | this section |
 
 ADR-0420 takes its record because a reader holding §10:2, §10:4 and ruling 17 alone would hide a
@@ -519,6 +559,14 @@ sentence becomes false (ADR-0082 §1).
 - **ADR-0329 §13:6**, "No background work messages the user ... until a decision on proactivity
   says otherwise", is left as it stands: it is of the hub's own background work, the observer's,
   which an event's input is not.
+- **The write into an owner's hub chat conversation a work's sight does not hold**: owed by a
+  decision and a lane of their own, the coordinator's to dispatch **before the build's deploy**.
+  That decision records what of ADR-0387 §3:2, and from PI of ADR-0442 §9:2 for a write, gives
+  way for a checked send into the owner's own chat, and a write path that leaves every read of the
+  chat's history bounded; and, since such a conversation is not listed either, what of ADR-0387
+  §4:3 gives way for listing it. This decision designs none of it and supersedes nothing of
+  ADR-0387 or ADR-0442 (§3:4). Until it lands, an event's work and a stranger's work reach the
+  owner in a hub chat conversation only through a stranger's own origin, and on the line's chat.
 - **The owner**: whether a work that is no person's may raise a confirmation request (ADR-0441
   §6:2 stands until then); and another person's chat as a send target, once a second person is
   admitted.
@@ -566,6 +614,13 @@ staying hidden. The build, under no milestone: "do the one build, no milestone n
   work's own origin included, which would have refused a reply `main` sends, and the coordinator
   ruled §7:2 and §7:3; and the brief offered every chat to every work without a list's bound, and
   the coordinator ruled §3:2.
+- Given anew after review round 1, whose architecture lens found that the store bound to a work's
+  sight neither lists nor writes an owner's hub chat conversation that sight does not hold
+  (ADR-0387 §3:2, §4:3): the brief had `main` already making these sends, so that the ruling moved
+  nothing; the coordinator withdrew that premise and ruled §3:4, the corrected note of §3, the
+  record on ADR-0309 as now written, §13's row 20 and §15's owed decision, and had the line's chat
+  traced on `main` (§3's note, §13's row 4: read, not run). That the owed decision must also say
+  what of ADR-0387 §4:3 gives way for listing is the lane's finding, recorded in §15.
 - Accepted from the lane's report: §4's entry saying whose a chat is by a label or in the hub's
   words, never by a name a person wrote, and holding nothing that tells two chats of one kind
   apart (§4:2, §4:3); §2:4's wording; and §8's note on `report_current_time`.
@@ -578,11 +633,15 @@ outcome moves; §12's endings; §13's rows; and §14's records and the clauses r
 
 - PT's two changes can each be reviewed against merged text; PT-a can merge before PI, and moves
   only what a record holds (one skipped hub voice, the hub among a write's holders).
-- **What changes for a person is little, and it is listed in §13.** Every chat of the owner's
-  stays a place any work may send into, an event's, a stranger's and a shared chat's among them,
-  as the owner ruled and as `main` already allows; a search from a default chat finds no sensitive
+- **What changes for a person is little, and it is listed in §13.** Every chat of the owner's a
+  work is listed stays a place it may send into, an event's, a stranger's and a shared chat's
+  work among them, as the owner ruled; a search from a default chat finds no sensitive
   conversation; every tool, the schedule, the approvals and the accounts are offered everywhere,
   and a call through them is checked as any call is.
+- **What the owner's ruling still lacks**: an event's or a stranger's work is neither listed nor
+  able to write into an owner's hub chat conversation it does not hold, as on `main`; its text
+  reaches the owner on the line's chat, and a stranger's reply into its own origin. Delivering the
+  rest is owed before the build's deploy (§15).
 - A model is shown that a narrower chat exists and may be sent into, by an entry that holds
   nothing stored in it and no name a person wrote; nothing the chat holds is shown.
 - Five older decisions stop describing the hub at PT-b, each recorded on its header, so no reader
