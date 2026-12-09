@@ -830,6 +830,13 @@ class SqliteMemoryStore:
             conn.close()
             msg = f"failed to open memory store at {self._path!r}: {exc}"
             raise MemoryStoreError(msg) from exc
+        except BaseException:
+            # Anything else an open raises leaves the connection and its transaction
+            # too, unless closed here: closing it discards the uncommitted `BEGIN
+            # IMMEDIATE`, so a failed upgrade leaves the file as it found it (ADR-0326
+            # §4:3).
+            conn.close()
+            raise
         return conn
 
     def _create_label_tables(self, conn: sqlite3.Connection) -> None:
