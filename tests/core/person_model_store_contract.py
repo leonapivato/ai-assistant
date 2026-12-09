@@ -1974,6 +1974,54 @@ class PersonModelStoreContract:
         unbound = await owner(store)
         assert [(one.id, one.removed_at) for one in unbound.pins] == [(pinned.record_id, None)]
 
+    @pytest.mark.parametrize("sight_name", ["owners-act", "owners-work"])
+    async def test_a_write_neither_stops_at_names_nor_takes_up_a_record_its_sight_does_not_hold(
+        self, sight_store_factory: SightStoreFactory, sight_name: str
+    ) -> None:
+        """ADR-0442 §9:4 with ADR-0383 §7:5: a record not held is as one never held.
+
+        A standing pin, a mark and a pending suggestion scored the entity's alone (row A4)
+        do not make the owner's pin, mark or suggestion on the same memory ``unchanged``,
+        are never named by the answer, and are not accepted by the owner's pin: each stays
+        as it was, beside what the owner's sight wrote.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        theirs = [
+            await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=_ENTITYS),
+            await store.add_style_mark(OWNER_PERSON_ID, MEMORY, score=_ENTITYS),
+            await store.record_suggestion(
+                OWNER_PERSON_ID, pin_suggestion("memory:later"), score=_ENTITYS
+            ),
+            await store.add_pin(OWNER_PERSON_ID, "memory:third", act=PANEL, score=_ENTITYS),
+        ]
+        assert [one.kind for one in theirs] == [WRITTEN] * len(theirs)
+        unseen = {one.record_id for one in theirs}
+        sight = Sight.of_owners_act(None) if sight_name == "owners-act" else SIGHTS["owners-work"]
+        bound = store.bound(sight)
+        written = [
+            await bound.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS),
+            await bound.add_style_mark(OWNER_PERSON_ID, MEMORY, score=OWNERS_STAMPS),
+            await bound.record_suggestion(
+                OWNER_PERSON_ID, pin_suggestion("memory:later"), score=OWNERS_STAMPS
+            ),
+            await bound.record_suggestion(
+                OWNER_PERSON_ID, pin_suggestion("memory:third"), score=OWNERS_STAMPS
+            ),
+        ]
+        assert [one.kind for one in written] == [WRITTEN] * len(written)
+        assert not unseen & {one.record_id for one in written}
+        taken = await bound.add_pin(OWNER_PERSON_ID, "memory:later", act=PANEL, score=OWNERS_STAMPS)
+        assert taken.kind is WRITTEN
+        model = await bound.read(OWNER_PERSON_ID)
+        assert model is not None
+        assert {one.id for one in model.pins} == {written[0].record_id, taken.record_id}
+        assert [one.id for one in model.style_marks] == [written[1].record_id]
+        assert [one.id for one in model.suggestions] == [written[3].record_id]
+        exported = {one.id: one for one in (await store.export()).suggestions}
+        theirs_now = exported[str(theirs[2].record_id)]
+        assert (theirs_now.state, theirs_now.score) == (SuggestionState.PENDING, _ENTITYS)
+        assert exported[str(written[2].record_id)].state is SuggestionState.ACCEPTED
+
     async def test_a_bound_store_refuses_a_write_for_a_person_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
@@ -1981,8 +2029,8 @@ class PersonModelStoreContract:
 
         Through an unidentified sender's work, which holds no person (ADR-0442 §9:3), as
         for a person the store never held: nothing is written, and no second model is
-        created beside the one withheld (§7:11). ``clear`` erases and counts only what it
-        holds. The unbound store answers as before.
+        created beside the one withheld (§7:11). ``clear`` holds no person here, so it
+        erases and counts nothing. The unbound store answers as before.
         """
         store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
         bound = store.bound(SIGHTS["unidentified-senders-work"])
@@ -2028,13 +2076,15 @@ class PersonModelStoreContract:
         )
         assert written.kind is WRITTEN
 
-    async def test_a_bound_stores_clear_reaches_only_what_it_holds(
+    async def test_a_bound_stores_clear_erases_each_person_it_holds_with_every_record_of_them(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """§7:2: a binding that holds the owner clears and counts them as unbound.
+        """A binding that holds the owner clears and counts them as the unbound store does.
 
-        Each person it holds is erased whole, with every record of them, the pin it does
-        not see by its stamps among them, since no record of a person outlives them.
+        Each person it holds is erased whole, with every record of them, and each is
+        counted: the pin it does not hold by its stamps among them, since no record of a
+        person outlives them. This is the one member that reaches past what the bound
+        store holds; no decision records it, and no production caller binds ``clear``.
         """
         store, twin = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
         assert await store.bound(SIGHTS["run-over-the-owners-domain"]).clear() == (

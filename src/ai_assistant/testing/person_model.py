@@ -256,8 +256,8 @@ class FakePersonModelStore:
             new_id: Mints a record's id from its kind (``pin``, ``mark`` or
                 ``suggestion``); sequential per kind where ``None``. An id it mints
                 that a held record carries is refused as a store fault.
-            sight_mode: Whether a copy bound to a sight withholds or only counts
-                (ADR-0383 §7:10).
+            sight_mode: Read by nothing (ADR-0420 §6:10): a copy bound to a sight
+                withholds whatever it is.
 
         Raises:
             ValueError: If ``field_chars`` is below 1.
@@ -491,10 +491,15 @@ class FakePersonModelStore:
         """Mark every pending suggestion ``matches`` holds accepted (ADR-0338 §8:9).
 
         Each narrows to the privacy of ``score``, the accepting write's, and takes in no
-        stamp of it (ADR-0443 §4:1, :func:`_decided`).
+        stamp of it (ADR-0443 §4:1, :func:`_decided`). Only one this fake, as bound, holds
+        by its stamps is taken up (ADR-0442 §9:4).
         """
         for index, one in enumerate(held.suggestions):
-            if one.state is SuggestionState.PENDING and matches(one.proposed):
+            if (
+                one.state is SuggestionState.PENDING
+                and matches(one.proposed)
+                and self._sees_own(one.score)
+            ):
                 held.suggestions[index] = one.model_copy(
                     update={
                         "state": SuggestionState.ACCEPTED,
@@ -525,7 +530,13 @@ class FakePersonModelStore:
     ) -> PersonModelWrite:
         at = self._now()
         standing = next(
-            (pin for pin in held.pins if pin.memory_id == memory_id and pin.removed_at is None),
+            (
+                pin
+                for pin in held.pins
+                if pin.memory_id == memory_id
+                and pin.removed_at is None
+                and self._sees_own(pin.score)
+            ),
             None,
         )
 
@@ -583,7 +594,14 @@ class FakePersonModelStore:
         held = self._held(person_id)
         if held is None:
             return _refused(PersonModelRefusal.UNKNOWN_PERSON)
-        existing = next((mark for mark in held.marks if mark.memory_id == memory_id), None)
+        existing = next(
+            (
+                mark
+                for mark in held.marks
+                if mark.memory_id == memory_id and self._sees_own(mark.score)
+            ),
+            None,
+        )
         if existing is not None:
             return PersonModelWrite(kind=_UNCHANGED, record_id=existing.id)
         mark = StyleMark(
@@ -641,14 +659,19 @@ class FakePersonModelStore:
             if held.profile.value(suggestion.field) == suggestion.value:
                 return PersonModelWrite(kind=_UNCHANGED)
         elif any(
-            pin.memory_id == suggestion.memory_id and pin.removed_at is None for pin in held.pins
+            pin.memory_id == suggestion.memory_id
+            and pin.removed_at is None
+            and self._sees_own(pin.score)
+            for pin in held.pins
         ):
             return PersonModelWrite(kind=_UNCHANGED)
         equal = next(
             (
                 one
                 for one in held.suggestions
-                if one.state is not SuggestionState.ACCEPTED and one.proposed.equals(suggestion)
+                if one.state is not SuggestionState.ACCEPTED
+                and one.proposed.equals(suggestion)
+                and self._sees_own(one.score)
             ),
             None,
         )

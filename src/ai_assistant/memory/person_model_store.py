@@ -1357,15 +1357,18 @@ class SqlitePersonModelStore:
         """Mark every pending suggestion equal to ``proposal`` accepted (§8:9).
 
         Each narrows to the privacy of ``score``, the accepting write's, and takes in no
-        stamp of it (ADR-0443 §4:1, §8:1; :meth:`_decided_narrowed`).
+        stamp of it (ADR-0443 §4:1, §8:1; :meth:`_decided_narrowed`). Only one this store,
+        as bound, holds by its stamps is taken up (ADR-0442 §9:4, ADR-0383 §7:5).
 
         Raises:
             PersonModelStoreError: If such a suggestion holds no score that reads as one.
         """
+        own, own_params = self._seen_own()
         accepted = conn.execute(
-            "SELECT id FROM suggestions WHERE person_id = ? AND state = ? "
-            "AND kind = ? AND field IS ? AND value IS ? AND memory_id IS ? ORDER BY seq",
-            (person_id, SuggestionState.PENDING.value, *proposal),
+            "SELECT id FROM suggestions WHERE person_id = ? AND state = ? "  # noqa: S608 — module text; values bound
+            f"AND kind = ? AND field IS ? AND value IS ? AND memory_id IS ? AND {own} "
+            "ORDER BY seq",
+            (person_id, SuggestionState.PENDING.value, *proposal, *own_params),
         ).fetchall()
         for (suggestion_id,) in accepted:
             self._decided_narrowed(conn, suggestion_id, score)
@@ -1499,8 +1502,8 @@ class SqlitePersonModelStore:
         person, person_params = self._seen("id")
         with self._transaction("clear the person model") as conn:
             # The persons first: the change log's trigger lets a person's entries go
-            # only once the person has. Bound and withholding, only the people it holds
-            # and their records go, and only they are counted (ADR-0383 §7:2).
+            # only once the person has. Bound, only the people it holds go, each with
+            # every record of them, held by its stamps or not, and each one is counted.
             persons = conn.execute(
                 f"DELETE FROM persons WHERE {person}",  # noqa: S608 — module text; values bound
                 person_params,
@@ -1653,9 +1656,13 @@ class SqlitePersonModelStore:
         score: Score,
     ) -> PersonModelWrite:
         at = self._now()
+        # ADR-0442 §9:4: a standing pin this store, as bound, does not hold by its stamps
+        # is not held, so it neither stops the write nor is named (ADR-0383 §7:5).
+        own, own_params = self._seen_own()
         standing = conn.execute(
-            "SELECT id FROM pins WHERE person_id = ? AND memory_id = ? AND removed_at IS NULL",
-            (person_id, memory_id),
+            "SELECT id FROM pins WHERE person_id = ? AND memory_id = ? "  # noqa: S608 — module text; values bound
+            f"AND removed_at IS NULL AND {own}",
+            (person_id, memory_id, *own_params),
         ).fetchone()
         if standing is not None:
             self._accept_equal(conn, person_id, at, _pin_proposal(memory_id), score)
@@ -1745,9 +1752,12 @@ class SqlitePersonModelStore:
         with self._transaction("mark a memory") as conn:
             if not self._holds(conn, person_id):
                 return _refused(PersonModelRefusal.UNKNOWN_PERSON)
+            # ADR-0442 §9:4: only a mark this store, as bound, holds by its stamps.
+            own, own_params = self._seen_own()
             existing = conn.execute(
-                "SELECT id FROM marks WHERE person_id = ? AND memory_id = ? ORDER BY seq LIMIT 1",
-                (person_id, memory_id),
+                f"SELECT id FROM marks WHERE person_id = ? AND memory_id = ? AND {own} "  # noqa: S608 — module text; values bound
+                "ORDER BY seq LIMIT 1",
+                (person_id, memory_id, *own_params),
             ).fetchone()
             if existing is not None:
                 return PersonModelWrite(kind=_UNCHANGED, record_id=str(existing[0]))
@@ -1806,10 +1816,13 @@ class SqlitePersonModelStore:
             stopped = self._already_held(conn, person_id, proposed)
             if stopped is not None:
                 return stopped
+            # ADR-0442 §9:4: only a suggestion this store, as bound, holds by its stamps.
+            own, own_params = self._seen_own()
             equal = conn.execute(
-                "SELECT id FROM suggestions WHERE person_id = ? AND state != ? AND kind = ? "
-                "AND field IS ? AND value IS ? AND memory_id IS ? ORDER BY seq LIMIT 1",
-                (person_id, SuggestionState.ACCEPTED.value, *_proposal(proposed)),
+                "SELECT id FROM suggestions WHERE person_id = ? AND state != ? AND kind = ? "  # noqa: S608 — module text; values bound
+                f"AND field IS ? AND value IS ? AND memory_id IS ? AND {own} "
+                "ORDER BY seq LIMIT 1",
+                (person_id, SuggestionState.ACCEPTED.value, *_proposal(proposed), *own_params),
             ).fetchone()
             if equal is not None:
                 return PersonModelWrite(kind=_UNCHANGED, record_id=str(equal[0]))
@@ -1843,9 +1856,12 @@ class SqlitePersonModelStore:
             if self._held_value(conn, person_id, field) == proposed.value:
                 return PersonModelWrite(kind=_UNCHANGED)
             return None
+        # ADR-0442 §9:4: only a standing pin this store, as bound, holds by its stamps.
+        own, own_params = self._seen_own()
         standing = conn.execute(
-            "SELECT 1 FROM pins WHERE person_id = ? AND memory_id = ? AND removed_at IS NULL",
-            (person_id, proposed.memory_id),
+            "SELECT 1 FROM pins WHERE person_id = ? AND memory_id = ? "  # noqa: S608 — module text; values bound
+            f"AND removed_at IS NULL AND {own}",
+            (person_id, proposed.memory_id, *own_params),
         ).fetchone()
         return None if standing is None else PersonModelWrite(kind=_UNCHANGED)
 
