@@ -383,6 +383,32 @@ def _episode_damaged(value: object) -> Callable[[dict[str, Any]], None]:
             _trigger_damaged({"context": {"history": [{"text": 5}]}}),
             id="an-item-text-no-text",
         ),
+        # Round 2's adversarial 1: an identifier or a source that is no text is damage,
+        # refused before it is compared, and the open rolled back.
+        pytest.param(
+            _EVENT,
+            _trigger_damaged({"context": {"history": [{"text": "x", "item_id": []}]}}),
+            id="an-item-identifier-no-text",
+        ),
+        pytest.param(
+            _EVENT,
+            _trigger_damaged({"context": {"history": [{"text": "x", "source": {}}]}}),
+            id="an-item-source-no-text",
+        ),
+        pytest.param(
+            _EVENT,
+            _version_damaged(
+                {"meaning_referents": [{"kind": "channel_item", "id": {}, "excerpt": "x"}]}
+            ),
+            id="a-referent-identifier-no-text",
+        ),
+        pytest.param(
+            _EVENT,
+            _version_damaged(
+                {"meaning_referents": [{"kind": "channel_item", "source": [], "excerpt": "x"}]}
+            ),
+            id="a-referent-source-no-text",
+        ),
         pytest.param(_EVENT, _trigger_damaged({"score": None}), id="a-trigger-with-no-score"),
         # Round 1's adversarial 1: a score this build would not read back is damage.
         pytest.param(
