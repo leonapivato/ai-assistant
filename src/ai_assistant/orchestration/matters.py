@@ -776,7 +776,7 @@ class Named:
     reason: str | None = None
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class Offer:
     """An offer open to an older activation that has acted (§7:17-§7:19).
 
