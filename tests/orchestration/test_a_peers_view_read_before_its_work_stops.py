@@ -28,6 +28,7 @@ What still holds a view unread, each a fault or a shape no merged clause reads o
 from __future__ import annotations
 
 import functools
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
@@ -47,6 +48,8 @@ from test_phases_answer_first import (
 from test_phases_matters import _acted_on_one_place, _assistant, _beside, _frozen
 from test_phases_matters import _Planner as _RoutedPlanner
 from test_phases_matters import _Understanding as _RoutedUnderstanding
+from test_planning import _inputs
+from test_planning_blocks import _blocks
 from test_planning_results import _report_blocks
 
 from ai_assistant.core.errors import MemoryStoreError
@@ -63,7 +66,8 @@ from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.cut import BlockKind, entry_built_from
 from ai_assistant.orchestration.matter_calls import ANSWER_OFFER, STOP_ACTIVATION, calling
 from ai_assistant.orchestration.matters import NotAsAsked
-from ai_assistant.orchestration.planning import CallOutcomeKind, PeerShown
+from ai_assistant.orchestration.phase_path import PhasePath
+from ai_assistant.orchestration.planning import CallOutcomeKind, OfferShown, PeerShown
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.testing import OWNERS_SAY, FakePlaceSettingsStore
 
@@ -197,24 +201,25 @@ async def test_a_message_after_a_take_is_sent_under_the_deciding_send_check(
 # --- through the phases: an answer withdrawn, the offering work ended before it ran ------
 
 
-#: The second door #4126's case passes through, outside lane BK3's fence: the round that
-#: answers is first shown the open offer (``PhasePath._offers_open``), whose block is built
-#: from the offering work's entry read fresh at that round, ``None`` once that work has
-#: ended, so the offer is held unread before the answer runs. Strict, so that the change
-#: building that block from the offer's own entry flips these to passing and must drop it.
-_THE_OFFER_BLOCK_UNREAD: Final = pytest.mark.xfail(
-    strict=True,
-    reason="#4126: PhasePath._offers_open builds the offer's block from a fresh entry read",
-)
+@dataclass
+class _Withdrawn:
+    """A withdrawn answer's case, as :func:`_withdrawn` drove it."""
+
+    harness: Harness
+    planner: _RoutedPlanner
+    conversation: str
+    older: str
+    #: The offering work's entry, as the offer to the older was made with it.
+    entry: InProgressEntry
+    #: Each offer the older's rounds were shown once the offering work had ended.
+    shown_ended: list[OfferShown] = field(default_factory=list)
 
 
-async def _withdrawn(
-    monkeypatch: pytest.MonkeyPatch, **knobs: Any
-) -> tuple[Harness, _RoutedPlanner, str, str]:
+async def _withdrawn(monkeypatch: pytest.MonkeyPatch, **knobs: Any) -> _Withdrawn:
     """The newer is stopped and has ended before the older's answer runs (§7:7's second).
 
-    Returns:
-        The harness, its planner, the conversation and the older's id.
+    The older's round that answers is first shown the open offer, its offering work ended:
+    what each such round is shown of an open offer is recorded.
     """
     understanding, planner = _RoutedUnderstanding(), _RoutedPlanner()
     _older_script(planner, _OLDER, _answer_and_spawn(("9pm", True)))
@@ -222,14 +227,50 @@ async def _withdrawn(
     conversation, older = await _acted_on_one_place(harness, planner, monkeypatch, _OLDER)
     newer, newer_done = await _beside(harness, conversation, _NEWER, message_id="b-1")
     await _offered(harness, older)
+    state = harness.engine._matters.state_of(older)
+    assert state is not None
+    entry = state.offers[newer].entry
+    assert entry is not None, "the offer was made with its work's entry"
+    case = _Withdrawn(harness, planner, conversation, older, entry)
+    offers_open = PhasePath._offers_open
+
+    def recording(self: PhasePath, working: ActivationState | None) -> tuple[OfferShown, ...]:
+        shown = offers_open(self, working)
+        if harness.engine._matters.state_of(newer) is None:
+            case.shown_ended.extend(shown)
+        return shown
+
+    monkeypatch.setattr(PhasePath, "_offers_open", recording)
     await harness.engine.stop_activation(newer)
     await newer_done
     planner.hold(_OLDER)[1].set()
     await _frozen(harness, 2)
-    return harness, planner, conversation, older
+    return case
 
 
-@_THE_OFFER_BLOCK_UNREAD
+async def test_an_open_offer_shown_after_its_work_ended_is_the_offers_people(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#4126: an open offer is built from its own entry, not one read at the round.
+
+    Read at the round, an offering work that had ended had no entry, and the offer was
+    shown unread, held as no one's before the answer ran (``_built``).
+    """
+    case = await _withdrawn(monkeypatch)
+    try:
+        (shown,) = case.shown_ended
+        assert shown.input is None, "an ended work's input is shown withheld, as before"
+        assert shown.built_from == entry_built_from(case.entry)
+        works = [
+            one.people
+            for one in await _blocks(_inputs(offers=(shown,)))
+            if one.kind is BlockKind.WORK
+        ]
+        assert works == [OWNER], "the offer's people, not no one"
+    finally:
+        await case.harness.engine.aclose()
+
+
 async def test_a_write_after_a_withdrawn_answer_carries_the_offers_people_and_voice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -239,28 +280,27 @@ async def test_a_write_after_a_withdrawn_answer_carries_the_offers_people_and_vo
     owner's input in the owner's own chat. Read at the answer, the offering work had no
     entry, the view was unread, and that message was no one's, a stranger's voice in it.
     """
-    harness, planner, conversation, older = await _withdrawn(monkeypatch)
+    case = await _withdrawn(monkeypatch)
     try:
-        assert _answers(_round_shown(planner, _OLDER, 3)) == ["withdrawn"], "the premise"
+        assert _answers(_round_shown(case.planner, _OLDER, 3)) == ["withdrawn"], "the premise"
         (after,) = [
             one
-            for one in await written(harness, conversation)
+            for one in await written(case.harness, case.conversation)
             if one.author is MessageAuthor.ASSISTANT and one.text == _AFTER
         ]
         _owners_alone(after.score)
-        for effect in await harness.plans.activation_effects([older]):
+        for effect in await case.harness.plans.activation_effects([case.older]):
             if effect.place:
                 _owners_alone(effect.score)
     finally:
-        await harness.engine.aclose()
+        await case.harness.engine.aclose()
 
 
-@_THE_OFFER_BLOCK_UNREAD
 async def test_a_message_after_a_withdrawn_answer_is_sent_under_the_deciding_send_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """#4126, deciding: the message after the withdrawn answer is checked on the offer's."""
-    harness, planner, conversation, _ = await _withdrawn(
+    case = await _withdrawn(
         monkeypatch,
         phases={
             "authorizing": functools.partial(AuthorizingStage, send_check=SendCheckMode.DECIDE)
@@ -269,11 +309,11 @@ async def test_a_message_after_a_withdrawn_answer_is_sent_under_the_deciding_sen
         things=owners_things(),
     )
     try:
-        assert _answers(_round_shown(planner, _OLDER, 3)) == ["withdrawn"], "the premise"
-        assert _outcome_of(_round_shown(planner, _OLDER, 4), "send_text") == "done"
-        assert _AFTER in await _assistant(harness, conversation)
+        assert _answers(_round_shown(case.planner, _OLDER, 3)) == ["withdrawn"], "the premise"
+        assert _outcome_of(_round_shown(case.planner, _OLDER, 4), "send_text") == "done"
+        assert _AFTER in await _assistant(case.harness, case.conversation)
     finally:
-        await harness.engine.aclose()
+        await case.harness.engine.aclose()
 
 
 # --- the runner alone --------------------------------------------------------------------
