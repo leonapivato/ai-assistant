@@ -83,6 +83,18 @@ async def test_an_owners_work_using_the_records_built_tools_still_sees_what_it_w
     owners_work = Sight.of_work(
         (OWNER_PERSON_ID,), (InputSender(speaker=OWNER_PERSON_ID),), activation="later"
     )
+    # What each call showed is kept on its entry with the score it was read at; a task
+    # listing keeps no entry part (``planning._SHOWN_KINDS``), so the listing a call's
+    # entry is rendered from, whose people are no one where its listing's people were not
+    # carried to that rendering (``planning._built``), reaches no record.
+    showed = [
+        part.score
+        for one in record.call_records
+        if one.showed is not None
+        for part in one.showed.parts
+        if getattr(part, "score", None) is not None
+    ]
+    written.extend(showed)
     for score in written:
         assert privacy_of(score) != Viewers.no_one(), score
         assert owners_work.sees(score), score
