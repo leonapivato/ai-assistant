@@ -1,6 +1,6 @@
 # 446. A channel item's referent stored without its score takes its trigger's where its window came with the trigger, and its version's with its episode's otherwise
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
 - Scope: the score the memory store's upgrade gives a `channel_item` referent that holds a text
   and was stored with no score, in the step that first requires one (the change that closes
