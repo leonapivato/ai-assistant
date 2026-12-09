@@ -106,7 +106,18 @@ def _readable(score: object, whose: str) -> Score:
         raise _damaged(f"{whose} score is no score this build reads") from exc
 
 
-type _Named = tuple[object, object, str]
+type _Named = tuple[str | None, str | None, str]
+
+
+def _text_or_none(value: object, what: str) -> str | None:
+    """``value``, an identifier or a source, where it is a text or absent.
+
+    As the previous release stored one; anything else is damage, refused before it is
+    compared, so no unhashable value escapes the open's handlers (ADR-0326 §4:3, §5:1).
+    """
+    if value is not None and not isinstance(value, str):
+        raise _damaged(f"{what} is neither a text nor absent")
+    return value
 
 
 def _supplied(trigger: _Json) -> frozenset[_Named]:
@@ -134,7 +145,13 @@ def _supplied(trigger: _Json) -> frozenset[_Named]:
         if text is not None and not isinstance(text, str):
             raise _damaged("an item of its trigger's context holds a text that is no text")
         cut = (text or "")[:UNDERSTANDING_REFERENT_EXCERPT_CHARS]
-        named.add((item.get("item_id"), item.get("source"), cut))
+        named.add(
+            (
+                _text_or_none(item.get("item_id"), "a context item's identifier"),
+                _text_or_none(item.get("source"), "a context item's source"),
+                cut,
+            )
+        )
     return frozenset(named)
 
 
@@ -153,7 +170,12 @@ def _scorer(record: _Json, processing: _Json) -> Callable[[_Json, _Json], _Json]
     def scored(version: _Json, referent: _Json) -> _Json:
         excerpt = referent["excerpt"]
         assert isinstance(excerpt, str)  # noqa: S101 — checked by _referents, for the type checker
-        if (referent.get("id"), referent.get("source"), excerpt) in supplied:
+        named = (
+            _text_or_none(referent.get("id"), "a channel item's identifier"),
+            _text_or_none(referent.get("source"), "a channel item's source"),
+            excerpt,
+        )
+        if named in supplied:
             _readable(trigger.get("score"), "its trigger's")
             held = trigger["score"]
             assert isinstance(held, dict)  # noqa: S101 — checked by _readable, for the type checker
