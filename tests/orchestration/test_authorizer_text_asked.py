@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     RequestedCall,
     StartingTable,
     Sureness,
+    Viewers,
     converted_score,
     reach_score,
 )
@@ -108,7 +109,12 @@ _TO_HOUSEHOLD: Final = CallKind(capability="send_text", name="to_household")
 #: ``send_text``'s kinds' tables here: a text to the household at normal, and every other as
 #: the starting values give it.
 _STARTING: Final = (
-    StartingTable(kind=_TO_HOUSEHOLD, default_threshold=Sureness.NORMAL, unknown_may=False),
+    StartingTable(
+        kind=_TO_HOUSEHOLD,
+        default_threshold=Sureness.NORMAL,
+        unknown_may=False,
+        audience=Viewers.no_one(),
+    ),
     *(one for one in starting_tables((TEXT_CALL,)) if one.kind != _TO_HOUSEHOLD),
 )
 

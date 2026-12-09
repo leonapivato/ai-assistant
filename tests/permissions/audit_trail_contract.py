@@ -73,6 +73,7 @@ from ai_assistant.core.types import (
     ToolCost,
     ToolDefinition,
     ToolOutcome,
+    Viewers,
     YesToQuestion,
 )
 from ai_assistant.testing import FakePermissionTableStore
@@ -526,8 +527,18 @@ class AuditTrailContract:
         other = CallKind(capability="search_web", name=SOLE_KIND)
         await tables.write_starting_tables(
             [
-                StartingTable(kind=email, default_threshold=Sureness.WEAK, unknown_may=True),
-                StartingTable(kind=other, default_threshold=Sureness.WEAK, unknown_may=True),
+                StartingTable(
+                    kind=email,
+                    default_threshold=Sureness.WEAK,
+                    unknown_may=True,
+                    audience=Viewers.no_one(),
+                ),
+                StartingTable(
+                    kind=other,
+                    default_threshold=Sureness.WEAK,
+                    unknown_may=True,
+                    audience=Viewers.no_one(),
+                ),
             ]
         )
         own = await tables.add_row(email, OWNER_PERSON_ID, by=OWNER_PERSON_ID)

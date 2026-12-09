@@ -1,0 +1,192 @@
+{
+  "history": {
+    "send_email/any": [
+      {
+        "id": "row:legacy-1",
+        "kind": {
+          "capability": "send_email",
+          "name": "any"
+        },
+        "made_at": "2026-12-09T09:00:00Z",
+        "made_by": "entity:hub",
+        "removed_at": null,
+        "removed_by": null,
+        "subject": "any_known_speaker",
+        "threshold": "confirmed"
+      },
+      {
+        "id": "row:legacy-4",
+        "kind": {
+          "capability": "send_email",
+          "name": "any"
+        },
+        "made_at": "2026-12-09T09:00:01Z",
+        "made_by": "person:owner",
+        "removed_at": "2026-12-09T09:00:02Z",
+        "removed_by": "person:owner",
+        "subject": "person:owner",
+        "threshold": "confirmed"
+      },
+      {
+        "id": "row:legacy-5",
+        "kind": {
+          "capability": "send_email",
+          "name": "any"
+        },
+        "made_at": "2026-12-09T09:00:02Z",
+        "made_by": "person:owner",
+        "removed_at": null,
+        "removed_by": null,
+        "subject": "person:owner",
+        "threshold": "normal"
+      }
+    ],
+    "send_text/reply": [
+      {
+        "id": "row:legacy-2",
+        "kind": {
+          "capability": "send_text",
+          "name": "reply"
+        },
+        "made_at": "2026-12-09T09:00:00Z",
+        "made_by": "entity:hub",
+        "removed_at": null,
+        "removed_by": null,
+        "subject": "any_known_speaker",
+        "threshold": "weak"
+      },
+      {
+        "id": "row:legacy-3",
+        "kind": {
+          "capability": "send_text",
+          "name": "reply"
+        },
+        "made_at": "2026-12-09T09:00:00Z",
+        "made_by": "entity:hub",
+        "removed_at": null,
+        "removed_by": null,
+        "subject": "unknown",
+        "threshold": null
+      },
+      {
+        "id": "row:legacy-6",
+        "kind": {
+          "capability": "send_text",
+          "name": "reply"
+        },
+        "made_at": "2026-12-09T09:00:03Z",
+        "made_by": "person:owner",
+        "removed_at": "2026-12-09T09:00:04Z",
+        "removed_by": "person:owner",
+        "subject": "entity:legacy-weather",
+        "threshold": "weak"
+      }
+    ],
+    "spawn_task/with_rule": [
+      {
+        "id": "row:legacy-7",
+        "kind": {
+          "capability": "spawn_task",
+          "name": "with_rule"
+        },
+        "made_at": "2026-12-09T09:00:05Z",
+        "made_by": "person:owner",
+        "removed_at": null,
+        "removed_by": null,
+        "subject": "any_known_speaker",
+        "threshold": "normal"
+      }
+    ]
+  },
+  "tables": [
+    {
+      "kind": {
+        "capability": "send_email",
+        "name": "any"
+      },
+      "rows": [
+        {
+          "id": "row:legacy-5",
+          "kind": {
+            "capability": "send_email",
+            "name": "any"
+          },
+          "made_at": "2026-12-09T09:00:02Z",
+          "made_by": "person:owner",
+          "removed_at": null,
+          "removed_by": null,
+          "subject": "person:owner",
+          "threshold": "normal"
+        },
+        {
+          "id": "row:legacy-1",
+          "kind": {
+            "capability": "send_email",
+            "name": "any"
+          },
+          "made_at": "2026-12-09T09:00:00Z",
+          "made_by": "entity:hub",
+          "removed_at": null,
+          "removed_by": null,
+          "subject": "any_known_speaker",
+          "threshold": "confirmed"
+        }
+      ]
+    },
+    {
+      "kind": {
+        "capability": "send_text",
+        "name": "reply"
+      },
+      "rows": [
+        {
+          "id": "row:legacy-2",
+          "kind": {
+            "capability": "send_text",
+            "name": "reply"
+          },
+          "made_at": "2026-12-09T09:00:00Z",
+          "made_by": "entity:hub",
+          "removed_at": null,
+          "removed_by": null,
+          "subject": "any_known_speaker",
+          "threshold": "weak"
+        },
+        {
+          "id": "row:legacy-3",
+          "kind": {
+            "capability": "send_text",
+            "name": "reply"
+          },
+          "made_at": "2026-12-09T09:00:00Z",
+          "made_by": "entity:hub",
+          "removed_at": null,
+          "removed_by": null,
+          "subject": "unknown",
+          "threshold": null
+        }
+      ]
+    },
+    {
+      "kind": {
+        "capability": "spawn_task",
+        "name": "with_rule"
+      },
+      "rows": [
+        {
+          "id": "row:legacy-7",
+          "kind": {
+            "capability": "spawn_task",
+            "name": "with_rule"
+          },
+          "made_at": "2026-12-09T09:00:05Z",
+          "made_by": "person:owner",
+          "removed_at": null,
+          "removed_by": null,
+          "subject": "any_known_speaker",
+          "threshold": "normal"
+        }
+      ]
+    }
+  ]
+}

@@ -90,7 +90,7 @@ def _row(
 
 
 def _table(kind: CallKind, *rows: Row) -> KindTable:
-    return KindTable(kind=kind, rows=rows)
+    return KindTable(kind=kind, rows=rows, audience=Viewers.no_one())
 
 
 def _default(kind: CallKind, threshold: Sureness, row_id: str = "row:default") -> Row:

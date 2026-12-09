@@ -25,7 +25,7 @@ from permission_table_store_contract import (
 )
 
 from ai_assistant.core.errors import PermissionTableStoreError
-from ai_assistant.core.types import OWNER_PERSON_ID, Sureness
+from ai_assistant.core.types import OWNER_PERSON_ID, Sureness, Viewers
 from ai_assistant.testing import FakePermissionTableStore
 
 if TYPE_CHECKING:
@@ -70,12 +70,15 @@ async def test_an_arranged_fault_fails_the_next_member_and_touches_nothing() -> 
         lambda: store.set_threshold(EMAIL, SOMEONE, Sureness.WEAK, by=OWNER_PERSON_ID),
         lambda: store.remove_row(EMAIL, SOMEONE, by=OWNER_PERSON_ID),
         lambda: store.set_default_rows(EMAIL, None, unknown_may=False, by=OWNER_PERSON_ID),
+        lambda: store.audience_history(EMAIL),
+        lambda: store.set_audience(EMAIL, Viewers.anyone(), by=OWNER_PERSON_ID),
     ):
         store.fail_next()
         with pytest.raises(PermissionTableStoreError, match="told to fail"):
             await member()
 
     assert await store.tables() == before
+    assert len(await store.audience_history(EMAIL)) == 1
 
 
 async def test_an_identifier_a_held_row_carries_is_never_minted_again() -> None:
@@ -109,3 +112,15 @@ async def test_a_clock_reading_that_is_not_an_aware_instant_is_a_store_fault() -
         await store.write_starting_tables([EMAIL_START])
 
     assert await store.tables() == ()
+
+
+async def test_an_audience_whose_clock_reading_is_not_an_aware_instant_writes_nothing() -> None:
+    readings = iter([ticking()(), datetime(2026, 12, 6)])  # noqa: DTZ001  # the naive reading under test
+    store = FakePermissionTableStore(now=lambda: next(readings))
+    await store.write_starting_tables([EMAIL_START])
+    before = await store.audience_history(EMAIL)
+
+    with pytest.raises(PermissionTableStoreError, match="clock"):
+        await store.set_audience(EMAIL, Viewers.anyone(), by=OWNER_PERSON_ID)
+
+    assert await store.audience_history(EMAIL) == before

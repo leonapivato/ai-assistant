@@ -177,6 +177,7 @@ if TYPE_CHECKING:
         Identifier,
         Identity,
         IdentityExport,
+        KindAudience,
         KindTable,
         Link,
         LinkAct,
@@ -17075,9 +17076,13 @@ class PermissionTableStore(Protocol):
     each under an identifier never another row's, with who made it and when and, once
     removed, who removed it and when. A kind is **held** from the step that first writes
     its starting table (§3:2), whatever its rows become: a held kind's table may hold no
-    rows. It records; it does not decide. Nothing here sorts a call into a kind (§4), says
-    whether a kind is one any declaration names or whether a speaker has an identity (the
-    row commands', §9:3), or decides a call (the check's, §6).
+    rows. For each held kind it also holds its **stated audience** and every value that
+    audience has held, each with who made it and when (ADR-0420 §3:10, ADR-0444 §3:2): the
+    starting table's, made by the hub, then each one :meth:`set_audience` changed it to,
+    stored as named, a group included (ADR-0444 §4:3). It records; it does not decide.
+    Nothing here sorts a call into a kind (§4), says whether a kind is one any declaration
+    names or whether a speaker or a viewer has an identity (the commands', §9:3, ADR-0444
+    §4:2), resolves a group, or decides a call (the check's, §6).
 
     **It starts empty**: no kind is held until :meth:`write_starting_tables` writes it.
 
@@ -17091,8 +17096,9 @@ class PermissionTableStore(Protocol):
     **Each write is one atomic step**, observing the store, deciding and writing against
     every other member, across processes as well as coroutines; a write that changes
     nothing, or is refused, writes nothing. A write that makes or removes rows records
-    one reading of the store's clock on every row it makes or removes. **Every read
-    returns a detached snapshot**: the exchanged types are frozen pydantic models.
+    one reading of the store's clock on every row it makes or removes, and a write that
+    sets an audience one reading on the value it keeps. **Every read returns a detached
+    snapshot**: the exchanged types are frozen pydantic models.
 
     **Each writing member but** :meth:`write_starting_tables` takes ``by``, the identifier
     of whoever made the change, a person or an entity, and answers a
@@ -17100,7 +17106,8 @@ class PermissionTableStore(Protocol):
     order, the first that holds answering: ``kind_not_held``; ``not_a_rows_speaker`` (a
     speaker named that is Unknown, the hub or a group, ADR-0418 §2:4); then the member's
     own. The store never answers ``unknown_kind`` or ``unknown_speaker``, which are the row
-    commands' (§3:9).
+    commands' (§3:9); :meth:`set_audience` names no speaker, so ``kind_not_held`` is its
+    one refusal.
 
     Every member raises :class:`~ai_assistant.core.errors.PermissionTableStoreError` for a
     store fault, a stored row that is not a row included. A malformed argument is a
@@ -17118,15 +17125,16 @@ class PermissionTableStore(Protocol):
     **A BREAKING contract change under golden rule 5**, named by ADR-0418 §12's rows for
     lane T, landing with its conformance suite, its canonical fake in
     :mod:`ai_assistant.testing` and its store (``CONTRIBUTING.md`` → "Adding a Protocol",
-    ADR-0137 §2, ADR-0418 §3:11).
+    ADR-0137 §2, ADR-0418 §3:11). :meth:`set_audience` and :meth:`audience_history` are a
+    second, ADR-0420 §15's row and ADR-0444 §3:2's, landing the same way (ADR-0444 §2:2).
     """
 
     async def tables(self) -> tuple[KindTable, ...]:
         """Every held kind's table, by kind in code-point order of capability, then name.
 
         Returns:
-            One table per held kind, with its standing rows; none on a store that holds
-            no kind.
+            One table per held kind, with its standing rows and its stated audience;
+            none on a store that holds no kind.
 
         Raises:
             PermissionTableStoreError: If the store cannot be read, or a stored row is
@@ -17141,7 +17149,8 @@ class PermissionTableStore(Protocol):
             kind: The kind.
 
         Returns:
-            Its table, with its standing rows; ``None`` where the kind is not held.
+            Its table, with its standing rows and its stated audience; ``None`` where
+            the kind is not held.
 
         Raises:
             ValueError: If ``kind`` is not a valid ``CallKind``.
@@ -17183,15 +17192,37 @@ class PermissionTableStore(Protocol):
         """
         ...
 
+    async def audience_history(self, kind: CallKind) -> tuple[KindAudience, ...]:
+        """Every value one kind's stated audience has held, in the order made (ADR-0444 §3:2).
+
+        The first is the one its starting table gave, made by the hub; each after it is one
+        :meth:`set_audience` changed it to; the last is the table's audience. Each is held
+        as named, a group included (ADR-0444 §4:3). :meth:`history` stays rows alone.
+
+        Args:
+            kind: The kind.
+
+        Returns:
+            Its values, each with its maker and instant; none where the kind is not held.
+
+        Raises:
+            ValueError: If ``kind`` is not a valid ``CallKind``.
+            PermissionTableStoreError: If the store cannot be read, or a stored value is
+                corrupt.
+        """
+        ...
+
     async def write_starting_tables(self, tables: Sequence[StartingTable]) -> tuple[CallKind, ...]:
         """Write the starting rows of each kind never held, made by the hub, in one step.
 
         ADR-0418 §3:2: each kind of ``tables`` the store has never held becomes held, with
-        a default row at its starting table's threshold where it gives one, and Unknown's
-        row where Unknown may, each made by :data:`~ai_assistant.core.types.HUB_ENTITY_ID`
-        at one reading of the store's clock. A kind already held is left as it is,
-        whatever its rows have become, so no kind's table is written twice. A kind named
-        twice with the same starting table is written once.
+        a default row at its starting table's threshold where it gives one, Unknown's row
+        where Unknown may, and its stated audience at its starting table's, the first value
+        of its audience history (ADR-0444 §3:2), each made by
+        :data:`~ai_assistant.core.types.HUB_ENTITY_ID` at one reading of the store's
+        clock. A kind already held is left as it is, whatever its rows and audience have
+        become, so no kind's table is written twice. A kind named twice with the same
+        starting table is written once.
 
         Args:
             tables: The starting tables, in any order.
@@ -17202,7 +17233,7 @@ class PermissionTableStore(Protocol):
 
         Raises:
             ValueError: If an item is not a valid ``StartingTable``, or two name one kind
-                with different starting rows.
+                with different starting rows or audiences.
             PermissionTableStoreError: If the store cannot be read or written.
         """
         ...
@@ -17305,6 +17336,34 @@ class PermissionTableStore(Protocol):
         Raises:
             ValueError: If an argument is malformed, ``default_threshold`` being ``none``
                 or ``strong`` among them.
+            PermissionTableStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def set_audience(self, kind: CallKind, audience: Viewers, *, by: str) -> RowChange:
+        """Set a held kind's stated audience, keeping every earlier value, in one step.
+
+        ADR-0420 §3:10: the change is recorded with ``by`` and one reading of the store's
+        clock as a new value of the kind's audience history (:meth:`audience_history`), and
+        the value it replaces is kept. ``audience`` is stored as named, a group included
+        (ADR-0444 §4:3): the store resolves no group and checks no identity, whose refusal
+        is the command's (ADR-0444 §4:2). No row is made or removed.
+
+        Args:
+            kind: The kind.
+            audience: The stated audience: anyone, or the persons, entities and groups it
+                names, no one included.
+            by: Whoever makes the change, by their person's or entity's identifier.
+
+        Returns:
+            ``changed`` with ``audience`` as the change left it and no row; ``unchanged``
+            where the kind's stated audience already is ``audience``; or ``refused`` with
+            ``kind_not_held``.
+
+        Raises:
+            ValueError: If an argument is malformed: ``kind`` not a valid ``CallKind``,
+                ``audience`` not a valid ``Viewers``, or ``by`` not a person's or an
+                entity's identifier.
             PermissionTableStoreError: If the store cannot be read or written.
         """
         ...

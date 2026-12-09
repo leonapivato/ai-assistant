@@ -114,6 +114,7 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
     ToolResult,
+    Viewers,
     reach_score,
 )
 from ai_assistant.memory import (
@@ -831,6 +832,7 @@ _EMAIL_START: Final = StartingTable(
     kind=CallKind(capability="send_email", name=SOLE_KIND),
     default_threshold=Sureness.CONFIRMED,
     unknown_may=False,
+    audience=Viewers.no_one(),
 )
 
 

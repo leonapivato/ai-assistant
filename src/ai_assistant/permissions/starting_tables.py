@@ -21,13 +21,24 @@ result to ``PermissionTableStore.write_starting_tables`` each time the hub start
 every kind a declaration it registers names and no other (§3:16). ``remember_fact`` and
 ``note_reliance`` are registered by no hub while ADR-0416 keeps them off, so no table is
 written for their kinds, whose values stand here for when they are.
+
+**Every kind's starting stated audience is no one** (ADR-0420 §3:2, ADR-0444 §12:1): every
+part of a call that someone will see is a provider or a target, which the privacy check
+adds, so no kind is given another value here.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from ai_assistant.core.types import SOLE_KIND, CallKind, CostBasis, StartingTable, Sureness
+from ai_assistant.core.types import (
+    SOLE_KIND,
+    CallKind,
+    CostBasis,
+    StartingTable,
+    Sureness,
+    Viewers,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -128,7 +139,8 @@ def starting_tables(declarations: Iterable[ToolDefinition]) -> tuple[StartingTab
     declarations of one capability name a kind, as one per connected account does, the
     kind takes the strictest rows any of them gives it: so one whose cost basis is
     ``unknown`` gives every kind of its capability §3:15's rows. A declaration that names no
-    kind, ``request_approval``'s, gives none (ADR-0418 §4:3).
+    kind, ``request_approval``'s, gives none (ADR-0418 §4:3). Every kind's starting stated
+    audience is no one, and no kind is given another (ADR-0420 §3:2, ADR-0444 §12:1).
 
     Args:
         declarations: Every declaration the running hub registers.
@@ -144,7 +156,9 @@ def starting_tables(declarations: Iterable[ToolDefinition]) -> tuple[StartingTab
             seen = held.get(kind)
             held[kind] = rows if seen is None else _stricter(seen, rows)
     return tuple(
-        StartingTable(kind=kind, default_threshold=default, unknown_may=may)
+        StartingTable(
+            kind=kind, default_threshold=default, unknown_may=may, audience=Viewers.no_one()
+        )
         for kind, (default, may) in held.items()
     )
 

@@ -53,6 +53,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     TicketState,
+    Viewers,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.call_kinds import BROKEN_CALL
@@ -84,6 +85,7 @@ _TEXTS_AT_NORMAL: Final = tuple(
         kind=CallKind(capability="send_text", name=name),
         default_threshold=Sureness.NORMAL,
         unknown_may=False,
+        audience=Viewers.no_one(),
     )
     for name in ("to_self", "to_household")
 )

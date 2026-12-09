@@ -3335,8 +3335,11 @@ def _lowerings_carried(identity: Json) -> Json:
 
 # --- permission_lines.db -------------------------------------------------------------
 #
-# The table store's file, the line store's before it (ADR-0418 §3:12). Shape 2 is the table
-# store's read-back; shape 1 was the line store's, which its step drops (§3:13).
+# The table store's file, the line store's before it (ADR-0418 §3:12). Shape 3 is the table
+# store's read-back with each kind's stated audience and its history (ADR-0420 §3:10,
+# ADR-0444 §3:2); shape 2 was the table store's before the audience, whose step writes no one
+# on every held kind (ADR-0444 §12:2); shape 1 was the line store's, which its step drops
+# (§3:13).
 
 #: The identifiers the writer mints, in order, so every row reads back under a known key.
 _ROW_IDS: Final = tuple(f"row:upgrade-{number}" for number in range(1, 9))
@@ -3367,10 +3370,23 @@ async def _write_permission_tables(directory: Path, moment: Moment) -> None:
         await store.write_starting_tables(
             [
                 StartingTable(
-                    kind=_EMAIL_KIND, default_threshold=Sureness.CONFIRMED, unknown_may=False
+                    kind=_EMAIL_KIND,
+                    default_threshold=Sureness.CONFIRMED,
+                    unknown_may=False,
+                    audience=Viewers.no_one(),
                 ),
-                StartingTable(kind=_REPLY_KIND, default_threshold=Sureness.WEAK, unknown_may=True),
-                StartingTable(kind=_SPAWN_KIND, default_threshold=None, unknown_may=False),
+                StartingTable(
+                    kind=_REPLY_KIND,
+                    default_threshold=Sureness.WEAK,
+                    unknown_may=True,
+                    audience=Viewers.no_one(),
+                ),
+                StartingTable(
+                    kind=_SPAWN_KIND,
+                    default_threshold=None,
+                    unknown_may=False,
+                    audience=Viewers.no_one(),
+                ),
             ]
         )
         await store.add_row(_EMAIL_KIND, OWNER_PERSON_ID, by=OWNER_PERSON_ID)
@@ -3379,6 +3395,12 @@ async def _write_permission_tables(directory: Path, moment: Moment) -> None:
         await store.remove_row(_REPLY_KIND, "entity:upgrade-weather", by=OWNER_PERSON_ID)
         await store.set_default_rows(
             _SPAWN_KIND, Sureness.NORMAL, unknown_may=False, by=OWNER_PERSON_ID
+        )
+        # One kind's stated audience set from no one to a group and a person, kept as named.
+        await store.set_audience(
+            _REPLY_KIND,
+            Viewers.named([COMMON_PROVIDERS_GROUP_ID, OWNER_PERSON_ID]),
+            by=OWNER_PERSON_ID,
         )
     finally:
         store.close()
@@ -3392,6 +3414,11 @@ async def _read_permission_tables(directory: Path) -> Records:
         for table in tables:
             for row in await store.history(table.kind):
                 records[f"row/{row.id}"] = to_json(row)
+            history = await store.audience_history(table.kind)
+            records[f"audience/{table.kind.capability}/{table.kind.name}"] = {
+                "audience": to_json(table.audience),
+                "history": [to_json(one) for one in history],
+            }
         return records
     finally:
         store.close()
@@ -3412,6 +3439,38 @@ def _permission_lines_dropped_carry(records: Records) -> Records:
             msg = f"permission_lines: the drop restates lines alone, not {key!r}"
             raise ValueError(msg)
     return {"tables": []}
+
+
+def _permission_audiences_carry(records: Records) -> Records:
+    """ADR-0444 §12:1, §12:2 (ADR-0420 §3:2, §12:3): no one on every held kind.
+
+    The table store's step from its label 2 keeps every kind and row as it was and writes
+    each held kind's stated audience as no one, made by the hub at the step's reading of the
+    clock, which this carry leaves to the comparison: the head reads it back beside what is
+    said here.
+
+    Raises:
+        ValueError: If the base read back anything but the tables and their rows.
+    """
+    tables = records.get("tables")
+    if not isinstance(tables, list):
+        msg = "permission_lines: the base read back no list of tables"
+        raise ValueError(msg)
+    for key in records:
+        if key != "tables" and not key.startswith("row/"):
+            msg = f"permission_lines: the audience's step restates tables and rows, not {key!r}"
+            raise ValueError(msg)
+    carried = dict(records)
+    no_one = to_json(Viewers.no_one())
+    for kind in tables:
+        if not isinstance(kind, dict):
+            msg = f"permission_lines: a table's kind is not a record: {kind!r}"
+            raise ValueError(msg)
+        carried[f"audience/{kind['capability']}/{kind['name']}"] = {
+            "audience": no_one,
+            "history": [{"kind": kind, "audience": no_one, "made_by": HUB_ENTITY_ID}],
+        }
+    return carried
 
 
 # --- thing_records.db ----------------------------------------------------------------
@@ -3663,8 +3722,8 @@ STORES: Final[tuple[Store, ...]] = (
         (PERMISSION_LINES_FILENAME,),
         _write_permission_tables,
         _read_permission_tables,
-        shape=2,
-        carries={1: _permission_lines_dropped_carry},
+        shape=3,
+        carries={1: _permission_lines_dropped_carry, 2: _permission_audiences_carry},
     ),
     Store("thing_records", (THING_RECORDS_FILENAME,), _write_thing_records, _read_thing_records),
     Store(

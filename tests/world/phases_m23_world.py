@@ -82,6 +82,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     UserMessage,
+    Viewers,
 )
 from ai_assistant.memory import InMemoryMemoryStore
 from ai_assistant.orchestration import Engine
@@ -363,12 +364,15 @@ def build_phases_world(  # noqa: PLR0913 — each knob a case varies
     if open_email:
         email = CallKind(capability=str(EMAIL.capability), name=SOLE_KIND)
         starting[email] = StartingTable(
-            kind=email, default_threshold=Sureness.WEAK, unknown_may=True
+            kind=email, default_threshold=Sureness.WEAK, unknown_may=True, audience=Viewers.no_one()
         )
     if open_remember:
         remember = CallKind(capability=str(REMEMBER_CANDIDATE.capability), name="without_confirm")
         starting[remember] = StartingTable(
-            kind=remember, default_threshold=Sureness.WEAK, unknown_may=True
+            kind=remember,
+            default_threshold=Sureness.WEAK,
+            unknown_may=True,
+            audience=Viewers.no_one(),
         )
     _ran(tables.write_starting_tables(tuple(starting.values())))
     plans = FakePlanStore(now=lambda: NOW)

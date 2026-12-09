@@ -5,9 +5,11 @@ construction or by validation: a kind equal exactly where its capability and nam
 (§2:1); a one-kind tool's kind's name (ADR-0423 §3:7); whom a row is for, never a group or
 the hub (§2:3, §2:4); a row's identifier, threshold and removal (§2:5, §2:6); a table's
 rows, at most one per subject, in one order, never a default row above ``weak`` beside
-Unknown's (§2:9); ``read_row``'s order (§2:10); a starting table's pair (§3:3); and a row
-change's shape and its closed sets (§3:8, §3:9). §2:10's and §2:11's laws are checked
-again, through each store, by the conformance suite (§3:11).
+Unknown's (§2:9); ``read_row``'s order (§2:10); a starting table's pair (§3:3); a row
+change's shape and its closed sets (§3:8, §3:9); and a kind's stated audience, on a table, a
+starting table, a change and a value of its history (ADR-0420 §3:1, §3:2; ADR-0444 §3:1,
+§3:2). §2:10's and §2:11's laws are checked again, through each store, by the conformance
+suite (§3:11).
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from ai_assistant.core.types import (
     UNKNOWN,
     AnyKnownSpeaker,
     CallKind,
+    KindAudience,
     KindTable,
     Row,
     RowChange,
@@ -33,6 +36,7 @@ from ai_assistant.core.types import (
     RowRefusal,
     StartingTable,
     Sureness,
+    Viewers,
     read_row,
 )
 
@@ -189,10 +193,14 @@ def test_a_tables_rows_are_held_in_one_order() -> None:
     other = _row(SOMEONE, row_id="row:other")
     weather = _row(WEATHER, row_id="row:weather")
 
-    table = KindTable(kind=EMAIL, rows=(UNKNOWNS, weather, DEFAULT, other, OWN))
+    table = KindTable(
+        kind=EMAIL, rows=(UNKNOWNS, weather, DEFAULT, other, OWN), audience=Viewers.no_one()
+    )
 
     assert table.rows == (weather, OWN, other, DEFAULT, UNKNOWNS)
-    assert table == KindTable(kind=EMAIL, rows=(OWN, DEFAULT, UNKNOWNS, other, weather))
+    assert table == KindTable(
+        kind=EMAIL, rows=(OWN, DEFAULT, UNKNOWNS, other, weather), audience=Viewers.no_one()
+    )
 
 
 @pytest.mark.parametrize(
@@ -206,23 +214,25 @@ def test_a_tables_rows_are_held_in_one_order() -> None:
 )
 def test_a_table_holds_at_most_one_row_per_subject(rows: tuple[Row, ...]) -> None:
     with pytest.raises(ValidationError, match="at most one row"):
-        KindTable(kind=EMAIL, rows=rows)
+        KindTable(kind=EMAIL, rows=rows, audience=Viewers.no_one())
 
 
 def test_no_two_rows_of_a_table_share_an_identifier() -> None:
     with pytest.raises(ValidationError, match="one identifier"):
-        KindTable(kind=EMAIL, rows=(OWN, _row(SOMEONE, row_id=OWN.id)))
+        KindTable(kind=EMAIL, rows=(OWN, _row(SOMEONE, row_id=OWN.id)), audience=Viewers.no_one())
 
 
 def test_a_table_holds_its_standing_rows_alone() -> None:
     with pytest.raises(ValidationError, match="standing rows"):
-        KindTable(kind=EMAIL, rows=(_row(OWNER_PERSON_ID, removed=True),))
+        KindTable(
+            kind=EMAIL, rows=(_row(OWNER_PERSON_ID, removed=True),), audience=Viewers.no_one()
+        )
 
 
 def test_a_table_holds_its_own_kinds_rows_alone() -> None:
     other = CallKind(capability="send_email", name="other")
     with pytest.raises(ValidationError, match="that kind's rows alone"):
-        KindTable(kind=other, rows=(OWN,))
+        KindTable(kind=other, rows=(OWN,), audience=Viewers.no_one())
 
 
 @pytest.mark.parametrize("threshold", [Sureness.NORMAL, Sureness.CONFIRMED])
@@ -230,17 +240,17 @@ def test_a_default_row_above_weak_beside_unknowns_is_refused(threshold: Sureness
     default = _row(ANY_KNOWN_SPEAKER, threshold, row_id="row:default")
 
     with pytest.raises(ValidationError, match="above weak"):
-        KindTable(kind=EMAIL, rows=(default, UNKNOWNS))
-    assert KindTable(kind=EMAIL, rows=(default,)).rows == (default,)
+        KindTable(kind=EMAIL, rows=(default, UNKNOWNS), audience=Viewers.no_one())
+    assert KindTable(kind=EMAIL, rows=(default,), audience=Viewers.no_one()).rows == (default,)
 
 
 def test_a_table_may_hold_no_rows() -> None:
-    assert KindTable(kind=EMAIL, rows=()).rows == ()
+    assert KindTable(kind=EMAIL, rows=(), audience=Viewers.no_one()).rows == ()
 
 
 # --- read_row (§2:10) --------------------------------------------------------------
 
-FULL: Final = KindTable(kind=EMAIL, rows=(OWN, DEFAULT, UNKNOWNS))
+FULL: Final = KindTable(kind=EMAIL, rows=(OWN, DEFAULT, UNKNOWNS), audience=Viewers.no_one())
 
 
 @pytest.mark.parametrize(
@@ -261,7 +271,7 @@ FULL: Final = KindTable(kind=EMAIL, rows=(OWN, DEFAULT, UNKNOWNS))
 def test_read_row_reads_own_then_default_then_unknowns(
     rows: tuple[Row, ...], speaker: str, read: Row | None
 ) -> None:
-    assert read_row(KindTable(kind=EMAIL, rows=rows), speaker) == read
+    assert read_row(KindTable(kind=EMAIL, rows=rows, audience=Viewers.no_one()), speaker) == read
 
 
 def test_no_table_reads_no_row() -> None:
@@ -305,16 +315,22 @@ def test_a_starting_table_refuses_the_pair_a_table_refuses(
     refused = may and threshold in {Sureness.NORMAL, Sureness.CONFIRMED}
     if refused:
         with pytest.raises(ValidationError, match="above weak"):
-            StartingTable(kind=EMAIL, default_threshold=threshold, unknown_may=may)
+            StartingTable(
+                kind=EMAIL, default_threshold=threshold, unknown_may=may, audience=Viewers.no_one()
+            )
     else:
-        start = StartingTable(kind=EMAIL, default_threshold=threshold, unknown_may=may)
+        start = StartingTable(
+            kind=EMAIL, default_threshold=threshold, unknown_may=may, audience=Viewers.no_one()
+        )
         assert (start.default_threshold, start.unknown_may) == (threshold, may)
 
 
 @pytest.mark.parametrize("threshold", [Sureness.NONE, Sureness.STRONG])
 def test_a_starting_threshold_is_one_of_three(threshold: Sureness) -> None:
     with pytest.raises(ValidationError):
-        StartingTable(kind=EMAIL, default_threshold=threshold, unknown_may=False)
+        StartingTable(
+            kind=EMAIL, default_threshold=threshold, unknown_may=False, audience=Viewers.no_one()
+        )
 
 
 # --- a row change (§3:8, §3:9) -----------------------------------------------------
@@ -358,3 +374,102 @@ def test_a_change_makes_standing_rows_and_removes_kept_ones() -> None:
         RowChange(kind=RowChangeKind.CHANGED, made=(removed,))
     with pytest.raises(ValidationError, match="carries its removal"):
         RowChange(kind=RowChangeKind.CHANGED, removed=(OWN,))
+
+
+# --- a kind's stated audience (ADR-0420 §3:1, §3:2; ADR-0444 §3:1, §3:2) ------------
+
+NO_ONE: Final = Viewers.no_one()
+HOUSEHOLD: Final = "group:household"
+
+
+@pytest.mark.parametrize("model", [KindTable, StartingTable])
+def test_a_table_and_a_starting_table_require_an_audience(
+    model: type[KindTable | StartingTable],
+) -> None:
+    """ADR-0418 §10:5: each a ``Viewers``, required with no default."""
+    assert model.model_fields["audience"].is_required()
+    assert model.model_fields["audience"].annotation is Viewers
+    with pytest.raises(ValidationError, match="audience"):
+        KindTable(kind=EMAIL, rows=())  # type: ignore[call-arg]  # the missing field under test
+    with pytest.raises(ValidationError, match="audience"):
+        StartingTable(kind=EMAIL, default_threshold=None, unknown_may=False)  # type: ignore[call-arg]  # the missing field under test
+
+
+@pytest.mark.parametrize(
+    "audience",
+    [NO_ONE, Viewers.anyone(), Viewers.named([HOUSEHOLD, SOMEONE, WEATHER])],
+    ids=["no-one", "anyone", "named-with-a-group"],
+)
+def test_a_table_holds_its_audience_as_named(audience: Viewers) -> None:
+    """ADR-0444 §4:3: a group is held as named, resolved by nothing here."""
+    table = KindTable(kind=EMAIL, rows=(DEFAULT,), audience=audience)
+    start = StartingTable(
+        kind=EMAIL, default_threshold=Sureness.WEAK, unknown_may=False, audience=audience
+    )
+    assert table.audience == start.audience == audience
+    assert KindTable.model_validate(table.model_dump()) == table
+
+
+def test_two_tables_differ_by_their_audience() -> None:
+    assert KindTable(kind=EMAIL, rows=(), audience=NO_ONE) != KindTable(
+        kind=EMAIL, rows=(), audience=Viewers.anyone()
+    )
+
+
+def test_a_value_of_a_kinds_audience_holds_its_maker_and_instant_as_a_row_does() -> None:
+    """ADR-0444 §3:2: the kind, the audience and its maker and instant (``made_by``,
+    ``made_at``), a maker being a person or an entity and the instant aware."""
+    value = KindAudience(
+        kind=EMAIL, audience=Viewers.named([HOUSEHOLD]), made_by=OWNER_PERSON_ID, made_at=AT
+    )
+    assert (value.kind, value.audience, value.made_by, value.made_at) == (
+        EMAIL,
+        Viewers.named([HOUSEHOLD]),
+        OWNER_PERSON_ID,
+        AT,
+    )
+    with pytest.raises(ValidationError):
+        KindAudience(kind=EMAIL, audience=NO_ONE, made_by=HOUSEHOLD, made_at=AT)
+    with pytest.raises(ValidationError):
+        KindAudience(kind=EMAIL, audience=NO_ONE, made_by="owner", made_at=AT)
+    with pytest.raises(ValidationError):
+        KindAudience(
+            kind=EMAIL,
+            audience=NO_ONE,
+            made_by=OWNER_PERSON_ID,
+            made_at=datetime(2026, 12, 6, 9, 0),  # noqa: DTZ001  # the naive instant under test
+        )
+
+
+# The validator's three cases (ADR-0444 §3:1): "a change carries rows made or removed, or an
+# audience, exactly when it changed something".
+
+
+def test_a_change_that_changed_an_audience_carries_it_and_no_row() -> None:
+    change = RowChange(kind=RowChangeKind.CHANGED, audience=NO_ONE)
+    assert (change.audience, change.made, change.removed, change.refusal) == (NO_ONE, (), (), None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "refusal"),
+    [(RowChangeKind.UNCHANGED, None), (RowChangeKind.REFUSED, RowRefusal.KIND_NOT_HELD)],
+)
+def test_a_change_that_changed_nothing_carries_no_audience(
+    kind: RowChangeKind, refusal: RowRefusal | None
+) -> None:
+    with pytest.raises(ValidationError, match="or an audience, exactly when it changed"):
+        RowChange(kind=kind, refusal=refusal, audience=Viewers.anyone())
+
+
+def test_a_change_with_neither_rows_nor_an_audience_changed_nothing() -> None:
+    with pytest.raises(ValidationError, match="or an audience, exactly when it changed"):
+        RowChange(kind=RowChangeKind.CHANGED, audience=None)
+
+
+def test_a_change_with_no_audience_leaves_it_out_of_its_dump() -> None:
+    """A row member's answer is dumped, and crosses the wire, as it was before the field."""
+    assert "audience" not in RowChange(kind=RowChangeKind.CHANGED, made=(OWN,)).model_dump()
+    assert RowChange(kind=RowChangeKind.CHANGED, audience=NO_ONE).model_dump()["audience"] == {
+        "kind": "named",
+        "names": (),
+    }

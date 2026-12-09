@@ -33000,7 +33000,7 @@ def _stricter_than_unknowns(default: Sureness | None, *, unknown_may: bool) -> b
 
 
 class KindTable(BaseModel):
-    """A kind's standing rows (ADR-0418 §2:9).
+    """A kind's standing rows and its stated audience (ADR-0418 §2:9, ADR-0420 §3:1).
 
     At most one row naming each speaker, at most one default row and at most one row for
     Unknown, each standing and of this kind, held in one order: speakers' rows by
@@ -33008,9 +33008,15 @@ class KindTable(BaseModel):
     the same rows are equal. A default row above ``weak`` while Unknown's row stands is
     refused: the default row is never stricter than Unknown's (ADR-0415 §4:6).
 
+    Its **stated audience** is the part of its every call's audience that a provider or a
+    target does not add (ADR-0420 §3:1): no one where the kind puts nothing in front of
+    anyone (§3:2). It may name a group, held as named and resolved by the code that reads
+    it (ADR-0444 §4:3). Nothing reads it before the privacy check is built (ADR-0444 §2:7).
+
     Attributes:
         kind: The kind.
         rows: Its standing rows; none for a kind held with no rows.
+        audience: Its stated audience, as last set (ADR-0420 §3:1, §3:10).
 
     Raises:
         ValueError: If any of those does not hold.
@@ -33019,6 +33025,7 @@ class KindTable(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     kind: CallKind
     rows: _TableRows
+    audience: Viewers
 
     @model_validator(mode="after")
     def _one_kinds_rows(self) -> Self:
@@ -33085,12 +33092,15 @@ class StartingTable(BaseModel):
 
     ``default_threshold`` set is a default row at it, and ``unknown_may`` true is
     Unknown's row standing; both unset is a kind written with no rows. A default row above
-    ``weak`` while Unknown may is refused, as a table refuses it (§2:9).
+    ``weak`` while Unknown may is refused, as a table refuses it (§2:9). ``audience`` is
+    the kind's starting stated audience, the first value of its audience history
+    (ADR-0420 §3:2, ADR-0444 §3:2).
 
     Attributes:
         kind: The kind.
         default_threshold: The default row's threshold, or ``None`` for no default row.
         unknown_may: Whether Unknown may: whether Unknown's row stands.
+        audience: The kind's starting stated audience (ADR-0420 §3:2).
 
     Raises:
         ValueError: If the pair is one §2:9 refuses.
@@ -33100,6 +33110,7 @@ class StartingTable(BaseModel):
     kind: CallKind
     default_threshold: RowThreshold | None
     unknown_may: bool
+    audience: Viewers
 
     @model_validator(mode="after")
     def _a_pair_a_table_holds(self) -> Self:
@@ -33112,11 +33123,35 @@ class StartingTable(BaseModel):
         return self
 
 
+class KindAudience(BaseModel):
+    """One value of a kind's stated audience, as the table store keeps it (ADR-0444 §3:2).
+
+    The table store keeps every value a kind's stated audience has held, with who made it
+    and when, as a row holds them (ADR-0420 §3:10): the starting value its starting table
+    gave, made by the hub, and each value ``set_audience`` changed it to. The latest is the
+    kind's :attr:`KindTable.audience`. Not carried on the wire in the build (§3:4).
+
+    Attributes:
+        kind: The kind.
+        audience: The stated audience, as named: a group named is held as named
+            (ADR-0444 §4:3).
+        made_by: Whoever made it, by their person's or entity's identifier.
+        made_at: When the store made it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: CallKind
+    audience: Viewers
+    made_by: SpeakerIdentifier
+    made_at: UtcInstant
+
+
 class RowChangeKind(StrEnum):
     """What a write to the table store did (ADR-0418 §3:8). Closed, never renamed."""
 
     CHANGED = "changed"
-    """It made or removed at least one row, in one step."""
+    """It made or removed at least one row, or set a kind's stated audience to another
+    value, in one step (ADR-0444 §3:1)."""
     UNCHANGED = "unchanged"
     """The table already held what was asked, so nothing was written."""
     REFUSED = "refused"
@@ -33144,7 +33179,12 @@ class RowRefusal(StrEnum):
 
 
 class RowChange(BaseModel):
-    """What one write to a kind's rows did (ADR-0418 §3:8).
+    """What one write to a kind's rows, or to its stated audience, did (ADR-0418 §3:8).
+
+    A row member's change answers what it did with rows (§3:8); a ``set_audience`` change
+    that changed the kind's stated audience carries the audience as the change left it
+    (ADR-0444 §3:1). ``audience`` is left out of the frame where it is unset, so a row
+    member's answer crosses the wire as it did before it was added.
 
     Attributes:
         kind: What it did.
@@ -33152,6 +33192,8 @@ class RowChange(BaseModel):
         made: The rows it made, each standing; none unless it changed something.
         removed: The rows it removed, each with its removal recorded; none unless it
             changed something.
+        audience: The kind's stated audience as the change left it, set on a
+            ``set_audience`` change that changed it and on no other (ADR-0444 §3:1).
 
     Raises:
         ValueError: If any of those does not hold.
@@ -33162,14 +33204,19 @@ class RowChange(BaseModel):
     refusal: RowRefusal | None = None
     made: tuple[Row, ...] = ()
     removed: tuple[Row, ...] = ()
+    audience: Viewers | None = Field(default=None, exclude_if=_is_none)
 
     @model_validator(mode="after")
     def _rows_exactly_where_changed(self) -> Self:
         if (self.kind is RowChangeKind.REFUSED) != (self.refusal is not None):
             msg = "a change names its refusal exactly when it was refused (ADR-0418 §3:8)"
             raise ValueError(msg)
-        if (self.kind is RowChangeKind.CHANGED) != bool(self.made or self.removed):
-            msg = "a change carries rows made or removed exactly when it changed something"
+        carries = bool(self.made or self.removed) or self.audience is not None
+        if (self.kind is RowChangeKind.CHANGED) != carries:
+            msg = (
+                "a change carries rows made or removed, or an audience, exactly when it "
+                "changed something (ADR-0444 §3:1)"
+            )
             raise ValueError(msg)
         if any(not one.standing for one in self.made):
             msg = "a row a change made stands"

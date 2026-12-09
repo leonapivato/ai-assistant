@@ -46,6 +46,7 @@ from ai_assistant.core.types import (
     CheckVerdict,
     DiagnosticKind,
     DiagnosticSource,
+    KindAudience,
     KindTable,
     PeopleSet,
     PermissionOutcome,
@@ -62,6 +63,7 @@ from ai_assistant.core.types import (
     Sureness,
     ToolDefinition,
     Unknown,
+    Viewers,
     VoiceOutcome,
     converted_score,
     reach_score,
@@ -117,8 +119,18 @@ _BOOK_KIND: Final = CallKind(capability="book", name=SOLE_KIND)
 #: The look-up's table is anyone; the booking's normal; and every kind ``text`` and an email
 #: name, as the starting values give them (ADR-0418 §3's table).
 _STARTING: Final = (
-    StartingTable(kind=_LOOKUP_KIND, default_threshold=Sureness.WEAK, unknown_may=True),
-    StartingTable(kind=_BOOK_KIND, default_threshold=Sureness.NORMAL, unknown_may=False),
+    StartingTable(
+        kind=_LOOKUP_KIND,
+        default_threshold=Sureness.WEAK,
+        unknown_may=True,
+        audience=Viewers.no_one(),
+    ),
+    StartingTable(
+        kind=_BOOK_KIND,
+        default_threshold=Sureness.NORMAL,
+        unknown_may=False,
+        audience=Viewers.no_one(),
+    ),
     *starting_tables((TEXT_CALL, EMAIL)),
 )
 
@@ -358,6 +370,12 @@ class _Held:
         return await self.held.set_default_rows(
             kind, default_threshold, unknown_may=unknown_may, by=by
         )
+
+    async def audience_history(self, kind: CallKind) -> tuple[KindAudience, ...]:
+        return await self.held.audience_history(kind)
+
+    async def set_audience(self, kind: CallKind, audience: Viewers, *, by: str) -> RowChange:
+        return await self.held.set_audience(kind, audience, by=by)
 
 
 class _Unread(_Held):

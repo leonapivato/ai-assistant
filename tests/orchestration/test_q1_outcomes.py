@@ -171,7 +171,7 @@ def _row(subject: object, threshold: Sureness | None, number: int) -> Row:
 
 
 def _table(*rows: Row) -> KindTable:
-    return KindTable(kind=KIND, rows=rows)
+    return KindTable(kind=KIND, rows=rows, audience=Viewers.no_one())
 
 
 #: The tables the forward probe read, by name: none; a default row at weak, normal and

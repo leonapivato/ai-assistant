@@ -41,6 +41,7 @@ from ai_assistant.core.types import (
     StartingTable,
     Sureness,
     TicketState,
+    Viewers,
     converted_score,
 )
 from ai_assistant.orchestration import could_use
@@ -142,13 +143,18 @@ def _table(start: StartingTable) -> KindTable:
                 made_at=_AT,
             )
         )
-    return KindTable(kind=start.kind, rows=tuple(rows))
+    return KindTable(kind=start.kind, rows=tuple(rows), audience=Viewers.no_one())
 
 
 #: §3:15: the search, its cost entered, starts as §3's table gives it, anyone.
 _TABLES: Final = tuple(
     _table(
-        StartingTable(kind=one.kind, default_threshold=Sureness.WEAK, unknown_may=True)
+        StartingTable(
+            kind=one.kind,
+            default_threshold=Sureness.WEAK,
+            unknown_may=True,
+            audience=Viewers.no_one(),
+        )
         if one.kind == _SEARCH_KIND
         else one
     )
@@ -158,7 +164,10 @@ _TABLES: Final = tuple(
 
 def _emptied(*kinds: CallKind) -> tuple[KindTable, ...]:
     """:data:`_TABLES`, each of ``kinds`` left with no rows: nobody may call it (ADR-0415 §3:5)."""
-    return tuple(KindTable(kind=one.kind, rows=()) if one.kind in kinds else one for one in _TABLES)
+    return tuple(
+        KindTable(kind=one.kind, rows=(), audience=Viewers.no_one()) if one.kind in kinds else one
+        for one in _TABLES
+    )
 
 
 def _owner(level: Sureness, tables: tuple[KindTable, ...] = _TABLES) -> WorkAuthority:
@@ -307,7 +316,14 @@ def test_a_message_needing_a_yes_is_usable_by_a_card_where_a_card_can_name_its_p
     chat; never into the system's own chat, whose conversations no card can tell apart
     (§3:7). ``request_approval`` is never checked on its own kinds (ADR-0418 §4:2)."""
     asking = tuple(
-        _table(StartingTable(kind=one, default_threshold=Sureness.NORMAL, unknown_may=False))
+        _table(
+            StartingTable(
+                kind=one,
+                default_threshold=Sureness.NORMAL,
+                unknown_may=False,
+                audience=Viewers.no_one(),
+            )
+        )
         for one in _TEXT_KINDS
     )
     tables = tuple(one for one in _TABLES if one.kind not in _TEXT_KINDS) + asking

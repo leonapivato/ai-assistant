@@ -34,6 +34,7 @@ from ai_assistant.core.types import (
     RowRefusal,
     StartingTable,
     Sureness,
+    Viewers,
 )
 from ai_assistant.orchestration.matter_calls import MATTER_CALLS
 from ai_assistant.orchestration.message_tools import TEXT_CALL
@@ -60,8 +61,15 @@ UNDECLARED: Final = CallKind(capability="send_email", name=SOLE_KIND)
 
 #: The starting tables the suite writes into the store: anyone, and normal.
 STARTING: Final = (
-    StartingTable(kind=REPLY, default_threshold=Sureness.WEAK, unknown_may=True),
-    StartingTable(kind=TO_CONTACT, default_threshold=Sureness.NORMAL, unknown_may=False),
+    StartingTable(
+        kind=REPLY, default_threshold=Sureness.WEAK, unknown_may=True, audience=Viewers.no_one()
+    ),
+    StartingTable(
+        kind=TO_CONTACT,
+        default_threshold=Sureness.NORMAL,
+        unknown_may=False,
+        audience=Viewers.no_one(),
+    ),
 )
 
 
@@ -131,6 +139,7 @@ class PermissionTablesContract:
                     kind=CallKind(capability=f"capability_{number}", name=SOLE_KIND),
                     default_threshold=Sureness.WEAK,
                     unknown_may=True,
+                    audience=Viewers.no_one(),
                 )
                 for number in range(40)
             ]
@@ -275,7 +284,14 @@ class PermissionTablesContract:
         """§9:3: ``unknown_kind`` before ``unknown_speaker``, writing nothing."""
         subject = permission_tables_subject
         await subject.tables.write_starting_tables(
-            [StartingTable(kind=UNDECLARED, default_threshold=Sureness.WEAK, unknown_may=True)]
+            [
+                StartingTable(
+                    kind=UNDECLARED,
+                    default_threshold=Sureness.WEAK,
+                    unknown_may=True,
+                    audience=Viewers.no_one(),
+                )
+            ]
         )
         before = await subject.tables.history(UNDECLARED)
 

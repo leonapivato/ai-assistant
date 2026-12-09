@@ -334,7 +334,12 @@ async def _tables() -> list[KindTable | None]:
         if unknown and default is not None and default > Sureness.WEAK:
             continue  # §2:9: no default row above weak while Unknown's row stands
         store = FakePermissionTableStore()
-        start = StartingTable(kind=_BOOK_KIND, default_threshold=default, unknown_may=unknown)
+        start = StartingTable(
+            kind=_BOOK_KIND,
+            default_threshold=default,
+            unknown_may=unknown,
+            audience=Viewers.no_one(),
+        )
         await store.write_starting_tables((start,))
         if own is not None:
             await store.add_row(_BOOK_KIND, OWNER_PERSON_ID, by=OWNER_PERSON_ID)
