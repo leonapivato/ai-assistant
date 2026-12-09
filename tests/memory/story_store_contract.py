@@ -3976,8 +3976,9 @@ class StoryStoreContract:
         """The obligation above has something to bite on: each sight's held stories.
 
         By each story's stamps (ADR-0420 §6:7): the owner's work and a run hold the owner's
-        and anyone's; an unidentified sender's, an event's with Unknown requesting and a
-        producer with no requesters, anyone's; the entity's, anyone's and its own; no story
+        and anyone's; an unidentified sender's, the owner's beside an unidentified
+        sender's, an event's with Unknown requesting and a producer with no requesters,
+        anyone's; the entity's, anyone's and its own; no story
         is recorded as made by an activation (§7:4). The history's privacies are read off
         each story's score, not off the predicate.
         """
@@ -4004,6 +4005,7 @@ class StoryStoreContract:
             "producer-with-no-facts": anyones,
             "run-over-the-shared-things": owners | anyones,
             "run-over-the-owners-domain": owners | anyones,
+            "owners-work-with-an-unidentified-sender": anyones,
         }
 
     async def test_a_story_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(
