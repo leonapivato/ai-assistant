@@ -448,6 +448,11 @@ def test_a_value_of_a_kinds_audience_holds_its_maker_and_instant_as_a_row_does()
 def test_a_change_that_changed_an_audience_carries_it_and_no_row() -> None:
     change = RowChange(kind=RowChangeKind.CHANGED, audience=NO_ONE)
     assert (change.audience, change.made, change.removed, change.refusal) == (NO_ONE, (), (), None)
+    removed = _row(OWNER_PERSON_ID, removed=True)
+    with pytest.raises(ValidationError, match="made and removed no row"):
+        RowChange(kind=RowChangeKind.CHANGED, made=(OWN,), audience=NO_ONE)
+    with pytest.raises(ValidationError, match="made and removed no row"):
+        RowChange(kind=RowChangeKind.CHANGED, removed=(removed,), audience=Viewers.anyone())
 
 
 @pytest.mark.parametrize(

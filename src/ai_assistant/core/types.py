@@ -33127,9 +33127,11 @@ class KindAudience(BaseModel):
     """One value of a kind's stated audience, as the table store keeps it (ADR-0444 §3:2).
 
     The table store keeps every value a kind's stated audience has held, with who made it
-    and when, as a row holds them (ADR-0420 §3:10): the starting value its starting table
-    gave, made by the hub, and each value ``set_audience`` changed it to. The latest is the
-    kind's :attr:`KindTable.audience`. Not carried on the wire in the build (§3:4).
+    and when, as a row holds them (ADR-0420 §3:10): a first value made by the hub, the one
+    its starting table gave or, on a store stepped from the label before the audience, no
+    one at that step's reading of the clock (§12:2); then each value ``set_audience``
+    changed it to. The latest is the kind's :attr:`KindTable.audience`. Not carried on the
+    wire in the build (§3:4).
 
     Attributes:
         kind: The kind.
@@ -33193,7 +33195,8 @@ class RowChange(BaseModel):
         removed: The rows it removed, each with its removal recorded; none unless it
             changed something.
         audience: The kind's stated audience as the change left it, set on a
-            ``set_audience`` change that changed it and on no other (ADR-0444 §3:1).
+            ``set_audience`` change that changed it and on no other, so never beside a row
+            made or removed (ADR-0444 §3:1).
 
     Raises:
         ValueError: If any of those does not hold.
@@ -33211,12 +33214,17 @@ class RowChange(BaseModel):
         if (self.kind is RowChangeKind.REFUSED) != (self.refusal is not None):
             msg = "a change names its refusal exactly when it was refused (ADR-0418 §3:8)"
             raise ValueError(msg)
-        carries = bool(self.made or self.removed) or self.audience is not None
-        if (self.kind is RowChangeKind.CHANGED) != carries:
+        rows = bool(self.made or self.removed)
+        if (self.kind is RowChangeKind.CHANGED) != (rows or self.audience is not None):
             msg = (
                 "a change carries rows made or removed, or an audience, exactly when it "
                 "changed something (ADR-0444 §3:1)"
             )
+            raise ValueError(msg)
+        if rows and self.audience is not None:
+            # §3:1: the audience is set on a set_audience change alone, which makes and
+            # removes no row.
+            msg = "a change that set an audience made and removed no row (ADR-0444 §3:1)"
             raise ValueError(msg)
         if any(not one.standing for one in self.made):
             msg = "a row a change made stands"
