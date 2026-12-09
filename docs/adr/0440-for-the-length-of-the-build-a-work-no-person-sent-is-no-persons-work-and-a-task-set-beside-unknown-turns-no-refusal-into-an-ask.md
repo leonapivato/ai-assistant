@@ -1,6 +1,6 @@
 # 440. For the length of the build, a work no person sent is no person's work, and a task set beside Unknown turns no refusal into an ask
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0445 (§3:1's *and is offered no spawn*, from tools shown's swap: such a work is offered spawn with every declaration, and its spawn is still refused before anything is written)
 - Date: 2026-12-08
 - Scope: two corrections to ADR-0439 that building lane Q1 (#4092) found, holding for the length
   of the build alone, each ending where it says. It states its status and scope (§1); a work no
@@ -18,6 +18,7 @@
 - **Amends** ADR-0439 (§12's opening sentence, its row for a work no person sent and its two rows
   for §7:3; §7's note on §7:3; §9's note; and the Consequences' two bullets naming §7:3), as §5
   records.
+- Partially superseded: 2026-12-09 by [ADR-0445](0445-for-the-length-of-the-build-tools-shown-is-cut-in-two-and-reads-what-adr-0420s-tools-shown-leaves-open-and-every-chat-of-the-owners-is-a-place-any-work-may-send-into.md) — §3:1's *and is offered no spawn*: from tools shown's swap nothing filters what a work is offered by authority, and a work a sender's input starts whose requesters hold a person beside Unknown, no person's work, is offered every declaration the hub offers, spawn among them (ADR-0420 §10:5, ADR-0445 §10:3, §11:1). The rest of §3:1 stands: no such work sets a task through the Task Manager, its spawn being refused as not here before anything is written (`PhasePath._not_here`) and, past that, by its sight (ADR-0388 §6:2), so no call's outcome moves (ADR-0445 §13's row 6). §2:2 is read, not superseded (ADR-0445 §10:3). Every other clause stands, and so does the amendment this decision makes of ADR-0439. This replacement takes effect on ratification of ADR-0445 and binds from the merge of tools shown's swap, its PT-b (ADR-0445 §2:3). This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 

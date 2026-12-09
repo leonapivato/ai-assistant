@@ -24,7 +24,7 @@
   hub when the authority filter goes and the owner's chats become send targets for every work, so
   it takes the adversarial and the architecture review.
 - **Partially supersedes**, in the scope §14 gives, each from PT-b's merge: ADR-0309 (§5:6);
-  ADR-0368 (§8:5, for a call naming a tool not shown); ADR-0414 (§15:3, for a chat that is the
+  ADR-0440 (§3:1's *and is offered no spawn*); ADR-0368 (§8:5, for a call naming a tool not shown); ADR-0414 (§15:3, for a chat that is the
   owner's own as a send target); ADR-0420 (§10:2, §10:4's first and third limbs, ruling 17, §10's
   note on it and the Consequence of its strict effect, for such a chat; and §10:2's *and
   `HUB_STAMP` where none does*, for a chat whose thing record is missing or cannot be read, for
@@ -398,6 +398,10 @@ it returns, not what it matched.
 > stamps: from PT-b such a work is offered every declaration §11 offers, and each call it makes
 > comes out as on `main`.
 
+> **Normative.** ADR-0440 §3:1's *and is offered no spawn* is partially superseded from PT-b: such
+> a work is offered spawn with every declaration, and the rest of §3:1 stands, its spawn refused
+> as not here before anything is written and no task set through the Task Manager.
+
 ADR-0440 §2:2 opens "§2:1 gives such a work nothing", and its list says what §2:1 does not give;
 ADR-0441 §6's unmarked note, "What such a work is shown and offered stays as built until the lane
 ADR-0440 §2:4 names", is read the same way. What such a work is newly offered: `request_approval`
@@ -451,6 +455,7 @@ reader goes as the offer's; its `things` reader may stay to read a chat's record
 | §9 | When PT-b merges |
 | §10:1 | When the last lane merges, having named it |
 | §10:2, §10:3 | At the latest the last lane |
+| §10:4 | Does not end, as §14's records do not |
 | §11:1, §11:2 | When PT-b merges |
 | §11:3 | At the latest the last lane |
 | §11:4 | The last lane |
@@ -472,7 +477,7 @@ ruled here. "V" is read on `main` at `38441e8bf`; "U" is not verified.
 | 3 | A stranger's work (an unlinked device's message in the owner's hub chat), and its origin | Shown, added without the filter; `send_text` offered; a reply written unbound, the origin being its own place | Shown by the entry, the owner not being in the start; a reply checked and written as on `main` | PT-b | — | §3, §4, §5:2 | No | V |
 | 4 | An event's or a stranger's work, and the line's chat | Listed where its connection is active; a text into it passes `AuthorizingStage._message` and goes to `TelegramWriter.deliver`, no conversation store on the path | Shown by the entry; a text checked and sent as on `main` | PT-b | — | §3; §5:2 | No | Read from the code, not run |
 | 5 | An event's work: `request_approval`, the Task Scheduler's calls, kinds needing a yes, the schedule, the approvals and the accounts | Not offered | Offered; each call refused by `PhasePath._not_here` or not done | PT-b | Something is now offered that was not; no call moves | §10:3 | No | V offer; U look-ups as wired in production |
-| 6 | A work whose requesters hold the owner beside Unknown | `request_approval` and spawn not offered | Offered; refused by `PhasePath._not_here`; an ask raises no request | PT-b | Something is now offered that was not; no call moves | §10:2; ADR-0441 §6:2 | No | V |
+| 6 | A work whose requesters hold the owner beside Unknown | `request_approval` and spawn not offered (ADR-0440 §3:1) | Offered; refused by `PhasePath._not_here`, a spawn writing nothing; an ask raises no request | PT-b | Something is now offered that was not; no call moves | §10:2, §10:4; ADR-0441 §6:2 | No | V |
 | 7 | An entity requester's work, on a kind whose default row its sureness meets | Withheld by the ceiling, anyone at none; a call made anyway checked (ADR-0368 §8:5) | Offered; runs where made; the owner's chats shown by the entry | PT-b | Something is now offered that was not | ADR-0420 §10:5; ADR-0441 §12's first row; §3:1 | ADR-0418's own | V code; U entity inputs in production |
 | 8 | A text into a hub chat conversation that needs a yes (rows made stricter by command) | Not shown, no card being able to name it | Shown; not done and unasked (ADR-0408 §3:6, §3:7) | PT-b | Something is now shown that was not; the refusal stays | ADR-0420 §10:5 | No | V |
 | 9 | The tables cannot be read | Nothing offered but the reply (`PhasePath._tables_now`) | Every declaration offered; every call not done by the authorizer's own read | PT-b | Something is now offered that was not; the refusal stays | ADR-0420 §10:5 | No | V |
@@ -501,13 +506,14 @@ weighed; and `run_approved`, at `HUB_STAMP` (§6:3).
 ### 14. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its partial supersessions on the status lines of
-> ADR-0309, ADR-0368, ADR-0414, ADR-0420 and ADR-0424 and in a dated header note on each,
+> ADR-0309, ADR-0368, ADR-0414, ADR-0420, ADR-0424 and ADR-0440 and in a dated header note on each,
 > atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the
 > replacements take effect on this ADR's ratification and bind from PT-b's merge.
 
 | Decision | Clauses | What a reader holding them alone would expect that the hub no longer does |
 | --- | --- | --- |
 | ADR-0309 | §5:6 | An event's work never messaging the user; from PT-b, by the owner's ruling, it may send into the owner's own chat it is listed, checked as any send (§3:1). On `main` it is offered `send_text` and its send passes authorizing, its write failing only into a hub chat conversation it does not hold (§3:4), so this record brings the text to what is offered and checked, and moves no outcome: that write fails identically before and after PT-b |
+| ADR-0440 | §3:1's *and is offered no spawn* | A work a sender's input starts whose requesters hold a person beside Unknown offered no spawn; from PT-b it is offered spawn with every declaration, and its spawn is still refused before anything is written, so no task is set and no call's outcome moves (§10:4, §13's row 6) |
 | ADR-0368 | §8:5, for a call naming a tool not shown | Every call checked whatever it was shown; from PT-b such a call is answered as naming no tool (§8) |
 | ADR-0414 | §15:3, for a chat that is the owner's own as a send target (a connection being reached as a tool, §15:1) | A chat whose stamp would change the start not shown and looked for; from PT-b it is offered as a send target and shown by the entry, what it holds staying hidden (§3, §4, §5:1) |
 | ADR-0420 | §10:2 and §10:4's first and third limbs, ruling 17 (§21), §10's note on it and the Consequence *A strict effect ...*, for such a chat; and §10:2's *and `HUB_STAMP` where none does*, for a chat whose record is missing or cannot be read, for the length of the build | A chat shown only at its own stamp and only where it changes nothing, from a wider place no send into a narrower one; and a chat with no readable record shown everywhere at `HUB_STAMP` (§3, §4, §7:3) |
@@ -533,7 +539,7 @@ ADR-0420 takes its record because a reader holding §10:2, §10:4 and ruling 17 
 narrower chat as a send target and show one with no readable record everywhere. ADR-0424 takes one
 because §2:4 and §7 say the point stands unasked. ADR-0414 takes one because §15:3, the rule §10:4
 restates, would hide such a chat; its supersession rests on the owner's own words, "The chat is
-offered as a place to send to". ADR-0309 and ADR-0368 take one for the reason their rows give. Read
+offered as a place to send to". ADR-0309, ADR-0368 and ADR-0440 take one for the reason their rows give. Read
 and left true: ADR-0420 §10:1 as ADR-0424 left it, §10:5, §10:6 and §20's credits, which record who
 ruled what when; ADR-0424 §2:1 to §2:3, §2:5, §6 and §8; ADR-0440 §2:2 (§10:3); ADR-0441 §6 and its
 note; ADR-0427 §3:4; ADR-0364 §9:4 and ADR-0350 §6:7; ADR-0412 §5:1; ADR-0329 §13:6 (§15). No other
@@ -621,6 +627,9 @@ staying hidden. The build, under no milestone: "do the one build, no milestone n
   record on ADR-0309 as now written, §13's row 20 and §15's owed decision, and had the line's chat
   traced on `main` (§3's note, §13's row 4: read, not run). That the owed decision must also say
   what of ADR-0387 §4:3 gives way for listing is the lane's finding, recorded in §15.
+- Given anew after review round 2, whose architecture lens found ADR-0440 §3:1's *and is offered
+  no spawn* made false by §10:3 with no record: §10:4 and the record on ADR-0440, on the lane's
+  proposal (the brief had asked for the newly offered calls to be listed, not for this clause).
 - Accepted from the lane's report: §4's entry saying whose a chat is by a label or in the hub's
   words, never by a name a person wrote, and holding nothing that tells two chats of one kind
   apart (§4:2, §4:3); §2:4's wording; and §8's note on `report_current_time`.
@@ -644,7 +653,7 @@ outcome moves; §12's endings; §13's rows; and §14's records and the clauses r
   rest is owed before the build's deploy (§15).
 - A model is shown that a narrower chat exists and may be sent into, by an entry that holds
   nothing stored in it and no name a person wrote; nothing the chat holds is shown.
-- Five older decisions stop describing the hub at PT-b, each recorded on its header, so no reader
+- Six older decisions stop describing the hub at PT-b, each recorded on its header, so no reader
   is left holding ruling 17's strict effect, or an event that cannot message the user, as live.
 - Harder: a store fault on a chat's record now hides that chat from every work but the ones that
   must answer in it; and a call naming a tool not shown, reachable only in tests, is refused
