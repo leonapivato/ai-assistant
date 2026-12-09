@@ -1,6 +1,6 @@
 # 447. A work whose sight does not hold the owner's hub chat reaches the owner on the line's chat, and nothing more is built until the assistant may start a conversation
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
 - Scope: the decision ADR-0445 §15 owes, on a text into an owner's hub chat conversation the
   work's sight does not hold. It records the owner's ruling of 2026-12-09 that such a work reaches
