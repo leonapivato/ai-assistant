@@ -1,6 +1,6 @@
 # 387. A work's own turn is written into the places its inputs came through outside the filter, and nothing of those places reaches the work by it
 
-- Status: Partially superseded by ADR-0414 (§5:2, whole, and §6:5's *code reads it as for no one*: by the records' stamps)
+- Status: Partially superseded by ADR-0414 (§5:2, whole, and §6:5's *code reads it as for no one*: by the records' stamps) and ADR-0447 (§3:1, §3:2 and §7:4, each in the addition alone: a checked text into a new conversation the hub starts for a work from the hub chat's one entry, or into an owner's conversation the work's sight holds, is written outside the filter by the chat writer)
 - Date: 2026-11-26
 - Scope: an amendment to decision D1 of milestone 22, "Every record has a home" (acceptance
   [#3709](https://github.com/leonapivato/ai-assistant/issues/3709), batch
@@ -18,6 +18,7 @@
   [ADR-0383](0383-each-record-carries-its-home-and-every-read-a-work-a-producer-or-a-run-makes-is-of-a-store-bound-to-one-sight-which-answers-as-though-it-held-only-what-that-sight-sees.md)
   §7:7, §7:9, §8:2 and §9:1, each in the addition alone (§7).
 - Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §5:2, whole, and §6:5's *code reads it as for no one*: whom a work is for and a record's home retire, and records are read by their stamps (ADR-0414 §14). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Partially superseded: 2026-12-09 by [ADR-0447](0447-a-checked-text-from-a-work-whose-sight-does-not-hold-the-owners-chats-goes-into-a-new-conversation-of-the-owners-written-outside-the-filter.md) — §3:1, §3:2 and §7:4, each in the addition alone: a text the checks passed, into the conversation the hub starts for a work whose sight does not hold the owner's hub chat conversations when it sends into the hub chat's one entry, or into an owner's conversation the work's sight holds, is written through the unbound conversation store, as §3:1's writes into a work's own places are, and the chat writer holds that store for these writes too (ADR-0447 §4, §5). Where the hub chat's thing record is missing or cannot be read, the bound store writes it. §8's unmarked *Four things go through the unbound conversation store, and nothing else does* stops being true with them. §3:3, §3:4 and §5:1 reach these writes as they reach §3's (ADR-0447 §5:3, §6:1). Every other clause stands. This replacement takes effect on ratification of ADR-0447 and binds from the merge of the lane that builds it, PS (ADR-0447 §8). This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 

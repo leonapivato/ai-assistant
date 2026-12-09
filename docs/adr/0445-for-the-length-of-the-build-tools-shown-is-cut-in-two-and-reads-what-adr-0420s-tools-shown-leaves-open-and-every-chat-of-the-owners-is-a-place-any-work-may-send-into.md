@@ -1,6 +1,6 @@
 # 445. For the length of the build, tools shown is cut in two and reads what ADR-0420's tools shown leaves open, and every chat of the owner's is a place any work may send into
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0447 (§3:4: a work whose sight does not hold the owner's hub chat conversations is listed one entry for the hub chat, and its checked text into it is written, outside the filter, into a new conversation of the owner's)
 - Date: 2026-12-09
 - Scope: the readings lane PT, ADR-0420's tools shown (ADR-0420 §10 as ADR-0424 §2 replaced parts
   of it), is built on, and the owner's ruling on a chat as a send target. It states its status
@@ -30,6 +30,7 @@
   `HUB_STAMP` where none does*, for a chat whose thing record is missing or cannot be read, for
   the length of the build); and ADR-0424 (§2:4, §7's first item and its alternative on a chat shown
   everywhere as a send target, for such a chat). It amends nothing else.
+- Partially superseded: 2026-12-09 by [ADR-0447](0447-a-checked-text-from-a-work-whose-sight-does-not-hold-the-owners-chats-goes-into-a-new-conversation-of-the-owners-written-outside-the-filter.md) — §3:4, as §12's row on it foresees: from PS's merge a work whose bounds by requester and by sender are not all the owner's, and that keeps no list, is listed one entry for the hub chat, and a text the checks passed into it is written, through the unbound conversation store, into a conversation the hub starts for that work, the owner's, no existing conversation being read, chosen or written into for it (ADR-0447 §2 to §5). A hub chat conversation such a work's sight does not hold is still not listed to it. §15's item on the write and the Consequence *What the owner's ruling still lacks* stop describing the hub with it, and §13's rows 20 and 21 describe the hub before PS. Every other clause stands. This replacement takes effect on ratification of ADR-0447 and binds from the merge of the lane that builds it, PS (ADR-0447 §8). This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
