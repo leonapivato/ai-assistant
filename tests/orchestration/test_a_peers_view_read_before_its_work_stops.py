@@ -1,17 +1,25 @@
-"""Another work's view a call comes back with is read before that work stops (reading 3).
+"""An answer's view is built from its offer, read when the offer was made (reading 3).
 
-An answer that takes an offer stops the offering work, and the take awaits that work's stop
-record (ADR-0349 §7:21). The view the answer comes back with is built from the offering
-work's in-progress entry (the coordinator's reading 3: its inputs' labels and its episode's
-score, with their say and level, ADR-0395 §5:3), and the entry is read while that work still
-runs, in the same synchronous step as the take: an offering work that ends while its stop
-record is written no longer leaves the view unread, which planning holds as no one's and
-Unknown's (ADR-0438 §2:3, ``_built``), so every record the answering work writes afterwards
-carries the offering work's people and voices, not no one's.
+What an answer to an offer shows of the offering work is the offer: its meaning, with what
+the answer came to and why, which are code's own words (ADR-0349 §7:19-§7:23). So the view
+is built from what the offer's meaning was built from, the offering work's in-progress entry
+read in the step that made the offer (the coordinator's reading 3: its inputs' labels and
+its episode's score, with their say and level, ADR-0395 §5:3), held with the offer and
+handed back with its meaning. It no longer depends on whether that work still runs at the
+answer:
+
+- a take whose offering work ends while the take's stop record is written (ADR-0349 §7:21),
+  which once read the entry after the write and found none;
+- a withdrawn answer (ADR-0352 §4:2), the offering work stopped or ended before it ran,
+  which never had an entry to read (#4126).
+
+Either way the view was unread, which planning holds as no one's and Unknown's (ADR-0438
+§2:3, ``_built``), so every record the answering work wrote afterwards was no one's. Now
+those records carry the offering work's people and voices.
 
 What still holds a view unread, each a fault or a shape no merged clause reads otherwise:
 
-- an entry gone before the take's step ends, which no running offering work's is;
+- an offer made with no entry, which only a work started from no place lacks;
 - a stop's read of the stopped work that fails (ADR-0349 §4:11), the stop still done;
 - a refused stop naming its absorber (§4:9), whose result renders no view at all, so its
   unread ``built_from`` contributes nothing.
@@ -22,12 +30,14 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING, Any, Final
 
+import pytest
 from phases_support import owners_things, until, written
 from said_support import built
 from test_matter_calls import _AT, _call, _caller, _episode, _wired
 from test_matters import _running, _understood
 from test_phases_answer_first import (
     _answer_and_spawn,
+    _answers,
     _offered,
     _older_script,
     _outcome_of,
@@ -52,15 +62,15 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.cut import BlockKind, entry_built_from
 from ai_assistant.orchestration.matter_calls import ANSWER_OFFER, STOP_ACTIVATION, calling
+from ai_assistant.orchestration.matters import NotAsAsked
 from ai_assistant.orchestration.planning import CallOutcomeKind, PeerShown
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.testing import OWNERS_SAY, FakePlaceSettingsStore
 
 if TYPE_CHECKING:
-    import pytest
     from test_engine import Harness
 
-    from ai_assistant.core.types import Score, Sight
+    from ai_assistant.core.types import FrozenJson, Score, Sight
     from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.matter_calls import MatterCalls
     from ai_assistant.orchestration.matters import InProgressEntry, Matters
@@ -94,8 +104,8 @@ async def _taken_as_the_offering_work_ends(
 
     Returns:
         The harness, its planner, the conversation, the older's id, and what the hold saw:
-        ``ended``
-        once for the newer's stop record, where the newer had ended before it was written.
+        ``ended`` once for the newer's stop record, where the newer had ended before it
+        was written.
     """
     understanding, planner = _RoutedUnderstanding(), _RoutedPlanner()
     _older_script(planner, _OLDER, _answer_and_spawn(("9pm", True)))
@@ -134,7 +144,7 @@ def _owners_alone(score: Score) -> None:
 async def test_a_write_after_a_take_carries_the_offering_works_people_and_voice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Reading 3: the take's view is the offering work's entry's, read before it stops.
+    """Reading 3: the take's view is the offer's, whatever its work does after the take.
 
     The older's message after the take is written from a score that took that view in: the
     owner's, the offering work's input being the owner's in the owner's own chat. Read after
@@ -184,6 +194,88 @@ async def test_a_message_after_a_take_is_sent_under_the_deciding_send_check(
         await harness.engine.aclose()
 
 
+# --- through the phases: an answer withdrawn, the offering work ended before it ran ------
+
+
+#: The second door #4126's case passes through, outside lane BK3's fence: the round that
+#: answers is first shown the open offer (``PhasePath._offers_open``), whose block is built
+#: from the offering work's entry read fresh at that round, ``None`` once that work has
+#: ended, so the offer is held unread before the answer runs. Strict, so that the change
+#: building that block from the offer's own entry flips these to passing and must drop it.
+_THE_OFFER_BLOCK_UNREAD: Final = pytest.mark.xfail(
+    strict=True,
+    reason="#4126: PhasePath._offers_open builds the offer's block from a fresh entry read",
+)
+
+
+async def _withdrawn(
+    monkeypatch: pytest.MonkeyPatch, **knobs: Any
+) -> tuple[Harness, _RoutedPlanner, str, str]:
+    """The newer is stopped and has ended before the older's answer runs (§7:7's second).
+
+    Returns:
+        The harness, its planner, the conversation and the older's id.
+    """
+    understanding, planner = _RoutedUnderstanding(), _RoutedPlanner()
+    _older_script(planner, _OLDER, _answer_and_spawn(("9pm", True)))
+    harness = await _started(understanding, planner, **knobs)
+    conversation, older = await _acted_on_one_place(harness, planner, monkeypatch, _OLDER)
+    newer, newer_done = await _beside(harness, conversation, _NEWER, message_id="b-1")
+    await _offered(harness, older)
+    await harness.engine.stop_activation(newer)
+    await newer_done
+    planner.hold(_OLDER)[1].set()
+    await _frozen(harness, 2)
+    return harness, planner, conversation, older
+
+
+@_THE_OFFER_BLOCK_UNREAD
+async def test_a_write_after_a_withdrawn_answer_carries_the_offers_people_and_voice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#4126: the withdrawn answer's view is the offer's, though its work has ended.
+
+    The older's message after the answer is the owner's: the offer was made from the
+    owner's input in the owner's own chat. Read at the answer, the offering work had no
+    entry, the view was unread, and that message was no one's, a stranger's voice in it.
+    """
+    harness, planner, conversation, older = await _withdrawn(monkeypatch)
+    try:
+        assert _answers(_round_shown(planner, _OLDER, 3)) == ["withdrawn"], "the premise"
+        (after,) = [
+            one
+            for one in await written(harness, conversation)
+            if one.author is MessageAuthor.ASSISTANT and one.text == _AFTER
+        ]
+        _owners_alone(after.score)
+        for effect in await harness.plans.activation_effects([older]):
+            if effect.place:
+                _owners_alone(effect.score)
+    finally:
+        await harness.engine.aclose()
+
+
+@_THE_OFFER_BLOCK_UNREAD
+async def test_a_message_after_a_withdrawn_answer_is_sent_under_the_deciding_send_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#4126, deciding: the message after the withdrawn answer is checked on the offer's."""
+    harness, planner, conversation, _ = await _withdrawn(
+        monkeypatch,
+        phases={
+            "authorizing": functools.partial(AuthorizingStage, send_check=SendCheckMode.DECIDE)
+        },
+        place_settings=FakePlaceSettingsStore(),
+        things=owners_things(),
+    )
+    try:
+        assert _answers(_round_shown(planner, _OLDER, 3)) == ["withdrawn"], "the premise"
+        assert _outcome_of(_round_shown(planner, _OLDER, 4), "send_text") == "done"
+        assert _AFTER in await _assistant(harness, conversation)
+    finally:
+        await harness.engine.aclose()
+
+
 # --- the runner alone --------------------------------------------------------------------
 
 
@@ -197,14 +289,20 @@ def _an_offer() -> tuple[Matters, MatterCalls, FakePlanStore, ActivationState, A
     return matters, calls, plans, older, newer
 
 
-async def test_a_takes_view_is_built_from_the_entry_read_before_the_stop() -> None:
-    """The offering work ends while its stop record is written: the view stays read."""
+def _offers_entry(older: ActivationState) -> InProgressEntry:
+    """The entry the offer to ``older`` was made with, read in the step that made it."""
+    entry = older.offers[_B].entry
+    assert entry is not None, "a running offering work started from a place has one"
+    return entry
+
+
+async def test_a_takes_view_is_the_offers_though_its_work_ends_during_the_stop() -> None:
+    """The offering work ends while its stop record is written: the view is the offer's."""
     matters, calls, plans, older, newer = _an_offer()
-    read: list[InProgressEntry | None] = []
+    entry = _offers_entry(older)
     record_stop = plans.record_stop
 
     async def ending(activation_id: str, /) -> None:
-        read.append(matters.entry(activation_id))
         newer.processing(_AT, None)  # its pass ends on its stop mark
         await record_stop(activation_id)
 
@@ -212,31 +310,47 @@ async def test_a_takes_view_is_built_from_the_entry_read_before_the_stop() -> No
     caller = _caller(older)
     with calling(caller):
         await calls.run(_call(ANSWER_OFFER, offer=_episode(_B), take=True))
-    (entry,) = read
-    assert entry is not None, "stopped, the offering work still runs as the step ends"
-    assert matters.entry(_B) is None, "and has ended once its stop record is written"
+    assert matters.entry(_B) is None, "ended once its stop record is written"
     (shown,) = caller.shown.values()
     assert shown.answered == "taken"
     assert shown.built_from == entry_built_from(entry)
 
 
-async def test_a_takes_view_with_no_entry_is_unread_a_fault_only() -> None:
-    """Fault-only: an entry gone before the take's step ends leaves the view unread.
-
-    No running offering work lacks an entry while the take holds it (``Matters.entry``), so
-    this is a fault's case alone; the view fails closed, no one's and unread (``_built``).
-    """
-    matters, calls, _, older, _ = _an_offer()
-
-    def gone(activation_id: str) -> None:
-        del activation_id
-
-    matters.entry = gone  # type: ignore[method-assign]  # the fault: no entry
+@pytest.mark.parametrize("ended", [False, True])
+async def test_a_withdrawn_answers_view_is_the_offers(*, ended: bool) -> None:
+    """#4126, ADR-0352 §4:2: stopped, or ended too, before the answer: the offer's view."""
+    matters, calls, _, older, newer = _an_offer()
+    entry = _offers_entry(older)
+    newer.stop()
+    if ended:
+        newer.processing(_AT, None)
+        assert matters.entry(_B) is None, "the premise: no entry to read at the answer"
     caller = _caller(older)
     with calling(caller):
         await calls.run(_call(ANSWER_OFFER, offer=_episode(_B), take=True))
     (shown,) = caller.shown.values()
-    assert shown.answered == "taken"
+    assert (shown.answered, shown.not_as_asked) == ("withdrawn", NotAsAsked.STOPPED)
+    assert shown.built_from == entry_built_from(entry)
+
+
+@pytest.mark.parametrize("take", [True, False])
+async def test_a_views_offer_made_with_no_entry_is_unread_a_fault_only(*, take: bool) -> None:
+    """Fault-only: an offer made with no entry leaves the view unread, no one's.
+
+    Only a work started from no place has no entry (``Matters.entry``), and every offering
+    work has begun its conversation before its understanding makes the offer, so this is a
+    fault's case alone; the view fails closed (``_built``).
+    """
+    _, calls, _, older, _ = _an_offer()
+    older.offers[_B].entry = None  # the fault: the offer was made with none
+    caller = _caller(older)
+    arguments: dict[str, FrozenJson] = {"offer": _episode(_B), "take": take}
+    if not take:
+        arguments["reason"] = "not this work's"
+    with calling(caller):
+        await calls.run(_call(ANSWER_OFFER, **arguments))
+    (shown,) = caller.shown.values()
+    assert shown.answered == ("taken" if take else "declined")
     assert shown.built_from is None
     blocks = await _report_blocks("answer_offer", peer=shown)
     assert [(one.kind, one.people) for one in blocks] == [(BlockKind.WORK, NO_ONE)]

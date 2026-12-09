@@ -763,10 +763,12 @@ def _offered(
 
 def test_a_take_hands_the_input_over_and_stops_the_offering_one() -> None:
     matters, older, newer = _offered()
+    entry = older.offers[_IDS[1]].entry
+    assert entry is not None, "the offering one's entry, read as the offer was made"
 
     answered = matters.answer(older, _IDS[1], take=True, reason=None)
 
-    assert answered == Answered(TakeAnswer.TAKEN, meaning="reading 1")
+    assert answered == Answered(TakeAnswer.TAKEN, meaning="reading 1", entry=entry)
     assert (newer.stopped, newer.committed) == (True, True)
     assert newer.handed_to == _IDS[0]
     assert [one.taken_over_from for one in older.joined] == [_IDS[1]]
@@ -841,10 +843,11 @@ def test_a_take_with_no_clock_or_a_bad_reading_keeps_the_offers_instant() -> Non
 
 def test_a_decline_records_its_reason_and_the_offering_one_waits() -> None:
     matters, older, newer = _offered()
+    entry = older.offers[_IDS[1]].entry
     answered = matters.answer(older, _IDS[1], take=False, reason="already booked")
-    assert answered == Answered(TakeAnswer.DECLINED, "already booked", meaning="reading 1"), (
-        "as asked, so no reason it fell short"
-    )
+    assert answered == Answered(
+        TakeAnswer.DECLINED, "already booked", meaning="reading 1", entry=entry
+    ), "as asked, so no reason it fell short"
     assert newer.offered_to is None
     assert newer.declined == ((_IDS[0], "already booked"),)
     assert newer.waits_on == (_IDS[0],)
@@ -910,12 +913,16 @@ def test_a_withdrawal_reads_the_stop_after_the_offering_one_has_ended() -> None:
 
 def test_a_withdrawal_whose_offering_one_ended_unstopped_says_it_ended() -> None:
     states, matters, older, newer = _offered_in()
+    entry = older.offers[_IDS[1]].entry
     states.remove(newer)  # it ends, unstopped
+    assert matters.entry(_IDS[1]) is None, "ended, it has no entry now"
     answered = matters.answer(older, _IDS[1], take=False, reason="not this work's")
     assert (answered.came_to, answered.not_as_asked) == (
         TakeAnswer.WITHDRAWN,
         NotAsAsked.ENDED,
     )
+    assert entry is not None
+    assert answered.entry == entry, "the offer's own, as it was made"
 
 
 def test_an_answer_naming_no_open_offer_is_refused() -> None:

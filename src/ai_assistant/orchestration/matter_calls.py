@@ -496,10 +496,6 @@ class MatterCalls:
             caller.as_asked.add(decision)
         else:
             caller.not_as_asked[decision] = short
-        # Reading 3: read in the take's own step, before the stop record's write below
-        # yields, while the offering work, its stop mark set, still runs: once it has
-        # ended it has no entry, and a view built from none is unread, no one's.
-        entry = self._matters.entry(named)
         if answered is TakeAnswer.TAKEN:
             # §7:21: after the step, as an absorption's is; awaited to its end.
             await self._matters.record_stop(
@@ -510,8 +506,10 @@ class MatterCalls:
             answered=answered.value,
             not_as_asked=short,
             meaning=answer.meaning,
-            # Reading 3: the offering work's meaning, as its entry is built from.
-            built_from=None if entry is None else entry_built_from(entry),
+            # Reading 3: the offer's meaning, as the offering work's entry it was made
+            # beside is built from, read when the offer was made and held with it: the
+            # same whether that work still runs, was stopped by this take, or has ended.
+            built_from=None if answer.entry is None else entry_built_from(answer.entry),
         )
         output: dict[str, FrozenJson] = {"kind": "matter_answer", "answered": answered.value}
         if answer.reason is not None:
