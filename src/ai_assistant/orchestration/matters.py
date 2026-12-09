@@ -676,6 +676,33 @@ def entry_of(state: ActivationState) -> InProgressEntry | None:
     )
 
 
+def _running_entry(state: ActivationState) -> InProgressEntry | None:
+    """``state``, a running activation, as an in-progress entry shows it (§7:19, §7:26).
+
+    :meth:`Matters.entry`'s, read from the state itself. Where its episode was never
+    written, its input is shown withheld: what is waited on or offered is still shown, as
+    nothing else of it can be read. ``None`` only where it was started from no place.
+    """
+    entry = entry_of(state)
+    place = state.place
+    if entry is not None or place is None or state.activation_id is None:
+        return entry
+    return InProgressEntry(
+        activation_id=state.activation_id,
+        channel=place,
+        input=None,
+        acted=state.committed,
+        parties=state.trigger.parties,
+        outside=holds_outside(state.trigger, state.understanding, state.joined),
+        labels=_held_labels(state),
+        said=_held_said(state),
+        # ADR-0417 §6:2: a running referent naming it carries its inputs' score, as
+        # an entry whose episode was written does (the previous holder's reading 107,
+        # the score now required).
+        input_score=_held_input_score(state),
+    )
+
+
 def in_progress(
     running: Iterable[ActivationState],
     *,
@@ -757,6 +784,11 @@ class Offer:
         offering: The newer activation, whose episode label names the offer.
         inputs: Every input it holds, as a take appends them, each naming it.
         meaning: The meaning its understanding version recorded, which covers them.
+        entry: The offering activation's in-progress entry as it stood when the offer
+            was made, in the step that recorded :attr:`meaning`: what the meaning is
+            built from (the coordinator's reading 3), fixed with it, so that an answer
+            reads it whether the offering activation still runs, was stopped, or has
+            ended; ``None`` only where it was started from no place, a fault's case.
         decision: The entry in the offering activation's takeover decision that records
             what becomes of it.
         state: The offering activation's own state, held so that an answer after it has
@@ -766,6 +798,7 @@ class Offer:
     offering: str
     inputs: tuple[JoinedInput, ...]
     meaning: str
+    entry: InProgressEntry | None = field(repr=False)
     decision: Named = field(repr=False)
     state: ActivationState = field(repr=False, compare=False)
 
@@ -813,12 +846,16 @@ class Answered:
             a decline to the decline; ``None`` where it did (ADR-0352 §4:2-§4:3).
         meaning: The meaning the offer carried, as its offering activation's
             understanding recorded it (§7:19); ``None`` where no offer was open.
+        entry: The offering activation's entry as it stood when the offer was made,
+            what :attr:`meaning` is built from (:attr:`Offer.entry`); ``None`` where no
+            offer was open, or the offer was made with none.
     """
 
     came_to: TakeAnswer
     reason: str | None = None
     not_as_asked: NotAsAsked | None = None
     meaning: str | None = None
+    entry: InProgressEntry | None = None
 
 
 #: A decline's reason where a take would hold more than ``held_input_limit`` (§7:22).
@@ -1004,25 +1041,7 @@ class Matters:
         waited on or offered is still shown, as nothing else of it can be read.
         """
         state = self.state_of(activation_id)
-        if state is None:
-            return None
-        entry = entry_of(state)
-        if entry is not None or state.place is None:
-            return entry
-        return InProgressEntry(
-            activation_id=activation_id,
-            channel=state.place,
-            input=None,
-            acted=state.committed,
-            parties=state.trigger.parties,
-            outside=holds_outside(state.trigger, state.understanding, state.joined),
-            labels=_held_labels(state),
-            said=_held_said(state),
-            # ADR-0417 §6:2: a running referent naming it carries its inputs' score, as
-            # an entry whose episode was written does (the previous holder's reading 107,
-            # the score now required).
-            input_score=_held_input_score(state),
-        )
+        return None if state is None else _running_entry(state)
 
     # --- the waits (§7:12-§7:16) ---
 
@@ -1328,6 +1347,8 @@ class Matters:
                         offering=str(state.activation_id),
                         inputs=inputs,
                         meaning=str(understanding.meaning),
+                        # Reading 3: what that meaning is built from, read in this step.
+                        entry=_running_entry(state),
                         decision=decision,
                         state=state,
                     )
@@ -1377,11 +1398,12 @@ class Matters:
                 TakeAnswer.WITHDRAWN,
                 not_as_asked=NotAsAsked.STOPPED if offer.state.stopped else NotAsAsked.ENDED,
                 meaning=offer.meaning,
+                entry=offer.entry,
             )
         if not take:
             declined = reason.strip() if reason and reason.strip() else "no reason given"
             self._declined(older, offer, declined)
-            return Answered(TakeAnswer.DECLINED, declined, meaning=offer.meaning)
+            return Answered(TakeAnswer.DECLINED, declined, meaning=offer.meaning, entry=offer.entry)
         if older.inputs_held + len(offer.inputs) > self.held_input_limit:
             self._declined(older, offer, _LIMIT_REACHED)
             return Answered(
@@ -1389,6 +1411,7 @@ class Matters:
                 _LIMIT_REACHED,
                 not_as_asked=NotAsAsked.AT_LIMIT,
                 meaning=offer.meaning,
+                entry=offer.entry,
             )
         # Read before anything changes, so nothing it reads can fail the step midway.
         inputs = _marked_now(offer.inputs, offering, taken_at=_taken_at(older))
@@ -1412,7 +1435,7 @@ class Matters:
         offer.decision.became = Became.TAKEN
         older.took.append(Named(offering_id, None, Became.TAKEN))
         self.changed()
-        return Answered(TakeAnswer.TAKEN, meaning=offer.meaning)
+        return Answered(TakeAnswer.TAKEN, meaning=offer.meaning, entry=offer.entry)
 
     def _declined(self, older: ActivationState, offer: Offer, reason: str) -> None:
         """Record a decline in the offering activation's decision; it now waits (§7:23)."""
