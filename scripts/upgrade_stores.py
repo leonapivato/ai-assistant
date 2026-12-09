@@ -588,8 +588,11 @@ def _memory(
     )
 
 
-#: The homes a memory store's bound read-back is taken in, each by a run tending it,
-#: whose sight sees that home alone (ADR-0383 §6:8), under the key it is read back at.
+#: The homes a memory store's bound read-back is taken in, each by the owner's act
+#: naming it, ``export_domain``'s sight, which sees that home alone by the home a record's
+#: score derives (ADR-0442 §8:4), under the key it is read back at. A run's sight read it
+#: before ADR-0420's PI-a; from PI-a a run reads by its person bound alone (ADR-0442 §8:3,
+#: §14's row A6), so it no longer sees one home alone.
 _MEMORY_SEEN_HOMES: Final[dict[str, RecordHome]] = {
     "seen/owner": RecordHome.owners(),
     "seen/shared": RecordHome.shared(),
@@ -1231,8 +1234,8 @@ def _memory_seen_carry(records: Records) -> Records:
     """What a memory store read back before its home columns reads back after them.
 
     Every record and read is as it was. The head also reads back, for each home of
-    :data:`_MEMORY_SEEN_HOMES`, the ids a withholding store bound to a run tending that
-    home gives back: exactly the records the base wrote in that home, since the upgrade
+    :data:`_MEMORY_SEEN_HOMES`, the ids a withholding store bound to the owner's act
+    naming that home gives back: exactly the records the base wrote in that home, since the upgrade
     fills each row's home columns from its record (ADR-0383 §5:3, §7:3). Said here from
     each record's own home, so a head that left a column empty, and so withheld a record
     its sight sees, is caught.
@@ -1398,10 +1401,11 @@ async def _read_memory(directory: Path) -> Records:
     try:
         exported = await store.export()
         records = _keyed("record", exported, _field("id"))
-        # ADR-0383 §7:3: what a store bound to each home's run gives back, read off the
-        # home columns the head's statements compare (``_memory_seen_carry``).
+        # ADR-0383 §7:3: what a store bound to the owner's act naming each home gives
+        # back (``_memory_seen_carry``): ``export_domain``'s sight, by the home a record's
+        # score derives (ADR-0442 §8:4), as a run's sight read it before PI-a (row A6).
         for key, home in _MEMORY_SEEN_HOMES.items():
-            seen = await store.bound(Sight.of_run(home)).export()
+            seen = await store.bound(Sight.of_owners_act(home)).export()
             records[key] = to_json(sorted(record.id for record in seen))
         rest = await store.walk_records(_WALK, limit=_PAGE)
         records["walk"] = [record.id for record in rest.records]
