@@ -4211,8 +4211,8 @@ async def test_an_event_remembers_starts_a_story_and_notes_it() -> None:
     sight is an ``anyone`` bound (ADR-0420 §6:8, ADR-0442 §14's row A2), which does not
     hold that story, and a write to it is refused as to one never written (ADR-0383
     §7:5). On ``main`` the note was written. In the production modes, at the place's
-    declared audience, it is written still (``test_pi_a_outcomes``); ADR-0448 says how
-    long the refusal holds.
+    declared audience, it is written still (``test_pi_a_outcomes``). ADR-0448 §2, its
+    table's first row.
     """
     completer = FakeToolCallingCompleter.scripted(
         RoundResponse(

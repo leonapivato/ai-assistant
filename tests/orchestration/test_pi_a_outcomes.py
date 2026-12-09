@@ -6,12 +6,12 @@ the sight by stamps lands (ADR-0420 §6:7 to §6:10). Each test is named for its
 ``admit_channel`` as the engine admits a work, the ``core`` constructors every caller
 makes a sight by, and the canonical fakes bound to it as every reader binds a store.
 
-Beside the six rows: the coordinator's ruled outcomes beyond §14's wording (PI-a's case 2,
-an event's work refused a note on the story it started where that story's privacy is not
-anyone, with its production-mode rows; the fail-closed fallbacks of a records-built result
-shown raw and of a place-settings read fault, each reached only on a fault); and, for
-each bullet of §14's
-"Changes that move nothing shown" that speaks of PI-a, a test that nothing moves.
+Beside the six rows: the outcomes beyond §14's rows that ADR-0448 §5 records (an event's
+work refused a note on the story it started where that story's privacy is not anyone,
+ADR-0448 §2, with its production-mode rows; the fail-closed fallbacks of a records-built
+result shown raw and of a place-settings read fault, ADR-0448 §3:1 and §3:3, each reached
+only on a fault); and, for each bullet of §14's "Changes that move nothing shown" that
+speaks of PI-a, and of ADR-0448 §5's, a test that nothing moves.
 """
 
 from __future__ import annotations
@@ -220,11 +220,11 @@ async def test_row_a6_a_run_reads_by_its_person_bound_alone() -> None:
     assert await _held(run, shared, _OWNERS_ALONE) == [True, True]
 
 
-# --- beyond §14's wording, by the coordinator's rulings --------------------------------
+# --- beyond §14's rows, as ADR-0448 §5 records them --------------------------------
 
 
 async def test_ruled_an_events_work_is_refused_a_note_on_the_story_it_started() -> None:
-    """PI-a's case 2, ruled: only narrows what a work may write to.
+    """ADR-0448 §2:1 (PI-a's case 2): only narrows what a work may write to.
 
     A2's consequence: the event's sight is an ``anyone`` bound, and a story whose privacy
     is the owner alone is one it does not hold, so a note on it is refused as on one never
@@ -233,8 +233,8 @@ async def test_ruled_an_events_work_is_refused_a_note_on_the_story_it_started() 
     its home's people, ADR-0438 §3:1, §3:2); in production only on a label read fault, an
     event's place being one the owner's commands cannot narrow; and in a test that writes
     the place's settings directly. At an event place's declared audience the story is
-    anyone's and the note is written (the production-mode rows below). How long this holds
-    is ADR-0448's to say.
+    anyone's and the note is written (the production-mode rows below). It holds until a
+    decision provides that a work holds a story it made (ADR-0448 §2:2).
     """
     stories = FakeStoryStore(now=lambda: AT)
     built = scores_together(
@@ -260,8 +260,7 @@ async def test_ruled_an_events_work_is_refused_a_note_on_the_story_it_started() 
 async def test_ruled_a_records_built_result_shown_raw_leaves_the_works_records_seen_by_none() -> (
     None
 ):
-    """The fail-closed fallback, ruled: only narrows; reached only on a fault; never fed in
-    production.
+    """The fail-closed fallback (ADR-0448 §3:1): only narrows; reached only on a fault.
 
     A result is shown raw only where no view of it is set (``planning._result_value``),
     which no records-built capability production registers reaches; there its people are
@@ -269,7 +268,9 @@ async def test_ruled_a_records_built_result_shown_raw_leaves_the_works_records_s
     (ADR-0438 §2:3) gives every record the work writes after it a privacy of no one.
     ``main``: such a record was held by its derived home, the owner's, and the same fault
     already left the work unable to send (its mark no one under the deciding send check).
-    Now: no sight sees it, the owner's work and act among them.
+    Now: no sight sees it, the owner's work and act among them. A path feeding it in
+    ordinary running is a defect fixed at its source (§3:2); the answer to a taken offer
+    was one, closed by #4127 (§3:4).
     """
     contribution = cut.score_of_block(cut.RawResult("search_memories"))
     assert privacy_of(contribution) == Viewers.no_one()
@@ -338,15 +339,16 @@ async def test_unmoved_tasks_and_requests_are_seen_by_their_stamps_for_the_owner
 
 
 async def test_ruled_an_events_work_is_not_listed_or_written_the_owners_conversations() -> None:
-    """The coordinator's ruling: only narrows what a work is shown and may write to.
+    """ADR-0445 §13's row 21, and ADR-0447 §2: only narrows what a work is shown and writes.
 
     An informational event's work has no sender and Unknown requesting it. ``main``: its
     sight was the owner's (``_its_owner``), so it was listed the owner's hub chat
     conversations and wrote into them through the bound store. Now: its one requester
     bound is ``anyone`` (ADR-0420 §6:8, ADR-0442 §14's row A2), so it holds such a
     conversation only through a message of it it sees (ADR-0442 §9:2, whose own note names
-    this): neither listed nor written. A later decision restores the write for a checked
-    send into the owner's own chat.
+    this): neither listed nor written. That stands until a decision on the assistant
+    starting a conversation; such a work reaches the owner on the line's chat instead, and
+    nothing is built for the hub chat (ADR-0447 §2).
     """
     ids = iter(("c-owners",))
     store = FakeConversationStore(now=lambda: AT, new_id=lambda: next(ids))
@@ -440,7 +442,9 @@ async def test_ruled_an_events_work_notes_its_story_at_its_places_declared_audie
     The engine records the mark (ADR-0393 §4:4's end), so the story the event's work
     starts is built at the work's mark, its place's label: an event place's declared
     audience, anyone. Its privacy is anyone, which the event's ``anyone`` bound (row A2)
-    sees, so the note on it is written, as on ``main``.
+    sees, so the note on it is written, as on ``main`` (ADR-0448 §2's table, its second
+    row; §5's first unmoved bullet). The harness's tables let Unknown call the matter
+    calls, which production's starting rows do not (ADR-0448 §2).
     """
     completer, stories, _, episode, story = await _event_in_production_modes(None)
     header = await stories.header(story)
@@ -466,7 +470,8 @@ async def test_test_only_an_events_work_is_refused_a_note_where_its_place_is_the
     viewers the owner's, the story the work starts is the owner's alone, which its
     ``anyone`` bound does not see: the story is started and the episode written, but the
     note on the story is refused as on one never written (ADR-0383 §7:5). In production
-    the refusal is reached only on a label read fault (the fault-only row below).
+    the refusal is reached only on a label read fault (the fault-only row below). ADR-0448
+    §2's table, its third row.
     """
     places = FakePlaceSettingsStore()
     owner = Viewers.named((OWNER_PERSON_ID,))
@@ -507,8 +512,8 @@ async def test_fault_only_a_place_settings_read_fault_leaves_an_events_records_s
     the owner's act among them, and the note is refused; so too for an unidentified
     sender's. An identified person's message takes its speaker among its viewers
     (``speakers_under``), so the owner's own work stays the owner's on the same fault (the
-    next row). Only a store fault reaches it. ``main``: both were held by their derived
-    home.
+    next row). Only a store fault reaches it (ADR-0448 §3:3; §2's table, its last row).
+    ``main``: both were held by their derived home.
     """
     places = FakePlaceSettingsStore()
     places.fail_next()
@@ -531,7 +536,8 @@ async def test_unmoved_an_owners_message_on_a_place_settings_read_fault_stays_th
     In the production modes, the owner's message in their hub chat while the place's
     settings cannot be read: the label is no one, but the message takes its speaker among
     its viewers (``speakers_under``), so the message and the episode stay the owner's and
-    the owner's act still sees them, as on ``main``.
+    the owner's act still sees them, as on ``main`` (ADR-0448 §3's note, "an identified
+    person's input moves nothing"; §5's second unmoved bullet).
     """
     memories = FakeMemoryStore(now=lambda: ENGINE_AT)
     places = FakePlaceSettingsStore()
