@@ -232,28 +232,26 @@ def bound_sight(key: object) -> Sight | None:
 
 
 @functools.lru_cache(maxsize=8192)
-def _seen_text(key: str, stored: str) -> bool:
-    """Whether the sight ``key`` binds sees a row whose stored score is ``stored``."""
-    sight = bound_sight(key)
-    return sight is not None and sight.sees(stored_score(stored))
+def _read_text(stored: str) -> Score | None:
+    """:func:`stored_score` over a stored score's text, read once per distinct text.
+
+    Keyed on the text alone, never on a sight, so what one work's reads parsed serves
+    the next work's (a score being frozen, the one read is shared safely).
+    """
+    return stored_score(stored)
 
 
 def _score_seen(key: object, stored: object) -> int:
     """``score_seen``: :meth:`~ai_assistant.core.types.Sight.sees` over a stored score."""
-    if type(key) is not str or type(stored) is not str:
+    if type(stored) is not str:
         return 0
-    return int(_seen_text(key, stored))
-
-
-@functools.lru_cache(maxsize=8192)
-def _reads_text(stored: str) -> bool:
-    """Whether a stored score's text reads, cached as :func:`score_home` caches its home."""
-    return stored_score(stored) is not None
+    sight = bound_sight(key)
+    return int(sight is not None and sight.sees(_read_text(stored)))
 
 
 def _score_reads(stored: object) -> int:
     """``score_reads``: whether a stored score reads, as ``0`` or ``1``."""
-    return int(type(stored) is str and _reads_text(stored))
+    return int(type(stored) is str and _read_text(stored) is not None)
 
 
 def _conversation_held(key: object, kind: object, home_id: object) -> int:
