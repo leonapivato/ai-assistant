@@ -6000,10 +6000,11 @@ class SightScoreCount(BaseModel):
 def seen_by_score(kind: type[BaseModel]) -> bool:
     """Whether a bound sees a record of ``kind`` by its score: **the one place that decides it**.
 
-    ADR-0393 §6:2 as ADR-0399 §2:1 narrows it for this milestone: a
-    :class:`TranscriptMessage`, a bound store holding its :class:`Conversation` wherever it
-    holds a message of it by its score (:meth:`Sight.sees_by_its_score`); and no other kind
-    (ADR-0393 §6:3; ADR-0399 §2:2).
+    **Read by nothing from PI-a** (ADR-0420 §6:10), the last lane removing it: every sight
+    sees every stamped record by its stamps (:meth:`Sight.sees`). Before PI-a, ADR-0393
+    §6:2 as ADR-0399 §2:1 narrowed it: a :class:`TranscriptMessage`, a bound store holding
+    its :class:`Conversation` wherever it held a message of it by its score; and no other
+    kind (ADR-0393 §6:3; ADR-0399 §2:2).
     Every other stored record, an episode and a memory among them, is seen by its home
     alone, and keeps its score, which still bounds where it may be sent (ADR-0390 §2:2).
     A deleted message's marker is seen as its message was, by the home and the score its
@@ -6124,7 +6125,9 @@ class Sight(BaseModel):
         for ``export_domain``'s sight, a ``domain`` bound holding one by its stored home
         (§9:1's last limb, §8:4). A conversation whose stored home the store cannot read is
         held by none (ADR-0383 §5:3). A sight holds a conversation also where it sees a
-        message of it (:attr:`holds_by_its_messages`), which the store reads.
+        message of it (:attr:`holds_by_its_messages`), which the store reads. A sight
+        with no bound by requester or by sender holds none: no constructor makes one, and
+        an empty "every" holds nothing back.
 
         Args:
             home: The conversation's stored home, or ``None`` where the store cannot read
@@ -6133,12 +6136,13 @@ class Sight(BaseModel):
         Returns:
             Whether the sight holds it whatever its messages.
         """
-        if home is None:
+        by_whom = self._by_whom
+        if home is None or not by_whom:
             return False
         return all(
             (one.kind is SightBoundKind.PERSON and one.id == OWNER_PERSON_ID)
             or (one.kind is SightBoundKind.DOMAIN and one.domain == home)
-            for one in self._by_whom
+            for one in by_whom
         )
 
     @property
@@ -6157,7 +6161,9 @@ class Sight(BaseModel):
         Where every bound by requester and by sender is a ``person`` bound for that person
         (§9:1), and, for ``export_domain``'s sight, its ``domain`` bound holds one by that
         person's domain (§9:1's last limb). An ``anyone`` or an ``entity`` bound holds no
-        person. Its profile and the records of it are held with it (§9:4).
+        person. Its profile and the records of it are held with it (§9:4). A sight with
+        no bound by requester or by sender holds no person, as
+        :meth:`holds_conversation` holds no conversation.
 
         Args:
             person_id: The person's identifier.
@@ -6165,11 +6171,12 @@ class Sight(BaseModel):
         Returns:
             Whether the sight holds that person.
         """
+        by_whom = self._by_whom
         domain = RecordHome.person(person_id)
-        return all(
+        return bool(by_whom) and all(
             (one.kind is SightBoundKind.PERSON and one.id == person_id)
             or (one.kind is SightBoundKind.DOMAIN and one.domain == domain)
-            for one in self._by_whom
+            for one in by_whom
         )
 
     def meet(self, other: Sight) -> Sight:

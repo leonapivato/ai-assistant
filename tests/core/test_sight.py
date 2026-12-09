@@ -337,6 +337,22 @@ def test_a_record_with_no_stamp_is_never_tested_against_a_covers_bound() -> None
     assert sight.sees(_OWNERS_DEFAULT)
 
 
+def test_a_sight_with_no_bound_by_whom_holds_no_record_without_a_stamp() -> None:
+    """§9:2, §9:3 fail closed where no bound is by requester or by sender.
+
+    No constructor makes such a sight; one built by hand of a ``covers`` bound alone holds
+    no conversation and no person, though it still sees a stamped record it covers.
+    """
+    sight = Sight(
+        reader=SightReader.PRODUCER, bounds=(SightBound.covers(_THE_OWNER_AND_THE_ENTITY),)
+    )
+    assert not sight.holds_conversation(RecordHome.owners())
+    assert not sight.holds_conversation(RecordHome.shared())
+    assert not sight.holds_person(OWNER_PERSON_ID)
+    assert sight.holds_by_its_messages
+    assert sight.sees(_OWNERS_DEFAULT)
+
+
 # --- a work's sight (ADR-0420 §6:8; ADR-0442 §3:2, §3:5) ----------------------------
 
 
