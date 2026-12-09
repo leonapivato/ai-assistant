@@ -2536,8 +2536,9 @@ class NotificationStoreContract(ABC):
 
         ADR-0420 §6:7, read off each record's privacy and not off the predicate: the
         owner's work and a run hold every record whose privacy is anyone or names the
-        owner; an unidentified sender's, an event's with Unknown requesting and a producer
-        with no requesters, what anyone may see; the entity's, what anyone may see or names
+        owner; an unidentified sender's, the owner's beside an unidentified sender's, an
+        event's with Unknown requesting and a producer with no requesters, what anyone may
+        see; the entity's, what anyone may see or names
         it. No record here is recorded as made by an activation (§7:4).
         """
         clock = MutableClock()
@@ -2563,6 +2564,7 @@ class NotificationStoreContract(ABC):
             "producer-with-no-facts": anyones,
             "run-over-the-shared-things": owners,
             "run-over-the-owners-domain": owners,
+            "owners-work-with-an-unidentified-sender": anyones,
         }
 
     async def test_a_record_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(

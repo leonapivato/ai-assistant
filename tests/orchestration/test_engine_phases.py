@@ -4203,13 +4203,15 @@ async def test_an_event_remembers_starts_a_story_and_notes_it() -> None:
     ``MemoryPolicy`` (§5:6), so it is recorded, done, as on any activation: the observer's
     writes carry ADR-0106 §6's floor. The story calls run.
 
-    **The note on the story it started is refused** (the coordinator's ruling on PI-a's
-    case 2, "only narrows what a work may write to"): Unknown requests the event, so its
-    sight is an ``anyone`` bound (ADR-0420 §6:8, ADR-0442 §14's row A2), and the story it
-    started is stored with the build's score for its home's people, privacy the owner
-    alone (ADR-0438 §3:1, §3:2), so its sight does not hold it and a write to it is refused
-    as to one never written (ADR-0383 §7:5). On ``main`` the note was written. It ends
-    when a story's header takes its writers' scores without the build's (ADR-0438 §3:4).
+    **The note on the story it started is refused here, where the mark is not recorded**
+    (the coordinator's ruling on PI-a's case 2, "only narrows what a work may write to"):
+    this harness runs the cut and the send check counting, as no production build does, so
+    the story is stored with the build's score for its home's people, privacy the owner
+    alone (ADR-0438 §3:1, §3:2). Unknown requests the event, so its sight is an ``anyone``
+    bound (ADR-0420 §6:8, ADR-0442 §14's row A2), which does not hold that story, and a
+    write to it is refused as to one never written (ADR-0383 §7:5). On ``main`` the note
+    was written. In the production modes, at the place's declared audience, it is written
+    still (``test_pi_a_outcomes``); ADR-0448 says how long the refusal holds.
     """
     completer = FakeToolCallingCompleter.scripted(
         RoundResponse(

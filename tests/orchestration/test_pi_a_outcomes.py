@@ -7,29 +7,39 @@ the sight by stamps lands (ADR-0420 §6:7 to §6:10). Each test is named for its
 makes a sight by, and the canonical fakes bound to it as every reader binds a store.
 
 Beside the six rows: the coordinator's ruled outcomes beyond §14's wording (PI-a's case 2,
-an event's work refused a note on the story it started; the fail-closed fallback of a
-records-built result shown raw, reached only on a fault); and, for each bullet of §14's
+an event's work refused a note on the story it started where that story's privacy is not
+anyone, with its production-mode rows; the fail-closed fallbacks of a records-built result
+shown raw and of a place-settings read fault, each reached only on a fault); and, for
+each bullet of §14's
 "Changes that move nothing shown" that speaks of PI-a, a test that nothing moves.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
+from channel_receiver_contract import event_input
+from exchange_support import reported
 from story_support import AT, activation
 from test_activation_state import _admitted as _admitted_with_no_sender
+from test_engine import AT as ENGINE_AT
+from test_engine import Harness
+from test_engine_phases import _BOOK, _call, _event, _phases, _remember, _the_story
 from test_pass_sight import _admitted
+from understanding_support import recall_stage, understanding_stage
 
 from ai_assistant.core.types import (
     HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
+    ActivationEnding,
     ChannelIdentity,
     ChannelInput,
     InputSender,
     MessageAuthor,
     NewMessage,
     RecordHome,
+    RoundResponse,
     Score,
     Sight,
     SightBound,
@@ -38,6 +48,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     Sureness,
     TextChannelPayload,
+    ToolOutcome,
     Viewers,
     derived_home,
     privacy_of,
@@ -49,18 +60,25 @@ from ai_assistant.orchestration.activation_state import (
     ActivationScope,
     admit_channel,
 )
+from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.channel_kinds import place_of
 from ai_assistant.orchestration.chat import ChatWriter
+from ai_assistant.orchestration.cut import CutMode
+from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.testing import (
     FakeConversationStore,
     FakeMemoryStore,
     FakePersonModelStore,
     FakeStoryStore,
+    FakeToolCallingCompleter,
 )
 from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.place_settings import FakePlaceSettingsStore
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
 if TYPE_CHECKING:
+    from ai_assistant.core.types import EpisodicMemory
     from ai_assistant.orchestration.activation_state import ActivationState
 
 _ENTITY: Final = "entity:a-provider"
@@ -195,11 +213,14 @@ async def test_row_a6_a_run_reads_by_its_person_bound_alone() -> None:
 async def test_ruled_an_events_work_is_refused_a_note_on_the_story_it_started() -> None:
     """PI-a's case 2, ruled: only narrows what a work may write to.
 
-    A2's consequence: the event's sight is an ``anyone`` bound, and a story stored with the
-    build's score for its home's people, privacy the owner alone (ADR-0438 §3:1, §3:2), is
-    one it does not hold, so a note on it is refused as on one never written (ADR-0383
-    §7:5). ``main``: the note was written. It ends when a story's header takes its
-    writers' scores without the build's (ADR-0438 §3:4).
+    A2's consequence: the event's sight is an ``anyone`` bound, and a story whose privacy
+    is the owner alone is one it does not hold, so a note on it is refused as on one never
+    written (ADR-0383 §7:5). ``main``: the note was written. Such a story arises where the
+    mark is not recorded (an engine in a counting mode, tests alone: the build's score for
+    its home's people, ADR-0438 §3:1, §3:2), where the owner's commands narrowed the place,
+    or on a label read fault; at an event place's declared audience the story is anyone's
+    and the note is written (the production-mode rows below). How long this holds is
+    ADR-0448's to say.
     """
     stories = FakeStoryStore(now=lambda: AT)
     built = scores_together(
@@ -291,10 +312,14 @@ async def test_unmoved_tasks_and_requests_are_seen_by_their_stamps_for_the_owner
     For an owner's work every one as before: a task's or a request's score holds its
     person's stamp (``home_score``), anyone or naming the owner, which the owner's
     ``person`` bound sees, as the owner's domain was. The hub's stamp alone is anyone's.
+    The score the work's own state gives a write in the owner's domain, the one a spawn
+    takes (``written_now`` at ``score_for``), is among them.
     """
-    sight = _sight_of(_admitted(_OWNER))
+    state = _admitted(_OWNER)
+    sight = _sight_of(state)
     hubs = _stamped(HUB_ENTITY_ID, Viewers.anyone())
-    for score in (OWNERS_STAMPS, scores_together(OWNERS_STAMPS, hubs), hubs):
+    written = state.written_now().at(state.score_for(RecordHome.owners()))
+    for score in (OWNERS_STAMPS, scores_together(OWNERS_STAMPS, hubs), hubs, written):
         assert sight.sees(score)
 
 
@@ -343,3 +368,131 @@ async def test_ruled_an_events_work_is_not_listed_or_written_the_owners_conversa
     page = await store.transcript(owners, limit=10)
     assert page is not None
     assert page.entries == (), "the event's work wrote nothing there"
+
+
+# --- case 2 in the production modes (the coordinator's correction) -------------------------
+
+
+class _Deciding(AuthorizingStage):
+    """The authorizer as the composition root builds it: its check of a send decides."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **{**kwargs, "send_check": SendCheckMode.DECIDE})
+
+
+def _story_script() -> FakeToolCallingCompleter:
+    """An event's planning: remember, start a story, then note it in the next round."""
+    return FakeToolCallingCompleter.scripted(
+        RoundResponse(
+            calls=(
+                _remember("c1", "The thermostat goes to eco mode at 18:00."),
+                _call("c2", "start_matter", notes=["The thermostat's schedule."]),
+            ),
+        ),
+        RoundResponse(
+            calls=(_call("c3", "note_matter", matter="S1", note="Eco mode at 18:00 again."),)
+        ),
+        RoundResponse(),
+    )
+
+
+async def _event_in_production_modes(
+    places: FakePlaceSettingsStore | None,
+) -> tuple[FakeToolCallingCompleter, FakeStoryStore, Harness, EpisodicMemory, str]:
+    completer = _story_script()
+    stories = FakeStoryStore(now=lambda: ENGINE_AT)
+    # The deciding cut re-runs a work through recall, so recall is wired (ADR-0394 §4:3).
+    memories = FakeMemoryStore(now=lambda: ENGINE_AT)
+    harness = Harness(
+        memory=memories,
+        recall=recall_stage(memories),
+        understanding=understanding_stage(),
+        tools=(_BOOK,),
+        phases=_phases(completer, stories=stories, story_calls=True, authorizing=_Deciding),
+        cut_mode=CutMode.DECIDE,
+        place_settings=places,
+    )
+    assert harness.engine._records_mark
+    result, episode = await _event(harness)
+    assert result.ended is ActivationEnding.DONE
+    record = episode.processing_record
+    assert record is not None
+    return completer, stories, harness, episode, await _the_story(stories, record.activation_id)
+
+
+async def test_ruled_an_events_work_notes_its_story_at_its_places_declared_audience() -> None:
+    """Case 2 in the production modes: the cut's and the send check's both decide.
+
+    The engine records the mark (ADR-0393 §4:4's end), so the story the event's work
+    starts is built at the work's mark, its place's label: an event place's declared
+    audience, anyone. Its privacy is anyone, which the event's ``anyone`` bound (row A2)
+    sees, so the note on it is written, as on ``main``.
+    """
+    completer, stories, _, episode, story = await _event_in_production_modes(None)
+    header = await stories.header(story)
+    assert header is not None
+    assert privacy_of(header.score) == Viewers.anyone()
+    assert privacy_of(episode.score) == Viewers.anyone()
+    page = await stories.notes(story)
+    assert page is not None
+    assert [one.text for one in page.notes] == [
+        "The thermostat's schedule.",
+        "Eco mode at 18:00 again.",
+    ]
+    assert [one["outcome"] for one in reported(completer.calls[2], 1)] == ["done"]
+
+
+async def test_ruled_an_events_work_is_refused_a_note_where_its_place_is_the_owners() -> None:
+    """Case 2 in the production modes, where the owner's commands narrowed the place.
+
+    With the event place's audience and starting viewers set to the owner, the story the
+    work starts is the owner's alone, which its ``anyone`` bound does not see: the story is
+    started and the episode written, but the note on the story is refused as on one never
+    written (ADR-0383 §7:5). ``main``: the note was written. How long this holds is
+    ADR-0448's to say.
+    """
+    places = FakePlaceSettingsStore()
+    owner = Viewers.named((OWNER_PERSON_ID,))
+    target = event_input().target
+    assert isinstance(target, ChannelIdentity)
+    await places.set_audience(place_of(target), owner, starting_viewers=owner)
+    completer, stories, harness, episode, story = await _event_in_production_modes(places)
+    header = await stories.header(story)
+    assert header is not None
+    assert privacy_of(header.score) == owner
+    assert privacy_of(episode.score) == owner
+    page = await stories.notes(story)
+    assert page is not None
+    assert [one.text for one in page.notes] == ["The thermostat's schedule."]
+    assert [one["outcome"] for one in reported(completer.calls[2], 1)] == ["refused"]
+    record = episode.processing_record
+    assert record is not None
+    effects = await harness.plans.activation_effects([record.activation_id])
+    assert [(one.capability, one.outcome) for one in effects] == [
+        ("remember_fact", ToolOutcome.SUCCEEDED),
+        ("start_matter", ToolOutcome.SUCCEEDED),
+    ]
+
+
+async def test_fault_only_a_place_settings_read_fault_leaves_an_events_records_seen_by_none() -> (
+    None
+):
+    """Case 2's fault-only row: the place's settings cannot be read as the work starts.
+
+    The work's label is then no one, so the story it starts and its episode are privacy
+    no one, seen by no sight, the owner's act among them, and the note is refused. Only a
+    store fault reaches it. ``main``: both were held by their derived home.
+    """
+    places = FakePlaceSettingsStore()
+    places.fail_next()
+    completer, stories, _, episode, story = await _event_in_production_modes(places)
+    header = await stories.header(story)
+    assert header is not None
+    assert privacy_of(header.score) == Viewers.no_one()
+    assert privacy_of(episode.score) == Viewers.no_one()
+    for score in (header.score, episode.score):
+        assert not Sight.of_owners_act(None).sees(score)
+    page = await stories.notes(story)
+    assert page is not None
+    assert [one.text for one in page.notes] == ["The thermostat's schedule."]
+    assert [one["outcome"] for one in reported(completer.calls[2], 1)] == ["refused"]

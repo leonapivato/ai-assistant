@@ -78,6 +78,10 @@ SIGHTS: Final[dict[str, Sight]] = {
     # person bound alone (ADR-0442 §8:3, §14's row A6).
     "run-over-the-shared-things": Sight.of_run(RecordHome.shared()),
     "run-over-the-owners-domain": Sight.of_run(RecordHome.owners()),
+    # The owner's message joined by an unidentified sender's: both bounds, met (§6:6).
+    "owners-work-with-an-unidentified-sender": Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER, _UNIDENTIFIED), activation=OWN_ACTIVATION
+    ),
 }
 
 
