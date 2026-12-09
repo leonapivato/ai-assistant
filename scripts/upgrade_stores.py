@@ -1365,8 +1365,10 @@ def _memory_channel_item_scores_carry(records: Records) -> Records:
 
     Every record is carried whole (``memory._channel_item_scores_upgrade``, issue #4081):
     each ``channel_item`` referent of an understanding version that holds a text and was
-    stored with no score reads back with its own version's score; one holding no text, and
-    one carrying a score, reads back as it was. Nothing else moves.
+    stored with no score reads back with its trigger's score where the episode's window was
+    supplied, and with its version's score taken together with the episode's own where it
+    was a hub chat's or a line's transcript; one holding no text, and one carrying a score,
+    reads back as it was. Nothing else moves.
     """
     return {
         key: _channel_item_scores_back(value) if key.startswith("record/") else value
