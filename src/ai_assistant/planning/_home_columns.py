@@ -214,19 +214,17 @@ def _score_of(text: str) -> Score | None:
         return None
 
 
-@functools.lru_cache(maxsize=8192)
-def _seen_text(key: str, text: str) -> bool:
-    """Whether the sight ``key`` binds sees a row whose blob is ``text``."""
-    sight = _sight_of(key)
-    return sight is not None and sight.sees(_score_of(text))
-
-
 def _score_seen(key: object, storage: object, raw: object) -> int:
-    """``plan_score_seen``: :meth:`~ai_assistant.core.types.Sight.sees` over a blob's score."""
+    """``plan_score_seen``: :meth:`~ai_assistant.core.types.Sight.sees` over a blob's score.
+
+    The blob's score is read through :func:`_score_of`'s cache, keyed on the blob alone
+    and so shared by every sight; the sight's own test is not cached.
+    """
     text = stored_value(storage, raw)
     if type(key) is not str or not isinstance(text, str):
         return 0
-    return int(_seen_text(key, text))
+    sight = _sight_of(key)
+    return int(sight is not None and sight.sees(_score_of(text)))
 
 
 def _score_reads(storage: object, raw: object) -> int:
