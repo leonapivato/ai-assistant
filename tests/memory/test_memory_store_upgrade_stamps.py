@@ -9,8 +9,9 @@ as well (ADR-0428 §4:2), ``memory-before-adr-0418.db`` among them: the tree
 keeps no file at 34, the rows lane's label, whose step left with the older steps (ADR-0431
 §5:1, §5:2).
 
-The head opens a copy of each and steps it to its new label, 38 (the format step's 35, then
-ADR-0418 §5's requesters step, §6:16's step and §8:2's step), with no earlier step run:
+The head opens a copy of each and steps it to its new label, 39 (the format step's 35, then
+ADR-0418 §5's requesters step, §6:16's step, §8:2's step and ADR-0417 §6:2's channel
+items' scores), with no earlier step run:
 the older steps left the tree (ADR-0428 §2:3, §3). Under the owner's ruling recorded on
 issue #3998 (ADR-0417 §8:6), every record is dropped and the store left as its code first
 creates it (§8:3, ADR-0428 §4:1): no record, no situation label, no vector, and no other
@@ -78,8 +79,9 @@ _EARLIER: Final = {
 #: test noticing is the drift worth failing on.
 # Q1 (ADR-0418 §5): the requesters step took the format step's 35 to 36; Q2a (ADR-0418
 # §6:16): the call's authority took it on to 37; M (ADR-0418 §8:2): an understanding
-# version's doubt of its sender takes it on to 38.
-_LABEL: Final = 38
+# version's doubt of its sender took it on to 38; BK2 (ADR-0417 §6:2): a channel item's
+# score takes it on to 39.
+_LABEL: Final = 39
 
 _NOW: Final = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 

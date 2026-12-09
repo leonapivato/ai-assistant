@@ -381,10 +381,11 @@ def _referent(kind: str) -> UnderstandingReferent:
             "source": None if kind == "input" else f"{_REFERENT_SOURCE}-{kind}",
             "excerpt": f"{_REFERENT_EXCERPT}-{kind}",
             # ADR-0417 §6:2: a referent naming a stored record carries its score as read,
-            # and a running work's the score of the inputs it holds.
+            # a running work's the score of the inputs it holds, and a channel item holding
+            # a text that text's.
             **(
                 {"score": OWNERS_STAMPS}
-                if kind in {"episode", "memory", "story", "running"}
+                if kind in {"episode", "memory", "story", "running", "channel_item"}
                 else {}
             ),
         }

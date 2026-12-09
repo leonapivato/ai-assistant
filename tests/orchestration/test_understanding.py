@@ -29,6 +29,7 @@ from ai_assistant.core.types import (
     ChannelContextItem,
     ChannelIdentity,
     ClaimedAuthor,
+    DeletedMessage,
     EpisodeProcessingRecord,
     EpisodicMemory,
     MemorySource,
@@ -45,20 +46,31 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordedTextInput,
     RecordHome,
+    Say,
+    Score,
+    Stamp,
     SupportHolder,
+    Sureness,
     TranscriptMessage,
     UnclearPoint,
     UnderstandingOmission,
     UnderstandingProducer,
+    Viewers,
     WholeTextReply,
     converted_score,
+    episode_taken_with_its_parts,
+    holders_of,
+    privacy_of,
     reach_score,
     said_score,
+    scores_together,
 )
+from ai_assistant.orchestration.cut import BlockKind
 from ai_assistant.orchestration.disclosure import (
     BoundedAudienceSupply,
     UnboundedAudienceSupply,
 )
+from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.understanding import (
     UNDERSTANDING_PROMPT,
     LineMessage,
@@ -68,6 +80,7 @@ from ai_assistant.orchestration.understanding import (
     UnderstandingStage,
     WindowsStage,
     fetch_held,
+    understanding_blocks,
 )
 from ai_assistant.testing import (
     OWNERS_SAY,
@@ -483,6 +496,143 @@ async def test_a_supplied_window_is_history_then_reply_to_quoted_and_resolved() 
     assert second.id == "feed-2"
     assert second.excerpt == long_text[:UNDERSTANDING_REFERENT_EXCERPT_CHARS]
     assert (third.id, third.excerpt) == ("feed-9", "")
+
+
+# --- a channel item's score (ADR-0417 §6:2, issue #4081) ---------------------------------
+
+LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="conn-1:424242")
+
+
+def _line_message(
+    position: int,
+    text: str,
+    people: Recorded | None,
+    *,
+    author: MessageAuthor = MessageAuthor.USER,
+) -> LineMessage:
+    return LineMessage(
+        position=position,
+        written_at=AT - timedelta(minutes=10 - position),
+        author=author,
+        text=text,
+        people=people,
+    )
+
+
+async def test_a_supplied_items_referent_carries_the_score_of_the_input_that_supplied_it() -> None:
+    """§6:2, ADR-0438 §2:3: a supplied item has nothing of its own; its text was put in
+    front of the model inside the input's block, so its referent carries what that block
+    contributed, the trigger's score; a supplied reference holding no text carries it too."""
+    text = "Riverside is closed."
+    context = ChannelContext(
+        history=(ChannelContextItem(text="The park closes at six.", source="park-feed"),),
+        reply_to=ChannelContextItem(item_id="feed-9"),
+    )
+    model = FakeModelProvider.scripted(_proposal(cites=["H1", "H2"]))
+    understood = await _understand(
+        _stage(model, await _store()), text, channel=EVENTS, window=SuppliedWindow(context)
+    )
+    trigger = owners_trigger(EVENTS, text)
+    item, reference = understood.meaning_referents
+    assert (item.kind, item.excerpt, item.score) == (
+        "channel_item",
+        "The park closes at six.",
+        trigger.score,
+    )
+    assert (reference.excerpt, reference.score) == ("", trigger.score)
+
+
+async def test_a_lines_messages_referent_carries_what_its_block_contributed() -> None:
+    """§6:2, ADR-0438 §2:3: a line's message carries the score its own block contributed
+    to the activation's score, the conversion of the people, say and level its window
+    recorded on it; one that came with the input, quoted by it, the input's; and a deleted
+    message's marker, holding no text, none."""
+    text = "Yes, that one."
+    earlier = Recorded(people=PeopleSet.owner(), said=Said(say=OWNERS_SAY, level=Sureness.WEAK))
+    window = TranscriptWindow(
+        LINE,
+        messages=(_line_message(3, "Can we do Saturday?", earlier),),
+        input_messages=(_line_message(6, text, None),),
+        replied_to=(
+            DeletedMessage(conversation_id="c-line", position=2),
+            _line_message(4, "Riverside, for four.", None, author=MessageAuthor.ASSISTANT),
+        ),
+    )
+    model = FakeModelProvider.scripted(_proposal(cites=["H1", "H2", "H3"]))
+    understood = await _understand(_stage(model, await _store()), text, channel=LINE, window=window)
+    trigger = owners_trigger(LINE, text)
+    line, deleted, quoted = understood.meaning_referents
+    # What the cut lists as the message's own block, and what that block contributes.
+    blocks = understanding_blocks(
+        trigger=trigger,
+        joined=(),
+        window=window,
+        audience=BOUNDED,
+        episodes=(),
+        recalled=(),
+        stories=(),
+        running=(),
+        person=None,
+    )
+    own = [
+        one for one in blocks if one.kind is BlockKind.MESSAGE and one.people == PeopleSet.owner()
+    ]
+    assert [one.contribution for one in own] == [line.score]
+    assert line.score == Score.of(
+        Stamp(
+            speaker=OWNER_PERSON_ID,
+            viewers=Viewers.named((OWNER_PERSON_ID,)),
+            sureness=Sureness.WEAK,
+        )
+    )
+    assert (quoted.excerpt, quoted.score) == ("Riverside, for four.", trigger.score)
+    assert (deleted.id, deleted.excerpt, deleted.score) == ("message:2", "", None)
+
+
+async def test_a_work_shown_a_speaker_its_inputs_do_not_hold_records_an_episode_holding_them() -> (
+    None
+):
+    """Issue #4081's case: the owner's line work is shown an earlier line message whose
+    words were no established person's; the episode's score takes in the referent's, so it
+    holds that speaker, which neither the trigger's score nor the version's holds here."""
+    text = "Is that true?"
+    strangers = Recorded(
+        people=PeopleSet.owner(), said=Said(say=Say.a_stranger(), level=Sureness.NONE)
+    )
+    window = TranscriptWindow(
+        LINE,
+        messages=(
+            _line_message(
+                3, "The park is shut all week.", strangers, author=MessageAuthor.ASSISTANT
+            ),
+        ),
+        input_messages=(_line_message(5, text, None),),
+    )
+    model = FakeModelProvider.scripted(_proposal(cites=["H1"]))
+    understood = await _understand(_stage(model, await _store()), text, channel=LINE, window=window)
+    trigger = owners_trigger(LINE, text)
+    (shown,) = understood.meaning_referents
+    assert shown.score is not None
+    assert UNKNOWN in holders_of(shown.score)
+    assert UNKNOWN not in holders_of(scores_together(trigger.score, understood.score))
+    processing = EpisodeProcessingRecord(
+        activation_id="4f1d7c0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+        requesters=(OWNER_PERSON_ID,),
+        started_at=AT,
+        trigger=trigger,
+        understanding=(understood,),
+    )
+    episode = episode_taken_with_its_parts(
+        trigger.score,
+        processing,
+        at_none=False,
+        recall_taken=False,
+        second_recall_taken=False,
+        rerun_recall_taken=False,
+    )
+    assert UNKNOWN in holders_of(episode)
+    assert set(shown.score.stamps) <= set(episode.stamps)
+    assert privacy_of(episode) == Viewers.named((OWNER_PERSON_ID,))
 
 
 async def test_missing_windows_are_rendered_as_missing() -> None:

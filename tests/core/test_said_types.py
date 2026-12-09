@@ -573,14 +573,25 @@ def test_a_trigger_copied_round_its_message_scores_order_is_refused(copied: str)
         RecordedChannelTrigger.model_validate_json(lying.model_dump_json())
 
 
-@pytest.mark.parametrize("kind", ["episode", "memory", "story", "running"])
+@pytest.mark.parametrize(
+    ("kind", "excerpt"),
+    [
+        ("episode", ""),
+        ("memory", ""),
+        ("story", ""),
+        ("running", ""),
+        # Issue #4081: a channel item holding a text requires its score as they do.
+        ("channel_item", "Can we do Saturday?"),
+    ],
+)
 def test_a_referent_copied_round_its_required_score_is_refused(
-    kind: Literal["episode", "memory", "story", "running"],
+    kind: Literal["episode", "memory", "story", "running", "channel_item"], excerpt: str
 ) -> None:
     """ADR-0417 §6:2 (the last round's adversarial 2 on tree ``44ed76ddc7f4``): a
-    referent whose kind requires a score, copied to none round its validator inside an
-    otherwise writable episode, is refused by the write guard, as its decoder refuses
-    the episode; a ``channel_item`` storing none stays optional and is written."""
+    referent whose validator requires a score, a channel item holding a text among them,
+    copied to none round its validator inside an otherwise writable episode, is refused by
+    the write guard, as its decoder refuses the episode; a ``channel_item`` holding no
+    text, a deleted message's marker, storing none stays optional and is written."""
     read = Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
     message = RecordedInputMessage(text="hi", sent_at=_AT, score=_owners_own(_OWNER_ALONE))
     trigger = _owners_trigger(message, message.score)
@@ -595,7 +606,7 @@ def test_a_referent_copied_round_its_required_score_is_refused(
             score=message.score,
         )
 
-    held = UnderstandingReferent(kind=kind, id="m1", source="x", excerpt="", score=read)
+    held = UnderstandingReferent(kind=kind, id="m1", source="x", excerpt=excerpt, score=read)
     episode = _episode_holding(
         _processing(trigger, understanding=(understood(held),), understanding_omitted=None)
     )

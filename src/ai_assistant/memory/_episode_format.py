@@ -325,7 +325,7 @@ REQUESTERS_RECORD_FORMAT: Final[int] = 36
 #: refuses a file at 37, whose episodes it would not read (ADR-0326 §5:3).
 AUTHORITY_RECORD_FORMAT: Final[int] = 37
 
-#: The memory store's own label, the one this build writes. It advances to 38 for ADR-0418
+#: The memory store's label for ADR-0418 §8:2's record. It advanced to 38 for ADR-0418
 #: §8:2's record, in a schema change of its own (ADR-0417 §8:9): each stored
 #: ``ActivationUnderstanding`` gains ``unsure_of_requester``, understanding's doubt of its
 #: sender, a member of the closed ``RequesterDoubt`` (ADR-0326 §2:3), defaulting to
@@ -334,7 +334,19 @@ AUTHORITY_RECORD_FORMAT: Final[int] = 37
 #: then this one; a file at any earlier label, 12 to 34, is dropped by the format step as
 #: before. An older build, which serves 12 to 37, refuses a file at 38, whose episodes it
 #: would not read (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 38
+LOWERING_RECORD_FORMAT: Final[int] = 38
+
+#: The memory store's own label, the one this build writes. It advances to 39 for ADR-0417
+#: §6:2's record of a channel item's score, a stored shape changed again by a later lane of
+#: the build (ADR-0417 §8:9, ADR-0428 §5:2): an ``UnderstandingReferent`` of kind
+#: ``channel_item`` holding a text, a non-empty excerpt, requires its ``score``, that text's
+#: (issue #4081). A file at 38 is upgraded in place, every record carried whole (ADR-0326
+#: §4:4, :mod:`~ai_assistant.memory._channel_item_scores_upgrade`): each such referent
+#: stored with none takes its own understanding version's score, already a part the
+#: episode's score holds, so no stored score moves; a file at 35 to 37 takes its steps and
+#: then this one; a file at any earlier label, 12 to 34, is dropped by the format step as
+#: before. An older build, which serves 12 to 38, refuses a file at 39 (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 39
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -377,6 +389,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         FORMATTED_RECORD_FORMAT,
         REQUESTERS_RECORD_FORMAT,
         AUTHORITY_RECORD_FORMAT,
+        LOWERING_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

@@ -230,6 +230,7 @@ from ai_assistant.memory import (
     SqliteStoryStore,
     SqliteTelegramIntakeRecord,
 )
+from ai_assistant.memory._channel_item_scores_upgrade import channel_item_scores_record
 from ai_assistant.memory._legacy import LEGACY_KINDS, LEGACY_NOTE, legacy_wording
 from ai_assistant.memory._requesters_upgrade import requesters_record
 from ai_assistant.memory.conversation_store import SqliteConversationStore
@@ -1356,6 +1357,28 @@ def _requesters_back(record: Json) -> Json:
     if not isinstance(record, dict) or not isinstance(record.get("processing_record"), dict):
         return record
     converted = requesters_record(json.loads(json.dumps(record)))
+    return cast("Json", converted)
+
+
+def _memory_channel_item_scores_carry(records: Records) -> Records:
+    """ADR-0417 §6:2: what the head's upgrade of a shape-11 memory store reads back.
+
+    Every record is carried whole (``memory._channel_item_scores_upgrade``, issue #4081):
+    each ``channel_item`` referent of an understanding version that holds a text and was
+    stored with no score reads back with its own version's score; one holding no text, and
+    one carrying a score, reads back as it was. Nothing else moves.
+    """
+    return {
+        key: _channel_item_scores_back(value) if key.startswith("record/") else value
+        for key, value in records.items()
+    }
+
+
+def _channel_item_scores_back(record: Json) -> Json:
+    """One record's read-back, given what ADR-0417 §6:2's step writes of it."""
+    if not isinstance(record, dict) or not isinstance(record.get("processing_record"), dict):
+        return record
+    converted = channel_item_scores_record(json.loads(json.dumps(record)))
     return cast("Json", converted)
 
 
@@ -3525,7 +3548,7 @@ STORES: Final[tuple[Store, ...]] = (
         ("memory.db",),
         _write_memory,
         _read_memory,
-        shape=11,
+        shape=12,
         carries={
             1: _memory_record_carry,
             2: _memory_placed_carry,
@@ -3537,6 +3560,7 @@ STORES: Final[tuple[Store, ...]] = (
             8: _memory_scored_carry,
             9: _memory_dropped_carry,
             10: _memory_requesters_carry,
+            11: _memory_channel_item_scores_carry,
         },
         label=_record_format_label("memory.db"),
     ),

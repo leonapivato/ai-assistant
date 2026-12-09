@@ -413,7 +413,9 @@ def test_a_referent_may_name_a_running_activation() -> None:
 def test_referent_kinds_and_the_exactly_as_stored_episode_id() -> None:
     """§2: an episode ``id`` is carried exactly as stored, blank included."""
     assert UnderstandingReferent(kind="input", excerpt="").id is None
-    item = UnderstandingReferent(kind="channel_item", id=None, source="email", excerpt="x")
+    item = UnderstandingReferent(
+        kind="channel_item", id=None, source="email", excerpt="x", score=OWNERS_STAMPS
+    )
     assert item.id is None
     blank = UnderstandingReferent(
         kind="episode", id="  ", source="conversation", excerpt="x", score=OWNERS_STAMPS
@@ -453,6 +455,25 @@ def test_a_referent_holding_a_text_the_activation_saw_carries_its_score(kind: st
     assert held.score == OWNERS_STAMPS
     recorded = _understanding(meaning_referents=(held,))
     assert ActivationUnderstanding.model_validate_json(recorded.model_dump_json()) == recorded
+
+
+def test_a_channel_item_holding_a_text_carries_its_score() -> None:
+    """ADR-0417 §6:2 (issue #4081): a channel item holding a text, a supplied item's or a
+    line's message's as much as a stored transcript message's, carries that text's score,
+    required and kept through a round trip; one holding none, a deleted message's marker or
+    a supplied reference by its identifier alone, may carry none."""
+    with pytest.raises(ValidationError, match="channel item holding a text"):
+        UnderstandingReferent.model_validate(
+            {"kind": "channel_item", "id": "message:7", "source": "chat", "excerpt": "x"}
+        )
+    held = UnderstandingReferent(
+        kind="channel_item", id="message:7", source="chat", excerpt="x", score=OWNERS_STAMPS
+    )
+    recorded = _understanding(meaning_referents=(held,))
+    assert ActivationUnderstanding.model_validate_json(recorded.model_dump_json()) == recorded
+    marker = UnderstandingReferent(kind="channel_item", id="message:5", source="chat", excerpt="")
+    assert marker.score is None
+    assert "score" not in marker.model_dump()
 
 
 def test_an_excerpt_is_bounded_at_two_hundred_and_forty_characters() -> None:
@@ -592,7 +613,9 @@ def test_a_record_written_before_the_story_kind_validates_unchanged() -> None:
     earlier = (
         _INPUT,
         _EPISODE,
-        UnderstandingReferent(kind="channel_item", id=None, source="email", excerpt="x"),
+        UnderstandingReferent(
+            kind="channel_item", id=None, source="email", excerpt="x", score=OWNERS_STAMPS
+        ),
         UnderstandingReferent(
             kind="memory", id="m-1", source="semantic memory", excerpt="y", score=OWNERS_STAMPS
         ),
