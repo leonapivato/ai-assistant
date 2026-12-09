@@ -73,6 +73,7 @@ from ai_assistant.core.types import (
     RoundResponse,
     converted_score,
 )
+from ai_assistant.orchestration import cut
 from ai_assistant.orchestration.conversations import conversation_channel
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -843,6 +844,20 @@ def _taken_place(request: _Request) -> str:
     return str(place.get("label"))
 
 
+def _remember_held_as_its_own_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold the suite's ``remember_fact`` result as code's own outcome, as production would.
+
+    ``remember_fact`` is no tool production registers (ADR-0416 §6:1); the suite declares
+    it, and planning holds its result raw. A raw result of a capability built from records
+    is the fail-closed fallback production never feeds, whose people are no one
+    (``_raw_result_people``), and from ADR-0420's PI-a a work's later records would carry a
+    privacy of no one that no sight sees (pinned once in ``test_pi_a_outcomes``). These
+    cases are about offers and takeovers, not that fault, so the result is held as an
+    ``OWN_OUTCOME`` result is: anyone's people, its say and level as before.
+    """
+    monkeypatch.setitem(cut.RAW_RESULT_CLASS, "remember_fact", cut.ResultClass.OWN_OUTCOME)
+
+
 async def test_input_continuing_work_it_cannot_be_offered_to_waits_on_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -851,6 +866,7 @@ async def test_input_continuing_work_it_cannot_be_offered_to_waits_on_it(
     No offer is made to an older holding as much input as it may (§7:22), so the newer
     one, on another place, waits on it (ADR-0361 §7:1 lets an offer come from any place).
     """
+    _remember_held_as_its_own_outcome(monkeypatch)
     understanding, planner = _Understanding(), _Planner()
     planner.script(
         "search apartments",
@@ -1025,6 +1041,7 @@ async def test_an_offer_declined_sends_the_newer_one_to_wait_with_the_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """§7:22-§7:27, §1:5's case: the reason, the waiting round, then the older's work."""
+    _remember_held_as_its_own_outcome(monkeypatch)
     understanding, planner = _Understanding(), _Planner()
     older_text, newer_text = "book Saturday", "actually Sunday, continues: Saturday"
     planner.script(
@@ -1091,6 +1108,7 @@ async def test_an_older_one_ending_without_answering_has_declined(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """§7:24, §1:5's case: the offer is declined, and the newer plans once it has ended."""
+    _remember_held_as_its_own_outcome(monkeypatch)
     understanding, planner = _Understanding(), _Planner()
     older_text, newer_text = "book Saturday", "for two, continues: Saturday"
     planner.script(

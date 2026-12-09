@@ -4202,6 +4202,14 @@ async def test_an_event_remembers_starts_a_story_and_notes_it() -> None:
     outside content (ADR-0329 §3:4). A candidate writes no memory and passes no
     ``MemoryPolicy`` (§5:6), so it is recorded, done, as on any activation: the observer's
     writes carry ADR-0106 §6's floor. The story calls run.
+
+    **The note on the story it started is refused** (the coordinator's ruling on PI-a's
+    case 2, "only narrows what a work may write to"): Unknown requests the event, so its
+    sight is an ``anyone`` bound (ADR-0420 §6:8, ADR-0442 §14's row A2), and the story it
+    started is stored with the build's score for its home's people, privacy the owner
+    alone (ADR-0438 §3:1, §3:2), so its sight does not hold it and a write to it is refused
+    as to one never written (ADR-0383 §7:5). On ``main`` the note was written. It ends
+    when a story's header takes its writers' scores without the build's (ADR-0438 §3:4).
     """
     completer = FakeToolCallingCompleter.scripted(
         RoundResponse(
@@ -4247,8 +4255,9 @@ async def test_an_event_remembers_starts_a_story_and_notes_it() -> None:
     # (ADR-0303 §3:1, ADR-0306 §4:5).
     assert [(one.text, one.author, one.written_during, one.outside) for one in page.notes] == [
         ("The thermostat's schedule.", StoryNoteAuthor.PLANNING, activation, True),
-        ("Eco mode at 18:00 again.", StoryNoteAuthor.PLANNING, activation, True),
     ]
+    noted = reported(completer.calls[2], 1)
+    assert [one["outcome"] for one in noted] == ["refused"]
     await _wrote_nothing(harness, episode)
 
 
