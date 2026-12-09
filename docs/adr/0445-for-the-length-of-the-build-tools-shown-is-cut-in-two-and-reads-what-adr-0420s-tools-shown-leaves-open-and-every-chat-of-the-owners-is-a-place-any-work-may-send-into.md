@@ -219,18 +219,20 @@ beyond that its history stays hidden, which §4 rules as the coordinator's.
 
 > **Normative.** Where the test fails for a chat §3:1 offers, it is shown by an entry hub code
 > writes from nothing private, stamped `HUB_STAMP`: its label, that it is from the system, its
-> kind and what can be done with it, its state where not normal, and whose it is by a `P` label or
-> in the hub's own words, never by a name a person wrote; and nothing stored in the chat or
-> written by a person.
+> kind and what can be done with it, its state where not normal, whether the work's own task
+> suggests it (ADR-0364 §3:9), and whose it is by a `P` label or in the hub's own words, never by
+> a name a person wrote; and nothing stored in the chat or written by a person.
 
 > **Normative.** The entry holds nothing that tells two chats of one kind apart beyond their
-> labels.
+> labels and, for a work the Task Scheduler started, whether its task suggests each.
 
 The entry is what `_Request._entry` renders today with one change: in a work that is no person's,
 `_Naming.reaches` gives the name the owner's profile holds, a value a person set with a stamp of its
 own, which the entry does not carry; there it says whose the chat is in the hub's words. Every
 other attribute is computed from a kind's declaration, a minted label, a constant or the
-connection's state, and a chat's thing record, read to decide that the chat is the owner's own, is
+connection's state, save whether the work's task suggests the chat, which is read from the task
+that started the work, whose score its start already holds (ADR-0420 §6:2), so that marker
+changes nothing either; a chat's thing record, read to decide that the chat is the owner's own, is
 written by the hub at every start and carries no stamp (`ThingRecord`, ADR-0381 §4:1). So the
 entry is ADR-0414 §3:6's "computed from nothing private", and its stamp changes nothing about the
 start. #3918, a person-readable name that tells two places of one kind apart, stays open: the
