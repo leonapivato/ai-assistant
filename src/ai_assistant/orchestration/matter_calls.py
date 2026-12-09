@@ -496,12 +496,15 @@ class MatterCalls:
             caller.as_asked.add(decision)
         else:
             caller.not_as_asked[decision] = short
+        # Reading 3: read in the take's own step, before the stop record's write below
+        # yields, while the offering work, its stop mark set, still runs: once it has
+        # ended it has no entry, and a view built from none is unread, no one's.
+        entry = self._matters.entry(named)
         if answered is TakeAnswer.TAKEN:
             # §7:21: after the step, as an absorption's is; awaited to its end.
             await self._matters.record_stop(
                 named, deadline=None, stage="acting", sight=_sight_of(caller)
             )
-        entry = self._matters.entry(named)
         caller.shown[decision] = PeerShown(
             activation_id=named,
             answered=answered.value,
