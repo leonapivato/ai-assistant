@@ -245,9 +245,15 @@ def _score_seen(key: object, stored: object) -> int:
     return int(_seen_text(key, stored))
 
 
+@functools.lru_cache(maxsize=8192)
+def _reads_text(stored: str) -> bool:
+    """Whether a stored score's text reads, cached as :func:`score_home` caches its home."""
+    return stored_score(stored) is not None
+
+
 def _score_reads(stored: object) -> int:
     """``score_reads``: whether a stored score reads, as ``0`` or ``1``."""
-    return int(stored_score(stored) is not None)
+    return int(type(stored) is str and _reads_text(stored))
 
 
 def _conversation_held(key: object, kind: object, home_id: object) -> int:
