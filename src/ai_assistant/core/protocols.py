@@ -1113,10 +1113,11 @@ class MemoryStore(Protocol):
     episode's taker or the activation a joined input was taken over from, each
     activation by its episode's id ``activation:<activation_id>`` (ADR-0283 §2). The
     names are judged over the state the write would leave, so a batch whose own
-    records would cross is refused whole. Unbound, or bound in the counting mode, a name
-    of a record the store does not hold is not judged here (whether a support's episode
-    is held is the writer's check, ADR-0328 §4:7); bound and withholding, it is judged
-    as :meth:`bound` states (ADR-0388 §2). No other field of a record is read as a name.
+    records would cross is refused whole. Unbound, a name of a record the store does not
+    hold is not judged here (whether a support's episode is held is the writer's check,
+    ADR-0328 §4:7); bound, it is judged as :meth:`bound` states (ADR-0388 §2), a bound
+    store withholding whatever mode it was built in (ADR-0420 §6:10). No other field of
+    a record is read as a name.
 
     Cancelling any method here is governed by this module's cancellation clause
     (ADR-0060). How :meth:`add` and :meth:`write_atomic` observe the records they
@@ -16602,12 +16603,17 @@ class PersonModelStore(Protocol):
         :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else (§7:3):
         :meth:`read` gives ``None`` for a person it does not hold, as for one never
         held, and leaves out of a model it gives every change, pin, mark and suggestion
-        it does not hold; :meth:`export` carries only what it holds, and :meth:`clear`
-        erases each person it holds whole, with every record of them, and counts those.
+        it does not hold; :meth:`export` carries only what it holds. :meth:`clear` is the
+        one member that reaches past what it holds: it erases each person it holds whole,
+        with every change, pin, mark and suggestion of them, those it does not hold by
+        their stamps included, and counts each one it erased.
         Every write naming a person it does not hold is refused ``unknown_person``,
         writing nothing, as for a person the store never held: it creates no second model
         beside the one withheld; one naming a pin, a mark or a suggestion it does not hold
-        is refused ``unknown_record``. A write's own checks are
+        is refused ``unknown_record``. A pin, a mark or a suggestion it does not hold is,
+        to every write, as one never recorded (§7:2, §8:2): it does not make a pin, a mark
+        or a suggestion ``unchanged``, no answer names it, and no write accepts it. A
+        write's own checks are
         decided over every record the store holds, as the unbound store decides them
         (§7:11): a minted id is one no pin, mark or suggestion of any person carries.
 
