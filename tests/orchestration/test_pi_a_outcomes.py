@@ -18,16 +18,28 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
+import pytest
 from channel_receiver_contract import event_input
 from exchange_support import reported
 from story_support import AT, activation
 from test_activation_state import _admitted as _admitted_with_no_sender
 from test_engine import AT as ENGINE_AT
 from test_engine import Harness
-from test_engine_phases import _BOOK, _call, _event, _phases, _remember, _the_story
+from test_engine_phases import (
+    _BOOK,
+    _call,
+    _conversation,
+    _event,
+    _phases,
+    _remember,
+    _say,
+    _settled,
+    _the_story,
+)
 from test_pass_sight import _admitted
 from understanding_support import recall_stage, understanding_stage
 
+from ai_assistant.core.errors import StartLevelRefusedError
 from ai_assistant.core.types import (
     HUB_ENTITY_ID,
     OWNER_PERSON_ID,
@@ -49,6 +61,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     ToolOutcome,
+    TranscriptMessage,
     Viewers,
     derived_home,
     privacy_of,
@@ -215,12 +228,13 @@ async def test_ruled_an_events_work_is_refused_a_note_on_the_story_it_started() 
 
     A2's consequence: the event's sight is an ``anyone`` bound, and a story whose privacy
     is the owner alone is one it does not hold, so a note on it is refused as on one never
-    written (ADR-0383 §7:5). ``main``: the note was written. Such a story arises where the
-    mark is not recorded (an engine in a counting mode, tests alone: the build's score for
-    its home's people, ADR-0438 §3:1, §3:2), where the owner's commands narrowed the place,
-    or on a label read fault; at an event place's declared audience the story is anyone's
-    and the note is written (the production-mode rows below). How long this holds is
-    ADR-0448's to say.
+    written (ADR-0383 §7:5). ``main``: the note was written. Such a story arises in an
+    engine whose mark is not recorded (a counting mode, tests alone: the build's score for
+    its home's people, ADR-0438 §3:1, §3:2); in production only on a label read fault, an
+    event's place being one the owner's commands cannot narrow; and in a test that writes
+    the place's settings directly. At an event place's declared audience the story is
+    anyone's and the note is written (the production-mode rows below). How long this holds
+    is ADR-0448's to say.
     """
     stories = FakeStoryStore(now=lambda: AT)
     built = scores_together(
@@ -442,14 +456,17 @@ async def test_ruled_an_events_work_notes_its_story_at_its_places_declared_audie
     assert [one["outcome"] for one in reported(completer.calls[2], 1)] == ["done"]
 
 
-async def test_ruled_an_events_work_is_refused_a_note_where_its_place_is_the_owners() -> None:
-    """Case 2 in the production modes, where the owner's commands narrowed the place.
+async def test_test_only_an_events_work_is_refused_a_note_where_its_place_is_the_owners() -> None:
+    """Case 2 in the production modes, **test-only**: the place's settings written directly.
 
-    With the event place's audience and starting viewers set to the owner, the story the
-    work starts is the owner's alone, which its ``anyone`` bound does not see: the story is
-    started and the episode written, but the note on the story is refused as on one never
-    written (ADR-0383 §7:5). ``main``: the note was written. How long this holds is
-    ADR-0448's to say.
+    The owner's commands cannot narrow an event's place: ``set_place_audience`` and
+    ``set_starting_viewers`` refuse it as no place the hub has (``place_acts._hub_has``
+    takes only a held connection or a conversation, and no event place is held), pinned
+    below. Written to the settings store directly, the event place's audience and starting
+    viewers the owner's, the story the work starts is the owner's alone, which its
+    ``anyone`` bound does not see: the story is started and the episode written, but the
+    note on the story is refused as on one never written (ADR-0383 §7:5). In production
+    the refusal is reached only on a label read fault (the fault-only row below).
     """
     places = FakePlaceSettingsStore()
     owner = Viewers.named((OWNER_PERSON_ID,))
@@ -472,6 +489,12 @@ async def test_ruled_an_events_work_is_refused_a_note_where_its_place_is_the_own
         ("remember_fact", ToolOutcome.SUCCEEDED),
         ("start_matter", ToolOutcome.SUCCEEDED),
     ]
+    for narrowing in (
+        harness.engine.set_place_audience(place_of(target), audience=owner),
+        harness.engine.set_starting_viewers(place_of(target), viewers=owner),
+    ):
+        with pytest.raises(StartLevelRefusedError, match="no place"):
+            await narrowing
 
 
 async def test_fault_only_a_place_settings_read_fault_leaves_an_events_records_seen_by_none() -> (
@@ -479,9 +502,13 @@ async def test_fault_only_a_place_settings_read_fault_leaves_an_events_records_s
 ):
     """Case 2's fault-only row: the place's settings cannot be read as the work starts.
 
-    The work's label is then no one, so the story it starts and its episode are privacy
-    no one, seen by no sight, the owner's act among them, and the note is refused. Only a
-    store fault reaches it. ``main``: both were held by their derived home.
+    The work's label is then no one. An event's input names no speaker to keep among its
+    viewers, so the story it starts and its episode are privacy no one, seen by no sight,
+    the owner's act among them, and the note is refused; so too for an unidentified
+    sender's. An identified person's message takes its speaker among its viewers
+    (``speakers_under``), so the owner's own work stays the owner's on the same fault (the
+    next row). Only a store fault reaches it. ``main``: both were held by their derived
+    home.
     """
     places = FakePlaceSettingsStore()
     places.fail_next()
@@ -496,3 +523,44 @@ async def test_fault_only_a_place_settings_read_fault_leaves_an_events_records_s
     assert page is not None
     assert [one.text for one in page.notes] == ["The thermostat's schedule."]
     assert [one["outcome"] for one in reported(completer.calls[2], 1)] == ["refused"]
+
+
+async def test_unmoved_an_owners_message_on_a_place_settings_read_fault_stays_the_owners() -> None:
+    """The fault-only row's bound: an identified person's message keeps its speaker.
+
+    In the production modes, the owner's message in their hub chat while the place's
+    settings cannot be read: the label is no one, but the message takes its speaker among
+    its viewers (``speakers_under``), so the message and the episode stay the owner's and
+    the owner's act still sees them, as on ``main``.
+    """
+    memories = FakeMemoryStore(now=lambda: ENGINE_AT)
+    places = FakePlaceSettingsStore()
+    harness = Harness(
+        memory=memories,
+        recall=recall_stage(memories),
+        understanding=understanding_stage(),
+        tools=(_BOOK,),
+        phases=_phases(
+            FakeToolCallingCompleter.scripted(RoundResponse(text="Noted.")),
+            authorizing=_Deciding,
+        ),
+        cut_mode=CutMode.DECIDE,
+        place_settings=places,
+    )
+    assert harness.engine._records_mark
+    conversation = await _conversation(harness)
+    places.fail_next()
+    await _say(harness, conversation, "The thermostat goes to eco mode at 18:00.")
+    episode = await _settled(harness, conversation)
+    owner = Viewers.named((OWNER_PERSON_ID,))
+    assert privacy_of(episode.score) == owner
+    assert Sight.of_owners_act(None).sees(episode.score)
+    page = await harness.conversation_store.transcript(conversation, limit=100)
+    assert page is not None
+    said = [
+        one
+        for one in page.entries
+        if isinstance(one, TranscriptMessage) and one.author is MessageAuthor.USER
+    ]
+    assert said
+    assert all(privacy_of(one.score) == owner for one in said)
