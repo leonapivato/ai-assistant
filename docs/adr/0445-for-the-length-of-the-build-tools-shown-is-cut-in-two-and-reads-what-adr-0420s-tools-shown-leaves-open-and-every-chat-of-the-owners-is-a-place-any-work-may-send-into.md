@@ -1,6 +1,6 @@
 # 445. For the length of the build, tools shown is cut in two and reads what ADR-0420's tools shown leaves open, and every chat of the owner's is a place any work may send into
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
 - Scope: the readings lane PT, ADR-0420's tools shown (ADR-0420 §10 as ADR-0424 §2 replaced parts
   of it), is built on, and the owner's ruling on a chat as a send target. It states its status
