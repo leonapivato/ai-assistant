@@ -1,6 +1,6 @@
 # 448. For the length of the build, outcomes of the sight by stamps that ADR-0442's rows do not list
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
 - Scope: lane PI-a, the sight by stamps (ADR-0442 §3:2; draft PR #4115), and what its change does
   that ADR-0442 §14's rows do not name, holding for the length of the build alone, each outcome
