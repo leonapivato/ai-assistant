@@ -24,7 +24,11 @@ from ai_assistant.core.types import (
     HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
+    ChannelIdentity,
+    ChannelInput,
     InputSender,
+    MessageAuthor,
+    NewMessage,
     RecordHome,
     Score,
     Sight,
@@ -33,12 +37,20 @@ from ai_assistant.core.types import (
     StoryActor,
     StoryNoteAuthor,
     Sureness,
+    TextChannelPayload,
     Viewers,
     derived_home,
     privacy_of,
     scores_together,
 )
 from ai_assistant.orchestration import cut
+from ai_assistant.orchestration.activation_state import (
+    CURRENT_ACTIVATION,
+    ActivationScope,
+    admit_channel,
+)
+from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.chat import ChatWriter
 from ai_assistant.testing import (
     FakeConversationStore,
     FakeMemoryStore,
@@ -284,3 +296,50 @@ async def test_unmoved_tasks_and_requests_are_seen_by_their_stamps_for_the_owner
     hubs = _stamped(HUB_ENTITY_ID, Viewers.anyone())
     for score in (OWNERS_STAMPS, scores_together(OWNERS_STAMPS, hubs), hubs):
         assert sight.sees(score)
+
+
+async def test_ruled_an_events_work_is_not_listed_or_written_the_owners_conversations() -> None:
+    """The coordinator's ruling: only narrows what a work is shown and may write to.
+
+    An informational event's work has no sender and Unknown requesting it. ``main``: its
+    sight was the owner's (``_its_owner``), so it was listed the owner's hub chat
+    conversations and wrote into them through the bound store. Now: its one requester
+    bound is ``anyone`` (ADR-0420 §6:8, ADR-0442 §14's row A2), so it holds such a
+    conversation only through a message of it it sees (ADR-0442 §9:2, whose own note names
+    this): neither listed nor written. A later decision restores the write for a checked
+    send into the owner's own chat.
+    """
+    ids = iter(("c-owners",))
+    store = FakeConversationStore(now=lambda: AT, new_id=lambda: next(ids))
+    owners = (await store.start(score=OWNERS_STAMPS)).id
+    state = admit_channel(
+        ChannelInput(
+            target=ChannelIdentity(channel_type="informational_event", instance_id="sensor"),
+            payload=TextChannelPayload(text="the door opened"),
+        ),
+        None,
+        clock=lambda: AT,
+        id_factory=lambda: "60f3c223-6a54-4b06-aab8-4fc397c3d43b",
+    )
+    assert state.requesters == (UNKNOWN,)
+    sight = _sight_of(state)
+    assert sight.bounds == (SightBound.anyone(),)
+    bound = store.bound(sight)
+    assert await bound.get(owners) is None
+    assert [one.id for one in await bound.recent()] == []
+    stores = BoundStores(memory=FakeMemoryStore(now=lambda: AT), conversations=store)
+    writer = ChatWriter(conversations=store, stores=stores, max_payload_bytes=4096)
+    token = CURRENT_ACTIVATION.set(ActivationScope(state))
+    try:
+        sent = await writer.send(
+            owners,
+            NewMessage(author=MessageAuthor.ASSISTANT, text="noted", score=OWNERS_STAMPS),
+        )
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+    assert sent is None
+    owners_sight = _sight_of(_admitted(_OWNER))
+    assert [one.id for one in await store.bound(owners_sight).recent()] == [owners]
+    page = await store.transcript(owners, limit=10)
+    assert page is not None
+    assert page.entries == (), "the event's work wrote nothing there"
