@@ -6254,7 +6254,10 @@ class PhasePath:
                     activation_id=offer.offering,
                     input=given,
                     meaning=offer.meaning,
-                    built_from=None if entry is None else entry_built_from(entry),
+                    # Reading 3: what the offer's meaning is built from, the offering
+                    # work's entry read when the offer was made and held with it, so an
+                    # offering work that has ended since is not shown unread.
+                    built_from=None if offer.entry is None else entry_built_from(offer.entry),
                 )
             )
         return tuple(shown)
