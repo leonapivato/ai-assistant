@@ -13,6 +13,11 @@ score; for a view code builds from records, the meet of theirs; for another work
 the meet of what the entry is built from, its inputs' labels and its episode's score as it
 stands (the coordinator's reading 3); and for outside text, a record a tool or a reader
 minted, which no store holds, and the marker code leaves of a deleted message, anyone.
+For an offer shown to the work it was made to, and for the view an answer to it comes
+back with, the entry is the one read when the offer was made, in the step that fixed the
+meaning both show: neither shows anything of the offering work newer than that step, so
+what the work read afterwards is not charged to the answering one, and a work that has
+ended since is not shown unread (``Offer.entry``, the coordinator's ruling on #4126).
 A block's **kind** (:class:`BlockKind`) is the kind of record its count names.
 
 Each stage that renders for a model lists its run's blocks in a :class:`BlockList`, record

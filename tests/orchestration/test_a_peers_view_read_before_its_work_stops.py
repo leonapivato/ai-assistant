@@ -28,7 +28,7 @@ What still holds a view unread, each a fault or a shape no merged clause reads o
 from __future__ import annotations
 
 import functools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
@@ -48,8 +48,10 @@ from test_phases_answer_first import (
 from test_phases_matters import _acted_on_one_place, _assistant, _beside, _frozen
 from test_phases_matters import _Planner as _RoutedPlanner
 from test_phases_matters import _Understanding as _RoutedUnderstanding
-from test_planning import _inputs
+from test_planning import _call as _planning_call
+from test_planning import _inputs, _stage
 from test_planning_blocks import _blocks
+from test_planning_decides import _deciding, _planned, _shown
 from test_planning_results import _report_blocks
 
 from ai_assistant.core.errors import MemoryStoreError
@@ -57,17 +59,18 @@ from ai_assistant.core.types import (
     UNKNOWN,
     MessageAuthor,
     PeopleSet,
+    RoundResponse,
     Sureness,
     derived_level,
     derived_placement,
     derived_say,
 )
 from ai_assistant.orchestration.authorizer import AuthorizingStage
-from ai_assistant.orchestration.cut import BlockKind, entry_built_from
+from ai_assistant.orchestration.cut import Block, BlockKind, Keeping, entry_built_from
 from ai_assistant.orchestration.matter_calls import ANSWER_OFFER, STOP_ACTIVATION, calling
 from ai_assistant.orchestration.matters import NotAsAsked
 from ai_assistant.orchestration.phase_path import PhasePath
-from ai_assistant.orchestration.planning import CallOutcomeKind, OfferShown, PeerShown
+from ai_assistant.orchestration.planning import CallOutcome, CallOutcomeKind, OfferShown, PeerShown
 from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.testing import OWNERS_SAY, FakePlaceSettingsStore
 
@@ -271,6 +274,90 @@ async def test_an_open_offer_shown_after_its_work_ended_is_the_offers_people(
         await case.harness.engine.aclose()
 
 
+async def test_an_open_offer_after_its_work_ended_is_shown_under_the_deciding_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production's cut decides (``CUT_MODE``), and an offer's block is not a fetch.
+
+    On ``main`` the offer of a work that had ended was built from no entry, ``_built(None)``:
+    no one's, below every cut, so the deciding cut kept it back. It was not shown, the round
+    was not offered to answer it, and nothing of it entered the score; ``held unread`` is the
+    counting harness's account. Built from the offer's own entry it is the owner's, not below
+    an owner's cut: shown, marked offered, with its meaning, and answerable.
+    """
+    case = await _withdrawn(monkeypatch)
+    try:
+        (shown,) = case.shown_ended
+    finally:
+        await case.harness.engine.aclose()
+
+    planned, briefing, _ = await _planned(_deciding(OWNER, offers=(shown,)))
+    assert _shown(planned).offers == frozenset({shown.activation_id})
+    assert shown.meaning in briefing
+    assert [one.people for one in planned.blocks if one.kind is BlockKind.WORK] == [OWNER]
+
+    as_on_main = replace(shown, built_from=None)
+    planned, briefing, _ = await _planned(_deciding(OWNER, offers=(as_on_main,)))
+    assert _shown(planned).offers == frozenset(), "kept back by the cut, on main"
+    assert shown.meaning not in briefing
+    assert [one for one in planned.blocks if one.kind is BlockKind.WORK] == []
+
+
+async def _answered_round(peer: PeerShown, keeping: Keeping) -> tuple[list[Block], str]:
+    """The blocks and the request of the round after one whose answer came back as ``peer``."""
+    stage, completer, _ = _stage(
+        RoundResponse(calls=(_planning_call("c1", "answer_offer"),)), RoundResponse(text="done")
+    )
+    given = _inputs(keeping=keeping)
+    planned = await stage.plan(given)
+    later = replace(
+        given,
+        work=planned.work,
+        rounds=(planned.round,),
+        labels=planned.labels,
+        outcomes=(
+            CallOutcome(
+                round_id=planned.round.id,
+                call_id="c1",
+                kind=CallOutcomeKind.DONE,
+                result_id="result:1",
+                peer=peer,
+            ),
+        ),
+    )
+    second = await stage.plan(later)
+    return list(second.blocks), repr(completer.last_call.exchange)
+
+
+async def test_a_withdrawn_answers_meaning_is_shown_to_a_work_with_no_sender() -> None:
+    """A work with no sender keeps back what a fetch returned below its floor (§2:4).
+
+    An answer's view is a call's result, so a fetch. On ``main`` a withdrawn answer's view,
+    read after its offering work had ended, was unread, below the floor, and kept back: the
+    meaning it would show was blanked (``_kept_outcome``). Built from the offer's entry, the
+    owner's, it is not below an owner's floor, and the meaning is shown.
+    """
+    meaning = "Move the reminder to 9 PM."
+    no_sender = Keeping(bound=OWNER, against="cut", fetch_floor=OWNER)
+    peer = PeerShown(
+        activation_id=_B,
+        answered="withdrawn",
+        not_as_asked=NotAsAsked.STOPPED,
+        meaning=meaning,
+        built_from=built(OWNER),
+    )
+
+    blocks, request = await _answered_round(peer, no_sender)
+    assert [(one.kind, one.people, one.fetched) for one in blocks] == [
+        (BlockKind.WORK, OWNER, True)
+    ]
+    assert meaning in request
+
+    blocks, request = await _answered_round(replace(peer, built_from=None), no_sender)
+    assert blocks == [], "kept back below the floor, on main"
+    assert meaning not in request
+
+
 async def test_a_write_after_a_withdrawn_answer_carries_the_offers_people_and_voice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -382,7 +469,8 @@ async def test_a_views_offer_made_with_no_entry_is_unread_a_fault_only(*, take: 
     fault's case alone; the view fails closed (``_built``).
     """
     _, calls, _, older, _ = _an_offer()
-    older.offers[_B].entry = None  # the fault: the offer was made with none
+    # The fault: the offer was made with no entry.
+    older.offers[_B] = replace(older.offers[_B], entry=None)
     caller = _caller(older)
     arguments: dict[str, FrozenJson] = {"offer": _episode(_B), "take": take}
     if not take:
