@@ -254,23 +254,17 @@ _READ_CHUNK: Final = 64 * 1024
 #: module does not control.
 CONFLICT_LIMIT: Final = 100
 
-#: **Whether a store bound to a sight withholds or only counts** (ADR-0383 §7:10): the
-#: one value each of the six stores this root builds is constructed with, read from no
-#: setting and no running act. This build **withholds**: a bound store answers as though
-#: it held only what its sight sees (§7:2) and writes no count event, which a counting
-#: store alone writes (§11:1). The first deploy's build counted, and starting it again is
-#: this switch's undo (#3709).
+#: **The sight mode each of the six stores this root builds is constructed with, read by
+#: none of them** (ADR-0420 §6:10): from PI-a a bound store withholds whatever its mode,
+#: answering as though it held only what its sight sees (ADR-0383 §7:2), and no store
+#: writes a count event. The value is passed until the last lane removes the argument;
+#: changing it changes nothing, so it is no longer an undo.
 SIGHT_MODE: Final = SightMode.WITHHOLD
 
-#: **Whether a store bound to a sight and withholding also sees by score, or only counts
-#: what that would add** (ADR-0393 §7:1): one value, beside :data:`SIGHT_MODE` and apart
-#: from it, read from no setting and no running act. Only the conversation store takes it,
-#: a message being the one kind a bound sees by score (§6:2, ADR-0399 §2:1); every other
-#: store sees by home alone whatever it is (§6:3, ADR-0399 §2:2). This build **adds**: a
-#: bound that withholds also sees a message, with its conversation, whose score admits it
-#: (§6:1, ADR-0399 §2:1), and writes no ``sight_score_counted`` event. The build before
-#: counted, every read answering by home alone (§7:2, §7:3); starting it again is this
-#: switch's undo.
+#: **The score sight mode the conversation store is constructed with, read by nothing**
+#: (ADR-0420 §6:10): from PI-a every bound store sees every stamped record by its stamps
+#: (ADR-0420 §6:7) and writes no ``sight_score_counted`` event. The value is passed until
+#: the last lane removes the argument; changing it changes nothing.
 SCORE_SIGHT_MODE: Final = ScoreSightMode.ADD
 
 #: **Whether the check of a send decides or only counts** (ADR-0396 §9:1): one value of

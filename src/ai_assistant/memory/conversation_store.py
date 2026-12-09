@@ -2558,9 +2558,9 @@ class SqliteConversationStore:
     def _effect_position_sync(
         self, conversation_id: str, effect_id: str
     ) -> tuple[RecordHome | None, int | None, Sequence[Any] | None] | None:
-        """The conversation's home, the claimed position and its message's home columns.
+        """The conversation's home, the claimed position and its message's stored score.
 
-        Bound and withholding, a claimed message it does not hold is one never written.
+        Bound, a claimed message it does not hold by its stamps is one never written.
 
         Raises:
             UnknownConversationError: If the conversation is absent, stamped, or not
@@ -2758,7 +2758,8 @@ class SqliteConversationStore:
         """
         if self._withholding() is None:
             return "1", []
-        # A conversation's deletion is seen by its home alone (ADR-0393 §6:3).
+        # A conversation's deletion is held with its conversation, by its stored home
+        # (ADR-0442 §9:5, :meth:`_seen`).
         deletion, deletion_params = self._seen("c.")
         conversation, conversation_params = self._conversation_seen("v.")
         message, message_params = self._message_seen("m.")
