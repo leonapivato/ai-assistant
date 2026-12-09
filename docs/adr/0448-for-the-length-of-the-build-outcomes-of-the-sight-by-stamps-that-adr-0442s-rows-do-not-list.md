@@ -8,8 +8,8 @@
   started (§2); the fail-closed fallbacks (§3); what an export places by (§4); the rows (§5);
   earlier decisions (§6); what it leaves (§7); and whose each point is (§8).
 - Authorization: the coordinator's rulings of 2026-12-09, given to the lane that wrote this
-  decision, which the coordinator assigned 0448; §2 and part of §3 and §4 given anew after that
-  lane stopped on the first form of them (§8). The work is owner-directed and under no milestone
+  decision, which the coordinator assigned 0448; §2, part of §3 and §4, and §3:3 given anew
+  after that lane stopped on them (§8). The work is owner-directed and under no milestone
   (the owner, 2026-12-06: "do the one build, no milestone needed"). No other owner sentence is
   quoted, and none was asked: **every rule below is the coordinator's ruling, and every wording
   this decision's own** (§8).
@@ -65,8 +65,9 @@ A bare section reference, such as §2:1, is to this decision.
 
 We will record three outcomes of PI-a beyond ADR-0442 §14's rows: an event's work refused a later
 note on a story it started wherever that story's privacy is not anyone; a work's records seen by no
-other sight after a fail-closed fallback; and an export placing a person-model record, a task and
-a request by stamps and derived home, not by person.
+other sight after a fail-closed fallback, a place's settings that cannot be read among them; and an
+export placing a person-model record, a task and a request by stamps and derived home, not by
+person.
 
 ### 1. Status and scope
 
@@ -121,7 +122,7 @@ anyone as that test's harness hands them. The probe is no test on that branch.
 | Production's modes, the place's audience and starting viewers set to the owner alone | The owner | Refused | `remember_fact` and `start_matter` succeeded; the episode written |
 | Production's modes, the place-settings store failing the label's read (`start_level_unread`) | No one | Refused | The story started; the episode written; neither the episode nor the story seen by `Sight.of_owners_act(None)` |
 
-The last row's label of no one is not recorded here as an outcome of its own (§7).
+The last row's label of no one is §3:3's.
 
 ### 3. The fail-closed fallbacks
 
@@ -132,6 +133,11 @@ The last row's label of no one is not recorded here as an outcome of its own (§
 
 > **Normative.** A path found to feed such a block in ordinary running is a defect fixed at its
 > source, and not by widening a sight.
+
+> **Normative.** Where a place's settings cannot be read when an input arrives, the label the
+> input starts with, where it is admitted, is no one, so that a fault never widens who may see;
+> from PI-a, the work's episode and whatever it writes are then seen by no sight but the writing
+> activation's own, where a store records it as that record's maker.
 
 The blocks §3:1 covers are named by what makes them, an unread view, and not by a list of
 functions: on PI-a's branch, a result built from records shown raw, a raw result of a capability
@@ -145,6 +151,17 @@ PI-a's branch drives four of the capabilities whose results are built from recor
 `search_memories`, `search_episodes`, `list_tasks` and `spawn_task`, through the production root,
 and finds that they do not feed a raw result there: the owner's sight sees every record the work
 wrote, and none has privacy no one. It shows nothing of the other capabilities built from records.
+
+**A label that cannot be read.** §3:3 states what the code does today: `start_level_now` in
+`orchestration/place_acts.py` reads a fault reading the place's settings as no one, and
+`_arrived_labels` in `orchestration/engine.py` gives an event's label of no one where that read
+misses the event's deadline. No merged clause stated it. The comment in `_arrived_labels` cites
+ADR-0420 §8:1 for it, and §8:1 does not say it: it says who sets a place's starting viewers and
+audience. ADR-0393 §3:5's "no fault changes a place's settings" stands beside §3:3 and is not its
+source. A line's update whose labels cannot be fixed is not admitted (`_line_labels_fixed`), so it
+starts with no label at all. The last row of §2's table runs §3:3 for an event: its episode and the
+story it started are seen by no other sight, the owner's act's included. On `main` they were held
+by their derived home.
 
 **A defect fixed at its source.** A view shown by an answer to an offer was read after the offering
 work's stop record and so held unread, including where the offering work had already ended. Pull
@@ -186,6 +203,7 @@ rows are listed so they are seen, not ruled here.
 | --- | --- | --- | --- | --- | --- | --- |
 | An event's work, and a later note on a story it started whose privacy is not anyone | Written: its sight the owner's (`_its_owner`), the story held by its derived home | Refused; the story started and the episode written | Only narrows what a work may write to; in production only at an event place set narrower than anyone, or on a label read fault, and with rows letting Unknown call the matter calls | §2; ADR-0420 §6:8; ADR-0438 §3:1, §3:2; ADR-0393 §5:2 | No: it follows from row A2 | For an engine whose mark is not recorded: `test_engine_phases.py::test_an_event_remembers_starts_a_story_and_notes_it`, `test_pi_a_outcomes.py::test_ruled_an_events_work_is_refused_a_note_on_the_story_it_started`. Production's modes: none; §2's table |
 | A work shown a block whose reading is missing, and every record it writes afterwards | Held by its derived home; the work unable to send, its mark no one | Seen by no sight but its own activation's, where a store records it as maker | Only narrows; reached only on a fault | §3; ADR-0438 §2:3; ADR-0420 §6:7 | No | `test_pi_a_outcomes.py::test_ruled_a_records_built_result_shown_raw_leaves_the_works_records_seen_by_none`; the guard, `tests/app/test_composition_records_built_guard.py` (§3's note) |
+| An input whose place's settings cannot be read when it arrives, and the work's episode and every record it writes | Held by its derived home | Seen by no sight but its own activation's, where a store records it as maker | Only narrows; reached only on a fault | §3:3; ADR-0393 §5:2 | No | None; §2's table, its last row |
 | A person-model record with no stamp of the owner's, under `export_domain` | Exported by its person's domain | Exported by neither domain | Cannot occur: no production writer (§4) | §4:1; ADR-0442 §8:4, §9:3, §9:4 | No: ADR-0442's | None |
 | A task with no stamp of the owner's, for the owner, whose privacy names the owner or anyone, under `export_domain` | Exported by the owner's domain, by its `person` | Exported by the shared domain | Moves which export holds it; nothing is lost; by reading | §4:1; ADR-0442 §8:4 | No: ADR-0442's | None |
 
@@ -207,7 +225,9 @@ rows are listed so they are seen, not ruled here.
 | ADR-0420 §6:7, §6:8, §8:1, §8:2 | Applied | §2, §3 |
 | ADR-0383 §7:4 | Applied: a store records an activation's episode, effects and requests as its own, and no story | §2:1, §3:1 |
 | ADR-0438 §2:3, §3:1 to §3:4; its §9's rows | Applied; §3:4 is not §2's ending | §2, §3, §4 |
-| ADR-0393 §5:2 | Applied: an event's label | §2 |
+| ADR-0393 §5:2 | Applied: an event's label | §2, §3:3 |
+| ADR-0393 §3:5 | Stands beside §3:3, and is not its source | §3:3 |
+| ADR-0420 §8:1 | Does not state §3:3, which the code's comment cites it for | §3:3 |
 | ADR-0443 §5:1; ADR-0439 §9; ADR-0441 §12 | Applied: who writes a person-model record, and an entity requester's row | §4 |
 | ADR-0445 §13's row 21 | Cited, not restated | §5 |
 
@@ -223,10 +243,8 @@ of PI-a without a record on ADR-0442. No other decision's sentence becomes false
 
 - **An open point of the design**: whether a work holds a story it made, which would end §2. The
   coordinator's to bring to the owner if a use needs it.
-- **A starting label that cannot be read**: what the last row of §2's table shows, an event's
-  label of no one on a place-settings read fault and its episode and story seen by no sight, is not
-  recorded here as an outcome of its own: no merged clause was found that reads a label that cannot
-  be read as no one.
+- **The last lane**: the finished design's answer to what a place whose settings cannot be read
+  should do (§3:3).
 - **Whoever admits a writer of a person-model record with no stamp of the owner's**, where such a
   record would be exported by neither domain (§4): a tap at none (ADR-0438 §8's third row), a work
   writing a `StyleMark` or a `PersonSuggestion`, or a second person, each left to the lane or the
@@ -250,10 +268,14 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
   records are seen by the writing activation's own sight; that a person-model record with no stamp
   of the owner's cannot occur and would be exported by neither domain; and that the case where a
   task is exported by neither is row A4's.
+- Given after this lane stopped a second time, on finding no merged clause behind it: §3:3, a
+  label of no one where a place's settings cannot be read, as the coordinator's reading for the
+  length of the build; and the starting rows of the matter calls as a further condition of §2 in
+  production, accepted from this lane's reading.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context, §2's
-note, §3's notes and §4's notes; that the matter calls' starting rows are a further condition of
-§2 in production; §2's table, run by this lane; §5's rows and their marks; and §6's account of why
+note, §3's notes and §4's notes, the line's intake among them; that the matter calls' starting
+rows are a further condition of §2 in production, which the coordinator then accepted; §2's table, run by this lane; §5's rows and their marks; and §6's account of why
 no header record is owed.
 
 ## Consequences
@@ -262,8 +284,9 @@ no header record is owed.
   §13's row 21, and §5's rows.
 - An event's work that starts a story in a place the owner set narrower than anyone cannot note it
   again; at its declared audience, nothing changes.
-- A fault that makes a work unread leaves what it wrote seen by no one else; such a fault fed in
-  ordinary running is a defect at its source (§3:2).
+- A fault that makes a work unread, or a place's settings that cannot be read when its input
+  arrives, leaves what it wrote seen by no one else; such a fault fed in ordinary running is a
+  defect at its source (§3:2).
 - An export of the shared domain may hold a task for the owner; no task is lost by it, and no
   person-model record is lost in production today.
 - **Revisit** if a decision lets a work hold a story it made (§2:2), if a second person is admitted
