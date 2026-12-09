@@ -131,9 +131,7 @@ def test_each_item_carries_the_id_understandings_referent_names_it_by() -> None:
         input_messages=(_message(6, MessageAuthor.USER, "call him"),),
         links={4: "act-1"},
     )
-    understood = {
-        item.position: item.referent.id for item in _channel_items(window) if item.position
-    }
+    understood = {item.position: item.cited.id for item in _channel_items(window) if item.position}
     shown = [one.referent_id for one in place_window(window).items if not one.is_input]
     assert shown == [understood[position] for position in sorted(understood)]
     assert shown == ["message:2", "message:4", "message:5"]

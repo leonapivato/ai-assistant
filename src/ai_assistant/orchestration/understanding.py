@@ -172,7 +172,7 @@ from ai_assistant.orchestration.channel_kinds import (
     sender_line,
     sender_unknown,
 )
-from ai_assistant.orchestration.cut import BlockKind, BlockList
+from ai_assistant.orchestration.cut import BlockKind, BlockList, score_of_block
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
 from ai_assistant.orchestration.episode_reads import without_open_episodes
 from ai_assistant.orchestration.matters import EntryInput
@@ -1497,7 +1497,7 @@ class _Renderer:
         placed = _Placed.of(window, audience, episodes)
         kind = _origin_of(self._channel)
         remembered = kind is not None and kind.remembered
-        items = self._window_items(placed)
+        items = self._window_items(placed, score_of_block(_input_source(trigger)))
         window_lines = [line for _, lines in items for line in lines]
         by_position = {
             one.item.position: label
@@ -2041,12 +2041,16 @@ class _Renderer:
 
     # --- the place window (ADR-0276 §3) ---
 
-    def _window_items(self, placed: _Placed) -> list[tuple[str, list[str]]]:
-        """The place window's items, each under its ``H`` label, minted into the tables."""
+    def _window_items(self, placed: _Placed, input_score: Score) -> list[tuple[str, list[str]]]:
+        """The place window's items, each under its ``H`` label, minted into the tables.
+
+        ``input_score`` is what the work's input block contributed to its score, which an
+        item that came with the input carries (:class:`_Cited`).
+        """
         minted: list[tuple[str, _PlacedItem]] = []
         for one in placed.items:
             label = self._mint("H")
-            self.labels[label] = one.item.referent
+            self.labels[label] = one.item.cited.referent(input_score)
             # ADR-0303 §7:4: an item that links to an activation is a story label for it.
             if one.link is not None:
                 self.story_members[label] = StoryMember(
@@ -2638,8 +2642,38 @@ def _newness(one: _PlacedItem) -> tuple[int, datetime, str]:
 
 
 @dataclass(frozen=True, slots=True)
+class _Cited:
+    """What an item's label resolves to, as its referent is built when the label is minted.
+
+    ``score`` is what the item's own block contributed to the activation's score
+    (ADR-0438 §2:3, :func:`~ai_assistant.orchestration.cut.score_of_block`): a stored
+    transcript message's own score, and a line's message's conversion of the people, say
+    and level its window recorded on it. An item with nothing of its own came with the
+    input (``of_input``): a supplied item, and a line's message taken in as the input or
+    one it quotes; its text was put in front of the model inside the input's block, so its
+    referent carries what that block contributed. A deleted message's marker holds no text
+    and carries none (ADR-0417 §6:2).
+    """
+
+    id: str | None
+    source: str | None
+    excerpt: str
+    score: Score | None = None
+    of_input: bool = False
+
+    def referent(self, input_score: Score) -> UnderstandingReferent:
+        """The referent, carrying its text's score; ``input_score`` is the input block's."""
+        score = self.score
+        if score is None and self.of_input:
+            score = input_score
+        return UnderstandingReferent(
+            kind="channel_item", id=self.id, source=self.source, excerpt=self.excerpt, score=score
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class _ChannelItem:
-    """One item of the place window, with the referent its label resolves to.
+    """One item of the place window, with what the referent its label resolves to holds.
 
     What it renders is held as the record gives it — who wrote it, when, its words, what
     it replies to — and named only when the message is rendered, by the pass's naming.
@@ -2653,7 +2687,7 @@ class _ChannelItem:
     """
 
     identifier: str | None
-    referent: UnderstandingReferent
+    cited: _Cited
     link: str | None = None
     position: int | None = None
     text: str | None = None
@@ -2708,14 +2742,18 @@ def _channel_items(window: ChannelWindow) -> list[_ChannelItem]:
 
 
 def _supplied_item(item: ChannelContextItem) -> _ChannelItem:
-    """A supplied item is not a record: it passes as supplied, attributed by its source."""
+    """A supplied item is not a record: it passes as supplied, attributed by its source.
+
+    It is the input's, with nothing of its own: its referent carries the score of the
+    input that supplied it (ADR-0417 §6:2, ADR-0438 §2:3).
+    """
     return _ChannelItem(
         identifier=item.item_id,
-        referent=UnderstandingReferent(
-            kind="channel_item",
+        cited=_Cited(
             id=item.item_id,
             source=item.source,
             excerpt=_excerpt(item.text or ""),
+            of_input=True,
         ),
         text=item.text,
         source=item.source,
@@ -2752,27 +2790,32 @@ def _message_item(
     by its position: a label citing it names the message, not the episode.
     """
     link = window.links.get(message.position)
-    referent = UnderstandingReferent(
-        kind="channel_item",
-        id=f"message:{message.position}",
-        source=_channel_text(window.conversation),
-        excerpt="" if isinstance(message, DeletedMessage) else _excerpt(message.text),
-        # ADR-0417 §6:2, §4:14: a stored transcript message's score as the window read
-        # it; a line's message and a deleted one's marker carry none.
-        score=None if isinstance(message, LineMessage | DeletedMessage) else message.score,
-    )
+    source = _channel_text(window.conversation)
     identifier = None if link is None else episode_address(link)
     if isinstance(message, DeletedMessage):
+        # ADR-0417 §6:2: a deleted message's marker holds no text, and carries no score.
         return _ChannelItem(
             identifier=identifier,
-            referent=referent,
+            cited=_Cited(id=f"message:{message.position}", source=source, excerpt=""),
             link=link,
             position=message.position,
             deleted=True,
         )
+    # ADR-0417 §6:2, §4:14, ADR-0438 §2:3: what the message's own block contributed to
+    # the activation's score, a stored transcript message's score as the window read it
+    # and a line's message's conversion of what its window recorded on it; a line's
+    # message recorded with none came with the input, and carries the input's.
+    own = message.people if isinstance(message, LineMessage) else message
+    cited = _Cited(
+        id=f"message:{message.position}",
+        source=source,
+        excerpt=_excerpt(message.text),
+        score=None if own is None else score_of_block(own),
+        of_input=own is None,
+    )
     return _ChannelItem(
         identifier=identifier,
-        referent=referent,
+        cited=cited,
         link=link,
         position=message.position,
         text=message.text,
@@ -3075,6 +3118,16 @@ def _excerpt(text: str) -> str:
 # --- each block's people (ADR-0394 §2:1) --------------------------------------------
 
 
+def _input_source(trigger: RecordedChannelTrigger | None) -> RecordedChannelTrigger | Recorded:
+    """What the work's own input block is rendered from: its trigger.
+
+    A pass built with no trigger records no label, say or level: its input is the work's
+    own all the same, never below its cut. The one decision the input's block and the
+    referent of an item that came with the input both read (ADR-0438 §2:3).
+    """
+    return Recorded(people=PeopleSet.anyone(), said=NOTHING) if trigger is None else trigger
+
+
 def understanding_blocks(  # noqa: PLR0913 — what the run is handed, each a kind of block
     *,
     trigger: RecordedChannelTrigger | None,
@@ -3128,13 +3181,7 @@ def understanding_blocks(  # noqa: PLR0913 — what the run is handed, each a ki
         The blocks, each record once.
     """
     held = BlockList()
-    # A pass built with no trigger records no label, say or level: its input is the work's
-    # own all the same, never below its cut.
-    held.add(
-        ("input", 0),
-        BlockKind.INPUT,
-        Recorded(people=PeopleSet.anyone(), said=NOTHING) if trigger is None else trigger,
-    )
+    held.add(("input", 0), BlockKind.INPUT, _input_source(trigger))
     for index, one in enumerate(joined, start=1):
         held.add(("input", index), BlockKind.INPUT, one)
     if isinstance(window, TranscriptWindow):

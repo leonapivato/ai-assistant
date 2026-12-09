@@ -3181,7 +3181,16 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     invalid for the older peer; a version recorded before it decodes unchanged as one
 #:     doubting nothing. No export label moves: the memory store's records are exported with
 #:     none.
-PROTOCOL_VERSION: Final[int] = 168
+#: 169: ADR-0124 §9:2 advances the version, as ADR-0417 §8:10 has each lane of its build do,
+#:     once, in lane BK2's change (ADR-0417 §6:2, issue #4081), on the type limb alone; no
+#:     member changes its signature. Wherever a frame carries an ``EpisodicMemory``'s
+#:     processing record, on every episode answer and ``DomainExport``'s episodes, an
+#:     ``UnderstandingReferent`` of kind ``channel_item`` holding a text, a non-empty
+#:     excerpt, requires its ``score``. A peer at 168 may send an episode with such a
+#:     referent carrying none, which a peer at 169 refuses, so a frame carrying one is
+#:     invalid for the newer peer. No export label moves: the memory store's records are
+#:     exported with none.
+PROTOCOL_VERSION: Final[int] = 169
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

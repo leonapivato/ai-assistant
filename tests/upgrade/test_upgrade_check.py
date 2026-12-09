@@ -28,7 +28,10 @@ from upgrade_stores import NOT_STORES, STORES, Records, Store, check_settings, t
 
 from ai_assistant.app import diagnostic_record_directory
 from ai_assistant.core.types import OWNER_PERSON_ID, PeopleSet
+from ai_assistant.memory.sqlite_store import SqliteMemoryStore
+from ai_assistant.models import HashingEmbedder
 from ai_assistant.service.lock import LOCK_FILENAME
+from ai_assistant.testing import FakeTraceSink
 from ai_assistant.wire.address import ADMIN_SOCKET_FILENAME, SOCKET_FILENAME
 
 if TYPE_CHECKING:
@@ -1259,3 +1262,47 @@ def test_the_modules_say_what_they_are_for() -> None:
     """The two docstrings are where a lane changing a store learns what it owes."""
     assert "ADR-0326 §7:3" in (upgrade_stores.__doc__ or "")
     assert "ADR-0326 §7" in (upgrade_check.__doc__ or "")
+
+
+@pytest.mark.integration
+def test_the_memory_stores_channel_item_carry_is_what_its_upgrade_does(tmp_path: Path) -> None:
+    """ADR-0417 §6:2: the carry from shape 11 says what the head's step past 38 reads.
+
+    Taken over the file the base of that step wrote
+    (``tests/memory/legacy/memory-before-channel-item-scores.db``). The base's read-back is
+    each record as that release exported it; carried to shape 12, each channel item holding
+    a text and stored with no score carries its own understanding version's score, and the
+    carry's values are held to what the head actually reads: an item given another
+    version's score reads back other.
+    """
+    import shutil  # noqa: PLC0415
+
+    legacy = Path(__file__).resolve().parents[1] / "memory" / "legacy"
+    shutil.copyfile(legacy / "memory-before-channel-item-scores.db", tmp_path / "memory.db")
+    exported = json.loads((legacy / "memory-before-channel-item-scores.json").read_text())
+    base: Records = {f"record/{one['id']}": one for one in exported["export"]}
+    (memory,) = [one for one in STORES if one.name == "memory"]
+
+    carried = memory.carries[11](base)
+    # The fixture's own embedder, which the check's settings do not share: the records as
+    # the head's store reads them back, keyed as the check keys them.
+    store = SqliteMemoryStore(
+        traces_sink=FakeTraceSink(),
+        path=tmp_path / "memory.db",
+        embedder=HashingEmbedder(dimensions=8),
+    )
+    try:
+        exported_back = asyncio.run(store.export())
+    finally:
+        store.close()
+    records: Records = {f"record/{one.id}": to_json(one) for one in exported_back}
+
+    assert memory.shape == 12  # BK2 (ADR-0417 §6:2): the channel items' scores, from 11
+    assert upgrade_check.compare_records("memory", carried, records) == []
+    # Read as plain JSON, its shape the carry's.
+    line = json.loads(json.dumps(carried["record/activation:line-understood"]))
+    first, second = line["processing_record"]["understanding"]
+    assert first["meaning_referents"][0]["score"] == first["score"] != second["score"]
+    first["meaning_referents"][0]["score"] = second["score"]
+    wrong: Records = {**carried, "record/activation:line-understood": line}
+    assert upgrade_check.compare_records("memory", wrong, records) != []

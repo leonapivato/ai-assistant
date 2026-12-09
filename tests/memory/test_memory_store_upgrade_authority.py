@@ -42,9 +42,10 @@ pytestmark = pytest.mark.integration
 #: The labels, restated rather than imported: a step taken without this test noticing is
 #: the drift worth failing on.
 _BEFORE: Final = 36
-#: The label the file is at once opened: §6:16's step takes it to 37, and ADR-0418 §8:2's
-#: step, by the label alone too, on to 38 (ADR-0326 §4:5's chain).
-_AFTER: Final = 38
+#: The label the file is at once opened: §6:16's step takes it to 37, ADR-0418 §8:2's
+#: step, by the label alone too, on to 38, and ADR-0417 §6:2's channel items' scores, which
+#: carry no record this file holds, on to 39 (ADR-0326 §4:5's chain).
+_AFTER: Final = 39
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _BASE_FILE: Final = _LEGACY / "memory-before-authority.db"

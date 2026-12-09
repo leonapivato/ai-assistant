@@ -4024,7 +4024,8 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
     version's, beside each of its referents that carries a score or whose kind requires
     one, as stored (so one copied round its validator gives ``None``): one naming a stored
     record, the score that record had when read, and one holding a text the activation
-    saw, an input or a running work's, that text's; each round's and each digest's; each
+    saw, an input, a running work's or a channel item holding a text, that text's; each
+    round's and each digest's; each
     text a recorded call's result showed planning, the score of what it was shown from
     (:class:`ShownText`), and each record it showed, the score that record had when read
     or, only named, the score of what named it (:class:`ShownRecord`); and each item's of
@@ -4051,14 +4052,15 @@ def episode_part_scores(processing: EpisodeProcessingRecord) -> tuple[object, ..
         held.extend(_stored(m, "score") for m in getattr(one, "message_scores", ()))
     for version in processing.understanding:
         held.append(_stored(version, "score"))
-        # A referent whose kind requires a score gives what it stores, ``None`` included,
-        # so one copied round its validator to none is no score and its write is refused
-        # (§6:2); only an optional one storing none gives nothing.
+        # A referent whose validator requires a score, a channel item holding a text among
+        # them, gives what it stores, ``None`` included, so one copied round its validator
+        # to none is no score and its write is refused (§6:2); only an optional one
+        # storing none gives nothing.
         held.extend(
             score
             for referent in version.meaning_referents
             if (score := _stored(referent, "score")) is not None
-            or _stored(referent, "kind") in _REFERENTS_SCORED
+            or _referent_requires_score(referent)
         )
     held.extend(_stored(one, "score") for one in (*processing.rounds, *processing.digests))
     for entry in processing.call_records:
@@ -7573,10 +7575,16 @@ class UnderstandingReferent(BaseModel):
     identifier, the score that record had when the activation read it, kept as read: a
     later change of the record changes neither it nor the episode's score, which takes
     it in (§6's ``EpisodicMemory`` row). Required for an ``episode``, a ``memory`` and a
-    ``story``, each a record a store holds; for a ``channel_item``, the score of the
-    stored transcript message it names where the window read one, and ``None`` for a
-    supplied item, which is no record, and for a line's message, which no hub store
-    holds as one. An ``input`` and a ``running`` activation name no stored record, and
+    ``story``, each a record a store holds. A ``channel_item`` that holds a text, a
+    non-empty ``excerpt``, carries that text's score, required (§6:2): the score its
+    block contributed to the activation's score when the text was put in front of the
+    model (ADR-0438 §2:3), so the episode takes in what the work took in. For a stored
+    transcript message that is the message's own score as the window read it; for a
+    line's message, the conversion of the people, say and level its window recorded on
+    it; and for a supplied item, or a line's message that came with the input, which
+    has nothing of its own, the score of the input that brought it. One holding no
+    text, a deleted message's marker or a supplied reference by its identifier alone,
+    may carry none. An ``input`` and a ``running`` activation name no stored record, and
     each holds a text the activation saw (§6:2): an ``input`` the activation's own input,
     its trigger's score; a ``running`` activation that work's input in brief, the score
     of the inputs it holds taken together, as the entry that rendered it was read,
@@ -7584,8 +7592,8 @@ class UnderstandingReferent(BaseModel):
     with it, no production site making one; the episode's score takes each in.
 
     Raises:
-        ValueError: If a referent naming a stored record, or a running work, carries no
-            score.
+        ValueError: If a referent naming a stored record, a running work, or a channel
+            item holding a text carries no score.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -7607,15 +7615,33 @@ class UnderstandingReferent(BaseModel):
         if self.kind == "running" and self.score is None:
             msg = "a running work's referent carries the score of the inputs it holds (§6:2)"
             raise ValueError(msg)
+        if self.kind == "channel_item" and self.excerpt and self.score is None:
+            msg = "a channel item holding a text carries that text's score (ADR-0417 §6:2)"
+            raise ValueError(msg)
         return self
 
 
 #: The referents naming a record a store holds, each carrying its score (ADR-0417 §6:2).
 _REFERENTS_OF_RECORDS: Final = frozenset({"episode", "memory", "story"})
 
-#: Every referent whose validator requires a score: those naming a stored record, and a
-#: running work's (ADR-0417 §6:2), as :func:`episode_part_scores` reads them.
+#: Every referent whose kind alone makes its validator require a score: those naming a
+#: stored record, and a running work's (ADR-0417 §6:2), as :func:`episode_part_scores`
+#: reads them. A ``channel_item`` requires one where it holds a text
+#: (:func:`_referent_requires_score`).
 _REFERENTS_SCORED: Final = _REFERENTS_OF_RECORDS | {"running"}
+
+
+def _referent_requires_score(referent: object) -> bool:
+    """Whether a referent's validator requires it a score, read off its stored fields.
+
+    Its kind's alone (:data:`_REFERENTS_SCORED`), or a ``channel_item`` holding a text, a
+    non-empty excerpt (ADR-0417 §6:2), so one copied round its validator is judged as held.
+    """
+    kind = _stored(referent, "kind")
+    if kind in _REFERENTS_SCORED:
+        return True
+    excerpt = _stored(referent, "excerpt")
+    return kind == "channel_item" and (not isinstance(excerpt, str) or bool(excerpt))
 
 
 class ActivationUnderstanding(DerivesShown):

@@ -85,6 +85,7 @@ from ai_assistant.core.types import (
     said_may_be_written,
 )
 from ai_assistant.memory import traces
+from ai_assistant.memory._channel_item_scores_upgrade import upgrade_channel_item_scores
 from ai_assistant.memory._channel_reads import (
     MAX_EPISODE_NUMBER,
     channel_of,
@@ -93,6 +94,7 @@ from ai_assistant.memory._channel_reads import (
 from ai_assistant.memory._episode_format import (
     AUTHORITY_RECORD_FORMAT,
     FORMATTED_RECORD_FORMAT,
+    LOWERING_RECORD_FORMAT,
     MEMORY_RECORD_FORMAT,
     MEMORY_RECORD_FORMATS,
     REQUESTERS_RECORD_FORMAT,
@@ -731,6 +733,7 @@ class SqliteMemoryStore:
                 FORMATTED_RECORD_FORMAT,
                 REQUESTERS_RECORD_FORMAT,
                 AUTHORITY_RECORD_FORMAT,
+                LOWERING_RECORD_FORMAT,
             }:
                 if existing_format == FORMATTED_RECORD_FORMAT:
                     # ADR-0418 §5:9: Q's step, each episode's facts to its requesters and
@@ -738,7 +741,10 @@ class SqliteMemoryStore:
                     upgrade_requesters(conn)
                 # ADR-0418 §6:16's step and §8:2's, each by the label alone: an entry
                 # written at 36 reads unchanged as one carrying no ``authority``, and a
-                # version written at 37 as one doubting nothing (ADR-0417 §8:9).
+                # version written at 37 as one doubting nothing (ADR-0417 §8:9). Then
+                # ADR-0417 §6:2's: each channel item holding a text and stored with no
+                # score takes its own understanding version's (issue #4081).
+                upgrade_channel_item_scores(conn)
                 conn.execute(
                     "UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,)
                 )
