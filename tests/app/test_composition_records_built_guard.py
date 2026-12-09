@@ -1,6 +1,6 @@
 """A guard for PI-a: an owner's work that uses the records-built tools still sees what it wrote.
 
-The coordinator's ruling on PI-a's case 1: a result built from records is shown raw only
+ADR-0448 §3:1 and its note on the guard: a result built from records is shown raw only
 on a fault, never fed in production, and on that fallback its people are no one
 (``cut._raw_result_people``), so every record the work writes after it would carry a
 privacy of no one that, from ADR-0420's PI-a, no sight sees (ADR-0420 §6:7; pinned in
