@@ -342,10 +342,9 @@ LOWERING_RECORD_FORMAT: Final[int] = 38
 #: ``channel_item`` holding a text, a non-empty excerpt, requires its ``score``, that text's
 #: (issue #4081). A file at 38 is upgraded in place, every record carried whole (ADR-0326
 #: §4:4, :mod:`~ai_assistant.memory._channel_item_scores_upgrade`): each such referent
-#: stored with none takes its trigger's score where the episode's window was supplied, the
-#: text's own, and where it was a transcript its version's score taken together with the
-#: episode's own; each is a score the episode takes in as it takes that version, so no
-#: stored score moves; a file at 35 to 37 takes its steps and
+#: stored with none takes what ADR-0446 §2 gives it, its trigger's stored score where it
+#: names an item the trigger supplied, and otherwise its version's score taken together with
+#: the episode's own; no stored score moves (§4:2); a file at 35 to 37 takes its steps and
 #: then this one; a file at any earlier label, 12 to 34, is dropped by the format step as
 #: before. An older build, which serves 12 to 38, refuses a file at 39 (ADR-0326 §5:3).
 MEMORY_RECORD_FORMAT: Final[int] = 39

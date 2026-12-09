@@ -279,8 +279,18 @@
       "kind": "channel"
      },
      "context": {
-      "history": [],
-      "reply_to": null
+      "history": [
+       {
+        "item_id": null,
+        "source": "park-feed",
+        "text": "The park closes at six."
+       }
+      ],
+      "reply_to": {
+       "item_id": "item-9",
+       "source": "park-feed",
+       "text": null
+      }
      },
      "kind": "channel_input",
      "messages": [],
@@ -324,6 +334,12 @@
        {
         "excerpt": "",
         "id": "item-9",
+        "kind": "channel_item",
+        "source": "park-feed"
+       },
+       {
+        "excerpt": "Gates shut at five.",
+        "id": null,
         "kind": "channel_item",
         "source": "park-feed"
        }
