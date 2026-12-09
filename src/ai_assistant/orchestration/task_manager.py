@@ -1408,22 +1408,26 @@ class TaskManager:
         """
         set_at = self._now()
         home = RecordHome.person(spawner.person)
+        # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the task is
+        # scored for its home's people, the person it is for, and that is its mark too;
+        # once it is, the setting work's mark as acting runs the call is both. ADR-0417
+        # §6's plans row, §9:3: its instruction's say and level at that reach, converted,
+        # so its derived reach and mark are that one people set; a work's, taken together
+        # with the activation's score as it stands at the spawn (ADR-0438 §3:1).
+        score = _spawn_score(
+            said,
+            home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at),
+        )
+        # Refused before an id is minted: a task its writer would not see is never made.
+        if seen_by is not None and not seen_by.sees(score):
+            raise _NotOffered
         spawn = TaskSpawn(
             id=self._new_task_id(),
             # ADR-0418 §5:3, §5:5: the setting work's requesters, or the confirmer's
             # alone for a call run under a ticket (:func:`_ticket_caller`), written once.
             requesters=spawner.requesters,
             setting_connection=spawner.connection,
-            # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the task is
-            # scored for its home's people, the person it is for, and that is its mark too;
-            # once it is, the setting work's mark as acting runs the call is both. ADR-0417
-            # §6's plans row, §9:3: its instruction's say and level at that reach, converted,
-            # so its derived reach and mark are that one people set; a work's, taken together
-            # with the activation's score as it stands at the spawn (ADR-0438 §3:1).
-            score=_spawn_score(
-                said,
-                home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at),
-            ),
+            score=score,
             when=when,
             places=places,
             instruction=instruction,
@@ -1433,8 +1437,6 @@ class TaskManager:
             replaces=replaces,
             first_due_at=first_due_at,
         )
-        if seen_by is not None and not seen_by.sees(spawn.score):
-            raise _NotOffered
         written = await plans.write_scheduled_task(
             spawn,
             effect,
