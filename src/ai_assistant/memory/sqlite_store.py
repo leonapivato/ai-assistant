@@ -743,7 +743,8 @@ class SqliteMemoryStore:
                 # written at 36 reads unchanged as one carrying no ``authority``, and a
                 # version written at 37 as one doubting nothing (ADR-0417 §8:9). Then
                 # ADR-0417 §6:2's: each channel item holding a text and stored with no
-                # score takes its own understanding version's (issue #4081).
+                # score takes its trigger's, or where its text's score was never kept its
+                # version's taken together with its episode's (issue #4081).
                 upgrade_channel_item_scores(conn)
                 conn.execute(
                     "UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,)

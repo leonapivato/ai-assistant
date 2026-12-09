@@ -1271,9 +1271,10 @@ def test_the_memory_stores_channel_item_carry_is_what_its_upgrade_does(tmp_path:
     Taken over the file the base of that step wrote
     (``tests/memory/legacy/memory-before-channel-item-scores.db``). The base's read-back is
     each record as that release exported it; carried to shape 12, each channel item holding
-    a text and stored with no score carries its own understanding version's score, and the
-    carry's values are held to what the head actually reads: an item given another
-    version's score reads back other.
+    a text and stored with no score carries the event's trigger's score, or in a line's
+    episode its version's taken together with the episode's, and the carry's values are
+    held to what the head actually reads: an item given its version's score alone reads
+    back other.
     """
     import shutil  # noqa: PLC0415
 
@@ -1301,8 +1302,8 @@ def test_the_memory_stores_channel_item_carry_is_what_its_upgrade_does(tmp_path:
     assert upgrade_check.compare_records("memory", carried, records) == []
     # Read as plain JSON, its shape the carry's.
     line = json.loads(json.dumps(carried["record/activation:line-understood"]))
-    first, second = line["processing_record"]["understanding"]
-    assert first["meaning_referents"][0]["score"] == first["score"] != second["score"]
-    first["meaning_referents"][0]["score"] = second["score"]
+    first, _ = line["processing_record"]["understanding"]
+    assert first["meaning_referents"][0]["score"] != first["score"]
+    first["meaning_referents"][0]["score"] = first["score"]
     wrong: Records = {**carried, "record/activation:line-understood": line}
     assert upgrade_check.compare_records("memory", wrong, records) != []

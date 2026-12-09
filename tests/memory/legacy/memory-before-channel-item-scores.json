@@ -136,6 +136,12 @@
         "source": "this conversation"
        },
        {
+        "excerpt": "Riverside or Pine Flat?",
+        "id": "message:4",
+        "kind": "channel_item",
+        "source": "this conversation"
+       },
+       {
         "excerpt": "Riverside, for four.",
         "id": "message:6",
         "kind": "channel_item",
@@ -393,6 +399,383 @@
    },
    "content": "",
    "expires_at": null,
+   "id": "activation:line-rerun",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T22:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "line-rerun",
+    "call_records": [],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "person:owner"
+    ],
+    "rerun": {
+     "recall": {
+      "cues": [
+       "activation_input"
+      ],
+      "items": [],
+      "outcome": "nothing_found"
+     },
+     "replaced": 1
+    },
+    "rounds": [],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T22:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "telegram",
+      "instance_id": "conn-1:424242",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [
+      {
+       "claimed": null,
+       "identifier": "person:owner",
+       "kind": "person",
+       "made": null
+      }
+     ],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [
+      {
+       "links_unread": false,
+       "speaker": "person:owner"
+      }
+     ],
+     "target": {
+      "channel_type": "telegram",
+      "instance_id": "conn-1:424242",
+      "kind": "channel"
+     }
+    },
+    "understanding": [
+     {
+      "continues": [],
+      "grounding_dropped": 0,
+      "meaning": "A friend says the park is shut.",
+      "meaning_referents": [
+       {
+        "excerpt": "The park is shut all week.",
+        "id": "message:3",
+        "kind": "channel_item",
+        "source": "this conversation"
+       }
+      ],
+      "producer": "interpretation",
+      "recorded_at": "2026-12-08T22:00:00Z",
+      "relayed": false,
+      "score": {
+       "stamps": [
+        {
+         "speaker": "unknown",
+         "sureness": null,
+         "viewers": {
+          "kind": "anyone",
+          "names": []
+         }
+        }
+       ]
+      },
+      "story_links": [],
+      "unclear": [],
+      "unsure_of_requester": "none",
+      "version": 1
+     },
+     {
+      "continues": [],
+      "grounding_dropped": 0,
+      "meaning": "They ask whether the park is open.",
+      "meaning_referents": [
+       {
+        "excerpt": "Is it open on Saturday?",
+        "id": "message:9",
+        "kind": "channel_item",
+        "source": "this conversation"
+       }
+      ],
+      "producer": "interpretation",
+      "recorded_at": "2026-12-08T22:00:00Z",
+      "relayed": false,
+      "score": {
+       "stamps": [
+        {
+         "speaker": "person:owner",
+         "sureness": "normal",
+         "viewers": {
+          "kind": "anyone",
+          "names": []
+         }
+        }
+       ]
+      },
+      "story_links": [],
+      "unclear": [],
+      "unsure_of_requester": "none",
+      "version": 2
+     }
+    ],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T22:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 3,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
+   "id": "activation:line-at-none",
+   "importance": 0.0,
+   "kind": "episodic",
+   "occurred_at": "2026-12-08T22:00:00Z",
+   "outcome": null,
+   "participants": [],
+   "processing_record": {
+    "activation_id": "line-at-none",
+    "call_records": [],
+    "digests": [],
+    "ended_at": null,
+    "joined": [],
+    "labels": [],
+    "output_degraded": false,
+    "reason": null,
+    "recall": null,
+    "recall_second_run": null,
+    "requesters": [
+     "unknown"
+    ],
+    "rerun": null,
+    "rounds": [],
+    "schema_version": 12,
+    "stages": [],
+    "stages_elided": 0,
+    "started_at": "2026-12-08T22:00:00Z",
+    "status": null,
+    "stories_position": null,
+    "taken_over_by": null,
+    "trigger": {
+     "channel": {
+      "channel_type": "telegram",
+      "instance_id": "conn-1:424242",
+      "kind": "channel"
+     },
+     "context": {
+      "history": [],
+      "reply_to": null
+     },
+     "kind": "channel_input",
+     "messages": [],
+     "parties": [
+      {
+       "claimed": null,
+       "identifier": "person:owner",
+       "kind": "person",
+       "made": null
+      }
+     ],
+     "payload": {
+      "modality": "text",
+      "text": "book the table"
+     },
+     "reply": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "anyone",
+         "names": []
+        }
+       }
+      ]
+     },
+     "senders": [
+      {
+       "links_unread": false,
+       "speaker": "person:owner"
+      }
+     ],
+     "target": {
+      "channel_type": "telegram",
+      "instance_id": "conn-1:424242",
+      "kind": "channel"
+     }
+    },
+    "understanding": [
+     {
+      "continues": [],
+      "grounding_dropped": 0,
+      "meaning": "Someone asks to book Riverside.",
+      "meaning_referents": [
+       {
+        "excerpt": "Book Riverside for us.",
+        "id": "message:2",
+        "kind": "channel_item",
+        "source": "this conversation"
+       }
+      ],
+      "producer": "interpretation",
+      "recorded_at": "2026-12-08T22:00:00Z",
+      "relayed": false,
+      "score": {
+       "stamps": [
+        {
+         "speaker": "person:owner",
+         "sureness": "weak",
+         "viewers": {
+          "kind": "named",
+          "names": [
+           "person:owner"
+          ]
+         }
+        }
+       ]
+      },
+      "story_links": [],
+      "unclear": [],
+      "unsure_of_requester": "none",
+      "version": 1
+     }
+    ],
+    "understanding_elided": 0,
+    "understanding_omitted": null
+   },
+   "provenance": {
+    "attestation": null,
+    "confidence": 0.9,
+    "derived_from_external": false,
+    "evidence": [],
+    "evidence_elided": 0,
+    "last_confirmed_at": null,
+    "last_updated": "2026-12-08T22:00:00Z",
+    "source": "observed"
+   },
+   "relevance": null,
+   "revision": 4,
+   "score": {
+    "stamps": [
+     {
+      "speaker": "unknown",
+      "sureness": null,
+      "viewers": {
+       "kind": "anyone",
+       "names": []
+      }
+     },
+     {
+      "speaker": "unknown",
+      "sureness": null,
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     },
+     {
+      "speaker": "person:owner",
+      "sureness": "normal",
+      "viewers": {
+       "kind": "named",
+       "names": [
+        "person:owner"
+       ]
+      }
+     }
+    ]
+   },
+   "topics": [],
+   "validity": {
+    "valid_from": null,
+    "valid_until": null
+   }
+  },
+  {
+   "about_person": null,
+   "capture": {
+    "modality": "text"
+   },
+   "content": "",
+   "expires_at": null,
    "id": "activation:chat-not-understood",
    "importance": 0.0,
    "kind": "episodic",
@@ -481,7 +864,7 @@
     "source": "observed"
    },
    "relevance": null,
-   "revision": 3,
+   "revision": 5,
    "score": {
     "stamps": [
      {
@@ -537,7 +920,7 @@
     }
    ],
    "relevance": null,
-   "revision": 4,
+   "revision": 6,
    "score": {
     "stamps": [
      {
