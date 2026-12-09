@@ -5,7 +5,7 @@
 - Scope: the decision ADR-0445 §15 owes, on a text into an owner's hub chat conversation the
   work's sight does not hold. It records the owner's ruling of 2026-12-09 that such a work reaches
   the owner on Telegram only for now. It states its status and scope (§1), the ruling and what
-  follows from it (§2), the rule the owner kept (§3), what ADR-0445 said was owed (§4), what a later
+  follows from it (§2), the rule that stands (§3), what ADR-0445 said was owed (§4), what a later
   design must answer (§5), what changes against `main` (§6), earlier decisions (§7), what it leaves
   (§8) and whose each point is (§9).
 - Authorization: the owner's answer of 2026-12-09, quoted verbatim with the question as it was put
@@ -17,8 +17,8 @@
   for the coordinator to ratify or turn back.
 - **A decision only, and it builds nothing.** It changes no Protocol, type, field, store, stored
   shape, wire frame or code, and no lane follows from it.
-- **Supersedes nothing.** It amends the unmarked text of ADR-0445 that said a write was owed
-  (§7).
+- **Supersedes nothing.** It amends the unmarked text of ADR-0445 that said a write was owed, and
+  adds a dated header note to ADR-0309 that changes no decision (§4, §7).
 
 ## Context
 
@@ -31,12 +31,17 @@ owes".
 
 This decision's lane wrote two designs for that write. In the first, a single hub chat entry led to
 the owner's most recently active conversation. In the second, the entry opened a new conversation
-for the work. A pre-review of the second found that ADR-0307 §11's row on ADR-0293 §6:10, §6:11 and
-§10:4, recorded on ADR-0293's header, still holds: "until the timers and proactivity milestone ...
-the assistant starts no conversation". The owner ruled ADR-0307's content (its Authorization), and
-no later decision has lifted that row. A conversation opened for a text a model chose to send is
-what the row postpones. The coordinator put the choice to the owner, and the owner kept the rule
-(§2).
+for the work. A pre-review of the second found that the third limb of ADR-0307 §11's row on
+ADR-0293 §6:10, §6:11 and §10:4, recorded on ADR-0293's header, still holds: "until the timers and
+proactivity milestone ... the assistant starts no conversation".
+
+- ADR-0307 is converted from proposal #2723, which the owner accepted on 2026-10-11 and whose content
+  they ruled in a pass over it (its Authorization). Its own text says which of its clauses record a
+  ruling, and it does not state its §11 row as ruled.
+- No later decision has lifted that limb.
+- A conversation opened for a text a model chose to send is what that limb postpones.
+
+The coordinator put the choice to the owner, and the owner answered (§2, §9).
 
 ## Decision
 
@@ -58,18 +63,31 @@ through its own origin.
 
 > **Normative.** For the length of the build, and until a decision on the assistant starting a
 > conversation, no write and no listing is built for a text into an owner's hub chat conversation
-> the work's sight does not hold. ADR-0445 §3:4 stands and does not end with a lane of this build.
+> the work's sight does not hold. ADR-0445 §3:4 stands and does not end with a lane of this build;
+> before PT-b's merge, from which ADR-0445 §3:4 holds, what it states rests on ADR-0387 §3:2 and
+> §4:3, which stand.
 
 > **Normative.** Such a work reaches the owner through the line's chat where the line is
-> connected, a text into it checked as ADR-0445 §5:2 has every text checked. A stranger's work
-> also reaches the owner by replying into its own origin, written outside the filter as one of its
-> own places (ADR-0387 §3:1).
+> connected, a text into it checked by the checks the hub builds for every text when it is sent
+> (for the length of the build, ADR-0445 §5:2). A stranger's work also reaches the owner by
+> replying into its own origin, written outside the filter as one of its own places (ADR-0387
+> §3:1).
 
-> **Normative.** Where the line is not connected, such a work reaches the owner in no chat.
+> **Normative.** Where the line is not connected, such a work reaches the owner in no chat, save a
+> stranger's work in its own origin, and a hub chat conversation the work's sight holds through a
+> message it sees by its score.
 
-> **Normative.** From the sight by stamps (PI-a), an informational event's work no longer lists
-> or writes the owner's hub chat conversations (ADR-0445 §13's row 21, ADR-0442 §9:2). That stands,
-> by this ruling, until the same decision.
+> **Normative.** From the sight by stamps, as ADR-0442 §9:2 has it, an informational event's work
+> holds an owner's hub chat conversation only through a message of it its sight sees by its score,
+> and is listed and writes into no other (ADR-0445 §13's row 21). That stands, by this ruling,
+> until the same decision.
+
+§2:4 is read from the merged text of ADR-0442 and ADR-0445, not from PI-a's code, which is not on
+`main`.
+
+**"Telegram only"**, the owner's words, is read as no new route into the hub chat: the routes into
+it that `main` builds, a stranger's reply into its own origin and a conversation the work's sight
+holds, stay as built. That reading is the coordinator's.
 
 **The line's path**, read on `main` at `0288cb18a`, from the code, and not run:
 
@@ -80,7 +98,8 @@ through its own origin.
   sorted (`_sorted_text`) and checked as any text is.
 - `PhasePath._written` claims the text's effect record through the plan store bound to the work's
   sight, which refuses no claim by sight. `TelegramWriter.deliver` then sends the text, refusing
-  only a chat other than the line's. No conversation store and no sight is on that path.
+  only a chat other than the line's. No conversation store is on that path, and nothing on it
+  refuses by sight.
 - Where the connection is not active, `PhasePath._target` finds no writer for the line, so
   `PhasePath._written` writes nothing and the text comes back not done.
 - Where the line is not wired, it is not listed at all.
@@ -91,26 +110,39 @@ matches ADR-0445 §3's note and its §13's row 4, which carry the same mark: rea
 run. Whether the check lets a given text through on the line, for a given work and score, was not
 run either.
 
-### 3. The rule the owner kept
+### 3. The rule that stands
 
-> **Normative.** ADR-0307 §11's row on ADR-0293 §6:10, §6:11 and §10:4, and ADR-0293's header
-> record of it, stand untouched: until the timers and proactivity milestone, the assistant starts
-> no conversation.
+> **Normative.** The third limb of ADR-0307 §11's row on ADR-0293 §6:10, §6:11 and §10:4, as
+> ADR-0293's header records it, stands untouched: until the timers and proactivity milestone, the
+> assistant starts no conversation.
 
 ADR-0293 §6:11 reads "The assistant may start a conversation, with its first message, when nothing
 existing fits, and that conversation is shown on 'my devices'". ADR-0293 §10:4 has "the assistant
-starting a conversation" arrive with the phases. ADR-0307's row postpones both. This decision rules
-on the row's third limb alone, the assistant starting no conversation, and nothing of its other two.
+starting a conversation" arrive with the phases. ADR-0307's row postpones both in its third limb.
+
+Its first two limbs were lifted in substance by later decisions, read only this far:
+
+- **The first limb**, "a message goes only into the place the input came from". ADR-0364 §9:3 lets
+  a work send a text into any connection it was shown that takes one, lifting "the one-place rule of
+  ADR-0306 §4:7", on which ADR-0307 §3:1 rests.
+- **The second limb**, "an activation whose place takes no message writes none". ADR-0445 §3:1 and
+  §3:3, from PT-b, with its record on ADR-0309 §5:6, offer an event's work the owner's chats as
+  places to send into.
+
+Neither lift is recorded on ADR-0293's header. That gap is older than this decision and is not this
+decision's ([#4130](https://github.com/leonapivato/ai-assistant/issues/4130)). This decision rules on
+the third limb alone.
 
 ### 4. What ADR-0445 said was owed
 
 > **Normative.** This decision is the decision ADR-0445 §15 owes and that ADR-0445 §12's row on
 > §3:4 names. It builds nothing, and ADR-0445 §3:4 does not end with it.
 
-ADR-0445 §1:2 holds §3:4 apart from the clauses that do not end with the build. That stays true,
-since §3:4 now ends with a decision outside the build. ADR-0445 §3:4 itself also stays true. What
-changes meaning is ADR-0445's unmarked text, which is read to say what a marked clause means and
-never supplies an obligation (ADR-0089 §3:1). The affected passages are:
+ADR-0445 §1:2's *save §3:4* says nothing of when §3:4 ends, so it stays true with §3:4 now holding
+past the build. ADR-0445 §3:4 holds from PT-b's merge (ADR-0445 §1:2). Before that, what it states
+rests on ADR-0387 §3:2 and §4:3, which this decision leaves standing (§2:1). ADR-0445 §3:4 itself
+also stays true. What changes meaning is ADR-0445's unmarked text, which is read to say what a
+marked clause means and never supplies an obligation (ADR-0089 §3:1). The affected passages are:
 
 - §12's row on §3:4;
 - §15's item on the write ("owed by a decision and a lane of their own ... before the build's
@@ -121,9 +153,12 @@ never supplies an obligation (ADR-0089 §3:1). The affected passages are:
 
 No decision of ADR-0445 changes, and a reader acting on its marked clauses acts as before. So the
 record is an amendment, not a supersession (ADR-0070 §1). It is written on ADR-0445's `Status` line,
-which carries no leading token, and in an appended dated note (ADR-0082 §1, §2). The record ADR-0445
-wrote on ADR-0309 is that decision's header text, not a clause of ADR-0309. Its "until the decision
-ADR-0445 §15 owes is built" now reads as until the decision §2:1 names, and it takes no record.
+which carries no leading token, and in an appended dated note (ADR-0082 §1, §2).
+
+The record ADR-0445 wrote on ADR-0309 is that decision's header text, not a clause of ADR-0309, so no
+record is owed on ADR-0309 (ADR-0082 §1). It says an event's work's write waits "until the decision
+ADR-0445 §15 owes is built", and that decision is this one, which builds nothing. So a dated header
+note on ADR-0309, which changes no decision (ADR-0070 §1), says so.
 
 ### 5. What a later design must answer
 
@@ -166,14 +201,16 @@ verified.
 ### 7. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its amendment on the status line of ADR-0445 and in a
-> dated header note there, atomically with this ADR under ADR-0070 and ADR-0082, preserving its
-> ratified body; the amendment takes effect on this ADR's ratification.
+> dated header note there, and adds a dated header note to ADR-0309 that changes no decision,
+> atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the
+> amendment takes effect on this ADR's ratification.
 
 | Clause | How this decision reads or applies it | Where |
 | --- | --- | --- |
 | ADR-0445 §12's row on §3:4, §15's item on the write, §3's note, §14's row on ADR-0309 and the Consequence *What the owner's ruling still lacks* | **Amended**: the owed decision is this one, and it builds nothing | §4 |
 | ADR-0445 §1:2, §3:4, §5:2, §13's rows 4, 20 and 21 | Stand, and are applied | §2, §4 |
-| ADR-0307 §11's row on ADR-0293 §6:10, §6:11 and §10:4; ADR-0293's header record of it | Stand untouched: the rule the owner kept | §3 |
+| ADR-0307 §11's row on ADR-0293 §6:10, §6:11 and §10:4, in its third limb, *the assistant starts no conversation*, as ADR-0293's header records it | Stands untouched: the rule that stands; its first two limbs were lifted in substance by ADR-0364 §9:3 and by ADR-0445 §3:1 and §3:3, unrecorded on ADR-0293 ([#4130](https://github.com/leonapivato/ai-assistant/issues/4130)) | §3 |
+| ADR-0445's header record on ADR-0309 | Read: the decision it waits for is this one; a dated header note on ADR-0309 says so | §4 |
 | ADR-0387 §3:1, §3:2, §4:3; ADR-0383 §8:2, §9:1; ADR-0442 §9:2; ADR-0364 §3:2, §3:5; ADR-0293 §2:2 | Stand: nothing here writes or lists outside them | §2 |
 | ADR-0306 §5:2, §5:4; ADR-0292 §4:5; ADR-0444 §2:5, §5:2; ADR-0385 | Read, for §5's notes | §5 |
 | ADR-0089 §3:1; ADR-0070 §1, §4; ADR-0082 §1, §2 | Applied: an amendment of unmarked text, recorded on the line and in a note | §4 |
@@ -192,16 +229,21 @@ ADR-0445 takes the record because a reader of its §12 and §15 would look for a
   §5 lists what that design must answer.
 - **The owner**: whether a work that is no person's may raise a confirmation request (ADR-0441
   §6:2 stands until then).
+- **The owner**: the case where the line is not connected, in which such a work reaches the owner in
+  no chat but a stranger's own origin and a conversation its sight holds (§2:3). It was not in the
+  question put to the owner (§9).
 - **The decision that admits a second person**: another person's chat as a send target.
 - [#3918](https://github.com/leonapivato/ai-assistant/issues/3918) stays open.
+- [#4130](https://github.com/leonapivato/ai-assistant/issues/4130): recording on ADR-0293's header
+  that ADR-0307's postponement was lifted in its first two limbs (§3).
 
 > **Normative.** This decision may not be cited to settle any matter the list above leaves to
 > another, nor any case its rulings do not name.
 
 ### 9. Whose each point is
 
-**The owner's, verbatim.** On 2026-12-09 the coordinator told the owner of the rule in §3 and of the
-pre-review's other three findings. The coordinator said that the owner's "Yes, checked" is already
+**The owner's, verbatim.** On 2026-12-09 the coordinator told the owner of the rule in §3:1 and of
+the pre-review's other three findings. The coordinator said that the owner's "Yes, checked" is already
 met on the line's chat and in a stranger's own origin, and that what is missing is only the hub's
 page and command-line chat. The coordinator then put: "Should an event's or a stranger's work reach
 you on Telegram only for now: 'Yes, Telegram only' (my pick), or 'No, build it now'?" The owner,
@@ -211,12 +253,20 @@ What that answer rules, and no more: an event's or a stranger's work reaches the
 only for now, and nothing is built now for the hub's chat. The owner's earlier answers of
 2026-12-09, "Yes, checked" and "Yes, replace it", are as ADR-0445 §16 quotes them.
 
+The case where the line is not connected was not in the question put to the owner. The coordinator
+told the owner of it only after the ruling, in the message reporting this decision's rewrite:
+"Where Telegram is not connected, such a work reaches you in no chat." It is left to the owner
+(§8).
+
 **The coordinator's rulings**, given on 2026-12-09, reading what follows from the owner's answer:
 
 - §1:1, there being no lane PS;
-- §1:2's ending at the decision on the assistant starting a conversation;
+- §1:2's ending at the decision on the assistant starting a conversation, the owner having said
+  "for now";
 - §2:1 to §2:4, including that a stranger's origin is also a way to the owner;
-- §3, citing the rule the owner kept;
+- the reading of "Telegram only" as no new route into the hub chat (§2's note);
+- §3, the third limb of ADR-0307's row as the rule that stands;
+- the dated note on ADR-0309 (§4's note), widening the lane's fence for it;
 - §4, this decision being the one ADR-0445 §15 owes;
 - §5's four findings as notes for that design, not rulings;
 - §8's points left to the owner;
@@ -237,9 +287,10 @@ form; §6's rows; and §7.
 - An event's work, a stranger's work and any other work whose sight does not hold the owner's hub
   chat conversations reaches the owner on the line's chat where it is connected. A stranger's work
   also reaches the owner in its own origin.
-- Where the line is not connected, such a work cannot reach the owner in any chat. From the sight
-  by stamps, that includes an informational event's work, which on `main` before PI-a writes into
-  the owner's hub chat conversations.
+- Where the line is not connected, such a work reaches the owner in no chat, save a stranger's work
+  in its own origin and a conversation its sight holds through a message it sees. From the sight by
+  stamps, as ADR-0442 §9:2 has it, that includes an informational event's work, which on `main`
+  before PI-a writes into the owner's hub chat conversations.
 - Nothing is built, and nothing is shown or written differently from `main` as PI-a and ADR-0445
   leave it.
 - **Revisit** at the decision on the assistant starting a conversation (§5, §8).
