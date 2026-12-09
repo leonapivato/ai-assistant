@@ -2027,10 +2027,10 @@ class SqliteNotificationStore:
             NotificationStoreError: If the store cannot be read, or the stored
                 value is corrupt.
         """
-        async with self._lock:
-            return await _run_to_completion(self._preferences_sync)
         # A standing setting, not a record of any domain: answered alike bound or not
         # (ADR-0383 §3; ADR-0442 §9:5).
+        async with self._lock:
+            return await _run_to_completion(self._preferences_sync)
 
     def _preferences_sync(self) -> NotificationPreferences:
         with self._transaction("read the notification preferences", immediate=False) as conn:

@@ -2548,10 +2548,10 @@ class SqlitePlanStore:
                 backend fails.
         """
         start = checked_since(since)
+        # A store-wide figure that counts writes, answered alike bound or not (§8:5).
         async with self._lock:
             rows = await _run_to_completion(self._calls_since_sync, _micros(start))
         return sum(_checked_observation(str(self._path), row).call_count(start) for row in rows)
-        # A store-wide figure that counts writes, answered alike bound or not (§8:5).
 
     def _calls_since_sync(self, since_us: int) -> list[tuple[Any, ...]]:
         try:
