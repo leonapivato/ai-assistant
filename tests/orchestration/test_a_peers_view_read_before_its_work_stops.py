@@ -1,0 +1,297 @@
+"""Another work's view a call comes back with is read before that work stops (reading 3).
+
+An answer that takes an offer stops the offering work, and the take awaits that work's stop
+record (ADR-0349 §7:21). The view the answer comes back with is built from the offering
+work's in-progress entry (the coordinator's reading 3: its inputs' labels and its episode's
+score, with their say and level, ADR-0395 §5:3), and the entry is read while that work still
+runs, in the same synchronous step as the take: an offering work that ends while its stop
+record is written no longer leaves the view unread, which planning holds as no one's and
+Unknown's (ADR-0438 §2:3, ``_built``), so every record the answering work writes afterwards
+carries the offering work's people and voices, not no one's.
+
+What still holds a view unread, each a fault or a shape no merged clause reads otherwise:
+
+- an entry gone before the take's step ends, which no running offering work's is;
+- a stop's read of the stopped work that fails (ADR-0349 §4:11), the stop still done;
+- a refused stop naming its absorber (§4:9), whose result renders no view at all, so its
+  unread ``built_from`` contributes nothing.
+"""
+
+from __future__ import annotations
+
+import functools
+from typing import TYPE_CHECKING, Any, Final
+
+from phases_support import owners_things, until, written
+from said_support import built
+from test_matter_calls import _AT, _call, _caller, _episode, _wired
+from test_matters import _running, _understood
+from test_phases_answer_first import (
+    _answer_and_spawn,
+    _offered,
+    _older_script,
+    _outcome_of,
+    _round_shown,
+    _started,
+)
+from test_phases_matters import _acted_on_one_place, _assistant, _beside, _frozen
+from test_phases_matters import _Planner as _RoutedPlanner
+from test_phases_matters import _Understanding as _RoutedUnderstanding
+from test_planning_results import _report_blocks
+
+from ai_assistant.core.errors import MemoryStoreError
+from ai_assistant.core.types import (
+    UNKNOWN,
+    MessageAuthor,
+    PeopleSet,
+    Sureness,
+    derived_level,
+    derived_placement,
+    derived_say,
+)
+from ai_assistant.orchestration.authorizer import AuthorizingStage
+from ai_assistant.orchestration.cut import BlockKind, entry_built_from
+from ai_assistant.orchestration.matter_calls import ANSWER_OFFER, STOP_ACTIVATION, calling
+from ai_assistant.orchestration.planning import CallOutcomeKind, PeerShown
+from ai_assistant.orchestration.send_check import SendCheckMode
+from ai_assistant.testing import OWNERS_SAY, FakePlaceSettingsStore
+
+if TYPE_CHECKING:
+    import pytest
+    from test_engine import Harness
+
+    from ai_assistant.core.types import Score, Sight
+    from ai_assistant.orchestration.activation_state import ActivationState
+    from ai_assistant.orchestration.matter_calls import MatterCalls
+    from ai_assistant.orchestration.matters import InProgressEntry, Matters
+    from ai_assistant.testing import FakePlanStore
+
+OWNER: Final = PeopleSet.owner()
+NO_ONE: Final = PeopleSet.no_one()
+
+_OLDER: Final = "remind me about vitamins at 9:30"
+_NEWER: Final = "make it 9pm, continues: vitamins"
+#: The older's message in the round after the answer's: its first write once the round
+#: after the take has been shown what the answer came back with.
+_AFTER: Final = "Your reminder stays at 9:30 PM for now."
+
+_A: Final = "0b8f8f0e-2a5c-4c55-9a6c-6a2c1f0b0d11"
+_B: Final = "1c9a9f1f-3b6d-4d66-8b7d-7b3d2a1c1e22"
+_C: Final = "2dab0a2a-4c7e-4e77-9c8e-8c4e3b2d2f33"
+
+
+# --- through the phases: a take whose offering work ends while its stop is written ---------
+
+
+async def _taken_as_the_offering_work_ends(
+    monkeypatch: pytest.MonkeyPatch, **knobs: Any
+) -> tuple[Harness, _RoutedPlanner, str, str, list[str]]:
+    """The older takes the newer's offer; the newer ends before its stop record is written.
+
+    The take sets the newer's stop mark, and the newer's pass, woken, ends on it while the
+    answer awaits the stop record (ADR-0349 §7:21): the plan store's write is held until
+    the newer has ended, as a store write slower than that pass leaves it.
+
+    Returns:
+        The harness, its planner, the conversation, the older's id, and what the hold saw:
+        ``ended``
+        once for the newer's stop record, where the newer had ended before it was written.
+    """
+    understanding, planner = _RoutedUnderstanding(), _RoutedPlanner()
+    _older_script(planner, _OLDER, _answer_and_spawn(("9pm", True)))
+    harness = await _started(understanding, planner, **knobs)
+    conversation, older = await _acted_on_one_place(harness, planner, monkeypatch, _OLDER)
+    newer, newer_done = await _beside(harness, conversation, _NEWER, message_id="b-1")
+    await _offered(harness, older)
+
+    seen: list[str] = []
+    record_stop = harness.plans.record_stop
+
+    async def ended() -> bool:
+        return harness.engine._matters.state_of(newer) is None
+
+    async def stop_probe(activation_id: str, /) -> None:
+        if activation_id == newer:
+            await until(ended, what="the offering work to end")
+            seen.append("ended")
+        await record_stop(activation_id)
+
+    monkeypatch.setattr(harness.plans, "record_stop", stop_probe)
+    planner.hold(_OLDER)[1].set()
+    await newer_done
+    await _frozen(harness, 2)
+    return harness, planner, conversation, older, seen
+
+
+def _owners_alone(score: Score) -> None:
+    """``score`` is the owner's, by the owner, at the owner's level: no Unknown, no no one."""
+    assert derived_placement(score).reach == OWNER
+    assert all(one.speaker != UNKNOWN for one in score.stamps), "no voice left unread"
+    assert derived_say(score) == OWNERS_SAY
+    assert derived_level(score) is Sureness.NORMAL
+
+
+async def test_a_write_after_a_take_carries_the_offering_works_people_and_voice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reading 3: the take's view is the offering work's entry's, read before it stops.
+
+    The older's message after the take is written from a score that took that view in: the
+    owner's, the offering work's input being the owner's in the owner's own chat. Read after
+    the stop record's write, the entry was gone and the view unread, so that message was
+    no one's, its every voice Unknown (ADR-0438 §2:3).
+    """
+    harness, _, conversation, older, seen = await _taken_as_the_offering_work_ends(monkeypatch)
+    try:
+        assert seen == ["ended"], "the premise: the offering work ended before its stop record"
+        (after,) = [
+            one
+            for one in await written(harness, conversation)
+            if one.author is MessageAuthor.ASSISTANT and one.text == _AFTER
+        ]
+        _owners_alone(after.score)
+        effects = [one for one in await harness.plans.activation_effects([older]) if one.place]
+        assert effects, "the older's messages are claimed"
+        for effect in effects:
+            _owners_alone(effect.score)
+    finally:
+        await harness.engine.aclose()
+
+
+async def test_a_message_after_a_take_is_sent_under_the_deciding_send_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0396 §4, deciding: the message after the take is within the work's mark.
+
+    With the view unread the work's mark was no one, and its next message, to the owner's
+    own chat, reached beyond it and was refused ("the person this work is for is not one of
+    them"); with the view read the mark is the owner's, and the message is sent, checked on
+    the stamps the offering work's entry gives.
+    """
+    harness, planner, conversation, _, seen = await _taken_as_the_offering_work_ends(
+        monkeypatch,
+        phases={
+            "authorizing": functools.partial(AuthorizingStage, send_check=SendCheckMode.DECIDE)
+        },
+        place_settings=FakePlaceSettingsStore(),
+        things=owners_things(),
+    )
+    try:
+        assert seen == ["ended"], "the premise: the offering work ended before its stop record"
+        assert _outcome_of(_round_shown(planner, _OLDER, 4), "send_text") == "done"
+        assert _AFTER in await _assistant(harness, conversation)
+    finally:
+        await harness.engine.aclose()
+
+
+# --- the runner alone --------------------------------------------------------------------
+
+
+def _an_offer() -> tuple[Matters, MatterCalls, FakePlanStore, ActivationState, ActivationState]:
+    """An older that has acted, offered a newer's input on its own place (§7:17)."""
+    older = _running("a", _A, order=1)
+    older.committed = True
+    newer = _running("a", _B, order=2)
+    matters, calls, _, plans = _wired([older, newer])
+    matters.merge(newer, _understood(newer, _A), at=_AT)
+    return matters, calls, plans, older, newer
+
+
+async def test_a_takes_view_is_built_from_the_entry_read_before_the_stop() -> None:
+    """The offering work ends while its stop record is written: the view stays read."""
+    matters, calls, plans, older, newer = _an_offer()
+    read: list[InProgressEntry | None] = []
+    record_stop = plans.record_stop
+
+    async def ending(activation_id: str, /) -> None:
+        read.append(matters.entry(activation_id))
+        newer.processing(_AT, None)  # its pass ends on its stop mark
+        await record_stop(activation_id)
+
+    plans.record_stop = ending  # type: ignore[method-assign]  # the write, its work ending first
+    caller = _caller(older)
+    with calling(caller):
+        await calls.run(_call(ANSWER_OFFER, offer=_episode(_B), take=True))
+    (entry,) = read
+    assert entry is not None, "stopped, the offering work still runs as the step ends"
+    assert matters.entry(_B) is None, "and has ended once its stop record is written"
+    (shown,) = caller.shown.values()
+    assert shown.answered == "taken"
+    assert shown.built_from == entry_built_from(entry)
+
+
+async def test_a_takes_view_with_no_entry_is_unread_a_fault_only() -> None:
+    """Fault-only: an entry gone before the take's step ends leaves the view unread.
+
+    No running offering work lacks an entry while the take holds it (``Matters.entry``), so
+    this is a fault's case alone; the view fails closed, no one's and unread (``_built``).
+    """
+    matters, calls, _, older, _ = _an_offer()
+
+    def gone(activation_id: str) -> None:
+        del activation_id
+
+    matters.entry = gone  # type: ignore[method-assign]  # the fault: no entry
+    caller = _caller(older)
+    with calling(caller):
+        await calls.run(_call(ANSWER_OFFER, offer=_episode(_B), take=True))
+    (shown,) = caller.shown.values()
+    assert shown.answered == "taken"
+    assert shown.built_from is None
+    blocks = await _report_blocks("answer_offer", peer=shown)
+    assert [(one.kind, one.people) for one in blocks] == [(BlockKind.WORK, NO_ONE)]
+
+
+async def test_a_stops_failed_read_leaves_its_view_unread_a_fault_only() -> None:
+    """ADR-0349 §4:11, fault-only: the stop is done, its view not read, so no one's."""
+    older, asker = _running("a", _A, order=1), _running("b", _B, order=2)
+    matters, calls, _, _ = _wired([older, asker])
+
+    async def unreadable(activation_id: str, *, owner_records: bool, sight: Sight) -> None:
+        del activation_id, owner_records, sight
+        msg = "the memory store is unavailable"
+        raise MemoryStoreError(msg)
+
+    matters.peer_read = unreadable  # type: ignore[method-assign]  # the read fails, once stopped
+    caller = _caller(asker, running=frozenset({_A}))
+    with calling(caller):
+        await calls.run(_call(STOP_ACTIVATION, work=_episode(_A)))
+    (shown,) = caller.shown.values()
+    assert (shown.stopped, shown.view, shown.built_from) == (True, None, None)
+    blocks = await _report_blocks("stop_work", peer=shown)
+    assert [(one.kind, one.people) for one in blocks] == [(BlockKind.WORK, NO_ONE)]
+
+
+async def test_a_refused_stop_naming_its_absorber_renders_no_view_and_holds_no_block() -> None:
+    """ADR-0349 §4:9: refused, code's own words and the absorber by its label, no view.
+
+    Its ``built_from`` is never read: a call not done renders no result (ADR-0364 §6:1), so
+    no block is held from it and nothing of it enters the work's score.
+    """
+    older = _running("a", _A, order=1)
+    absorber = _running("c", _C, order=3)
+    asker = _running("b", _B, order=2)
+    matters, calls, stops, _ = _wired([older, absorber, asker])
+    _understood(older)
+    matters.merge(absorber, _understood(absorber, _A), at=_AT)
+    caller = _caller(asker, running=frozenset({_A}))
+    with calling(caller):
+        refused = await calls.run(_call(STOP_ACTIVATION, work=_episode(_A)))
+    (shown,) = caller.shown.values()
+    assert shown == PeerShown(activation_id=_A, absorbed_by=_C)
+    assert stops.stopped == []
+    blocks = await _report_blocks(
+        "stop_work",
+        kind=CallOutcomeKind.NOT_DONE,
+        result_id=None,
+        reason=getattr(refused, "reason", None),
+        peer=shown,
+    )
+    assert blocks == ()
+
+
+async def test_a_view_read_is_held_as_what_it_is_built_from() -> None:
+    """The contrast: a take's view built from an entry is held as that entry's people."""
+    peer = PeerShown(activation_id=_B, answered="taken", built_from=built(OWNER))
+    blocks = await _report_blocks("answer_offer", peer=peer)
+    assert [(one.kind, one.people) for one in blocks] == [(BlockKind.WORK, OWNER)]
