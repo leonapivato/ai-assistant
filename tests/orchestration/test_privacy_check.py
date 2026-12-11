@@ -15,15 +15,18 @@ from pathlib import Path
 from typing import Final
 
 import pytest
+from pydantic import ValidationError
 
 import ai_assistant
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     HUB_STAMP,
     OWNER_PERSON_ID,
     SOLE_KIND,
     UNKNOWN,
     CallAudience,
     CallKind,
+    PrivacyCheck,
     PrivacyVerdict,
     Score,
     Stamp,
@@ -365,6 +368,7 @@ def test_nothing_in_src_calls_the_check_or_the_look_up() -> None:
         "reach_of",
         "CallReach",
         "AUDIENCE_UNREAD",
+        "PROVIDER_ACCOUNT_KINDS",
     )
     for path in sorted(package.rglob("*.py")):
         module = ".".join(path.relative_to(package.parent).with_suffix("").parts)
@@ -373,3 +377,74 @@ def test_nothing_in_src_calls_the_check_or_the_look_up() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         assert not any(one.startswith(_UNWIRED) for one in _imports(tree)), module
         assert not set(names) & _referred(tree), module
+
+
+# --- the covering rule's two copies agree (ADR-0420 §4:3) ------------------------------
+
+_HUB: Final = HUB_ENTITY_ID
+_OTHER_ENTITY: Final = "entity:another-provider"
+
+#: The privacies the grid compares: anyone, no one, and named sets of persons and entities.
+_GRID_PRIVACIES: Final = (
+    _ANYONE,
+    _NO_ONE,
+    _OWNER,
+    _OWNER_AND_PROVIDER,
+    Viewers.named((_PROVIDER,)),
+    Viewers.named((_OTHER,)),
+    Viewers.named((OWNER_PERSON_ID, _OTHER)),
+    Viewers.named((OWNER_PERSON_ID, _HUB)),
+)
+_GRID_STATED: Final = (
+    _NO_ONE,
+    _OWNER,
+    _ANYONE,
+    Viewers.named((_OTHER,)),
+    Viewers.named((OWNER_PERSON_ID, _OTHER)),
+    Viewers.named((_PROVIDER,)),
+)
+_GRID_PROVIDERS: Final = (None, "unresolved", _PROVIDER, _OTHER_ENTITY, _HUB)
+_GRID_TARGETS: Final = (
+    None,
+    "unidentified",
+    _NO_ONE,
+    _OWNER,
+    _ANYONE,
+    Viewers.named((_OTHER,)),
+    Viewers.named((OWNER_PERSON_ID, _OTHER)),
+    Viewers.named((_PROVIDER,)),
+    _OWNER_AND_PROVIDER,
+)
+
+
+def test_cores_covering_rule_and_the_checks_agree_over_the_whole_grid() -> None:
+    """§4:3 is written twice, in ``PrivacyCheck``'s validator, since ``core`` imports no
+    ``orchestration``, and in :func:`audience_covered`: over every privacy, stated audience,
+    provider and target of the grid, a record accepts ``covered`` exactly where the check's
+    copy covers, and a verdict of short exactly where it does not, so the copies cannot
+    drift apart unseen."""
+    seen = 0
+    for privacy in _GRID_PRIVACIES:
+        for stated in _GRID_STATED:
+            for provider in _GRID_PROVIDERS:
+                for target in _GRID_TARGETS:
+                    audience = _audience(stated, provider, target)
+                    covered = audience_covered(privacy, audience)
+                    for verdict in (PrivacyVerdict.COVERED, PrivacyVerdict.SHORT):
+                        accepted = _accepted(privacy, audience, verdict)
+                        assert accepted is (covered is (verdict is PrivacyVerdict.COVERED)), (
+                            privacy,
+                            audience,
+                            verdict,
+                        )
+                    seen += 1
+    assert seen == 8 * 6 * 5 * 9
+
+
+def _accepted(privacy: Viewers, audience: CallAudience, verdict: PrivacyVerdict) -> bool:
+    """Whether ``core``'s record accepts ``verdict`` of ``audience`` under ``privacy``."""
+    try:
+        PrivacyCheck(kind=_SEARCH, privacy=privacy, audience=audience, verdict=verdict)
+    except ValidationError:
+        return False
+    return True

@@ -130,9 +130,14 @@ def check_privacy(
         What the check decided of the call.
 
     Raises:
-        TypeError: If ``score`` or a named record's score is not a
-            :class:`~ai_assistant.core.types.Score`.
+        TypeError: If ``audience`` is not a :class:`~ai_assistant.core.types.CallAudience`,
+            the look-up's ``AUDIENCE_UNREAD`` among what it is not, or ``score`` or a named
+            record's score is not a :class:`~ai_assistant.core.types.Score`.
     """
+    given: object = audience
+    if not isinstance(given, CallAudience):
+        msg = "the privacy check is handed a call's audience, never a look-up that failed"
+        raise TypeError(msg)  # a malformed argument is a TypeError here
     whole = score
     for one in named:
         whole = scores_together(whole, one)

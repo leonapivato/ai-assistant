@@ -403,7 +403,8 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     ``VoiceCheck`` for each voice: a speaker's id, levels, a closed value and a row's id:
     no carrier. What ADR-0420 §4's privacy check decided of it, ``PrivacyCheck`` (§4:7), is
     a ``CallKind``, viewers and a closed verdict, and a ``CallAudience``: viewers, an
-    entity's id and two closed words: persons', entities' and groups' ids, no carrier.
+    entity's id and two closed words: persons' and entities' ids, every group resolved
+    (ADR-0444 §11:3), no carrier.
     The episode look-ups' results (ADR-0358 §7-§10), on ``CallOutcome``, are planning's
     own shapes: ``EpisodesFound``, a page of ``EpisodeShown``, each an ``EpisodicMemory``
     judged above and the ``MatterShown`` it belongs to, a story's id, a version, its
