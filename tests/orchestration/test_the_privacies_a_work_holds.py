@@ -9,15 +9,20 @@ state, and one pure test in ``orchestration/``:
   work production admits, an approve's work's from its request's score;
 - **the cut's privacy** (ADR-0420 §7:2), the starting privacy met with each join's, which no
   link and no shown block narrows;
-- **the start test** (ADR-0420 §10:4, §9:5; ADR-0414 §15:8), its truth table;
+- **the start** (ADR-0414 §15:7, the coordinator's ruling on PR #4143), the trigger's score
+  with its requesters' live stamps as the check reads them, and never the activation's score;
+- **the start test** (ADR-0420 §10:4, §9:5; ADR-0414 §15:8), its truth table, the reviewer's
+  three shapes, and a grid against the clause read through the check's voices;
 
 and the bound: nothing in ``src`` reads any of them (ADR-0449 §2:2). Every case builds its
-work as the engine's admission builds it (``admit_channel``), save one that drives the engine
-whole for an approve's work. The cut's mode is no argument of anything here: ``admit_channel``
-is handed ``check_decides`` (the work's one reading of the mode), and the cases that take it
-run in both readings to show no value reads it. Where a value is about a default chat's
-starting viewers, the fixture gives the common providers' group a member and links a carrier
-to the line's connection, so the owner alone is told from the owner with the providers.
+work as the engine's admission builds it (``admit_channel``), save the two that drive the
+engine whole for an approve's work. The cut's mode is no argument of anything here:
+``admit_channel`` is handed ``check_decides`` (the work's one reading of the mode), and the
+cases that take it run in both readings to show no value reads it. Where a value is about a
+default chat's starting viewers, the fixture gives the common providers' group a member and
+links a carrier to the line's connection, so the owner alone is told from the owner with the
+providers. An event, a task and an approve's work are scored by the build at a people set
+naming no entity (ADR-0449 §8), so their cases with a provider show it is not named.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ from test_phases_approval_outcome import (
     _Telling,
 )
 from test_phases_approvals import _frozen, _Planner, _until_requests
+from test_phases_check import _linked
 from test_phases_tap_carries_authority import _tapped
 from test_places_stamps_and_connection_links import _written_score
 from test_said import _version
@@ -78,16 +84,19 @@ from ai_assistant.core.types import (
     WholeTextReply,
     converted_score,
     converted_viewers,
+    holders_of,
     lowest_sureness,
     privacy_of,
     said_score,
     scores_together,
+    viewers_cover,
     viewers_meet,
 )
 from ai_assistant.orchestration import engine as engine_module
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS, tap_of, tap_said
 from ai_assistant.orchestration.authority_check import check_authority, voice_skipped
+from ai_assistant.orchestration.channel_kinds import SenderReads
 from ai_assistant.orchestration.cut import (
     Block,
     BlockKind,
@@ -98,12 +107,14 @@ from ai_assistant.orchestration.cut import (
 )
 from ai_assistant.orchestration.place_acts import (
     connection_account,
+    start_level_now,
     starting_viewers_now,
     viewers_resolved,
 )
 from ai_assistant.orchestration.said import Said
 from ai_assistant.orchestration.start_check import changes_nothing_at_start
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
+from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import FakeIdentityStore, FakePlaceSettingsStore
 from ai_assistant.testing.parties import OWNER_SENDER, tap_read_as
 from ai_assistant.testing.scores import OWNERS_SAY
@@ -116,6 +127,7 @@ _ID: Final = "6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
 _LINE: Final = ChannelIdentity(channel_type="telegram", instance_id="poc-line")
 _LINE_PLACE: Final = "telegram:poc-line"
 _EVENT: Final = ChannelIdentity(channel_type="informational_event", instance_id="feed")
+_EVENT_PLACE: Final = "informational_event:feed"
 _CHAT: Final = ChannelIdentity(channel_type="conversation", instance_id="c-1")
 
 _ANYONE: Final = Viewers.anyone()
@@ -283,20 +295,35 @@ def test_an_unidentified_senders_work_starts_at_the_viewers_its_unknown_stamp_ar
     assert state.starting_privacy == viewers
 
 
-def test_an_informational_events_work_starts_at_its_places_start_level_when_it_arrived() -> None:
+async def test_an_informational_events_work_starts_at_its_places_start_level_when_it_arrived() -> (
+    None
+):
     """§6:2's first limb, an input no person sent: a stranger's at none at its place's start
-    level when it arrived (``Engine._receive``'s admission), as the build converts it
-    (ADR-0449 §8's last row: a people set, entities left out)."""
+    level when it arrived (``Engine._receive``'s admission, ``Engine._arrived_labels``). With
+    the common providers' group holding a member and the place's audience naming it, the
+    start level is the persons of its starting viewers (``place_acts.start_level_now``): the
+    build converts an event at a people set, entities left out (ADR-0449 §8's last row), so no
+    event's starting privacy names a provider; it is the owner alone here."""
+    identities, provider, _ = await _providers_and_carrier()
+    places = FakePlaceSettingsStore()
+    audience = Viewers.named((OWNER_PERSON_ID, COMMON_PROVIDERS_GROUP_ID))
+    await places.set_audience(_EVENT_PLACE, audience, starting_viewers=audience)
+    viewers = await viewers_resolved(
+        identities, await starting_viewers_now(places, identities, _EVENT_PLACE)
+    )
+    assert provider in viewers.names, "the premise: the place's starting viewers name it"
+    label = await start_level_now(places, _EVENT_PLACE)
+
     state = admit_channel(
         ChannelInput(target=_EVENT, payload=TextChannelPayload(text="the feed says")),
         None,
         clock=lambda: _AT,
         id_factory=lambda: _ID,
-        labels=(PeopleSet.owner(),),
+        labels=(label,),
         said=(Say.a_stranger(), Sureness.NONE),
     )
 
-    assert state.starting_privacy == converted_viewers(PeopleSet.owner())
+    assert state.starting_privacy == converted_viewers(label) == _OWNER
     assert state.starting_privacy == privacy_of(state.trigger.score)
 
 
@@ -319,11 +346,18 @@ def _task(score: Score) -> ScheduledTask:
 @_MODES
 def test_a_tasks_firing_starts_at_its_instructions_score(*, decides: bool) -> None:
     """§6:2's second limb: a task's firing, its instruction's score's privacy, as
-    ``Engine._admit_task`` admits it (its trigger's score is the task's, ADR-0417 §6's row)."""
-    instruction = Score.of(
-        _stamp(OWNER_PERSON_ID, Viewers.named((OWNER_PERSON_ID, _PROVIDER))),
-        HUB_STAMP,
+    ``Engine._admit_task`` admits it (its trigger's score is the task's, ADR-0417 §6's row).
+
+    The instruction's score is one the build writes: a §3 write scored at the spawning
+    work's mark, a people set naming no entity (ADR-0438 §3:2), so in the build no task's
+    starting privacy names a provider, whatever chat set it. The activation's score the
+    write takes beside it is the spawning work's (ADR-0438 §3:1), here the owner and the hub."""
+    built = converted_score(
+        OWNERS_SAY,
+        Sureness.NORMAL,
+        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
     )
+    instruction = Score.of(*built.stamps, HUB_STAMP)
     task = _task(instruction)
 
     state = admit_channel(
@@ -336,7 +370,7 @@ def test_a_tasks_firing_starts_at_its_instructions_score(*, decides: bool) -> No
     )
 
     assert state.trigger.score == instruction
-    assert state.starting_privacy == Viewers.named((OWNER_PERSON_ID, _PROVIDER))
+    assert state.starting_privacy == privacy_of(instruction) == _OWNER
 
 
 def _tap(level: Sureness | None) -> ApprovalTap:
@@ -419,13 +453,20 @@ def test_an_approves_work_whose_requests_mark_is_no_one_starts_at_no_one(
     assert privacy_of(work.trigger.score) == _OWNER, "the trigger's privacy differs"
 
 
-async def test_the_engine_admits_an_approves_work_at_its_requests_privacy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """ADR-0449 §3:1 through the engine: the owner asks in the hub chat, taps yes, and the
-    approve's work is admitted with its request's score's privacy, read from the request
-    ``Engine._admit_approval`` holds; the other works it admits are handed none."""
-    handed: list[tuple[ChannelInput, dict[str, Any], ActivationState]] = []
+_Handed = list[tuple[ChannelInput, dict[str, Any], ActivationState]]
+
+
+async def _approval_driven(
+    monkeypatch: pytest.MonkeyPatch, *, providers: bool = False, faulted: Score | None = None
+) -> tuple[ApprovalRequest, _Handed, str | None]:
+    """The owner asks in the hub chat and taps yes, through the engine whole, every
+    admission spied: the request as stored, what each admission was handed and made, and
+    the provider the common providers' group holds, where ``providers`` gives it one.
+
+    ``faulted`` stands in for ADR-0448 §3:1's fault, which no driven path reaches: the
+    outcome the engine pushes is its request with that score, as a store fault would hand
+    it back, and the engine admits the approve's work from it as from any request."""
+    handed: _Handed = []
     real: Callable[..., ActivationState] = admit_channel
 
     def spy(input: ChannelInput, *args: Any, **kwargs: Any) -> ActivationState:  # noqa: A002
@@ -434,7 +475,29 @@ async def test_the_engine_admits_an_approves_work_at_its_requests_privacy(
         return state
 
     monkeypatch.setattr(engine_module, "admit_channel", spy)
-    harness = _checked_harness(_Planner(_asks, _Telling()), _Rounds())
+    if faulted is not None:
+        push = engine_module.Engine._push_outcome
+
+        async def pushed_faulted(
+            engine: engine_module.Engine, request: ApprovalRequest, activation_id: str | None
+        ) -> None:
+            await push(engine, request.model_copy(update={"score": faulted}), activation_id)
+
+        monkeypatch.setattr(engine_module.Engine, "_push_outcome", pushed_faulted)
+    identities = _linked()
+    provider = None
+    if providers:
+        provider = (await identities.create_entity(by=OWNER_PERSON_ID)).record_id
+        assert provider is not None
+        await identities.set_group_members(
+            COMMON_PROVIDERS_GROUP_ID, (provider,), by=OWNER_PERSON_ID
+        )
+    harness = _checked_harness(
+        _Planner(_asks, _Telling()),
+        _Rounds(),
+        identities=identities,
+        place_settings=FakePlaceSettingsStore(),
+    )
     await harness.engine.start()
     try:
         conversation = await open_conversation(harness)
@@ -445,14 +508,52 @@ async def test_the_engine_admits_an_approves_work_at_its_requests_privacy(
         await _approvals_episode(harness)
     finally:
         await harness.engine.aclose()
+    return request, handed, provider
 
-    approvals = [(kwargs, state) for one, kwargs, state in handed if one.target == THE_APPROVALS]
-    others = [kwargs for one, kwargs, _ in handed if one.target != THE_APPROVALS]
-    ((kwargs, state),) = approvals
-    assert kwargs["starting_privacy"] == privacy_of(request.score)
+
+def _split(handed: _Handed) -> tuple[dict[str, Any], ActivationState, list[ActivationState]]:
+    """The approve's work's keywords and state, and every other work's state."""
+    ((kwargs, state),) = [(kw, st) for one, kw, st in handed if one.target == THE_APPROVALS]
+    others = [st for one, kw, st in handed if one.target != THE_APPROVALS]
+    assert all("starting_privacy" not in kw for one, kw, _ in handed if one.target != THE_APPROVALS)
+    return kwargs, state, others
+
+
+async def test_the_engine_admits_an_approves_work_at_its_requests_privacy_with_a_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0449 §3:1 through the engine, in a default chat whose common providers' group has a
+    member: the asking work starts at the owner and the provider; the request it writes is
+    scored at its mark, a people set naming no entity (ADR-0438 §3:2), so the build cannot
+    write a request naming the provider, and the approve's work starts at the request's
+    privacy, the owner alone. No other work is handed a starting privacy."""
+    request, handed, provider = await _approval_driven(monkeypatch, providers=True)
+    kwargs, state, others = _split(handed)
+    assert provider is not None
+
+    (asking,) = [one for one in others if one.activation_id == str(request.activation_id)]
+    assert asking.starting_privacy == Viewers.named((OWNER_PERSON_ID, provider))
+    assert provider not in privacy_of(request.score).names, "the build names no entity here"
+    assert kwargs["starting_privacy"] == privacy_of(request.score) == _OWNER
     assert state.starting_privacy == privacy_of(request.score)
-    assert others, "the asking work"
-    assert all("starting_privacy" not in one for one in others)
+
+
+async def test_the_engine_admits_an_approves_work_at_its_requests_privacy_not_its_triggers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0449 §3's note, row U9, driven: the one fixture that tells the request's privacy
+    from the trigger's. A request whose privacy is no one, its say the owner's alone; the
+    engine converts its trigger at that mark, naming the owner (ADR-0417 §4:3), and admits
+    the approve's work at the request's privacy, no one."""
+    faulted = Score.of(
+        _stamp(OWNER_PERSON_ID, _OWNER), _stamp(HUB_ENTITY_ID, Viewers.named((HUB_ENTITY_ID,)))
+    )
+    _, handed, _ = await _approval_driven(monkeypatch, faulted=faulted)
+    kwargs, state, _ = _split(handed)
+
+    assert kwargs["starting_privacy"] == _NO_ONE
+    assert state.starting_privacy == _NO_ONE
+    assert privacy_of(state.trigger.score) == _OWNER, "the trigger's privacy differs"
 
 
 # --- what moves it, and what does not ----------------------------------------------------------
@@ -596,37 +697,105 @@ _HOLDS_UNKNOWN: Final = Score.of(_stamp(OWNER_PERSON_ID, _OWNER), _stamp(UNKNOWN
 _OWNER_WEAK: Final = Score.of(_stamp(OWNER_PERSON_ID, _OWNER, Sureness.WEAK))
 #: A start holding the owner at normal alone.
 _OWNER_NORMAL: Final = Score.of(_stamp(OWNER_PERSON_ID, _OWNER))
+#: A start holding the owner and another person, each at normal.
+_BOTH_NORMAL: Final = Score.of(
+    _stamp(OWNER_PERSON_ID, _ANYONE), _stamp(_OTHER, Viewers.named((_OTHER,)))
+)
 _REQUESTERS: Final = (OWNER_PERSON_ID,)
 _TRUST: Final = {OWNER_PERSON_ID: frozenset({_TRUSTED})}
+_TWO: Final = (OWNER_PERSON_ID, _OTHER)
+#: Two requesters, the entity trusted by the owner alone.
+_TRUSTED_BY_ONE: Final = {OWNER_PERSON_ID: frozenset({_TRUSTED}), _OTHER: frozenset[str]()}
+#: Two requesters, the entity trusted by both.
+_TRUSTED_BY_BOTH: Final = {OWNER_PERSON_ID: frozenset({_TRUSTED}), _OTHER: frozenset({_TRUSTED})}
+
+_ONE: Final = (_REQUESTERS, _TRUST)
 
 _TABLE: Final = [
     # The viewers limb: cover the starting privacy, or not.
-    ("covers, held at its own", _stamp(OWNER_PERSON_ID, _ANYONE), _OWNER_NORMAL, _OWNER, True),
-    ("covers exactly", _stamp(OWNER_PERSON_ID, _OWNER), _OWNER_NORMAL, _OWNER, True),
-    ("does not cover", _stamp(OWNER_PERSON_ID, _OWNER), _OWNER_NORMAL, _ANYONE, False),
+    (
+        "covers, held at its own",
+        _stamp(OWNER_PERSON_ID, _ANYONE),
+        _OWNER_NORMAL,
+        _OWNER,
+        _ONE,
+        True,
+    ),
+    ("covers exactly", _stamp(OWNER_PERSON_ID, _OWNER), _OWNER_NORMAL, _OWNER, _ONE, True),
+    ("does not cover", _stamp(OWNER_PERSON_ID, _OWNER), _OWNER_NORMAL, _ANYONE, _ONE, False),
     (
         "does not cover a provider in the start",
         _stamp(OWNER_PERSON_ID, _OWNER),
         _OWNER_NORMAL,
         Viewers.named((OWNER_PERSON_ID, _PROVIDER)),
+        _ONE,
         False,
     ),
     # The voice limb: skipped.
-    ("the hub's, skipped", HUB_STAMP, _OWNER_NORMAL, _OWNER, True),
-    ("a trusted entity at normal, skipped", _stamp(_TRUSTED, _ANYONE), _OWNER_NORMAL, _OWNER, True),
+    ("the hub's, skipped", HUB_STAMP, _OWNER_NORMAL, _OWNER, _ONE, True),
+    (
+        "a trusted entity at normal, skipped",
+        _stamp(_TRUSTED, _ANYONE),
+        _OWNER_NORMAL,
+        _OWNER,
+        _ONE,
+        True,
+    ),
     (
         "a trusted entity at weak, not skipped",
         _stamp(_TRUSTED, _ANYONE, Sureness.WEAK),
         _OWNER_NORMAL,
         _OWNER,
+        _ONE,
         False,
     ),
-    ("an untrusted entity, not skipped", _stamp(_PROVIDER, _ANYONE), _OWNER_NORMAL, _OWNER, False),
+    (
+        "an untrusted entity, not skipped",
+        _stamp(_PROVIDER, _ANYONE),
+        _OWNER_NORMAL,
+        _OWNER,
+        _ONE,
+        False,
+    ),
     (
         "skipped, but narrowing",
         _stamp(_TRUSTED, Viewers.named((_TRUSTED,))),
         _OWNER_NORMAL,
         _OWNER,
+        _ONE,
+        False,
+    ),
+    # Two requesters: skipped only where every requester trusts it (ADR-0418 §6:3, §6:4).
+    (
+        "two requesters, trusted by one",
+        _stamp(_TRUSTED, _ANYONE),
+        _BOTH_NORMAL,
+        _NO_ONE,
+        (_TWO, _TRUSTED_BY_ONE),
+        False,
+    ),
+    (
+        "two requesters, trusted by both",
+        _stamp(_TRUSTED, _ANYONE),
+        _BOTH_NORMAL,
+        _NO_ONE,
+        (_TWO, _TRUSTED_BY_BOTH),
+        True,
+    ),
+    (
+        "two requesters, the other held at normal",
+        _stamp(_OTHER, _ANYONE),
+        _BOTH_NORMAL,
+        _NO_ONE,
+        (_TWO, _TRUSTED_BY_ONE),
+        True,
+    ),
+    (
+        "two requesters, the other at weak against its normal",
+        _stamp(_OTHER, _ANYONE, Sureness.WEAK),
+        _BOTH_NORMAL,
+        _NO_ONE,
+        (_TWO, _TRUSTED_BY_ONE),
         False,
     ),
     # The voice limb: the speaker held in the start, at a lower, equal or higher sureness.
@@ -635,35 +804,65 @@ _TABLE: Final = [
         _stamp(OWNER_PERSON_ID, _ANYONE),
         _OWNER_WEAK,
         _OWNER,
+        _ONE,
         True,
     ),
-    ("held equal to the stamp", _stamp(OWNER_PERSON_ID, _ANYONE), _OWNER_NORMAL, _OWNER, True),
+    (
+        "held equal to the stamp",
+        _stamp(OWNER_PERSON_ID, _ANYONE),
+        _OWNER_NORMAL,
+        _OWNER,
+        _ONE,
+        True,
+    ),
     (
         "held higher than the stamp",
         _stamp(OWNER_PERSON_ID, _ANYONE, Sureness.WEAK),
         _OWNER_NORMAL,
         _OWNER,
+        _ONE,
         False,
     ),
-    ("not held", _stamp(_OTHER, _ANYONE), _OWNER_NORMAL, _OWNER, False),
+    ("not held", _stamp(_OTHER, _ANYONE), _OWNER_NORMAL, _OWNER, _ONE, False),
     # ADR-0420 §9:5's own example: Unknown, against a start that does and does not hold it.
-    ("Unknown, held in the start", _stamp(UNKNOWN, _ANYONE), _HOLDS_UNKNOWN, _OWNER, True),
-    ("Unknown, not held in the start", _stamp(UNKNOWN, _ANYONE), _OWNER_NORMAL, _OWNER, False),
-    ("Unknown, held but narrowing", _stamp(UNKNOWN, _NO_ONE), _HOLDS_UNKNOWN, _OWNER, False),
+    ("Unknown, held in the start", _stamp(UNKNOWN, _ANYONE), _HOLDS_UNKNOWN, _OWNER, _ONE, True),
+    (
+        "Unknown, not held in the start",
+        _stamp(UNKNOWN, _ANYONE),
+        _OWNER_NORMAL,
+        _OWNER,
+        _ONE,
+        False,
+    ),
+    (
+        "Unknown, held but narrowing",
+        _stamp(UNKNOWN, _NO_ONE),
+        _HOLDS_UNKNOWN,
+        _OWNER,
+        _ONE,
+        False,
+    ),
 ]
 
 
 @pytest.mark.parametrize(
-    ("stamp", "start", "privacy", "expected"),
+    ("stamp", "start", "privacy", "who", "expected"),
     [pytest.param(*row[1:], id=row[0]) for row in _TABLE],
 )
 def test_the_start_test_answers_its_truth_table(
-    stamp: Stamp, start: Score, privacy: Viewers, *, expected: bool
+    stamp: Stamp,
+    start: Score,
+    privacy: Viewers,
+    who: tuple[tuple[Speaker, ...], dict[str, frozenset[str]]],
+    *,
+    expected: bool,
 ) -> None:
     """ADR-0420 §10:4: its viewers cover the starting privacy, and its voice is skipped or its
     speaker is held in the start at a lowest sureness no higher than the stamp's own."""
+    requesters, trusted = who
+
     found = changes_nothing_at_start(
-        stamp, start=start, starting_privacy=privacy, requesters=_REQUESTERS, trusted=_TRUST
+        stamp, start=start, starting_privacy=privacy, requesters=requesters, trusted=trusted
     )
 
     assert found is expected
@@ -679,7 +878,7 @@ async def test_the_start_test_on_a_line_work_with_providers_and_carrier() -> Non
     def shown(viewers: Viewers) -> bool:
         return changes_nothing_at_start(
             _stamp(OWNER_PERSON_ID, viewers),
-            start=state.trigger.score,
+            start=state.start_score,
             starting_privacy=state.starting_privacy,
             requesters=state.requesters or (),
             trusted={OWNER_PERSON_ID: frozenset()},
@@ -702,64 +901,212 @@ def test_the_start_test_refuses_trust_marks_that_are_not_the_requesters() -> Non
         )
 
 
+# --- the start, as ruled: the trigger's score with its requesters' live stamps ----------------
+
+
+def _shown_at_its_start(state: ActivationState, stamp: Stamp, *, start: Score) -> bool:
+    return changes_nothing_at_start(
+        stamp,
+        start=start,
+        starting_privacy=state.starting_privacy,
+        requesters=state.requesters or (),
+        trusted=dict.fromkeys(
+            (one for one in state.requesters or () if one is not UNKNOWN), frozenset[str]()
+        ),
+    )
+
+
+def _taken_in(message: Score, read_as: Sureness) -> ActivationState:
+    """A hub chat message stamped ``message`` when the transcript write fixed it, its sender
+    read again at take-in as the owner at ``read_as``, as ``Engine._read_in`` admits it and
+    ``Engine._phases_turn`` holds the read (ADR-0439 §5:4)."""
+    read = ReadSender.of(OWNER_PERSON_ID, read_as)
+    state = admit_channel(
+        ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="book it")),
+        WholeTextReply(),
+        clock=lambda: _AT,
+        id_factory=lambda: _ID,
+        senders=(read,),
+        labels=(PeopleSet.owner(),),
+        message_scores=(RecordedMessageScore(position=1, score=message),),
+        check_decides=True,
+    )
+    state.sender_reads = SenderReads(trigger={1: read.link})
+    return state
+
+
+def test_shape_a_a_link_changed_since_the_write_holds_the_requester_at_its_read() -> None:
+    """The reviewer's shape (a): the message was stamped Unknown at the transcript write (its
+    device then linked to no one), and the take-in reads the owner at normal, so the owner is
+    the requester while the trigger's score holds no stamp of theirs. The clauses: the start
+    holds "its requesters'" voices (ADR-0414 §15:7), the owner's read by the check at normal
+    (ADR-0441 §4:2), and a further stamp of the owner at normal adds none (§15:8). So an owner
+    stamp at normal changes nothing: True, where the trigger's score alone answered False."""
+    state = _taken_in(Score.of(_stamp(UNKNOWN, _OWNER)), Sureness.NORMAL)
+    assert state.requesters == (OWNER_PERSON_ID,), "the premise: the owner requested it"
+    assert OWNER_PERSON_ID not in holders_of(state.trigger.score), "the premise"
+    stamp = _stamp(OWNER_PERSON_ID, _ANYONE)
+
+    assert _shown_at_its_start(state, stamp, start=state.start_score)
+    assert not _shown_at_its_start(state, stamp, start=state.trigger.score)
+
+
+def test_shape_b_a_link_lowered_since_the_write_holds_the_requester_at_the_lower() -> None:
+    """The reviewer's shape (b): stamped at normal at the write, the link read at weak at
+    take-in (ADR-0439 §8:2). The check reads the owner at weak, the lowest (ADR-0414 §2:5), so
+    a further owner stamp at weak is "at a sureness no lower than theirs there" and adds no
+    voice (§15:8): True, where the trigger's score alone, holding normal, answered False."""
+    state = _taken_in(Score.of(_stamp(OWNER_PERSON_ID, _OWNER)), Sureness.WEAK)
+    stamp = _stamp(OWNER_PERSON_ID, _ANYONE, Sureness.WEAK)
+
+    assert lowest_sureness(state.start_score, OWNER_PERSON_ID) is Sureness.WEAK
+    assert _shown_at_its_start(state, stamp, start=state.start_score)
+    assert not _shown_at_its_start(state, stamp, start=state.trigger.score)
+
+
+def test_shape_c_a_task_whose_unknown_requester_holds_no_stamp_shows_less() -> None:
+    """The reviewer's shape (c), read not driven: a task written on a fault path with
+    requesters of Unknown alone and a score that does not hold Unknown. Its firing holds no
+    sender's read, so the ruled start is its instruction's score, which holds no Unknown: an
+    Unknown stamp is not held, and the test answers False. Read literally, §15:7 puts the
+    requester Unknown's voice in the start, and Unknown holds no sureness to compare, so
+    §15:8 would answer True: the ruled start shows less there, the safe direction, and that
+    work's own check refuses its score anyway (ADR-0418 §6:2: a score holding no stamp of a
+    requester is refused as an argument)."""
+    task = _task(Score.of(_stamp(OWNER_PERSON_ID, _OWNER))).model_copy(
+        update={"requesters": (UNKNOWN,)}
+    )
+    state = admit_channel(
+        ChannelInput(target=SCHEDULE, payload=TextChannelPayload(text=task.instruction)),
+        None,
+        clock=lambda: _AT,
+        id_factory=lambda: _ID,
+        task=task,
+        check_decides=True,
+    )
+    assert state.requesters == (UNKNOWN,), "the premise"
+    assert state.start_score == state.trigger.score == task.score
+
+    assert not _shown_at_its_start(state, _stamp(UNKNOWN, _ANYONE), start=state.start_score)
+
+
+def test_the_start_is_never_the_activation_score() -> None:
+    """The start holds no run's block, join or kept step: a block the work is shown, a join
+    and understanding's lowering leave it as its trigger and its senders' reads made it, so
+    a stamp of what the work was shown is not counted as held (the coordinator's ruling)."""
+    state = _taken_in(Score.of(_stamp(OWNER_PERSON_ID, _OWNER)), Sureness.NORMAL)
+    start = state.start_score
+
+    handed_understanding(state, 1, (_block(Score.of(_stamp(_OTHER, _ANYONE))),))
+    state.take_inputs([_joined(_ANYONE, speaker=_OTHER)], merged=["act-0"])
+
+    assert state.start_score == start
+    assert _OTHER in holders_of(state.activation_score)
+    assert not _shown_at_its_start(state, _stamp(_OTHER, _ANYONE), start=state.start_score)
+
+
+# --- the start test against the clause, over a grid --------------------------------------------
+
 _SURENESSES: Final = (Sureness.WEAK, Sureness.NORMAL)
-_SPEAKERS: Final = (OWNER_PERSON_ID, _OTHER, _TRUSTED, _PROVIDER, HUB_ENTITY_ID)
+_SPEAKERS: Final = (OWNER_PERSON_ID, _OTHER, _TRUSTED, _PROVIDER, HUB_ENTITY_ID, UNKNOWN)
+_KIND: Final = CallKind(capability="probe", name="any")
+#: Requesters with their trust marks, the second two split across two persons.
+_WHO: Final = (
+    (_REQUESTERS, _TRUST),
+    (_TWO, _TRUSTED_BY_ONE),
+    (_TWO, _TRUSTED_BY_BOTH),
+)
 
 
-def test_the_skip_read_at_the_stamps_own_sureness_or_the_start_taken_with_it_agree() -> None:
-    """The check reads a voice at its lowest sureness in the score it is handed: the start
-    taken with the stamp. The start test reads the stamp's own; over every start and stamp
-    of the grid its answer is the same either way."""
+def _unskipped_voices(
+    score: Score, requesters: tuple[Speaker, ...], trusted: dict[str, frozenset[str]]
+) -> set[tuple[Speaker, Sureness | None]]:
+    """The voices the authority check reads in ``score`` and does not skip (ADR-0418 §6:2 to
+    §6:4), each at its lowest sureness."""
+    checked = check_authority(
+        _KIND, None, score=score, requesters=requesters, trusted=trusted, fixed_grounds=()
+    )
+    return {
+        (one.speaker, one.sureness)
+        for one in checked.voices
+        if one.outcome is not VoiceOutcome.SKIPPED
+    }
+
+
+def test_the_start_test_is_the_clause_over_a_grid() -> None:
+    """ADR-0414 §15:8 with ADR-0420 §10:4, as an expectation the function does not compute: a
+    stamp changes nothing where its viewers cover the starting privacy and the voices the
+    check reads unskipped in the start taken with it are those it reads in the start, so it
+    neither adds a voice nor lowers one. Over every start, stamp, requesters and trust of the
+    grid, Unknown among the speakers."""
     seen = 0
-    for held in _SPEAKERS:
-        for held_at in _SURENESSES:
-            start = Score.of(_stamp(OWNER_PERSON_ID, _ANYONE), _stamp(held, _ANYONE, held_at))
-            for speaker in _SPEAKERS:
-                for own in _SURENESSES:
-                    stamp = _stamp(speaker, _ANYONE, own)
-                    together = lowest_sureness(scores_together(start, Score.of(stamp)), speaker)
-                    by_together = voice_skipped(
-                        speaker, together, requesters=_REQUESTERS, trusted=_TRUST
-                    )
-                    holds = [one.sureness for one in start.stamps if one.speaker == speaker]
-                    held_limb = bool(holds) and min(s for s in holds if s is not None) <= own
-                    found = changes_nothing_at_start(
-                        stamp,
-                        start=start,
-                        starting_privacy=_OWNER,
-                        requesters=_REQUESTERS,
-                        trusted=_TRUST,
-                    )
-                    assert found is (by_together or held_limb), (held, held_at, speaker, own)
-                    seen += 1
-    assert seen == len(_SPEAKERS) ** 2 * len(_SURENESSES) ** 2
+    for requesters, trusted in _WHO:
+        for held in _SPEAKERS:
+            for held_at in _SURENESSES:
+                start = Score.of(
+                    *(_stamp(one, _ANYONE) for one in requesters), _stamp(held, _ANYONE, held_at)
+                )
+                before = _unskipped_voices(start, requesters, trusted)
+                for speaker in _SPEAKERS:
+                    for own in _SURENESSES:
+                        for viewers in (_ANYONE, Viewers.named((OWNER_PERSON_ID,))):
+                            if speaker is not UNKNOWN and viewers != _ANYONE:
+                                viewers = Viewers.named((OWNER_PERSON_ID, speaker))  # noqa: PLW2901
+                            stamp = _stamp(speaker, viewers, own)
+                            after = _unskipped_voices(
+                                scores_together(start, Score.of(stamp)), requesters, trusted
+                            )
+                            expected = viewers_cover(viewers, _OWNER) and after == before
+                            found = changes_nothing_at_start(
+                                stamp,
+                                start=start,
+                                starting_privacy=_OWNER,
+                                requesters=requesters,
+                                trusted=trusted,
+                            )
+                            assert found is expected, (requesters, trusted, start, stamp)
+                            seen += 1
+    assert seen == len(_WHO) * len(_SPEAKERS) ** 2 * len(_SURENESSES) ** 2 * 2
 
 
 def test_voice_skipped_is_the_rule_the_authority_check_applies() -> None:
-    """Over every speaker and sureness of the grid, the check records a voice skipped exactly
-    where :func:`voice_skipped` says it is: the rule is read once, and ``check_authority``'s
-    answer is unchanged."""
-    kind = CallKind(capability="probe", name="any")
-    for speaker in _SPEAKERS:
-        for sureness in _SURENESSES:
-            score = Score.of(_stamp(OWNER_PERSON_ID, _ANYONE), _stamp(speaker, _ANYONE, sureness))
-            checked = check_authority(
-                kind, None, score=score, requesters=_REQUESTERS, trusted=_TRUST, fixed_grounds=()
-            )
-            (voice,) = [one for one in checked.voices if one.speaker == speaker]
-            lowest = lowest_sureness(score, speaker)
-            skipped = voice_skipped(speaker, lowest, requesters=_REQUESTERS, trusted=_TRUST)
-            assert (voice.outcome is VoiceOutcome.SKIPPED) is skipped, (speaker, sureness)
+    """Over every speaker of the grid, Unknown among them, at each sureness and for each
+    requesters and trust, the check records a voice skipped exactly where
+    :func:`voice_skipped` says it is: the rule is read once, and ``check_authority``'s answer
+    is unchanged."""
+    for requesters, trusted in _WHO:
+        for speaker in _SPEAKERS:
+            for sureness in _SURENESSES:
+                score = Score.of(
+                    *(_stamp(one, _ANYONE) for one in requesters),
+                    _stamp(speaker, _ANYONE, sureness),
+                )
+                checked = check_authority(
+                    _KIND,
+                    None,
+                    score=score,
+                    requesters=requesters,
+                    trusted=trusted,
+                    fixed_grounds=(),
+                )
+                (voice,) = [one for one in checked.voices if one.speaker == speaker]
+                lowest = lowest_sureness(score, speaker)
+                skipped = voice_skipped(speaker, lowest, requesters=requesters, trusted=trusted)
+                assert (voice.outcome is VoiceOutcome.SKIPPED) is skipped, (speaker, sureness)
 
 
 # --- the bound: read by nothing (ADR-0449 §2:2) -----------------------------------------------
 
 #: The module PI-b1 adds, which nothing in ``src`` imports until PI-b2 or PT-b.
 _UNWIRED: Final = "ai_assistant.orchestration.start_check"
-#: The values PI-b1 adds on the work's state, which nothing in ``src`` reads.
-_VALUES: Final = frozenset({"present_privacy", "starting_privacy", "cut_privacy"})
+#: The values PI-b1 adds on the work's state, and the field one of them holds, which nothing
+#: in ``src`` reads.
+_VALUES: Final = frozenset(
+    {"present_privacy", "starting_privacy", "cut_privacy", "start_score", "_starting_privacy"}
+)
 _STATE_MODULE: Final = "ai_assistant.orchestration.activation_state"
 _CHECK_MODULE: Final = "ai_assistant.orchestration.authority_check"
+_SKIP_RULE: Final = f"{_CHECK_MODULE}.voice_skipped"
 
 
 def _imports(tree: ast.Module) -> set[str]:
@@ -774,7 +1121,8 @@ def _imports(tree: ast.Module) -> set[str]:
 
 
 def _referred(tree: ast.Module) -> set[str]:
-    """Every name the code refers to, as a name, an attribute or an imported name."""
+    """Every name the code refers to, as a name, an attribute or an imported name, an alias
+    and the name it aliases both."""
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
@@ -782,27 +1130,43 @@ def _referred(tree: ast.Module) -> set[str]:
         elif isinstance(node, ast.Attribute):
             names.add(node.attr)
         elif isinstance(node, ast.ImportFrom | ast.Import):
-            names.update(one.asname or one.name for one in node.names)
+            for one in node.names:
+                names.add(one.name)
+                if one.asname is not None:
+                    names.add(one.asname)
     return names
 
 
-def _read_in_the_state_module(tree: ast.Module) -> dict[str, set[str]]:
-    """Each value read as an attribute in the state's module, by the function reading it."""
-    found: dict[str, set[str]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef):
-            for inner in ast.walk(node):
-                if isinstance(inner, ast.Attribute) and inner.attr in _VALUES:
-                    found.setdefault(inner.attr, set()).add(node.name)
+def _attribute_uses(tree: ast.Module) -> dict[tuple[str, str], set[str]]:
+    """Each value used as an attribute, by whether it is read or written, and by the scope
+    using it: its function, async or not, its class body, or the module."""
+    found: dict[tuple[str, str], set[str]] = {}
+
+    def visit(node: ast.AST, scope: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            scope = node.name
+        if isinstance(node, ast.Attribute) and node.attr in _VALUES:
+            use = "read" if isinstance(node.ctx, ast.Load) else "written"
+            found.setdefault((node.attr, use), set()).add(scope)
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, "<module>")
     return found
 
 
 def test_nothing_in_src_reads_the_values_or_the_start_test() -> None:
     """ADR-0449 §2:2: no module of the package imports the start test's module or refers to
-    its function, or to the skip rule outside it and the check; no module reads a value as
-    an attribute, save the state's own, where the cut's privacy alone reads the starting
-    privacy. The engine's approve admission hands the starting privacy in by keyword, which
-    writes it and reads nothing; a docstring naming a value is no read."""
+    its function; none but the start test's and the check's imports or refers to the skip
+    rule, under its own name or an alias; and no module uses a value, or the field the
+    starting privacy is held in, as an attribute, in a function, async or not, a class body or
+    at module level, save the state's own: there the cut's privacy alone reads the starting
+    privacy, the starting privacy alone reads its field, and ``admit_channel`` alone writes
+    it. The engine's approve admission hands the starting privacy in by keyword, which writes
+    it and reads nothing; a docstring naming a value is no read.
+
+    What this cannot see: a read by a name built at run time, ``getattr(state,
+    "starting_privacy")`` or the like, and a read through ``vars`` or ``__dict__``."""
     package = Path(ai_assistant.__file__).parent
     for path in sorted(package.rglob("*.py")):
         module = ".".join(path.relative_to(package.parent).with_suffix("").parts)
@@ -812,16 +1176,17 @@ def test_nothing_in_src_reads_the_values_or_the_start_test() -> None:
         assert not any(one.startswith(_UNWIRED) for one in _imports(tree)), module
         assert "changes_nothing_at_start" not in _referred(tree), module
         if module != _CHECK_MODULE:
+            assert _SKIP_RULE not in _imports(tree), module
             assert "voice_skipped" not in _referred(tree), module
+        uses = _attribute_uses(tree)
         if module == _STATE_MODULE:
-            assert _read_in_the_state_module(tree) == {"starting_privacy": {"cut_privacy"}}
+            assert uses == {
+                ("starting_privacy", "read"): {"cut_privacy"},
+                ("_starting_privacy", "read"): {"starting_privacy"},
+                ("_starting_privacy", "written"): {"admit_channel"},
+            }
             continue
-        read = {
-            node.attr
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute) and node.attr in _VALUES
-        }
-        assert not read, (module, read)
+        assert not uses, (module, uses)
 
 
 def test_admission_fixes_the_starting_privacy_once() -> None:
@@ -833,4 +1198,4 @@ def test_admission_fixes_the_starting_privacy_once() -> None:
     assert first.starting_privacy == _OWNER
     assert second.starting_privacy == _ANYONE
     fields = type(first.open_processing()).model_fields
-    assert not {"starting_privacy", "present_privacy", "cut_privacy"} & set(fields)
+    assert not {"starting_privacy", "present_privacy", "cut_privacy", "start_score"} & set(fields)
