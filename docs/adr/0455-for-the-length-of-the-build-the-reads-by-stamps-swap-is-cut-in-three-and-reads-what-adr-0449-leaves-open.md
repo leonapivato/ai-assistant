@@ -1,6 +1,6 @@
 # 455. For the length of the build, the reads by stamps' swap is cut in three and reads what ADR-0449 leaves open
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PI-b3, the swap of the reads by stamps (ADR-0449 §2:5), and what it does that
   ADR-0442 §14's, ADR-0449 §9's and ADR-0452 §9's rows do not name, holding for the length of
