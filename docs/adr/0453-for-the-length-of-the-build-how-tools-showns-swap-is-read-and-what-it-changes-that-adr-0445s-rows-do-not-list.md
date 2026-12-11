@@ -1,6 +1,6 @@
 # 453. For the length of the build, how tools shown's swap is read, and what it changes that ADR-0445's rows do not list
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PT-b, tools shown's swap (ADR-0445 §2:3), and what it does that ADR-0445 leaves
   open or §13's rows do not name, holding for the length of the build alone, each point until the
