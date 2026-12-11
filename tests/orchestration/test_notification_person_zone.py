@@ -51,6 +51,7 @@ from ai_assistant.core.types import (
     Stamp,
     Sureness,
     Viewers,
+    privacy_of,
 )
 from ai_assistant.orchestration import NotificationWriteStage
 from ai_assistant.orchestration.bound_stores import BoundStores
@@ -361,22 +362,27 @@ async def test_a_fresh_candidate_ruled_in_the_owners_zone_is_written_at_its_home
     assert record.placement.reach == PeopleSet.owner()
 
 
-async def test_a_candidate_whose_profile_is_narrowed_to_no_one_is_refused_before_its_act() -> None:
-    """A record the run's sight would not see is not admitted (ADR-0388 §6:2).
+async def test_a_zone_whose_part_the_run_does_not_hold_is_left_out_and_the_hubs_rules() -> None:
+    """A zone whose part is at privacy no one is not read, and the hub's zone rules.
 
     From ADR-0420's PI-a a run reads by its person bound alone, the owner's (ADR-0442
     §8:3, §14's row A6, test-only: no production code drives this stage), which sees no
-    record whose privacy is no one (§14's row A4's case): so the store bound to it refuses
-    the admission of the record so narrowed before its act, writing nothing. On ``main``
-    the run's sight saw the record by its derived home, and it was written, its reach no
-    one.
+    record whose privacy is no one (§14's row A4's case). From PI-b2 the person-model store
+    bound to it holds each part of the profile by its own score (ADR-0454 §2:1), so it does
+    not hold the zone's part at no one and gives the profile without it: the part is left
+    out everywhere, as ADR-0454 §7's row W5 has it, and the candidate is ruled in the hub's
+    zone, where nothing is quiet, and written at the score of what the run read, the owner
+    alone. Until PI-b2 the store gave the whole profile, the record took its score narrowed
+    to no one, and the store bound to the run refused its admission (ADR-0388 §6:2),
+    writing nothing.
     """
     store = await _store(NotificationReach.INTERRUPT)
     stage = _stage(
         store, await _narrowed_people(_TOKYO), FakeNotificationOutbox(records=store, now=lambda: AT)
     )
 
-    with pytest.raises(ValueError, match="sight does not see"):
-        await stage.offer(_candidate())
+    ruling = await stage.offer(_candidate())
 
-    assert list(await store.export()) == []
+    assert ruling.kind is NotificationDispositionKind.INTERRUPT
+    (record,) = await store.export()
+    assert privacy_of(record.score) == Viewers.named((OWNER_PERSON_ID,))

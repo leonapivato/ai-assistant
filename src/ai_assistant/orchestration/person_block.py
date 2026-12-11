@@ -37,6 +37,18 @@ spent: the profile field by field, at each field's latest logged change
 (:func:`chosen_profile`). Where it counts, every item is handed as built, and the block's
 event counts what would have been left out.
 
+**A part of the profile is tested at the start** (ADR-0420 §9:5; ADR-0454 §2, §3; ADR-0453
+§3:4). Beside the voices, a part is put in front at a work's start only where ADR-0420 §10:4's
+test passes for every stamp of its score, against the work's start, its starting privacy, its
+requesters and their trust marks (:class:`StartTest`), and passes so without the requesters'
+live stamps too, whatever the mode the engine was built in. Every reader of the chosen profile
+takes it against the same start: the block's assembly, the name of the person whose place a
+work that is no person's is at, and planning's re-read for news. A part it leaves out is said
+nothing of, as a field the voices leave out is (ADR-0410 §2:6). Its verdict is held on the one
+block the work assembles and lifted there once understanding's ask has answered for the work
+(:meth:`PersonBlock.lifted`), so each run is shown, and scores, the profile it is shown
+(ADR-0454 §3:3). Pins, style marks and suggestions are not tested (§2:3).
+
 **A chain is walked live read first** (ADR-0342 §5:3). At each memory, a live read
 (``get_many``) that returns it current ends the walk there, at the chain's current end;
 only where it does not is the memory read through the history read (``get_history``),
@@ -79,19 +91,23 @@ import structlog
 
 from ai_assistant.core.errors import MemoryStoreError, PersonModelStoreError
 from ai_assistant.core.types import (
+    UNKNOWN,
+    IdentityKind,
     Memory,
     MemoryStatus,
     PersonModelWriteKind,
     ProfileField,
     RecordHome,
     SuggestionKind,
+    identity_kind,
 )
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
 from ai_assistant.orchestration.said import UNREAD, Recorded, Said
+from ai_assistant.orchestration.start_check import score_changes_nothing_at_start
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
     from datetime import datetime
 
     from ai_assistant.core.protocols import MemoryStore, PersonModelStore
@@ -105,8 +121,11 @@ if TYPE_CHECKING:
         Profile,
         Score,
         Sight,
+        Speaker,
         StyleMark,
+        Viewers,
     )
+    from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.bound_stores import Bound
     from ai_assistant.orchestration.cut import ChosenBy
     from ai_assistant.orchestration.disclosure import TurnSupply
@@ -121,10 +140,13 @@ __all__ = [
     "PinRefusal",
     "Pinned",
     "ShownSuggestion",
+    "StartTest",
     "Unpinned",
     "chosen_profile",
     "field_said",
+    "person_requesters",
     "person_zone",
+    "start_test",
     "still_held",
 ]
 
@@ -193,22 +215,119 @@ def field_said(model: PersonModel) -> dict[ProfileField, Said]:
 
 
 @dataclass(frozen=True, slots=True)
+class StartTest:
+    """ADR-0420 §9:5's test of a part of a profile, as a work's start hands it.
+
+    ADR-0454 §2:2: a part is put in front at the start only where ADR-0420 §10:4's test passes
+    for every stamp of its score, against the work's start, its starting privacy, its
+    requesters and their trust marks (:func:`score_changes_nothing_at_start`). ADR-0453 §3:4:
+    and not only because the start holds its speaker by a requester's live stamp, so it is
+    tested against the start without those stamps too, which is the trigger's score. A stamp
+    added to the start can only let a stamp pass, so the second reading decides wherever the
+    two differ (ADR-0453 §3's note), and neither moves any score.
+
+    Attributes:
+        start: The work's start (``ActivationState.start_score``): its trigger's score with
+            its requesters' live stamps.
+        trigger: The start without the live stamps: its trigger's score as admitted.
+        start_privacy: The work's starting privacy (``ActivationState.starting_privacy``).
+        requesters: The work's requesters, each once in their one order.
+        trusted: For each person requester, and for no one else, the entities they mark
+            trusted, as read where they can be, and none where they cannot (§2:4).
+    """
+
+    start: Score
+    trigger: Score
+    start_privacy: Viewers
+    requesters: tuple[Speaker, ...]
+    trusted: Mapping[str, frozenset[str]]
+
+    def shows(self, score: Score) -> bool:
+        """Whether a part scored ``score`` is put in front at the start (§2:2; ADR-0453 §3:4)."""
+        return all(
+            score_changes_nothing_at_start(
+                score,
+                start=start,
+                starting_privacy=self.start_privacy,
+                requesters=self.requesters,
+                trusted=self.trusted,
+            )
+            for start in (self.start, self.trigger)
+        )
+
+
+def person_requesters(requesters: Sequence[Speaker] | None) -> tuple[str, ...]:
+    """The person requesters among ``requesters``, each once, in their order (ADR-0418 §6:4).
+
+    Those whose trust marks the start test is handed (ADR-0454 §2:4).
+    """
+    return tuple(
+        one
+        for one in requesters or ()
+        if isinstance(one, str) and identity_kind(one) is IdentityKind.PERSON
+    )
+
+
+def start_test(
+    state: ActivationState, *, trusted: Mapping[str, Collection[str]] | None
+) -> StartTest | None:
+    """The test a reader of the chosen profile takes at ``state``'s start, or ``None``.
+
+    ``None`` once understanding's ask has answered for the work, from its re-run's beginning,
+    as the keeping's bound is lifted (ADR-0454 §3:2, ADR-0420 §6:5): from then its later
+    passes and its re-reads are shown each part its sight holds. Read from a stage alone, once
+    the work's turn has set its senders' reads (``ActivationState.start_score``).
+
+    Args:
+        state: The work's activation state.
+        trusted: Each person requester's trusted entities as the identity store reads them,
+            where the caller holds that store and the read did not fail; ``None`` where it
+            holds none or the read failed, and each person requester is then given no
+            trusted entity (ADR-0454 §2:4). A person requester missing from it is given
+            none; no one else is named.
+
+    Returns:
+        The test, or ``None``.
+    """
+    if state.looks_narrower:
+        return None
+    requesters = state.requesters or (UNKNOWN,)
+    held = {} if trusted is None else trusted
+    return StartTest(
+        start=state.start_score,
+        trigger=state.trigger.score,
+        start_privacy=state.starting_privacy,
+        requesters=requesters,
+        trusted={one: frozenset(held.get(one, ())) for one in person_requesters(requesters)},
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class ChosenProfile:
     """A profile as a work is shown it without asking, field by field (ADR-0410 §3).
 
     Attributes:
         profile: The profile handed. As the store holds it where no field it shows is left
-            out, or where the voices' ground counts; otherwise a view of the fields it
-            shows, each other cleared, at their says and levels taken together by the one
-            fold (§3:2). The stored profile is untouched (§3:3).
-        withheld: The fields left out, which a stage never says are not set (§2:6).
+            out, or where the voices' ground counts and the start test leaves none out;
+            otherwise a view of the fields it shows, each other cleared, at their says and
+            levels taken together by the one fold (§3:2). The stored profile is untouched
+            (§3:3).
+        withheld: The fields left out, by the voices or by the start test, which a stage
+            never says are not set (§2:6; ADR-0454 §4:1).
         out: How many fields the voices left out, or would leave out where their ground
             counts (§6:1).
+        at_start: The fields ADR-0420 §9:5's test left out at the start (ADR-0454 §2:2),
+            among ``withheld``.
+        chosen: The view the voices alone put in front, before the start test, where it
+            left a field out: what the work is shown once understanding's ask has answered
+            (ADR-0454 §3:2); ``None`` where it left none out.
     """
 
     profile: Profile
     withheld: frozenset[ProfileField] = frozenset()
     out: int = 0
+    at_start: frozenset[ProfileField] = frozenset()
+    chosen: Profile | None = None
 
 
 def chosen_profile(
@@ -216,14 +335,19 @@ def chosen_profile(
     by: ChosenBy | None,
     *,
     shows: frozenset[ProfileField] = frozenset(ProfileField),
+    start: StartTest | None = None,
 ) -> ChosenProfile:
-    """The profile ``by`` puts in front, its fields chosen one by one (ADR-0410 §2:2, §3).
+    """The profile ``by`` and ``start`` put in front, its fields chosen one by one.
 
-    Each field of ``shows`` holding a value is put in front only where its say and level
-    (:func:`field_said`) are below none of the voices ``by`` holds. Where the voices'
-    ground decides, each left out is cleared, and the view counts at the fields it shows
-    (§3:2); where it counts, the profile is handed as built and the fields that would be
-    left out are counted (§2:8, §6:1).
+    ADR-0410 §2:2, §3: each field of ``shows`` holding a value is put in front only where its
+    say and level (:func:`field_said`) are below none of the voices ``by`` holds. Where the
+    voices' ground decides, each left out is cleared, and the view counts at the fields it
+    shows (§3:2); where it counts, the profile is handed as built and the fields that would
+    be left out are counted (§2:8, §6:1).
+
+    ADR-0454 §2:2, §2:5: beside it, each field of ``shows`` the voices put in front is put in
+    front only where ``start`` shows its part (:meth:`StartTest.shows`), whatever the mode;
+    each it does not is cleared from the view and withheld, never said to be not set (§4:1).
 
     Args:
         model: The person's model as the store read it.
@@ -231,10 +355,36 @@ def chosen_profile(
         shows: The fields the stage shows: every field for a person block; the name alone
             for the name of the person whose place a work that is no person's is at
             (ADR-0375 §6:3), whose view then shows the name alone.
+        start: The start test every reader of the chosen profile takes (ADR-0454 §3:1);
+            ``None`` tests nothing: a reader with no work's start, or once understanding's
+            ask has answered (:func:`start_test`).
 
     Returns:
-        The profile handed, the fields left out and how many.
+        The profile handed, the fields left out, how many the voices left out, and those
+        the start test left out.
     """
+    voiced = _voiced_profile(model, by, shows)
+    if start is None:
+        return voiced
+    view = voiced.profile
+    tested = frozenset(
+        one.field for one in view.parts if one.field in shows and not start.shows(one.score)
+    )
+    if not tested:
+        return voiced
+    return ChosenProfile(
+        profile=view.without(tested),
+        withheld=voiced.withheld | tested,
+        out=voiced.out,
+        at_start=tested,
+        chosen=view,
+    )
+
+
+def _voiced_profile(
+    model: PersonModel, by: ChosenBy | None, shows: frozenset[ProfileField]
+) -> ChosenProfile:
+    """The profile ``by`` puts in front, as :func:`chosen_profile` reads the voices."""
     profile = model.profile
     if by is None:
         return ChosenProfile(profile=profile)
@@ -300,11 +450,16 @@ class PersonBlock:
         left_out: How many memories the budget left out of the slot (§6:2).
         suggestions: The pending suggestions planning is shown, newest first.
         withheld: The fields of the profile the voices of the work's own inputs left out
-            (ADR-0410 §3:1), each cleared in :attr:`profile`: no stage says such a field
-            is not set (§2:6). Empty where nothing was left out, as where the voices'
-            ground counts.
+            (ADR-0410 §3:1), and those the start test left out (:attr:`at_start`), each
+            cleared in :attr:`profile`: no stage says such a field is not set (§2:6;
+            ADR-0454 §4:1). Empty where nothing was left out.
         slot_withheld: Whether the voices left a memory of the slot out, so no stage says
             the person keeps or pinned nothing (§2:6). ``False`` where they count.
+        at_start: The fields ADR-0420 §9:5's test left out at the work's start (ADR-0454
+            §2:2), each cleared in :attr:`profile` and among :attr:`withheld`: the test's
+            verdict, held on the one block the work assembles (§3:2).
+        chosen: The profile the voices alone put in front, which :meth:`lifted` shows;
+            ``None`` where the start test left nothing out.
     """
 
     person_id: str
@@ -314,6 +469,26 @@ class PersonBlock:
     suggestions: tuple[ShownSuggestion, ...] = ()
     withheld: frozenset[ProfileField] = frozenset()
     slot_withheld: bool = False
+    at_start: frozenset[ProfileField] = frozenset()
+    chosen: Profile | None = None
+
+    def lifted(self) -> PersonBlock:
+        """This block with the start test's verdict lifted (ADR-0454 §3:2).
+
+        Once understanding's ask has answered for the work, its later passes and re-reads
+        are shown each part its sight holds: the profile the voices put in front, their
+        choice as made (ADR-0410 §2:3), and only what they left out withheld. The block
+        itself, where nothing was left out at the start.
+        """
+        if self.chosen is None:
+            return self
+        return replace(
+            self,
+            profile=self.chosen,
+            withheld=self.withheld - self.at_start,
+            at_start=frozenset(),
+            chosen=None,
+        )
 
     @property
     def pinned(self) -> tuple[Memory, ...]:
@@ -663,6 +838,7 @@ class PersonBlocks:
         supply: TurnSupply,
         sight: Sight,
         chosen_by: ChosenBy | None = None,
+        start: StartTest | None = None,
     ) -> PersonBlock | None:
         """The block for ``person_id``, or ``None`` where there is none to give.
 
@@ -687,6 +863,9 @@ class PersonBlocks:
             chosen_by: The voices the block's items are chosen by, fixed on the work's
                 state (:func:`~ai_assistant.orchestration.cut.shown_chosen_by`); ``None``
                 chooses nothing, and the event counts nothing of them.
+            start: The start test each part of the profile takes beside the voices
+                (ADR-0454 §2:2, :func:`start_test`); its verdict is held on the block
+                (:attr:`PersonBlock.at_start`). ``None`` tests nothing.
 
         Returns:
             The block; ``None`` for no person, a person the store does not hold, or a
@@ -700,7 +879,7 @@ class PersonBlocks:
             if model is None:
                 _log.warning("person_block_unread", stage="person_block", reason="no_person")
                 return None
-            block, out = await self._assembled(model, supply, memory, chosen_by)
+            block, out = await self._assembled(model, supply, memory, chosen_by, start)
         except PersonModelStoreError:
             _log.warning("person_block_unread", stage="person_block", reason="store_fault")
             return None
@@ -721,6 +900,7 @@ class PersonBlocks:
             voices_left_out_fields=out.fields,
             voices_left_out_memories=out.memories,
             voices_left_out_suggestions=out.suggestions,
+            start_left_out_fields=len(block.at_start),
         )
         return block
 
@@ -730,6 +910,7 @@ class PersonBlocks:
         supply: TurnSupply,
         store: Bound[MemoryStore],
         by: ChosenBy | None,
+        tested: StartTest | None = None,
     ) -> tuple[PersonBlock, _ChosenOut]:
         # The store reads each in the order made, so its position breaks a tie in time:
         # oldest pin first, and the most recent mark and suggestion first (§6:2, §7:3).
@@ -770,7 +951,7 @@ class PersonBlocks:
         # room; where the voices' ground counts, every one is handed and counted.
         chosen = [one for one in slot if _shows(by, Said.of(one.memory))]
         kept, left_out = self._budgeted(chosen if by is None or by.decides else slot)
-        profile = chosen_profile(model, by)
+        profile = chosen_profile(model, by, start=tested)
         suggestions, suggestions_out = self._shown(pending, held, supply, by)
         block = PersonBlock(
             person_id=model.person.id,
@@ -780,6 +961,8 @@ class PersonBlocks:
             suggestions=suggestions,
             withheld=profile.withheld,
             slot_withheld=by is not None and by.decides and len(chosen) < len(slot),
+            at_start=profile.at_start,
+            chosen=profile.chosen,
         )
         return block, _ChosenOut(
             fields=profile.out, memories=len(slot) - len(chosen), suggestions=suggestions_out

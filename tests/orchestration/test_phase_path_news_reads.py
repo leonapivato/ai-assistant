@@ -20,7 +20,7 @@ from test_activation_state import _admitted
 from test_planning import _episode
 
 from ai_assistant.core.errors import MemoryStoreError
-from ai_assistant.core.types import ChannelIdentity, Sureness
+from ai_assistant.core.types import OWNER_PERSON_ID, ChannelIdentity, Sureness, Viewers
 from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.cut import ChosenBy, CutMode
@@ -185,12 +185,19 @@ async def test_a_pin_past_the_slots_budget_is_not_shown_and_still_reached() -> N
     state = SimpleNamespace(
         person_block=object(),
         trigger=SimpleNamespace(
-            channel=ChannelIdentity(channel_type="conversation", instance_id="chat"), target=None
+            channel=ChannelIdentity(channel_type="conversation", instance_id="chat"),
+            target=None,
+            score=OWNERS_STAMPS,
         ),
         work_facts=OWNERS_FACTS,
         held_senders=(OWNER_SENDER,),
         # ADR-0410 §2:4: the voices the block was chosen by, the owner's at normal.
         shown_chosen_by=ChosenBy(said=Said(say=OWNERS_SAY, level=Sureness.NORMAL), decides=True),
+        # ADR-0454 §3:1: the start the re-read tests each part at, the owner's own chat's.
+        looks_narrower=False,
+        requesters=(OWNER_PERSON_ID,),
+        start_score=OWNERS_STAMPS,
+        starting_privacy=Viewers.named((OWNER_PERSON_ID,)),
     )
 
     # The reads are the running work's, by its sight (ADR-0383 §7:7).
