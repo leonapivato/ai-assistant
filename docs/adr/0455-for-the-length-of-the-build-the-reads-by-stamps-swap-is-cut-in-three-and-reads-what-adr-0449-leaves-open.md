@@ -12,10 +12,10 @@
   each point is (§13).
 - Authorization: the coordinator's rulings of 2026-12-11, given to the lane that wrote this
   decision, which the coordinator assigned 0455; three of them given anew, and one widened by a
-  ruling on ADR-0454, after that lane stopped on them (§13). The work is owner-directed and under
-  no milestone, by the owner's direction of 2026-12-06 that the one build needs none. No owner
-  sentence is quoted here and none was asked: **every rule below is the coordinator's ruling,
-  and every wording this decision's own** (§13).
+  ruling on ADR-0454, after that lane stopped on them, and more given on a pre-review of its
+  draft (§13). The work is owner-directed and under no milestone, by the owner's direction of
+  2026-12-06 that the one build needs none. No owner sentence is quoted here and none was asked:
+  **every rule below is the coordinator's ruling, and every wording this decision's own** (§13).
 - **Contract-surface decision; a decision only.** It changes no Protocol member, store, stored
   shape, wire frame or code. It cuts PI-b3 into three changes, reads what ADR-0420's way in,
   ADR-0442, ADR-0449 and ADR-0452 leave open for them, and is the merged record golden rule 5 and
@@ -23,12 +23,13 @@
   `Sight.of_work` the two inputs ADR-0420 §6:8 names (§3); so it takes the architecture review.
 - **Partially supersedes**, each for the length of the build: ADR-0449 (§2:1, in *three changes,
   PI-b1, PI-b2 and PI-b3*; §2:8, in *reads as the three changes together*); ADR-0420 (§7:1, for a
-  block whose reading is missing); ADR-0282 (§3:1, §3:3 and §3:4, for a re-run on
-  understanding's ask); and ADR-0452 (§8:1, in *it is shown records whose privacy covers that
-  value*, for three reads made before a join). It **amends** the unmarked text of ADR-0449 (rows
-  U5 and U6), ADR-0452 (§8's note *No change against `main`* and the last two rows of §9) and
-  ADR-0442 (§12's table, its third row; §14's bullet *The line window's cards (§12:1)*) (§11). It
-  amends nothing else.
+  first-pass block whose people are no one); ADR-0282 (§2:2, §2:5, §3:1, §3:3 and §3:4, for a
+  re-run on understanding's ask); ADR-0452 (§8:1, in *it is shown records whose privacy covers
+  that value*, for the reads a join does not make again); and ADR-0442 (§12:1, in *are shown as
+  built*, for a request the work's `covers` bound leaves out). It **amends** the unmarked text of
+  ADR-0449 (rows U5 and U6, and its header record on ADR-0442's §3:1), ADR-0452 (§8's note *No
+  change against `main`* and the last two rows of §9) and ADR-0442 (§12's table, its third row;
+  §14's bullet *The line window's cards (§12:1)*) (§11). It amends nothing else.
 
 ## Context
 
@@ -38,19 +39,19 @@ documentation of the bound in seven Protocol members, and, in the same change, t
 the floor keeping over what a bound store returns. A read-only survey of PI-a's and PI-b1's
 branches for PI-b3, made before any of its code, found a change the size of PI-a, points the
 merged text leaves open, and outcomes no merged row lists, one of them a reply `main` refuses
-that would be sent on a fault. ADR-0442 §16:1, ADR-0449 §12:1 and ADR-0452 §11:1 bar citing them
-for a case their rows do not name. The coordinator ruled each point; the lane writing this
-decision checked each ruling against the merged text and the code and stopped on three, and the
-coordinator gave them anew (§13). ADR-0449, ADR-0451 and ADR-0452 did the same for earlier lanes.
+that would be sent. ADR-0442 §16:1, ADR-0449 §12:1 and ADR-0452 §11:1 bar citing them for a case
+their rows do not name. The coordinator ruled each point; the lane writing this decision checked
+each ruling against the merged text and the code and stopped on three, the coordinator gave them
+anew, and a pre-review of the draft brought more rulings (§13). ADR-0449, ADR-0451 and ADR-0452
+did the same for earlier lanes.
 
-**As read**, on `main` at `a70db49e4`, and at `da774736e` for ADR-0454, merged since; on PI-a's
-branch (core/the-sight-by-stamps) at `bcad6af4e` and PI-b1's
+**As read**, on `main` at `a70db49e4`, and at `ce49fcb10` for ADR-0453 and ADR-0454, merged since;
+on PI-a's branch (core/the-sight-by-stamps) at `bcad6af4e` and PI-b1's
 (orchestration/the-privacies-a-work-holds) at `f989dffa8`, neither merged, each sitting on
-`e41d442b4`; and on ADR-0453's draft (PR #4149), for the files it shares with PI-b3 alone.
-Nothing below says that an unmerged branch is merged. Each fact is marked *read* (from the text or
-the code), *evaluated* (by running
-`core`'s and `orchestration/cut.py`'s pure functions on `main`), or *not driven* (no run through
-the engine or the composition root establishes it).
+`e41d442b4`. Nothing below says that an unmerged branch is merged. Each fact is marked *read*
+(from the text or the code), *evaluated* (by running `core`'s and `orchestration/cut.py`'s pure
+functions on `main`), or *not driven* (no run through the engine or the composition root
+establishes it).
 
 - **The sight on PI-a's branch.** `ActivationState._see` makes a work's sight at its start
   (`admit_channel`) and at each join (`take_inputs`), as `Sight.of_work(..., had=had)`, which
@@ -70,43 +71,60 @@ the engine or the composition root establishes it).
   episodes for their say and level; then the controller's `rerun_due` row makes recall due, and
   the re-run begins inside the re-run's recall stage (`_ActivationPass.rerun_begins`). Nothing
   else is read in between, and nothing is rendered. *Read.*
-- **The reads made once** (on `main`). The intake window is read by the channel's reader once the
-  work is admitted (`ChatReader.windowed`, `TelegramReader.windowed`, "the window is read only
-  now", ADR-0383 §7:9); the episode window is chosen once per pass, its ids held in the window
-  decision (`Engine._windows_stage`, `WindowsStage.assemble`, the `windows_unassembled` row); the
-  person block is assembled once (`Engine._person_block`, ADR-0338 §7:1) and only loses what the
-  memory store no longer holds (`PersonBlocks.still_held`). Each understanding run fetches the
-  window's and recall's ids by id through the pass's sight as it stands (`Engine._fetch_held`,
-  `_ActivationPass.sight`). *Read.*
+- **The reads made once** (on `main`). The channel window is read by the channel's reader once
+  the work is admitted (`ChatReader.windowed`, `TelegramReader.windowed`, "the window is read only
+  now", ADR-0383 §7:9): the hub chat's as the conversation's newest transcript page
+  (`ConversationStore.transcript` with no `before`), the line's as its newest frozen episodes
+  (`MemoryStore.channel_episodes`) and the person's newest cards. The episode window is chosen
+  once per pass, its ids held in the window decision (`Engine._windows_stage`,
+  `WindowsStage.assemble`, the `windows_unassembled` row). Recall searches once before
+  understanding and once more after it (`not_recalled`, `understood_not_recalled`). The person
+  block is assembled once (`Engine._person_block`, ADR-0338 §7:1) and only loses what the memory
+  store no longer holds (`PersonBlocks.still_held`). Each understanding run fetches the window's
+  and recall's ids by id through the pass's sight as it stands (`Engine._fetch_held`,
+  `_ActivationPass.sight`). Before each round after the first, planning reads the profile and pins
+  again through the sight as it stands (`PhasePath._person_now`) and tells as news each pinned
+  memory the exchange has not shown pinned, "- Now pinned: ..." (`Planning._always_changed`;
+  ADR-0360 §4:1, §4:4). *Read.*
+- **The mark and the check of a send** (on `main`). `ActivationState.mark` is the floor met with
+  each counted run's shown, and a run's shown is the meet of the people of every block it put in
+  front (`RunBlocks.shown`, `people_of`), so a first-pass block whose people are no one makes the
+  mark no one, and the check of a send refuses the work's reply and card as outside it (ADR-0451's
+  Context). `rerun_mark` counts afresh from the floor at a re-run's start. *Read.*
 - **The re-run** (on `main`). `rerun_due` answers where the mode decides on a ground of
   `TakenCut.below_on`: SAY, LEVEL or ASK; `RerunGround.AUDIENCE` is retired. `rerun_begins` sets
   `looks_narrower` from the ask, discounts every run kept so far (`rerun_mark`) and clears the
   pass's understanding and candidates; a re-run is begun once and its grounds are empty after
   (`rerun_grounds`). `rerun_owed`'s text: "a later join makes nothing re-run". *Read.*
-- **A block whose reading is missing** (ADR-0448 §3:1) contributes Unknown at viewers no one, so
-  the work's privacy and mark are no one; `main`'s check of a send refuses the work's reply and
-  card as outside the mark (ADR-0451's Context). *Read.*
-- **An entry's conversion.** A block at people no one converts, the speaker re-added among named
-  viewers (ADR-0417 §4:3): with a say of the owner, to the owner alone; with a say holding a
-  stranger, or a stranger's alone, to no one; adding no one, to the hub's entity alone.
-  *Evaluated*, against a cut's privacy of the owner alone, which only the first covers.
+- **An entry's people and privacy.** An in-progress entry's people are its labels met with its
+  episode's score (`people_of`), and its contribution ADR-0438 §2:3's conversion of them with its
+  say and level, the speaker re-added among named viewers (ADR-0417 §4:3); an entry whose say was
+  not read converts with `UNREAD`, a stranger's say at `none` (`said_of`). *Evaluated*, against a
+  cut's privacy of the owner alone: at people no one, a say of the owner gives the owner alone,
+  which covers it; a say holding a stranger, a stranger's alone or one not read gives no one;
+  adding no one gives the hub's entity alone. At people the owner, a say not read gives the owner
+  alone. At people naming a person `create_person` made and not the owner, a stranger's say or one
+  not read gives that person alone, which does not cover the owner's cut, and the people meet the
+  owner's floor to no one.
 - **What reads a work's sight beyond the rows.** `TaskManager.cancel` writes through the plan
   store bound to the work's sight ("a task it does not see is cancelled as one never written");
   `TelegramCards.on_line` reads the line window's cards through the plan store bound to it;
   `Sight.of_tidy_up` is the work's sight whole; `Engine._work_stop` stops through it, answering
   `no_such_activation` for an ended work whose episode it does not hold (ADR-0452 §3's table).
-  The owner's own acts read by `Sight.of_owners_act`, which carries no `covers` bound
-  (`TaskManager.cancel_outside_a_work`, `Engine._stop`, the approvals panel). *Read.*
+  The owner's own acts read by `Sight.of_owners_act`, which carries no `covers` bound (`Engine._stop`
+  for `stop_activation`, the approvals panel). `TaskManager.cancel_outside_a_work` is called by no
+  wire route, interface or engine member; `set_starting_viewers` is on the wire and the command
+  line. *Read.*
 - **The fixtures.** `FakeIdentityStore` starts the common providers' group with no member;
   PI-b1's `_providers_and_carrier` links the line's carrier without making it a member. *Read.*
 
 **Words** are ADR-0420's, ADR-0442's, ADR-0449's and ADR-0452's: the ceiling, the starting
 privacy, the cut's privacy, present privacy, the `covers` bound, the floor keeping, a block no
-bound store returns, a default chat with providers, the build, the last lane. **PI-b3a**,
-**PI-b3b** and **PI-b3c** are §2's. A **block whose reading is missing** is ADR-0448 §3:1's. The
-**writing sight** is a work's bounds by requester and by sender alone, with its activation, the
-sight ADR-0452 §4:3's checks read through. A bare section reference, such as §5:4, is to this
-decision.
+bound store returns, a default chat with providers, the build, the last lane; and ADR-0282's
+channel window and episode window. **PI-b3a**, **PI-b3b** and **PI-b3c** are §2's. A block's
+**people** are `people_of`'s, the people the mark meets it by. The **writing sight** is a work's
+bounds by requester and by sender alone, the sight ADR-0452 §4:3's checks read through. A bare
+section reference, such as §5:4, is to this decision.
 
 ## Decision
 
@@ -114,11 +132,11 @@ We will build PI-b3 as three changes, the stores' side and the sights' construct
 swap second and the privacy ground last; add one constructor to `Sight` for the sight a live work
 borrows and give `Sight.of_work` the bound's privacy and the ask; leave the `covers` bound out at
 the moment the ask answers; read the windows and the person block once more at a re-run's start
-after the ask and not at a join; give the privacy ground no block whose reading is missing, hold
-what it sheds, and read the cut's privacy as it stands; record five outcomes of a default chat
-with providers that ADR-0449 §9 does not list, with the cases they add to ADR-0449 §8:4's test;
-and set the fixtures' shape. We will also say when each point ends and what each changes against
-`main`.
+after the ask, bounded to what the first reads could have held, and not at a join; give the
+privacy ground no first-pass block whose people are no one, hold what it sheds, and read the cut's
+privacy as it stands; record five outcomes of a default chat with providers that ADR-0449 §9 does
+not list, with the cases they add to ADR-0449 §8:4's test; and set the fixtures' shape. We will
+also say when each point ends and what each changes against `main`.
 
 ### 1. Status and scope
 
@@ -141,15 +159,15 @@ and set the fixtures' shape. We will also say when each point ends and what each
 > **Normative.** PI-b3a builds what nothing reads: ADR-0442 §10:2's documentation of the `covers`
 > bound in the seven members, each with its conformance suite and canonical fake, the suites'
 > shared obligation reading sights that carry one (§3:4); §3:1's constructor and §3:2's inputs,
-> passed no privacy by every caller; and the writing sight (§3:3), which ADR-0452 §4:3's checks
-> read through and which equals the work's sight until PI-b3b; it moves no outcome.
+> every caller stating no privacy; and the writing sight (§3:3), which ADR-0452 §4:3's checks read
+> through and which equals the work's sight until PI-b3b; it moves no outcome.
 
 > **Normative.** PI-b3b builds the swap: the `covers` bound in the work's sight and in the sight
 > §3:1 makes, as ADR-0449 §4:1 and §4 and §5 here have it, and, in the same change, the
 > replacement of the floor keeping over what a bound store returns, with ADR-0449 §5; ADR-0420
-> §6:1 to §6:6, §6:11 and §4:12, with ADR-0442 §4, §6, §7, §9:1 and §12:2; ADR-0449 §7:1 and §8:3;
-> ADR-0452 §4:3 to §4:6, §6:4 and §8; the person block's reads after the ask as ADR-0454 §3:4 has
-> them; and §7 and §8 here.
+> §6:1 to §6:6, §6:11 and §4:12, with ADR-0442 §4, §6, §7, §9:1 and §12:2; ADR-0449 §7:1, §8:1 and
+> §8:3; ADR-0452 §4:3 to §4:6, §6:4 and §8; the person block's reads after the ask as ADR-0454
+> §3:4 has them; and §7 and §8 here.
 
 > **Normative.** PI-b3c builds ADR-0420 §7, the privacy ground and the re-run on it, with ADR-0449
 > §4:2 and §6 here.
@@ -160,20 +178,23 @@ and set the fixtures' shape. We will also say when each point ends and what each
 > **Normative.** Each "PI-b3" a merged clause names reads as the three changes together, ADR-0449
 > §2:5 among them, whose *in the same change* binds the `covers` bound and the replacement of the
 > floor keeping, both PI-b3b's; "after PI-b3" and "when PI-b3 merges" read as after or when the
-> last of them merges, and ADR-0449 §2:7's *before PI-b3 merges* as before PI-b3c merges; each
-> "from PI-b3" reads as from the change that builds its clause, as §2's table names it; and each
-> "PI-b" ADR-0449 §2:8 reads as its three changes together reads as PI-b1, PI-b2 and PI-b3's three.
+> last of them merges, and *before PI-b3 merges* in ADR-0449 §2:7 and ADR-0451 §2:5 as before
+> PI-b3c merges; each "from PI-b3" reads as from the change that builds its clause, as §2's table
+> names it; and each "PI-b" ADR-0449 §2:8 reads as its three changes together, and ADR-0451 §2:5's
+> *PI-b's three changes*, read as PI-b1, PI-b2 and PI-b3's three.
 
 **Which change builds which clause.**
 
 | Clause | Change |
 | --- | --- |
 | ADR-0442 §10:2 (ADR-0449 §2:8's *from PI-b3* for it) | PI-b3a |
-| §3:1, §3:2, §3:3 and §3:4 here: the constructor, the inputs, the writing sight equal to the work's, the suites' sights | PI-b3a |
-| ADR-0449 §4:1, §5, §7:1, §8:3; ADR-0442 §5:2, §9:1 (ADR-0449 §2:8's *from PI-b3*), §12:2; ADR-0420 §6:1 to §6:6, §6:11, §4:12 | PI-b3b |
+| §3:1, §3:2, §3:3 and §3:4 here: the constructor, the inputs, the writing sight equal to the work's, the suites' sights, the writing sight's named test | PI-b3a |
+| ADR-0449 §4:1, §5, §7:1, §8:1 and §8:3, and its rows U1 to U3, U7 and U8; ADR-0442 §5:2, §9:1 (ADR-0449 §2:8's *from PI-b3*), §12:2; ADR-0420 §6:1 to §6:6, §6:11, §4:12 | PI-b3b |
 | ADR-0452 §4:3 to §4:6, §6:4 and its pull request's exception, §8:1 to §8:4; ADR-0454's *from PI-b3*, §3:4 among them | PI-b3b |
 | §4, §5, §7, §8 here | PI-b3b |
 | ADR-0420 §7; ADR-0449 §4:2; §6 here; ADR-0449's rows U4 to U6, ADR-0442's row B3 | PI-b3c |
+
+ADR-0449's row U9 is PI-b1's, as ADR-0449 §9 has it.
 
 **Why the cut holds.** ADR-0442 §3:3's *in the same change* is the reason PI-b3 is one change:
 the `covers` bound and the floor keeping it duplicates land together (ADR-0449 §2's note). PI-b3b
@@ -188,13 +209,15 @@ this decision records ADR-0449 §2:1's count and §2:8's *three*, and reads §2:
 **Why the borrowed sight's bound is PI-b3b's.** A `covers` bound in any sight a read goes through
 moves what that read returns; in PI-b3a, without the replacement, it would bound a work's reads by
 the bound and the floor keeping both, against *in the same change*. So PI-b3a makes the
-constructor and passes it no privacy, and PI-b3b passes it one.
+constructor and hands it no privacy, and PI-b3b hands it one.
 
 **Why each change follows PI-b2.** ADR-0449 §2:6 has "PI-b3 after PI-b2", which §2:6 here reads
 as each of the three. PI-b3a also changes `PersonModelStore.bound`'s documented meaning, which
 PI-b2's triad changes first (ADR-0449 §2:4); merging PI-b3a before PI-b2 would take a further record
-on ADR-0449 §2:6 for no outcome. PT-b and PO-d2 follow the last of PI-b's changes (ADR-0445 §2:5, ADR-0451 §2:5), so
-PI-b3c.
+on ADR-0449 §2:6 for no outcome. PT-b and PO-d2 follow the last of PI-b's changes (ADR-0445 §2:5,
+ADR-0451 §2:5), so PI-b3c. ADR-0451 §2:5's count, *PI-b's three changes*, is read and takes no
+record: read with PI-b3 as its three, it orders PO-d2 where PO-d2's own reason puts it, after the
+swap and the ground, and a reader holding it alone would merge PO-d2 after the same last change.
 
 ### 3. The sights PI-b3 makes, and the one `core` member
 
@@ -206,20 +229,23 @@ PI-b3c.
 > and `Sight.of_producer` is unchanged, so a producer's own sight carries no `covers` bound
 > (ADR-0442 §8:2, ADR-0449 §7:1).
 
-> **Normative.** `Sight.of_work` gains two keyword inputs, the privacy ADR-0449 §4:1 names (none by
-> default) and whether understanding's ask has answered (not by default), and makes one `covers`
-> bound holding that privacy where one is given and the ask has not answered; it meets the sight it
-> had only in that sight's bounds by requester and by sender, so a `covers` bound the sight had is
-> never kept.
+> **Normative.** `Sight.of_work` gains two required keyword inputs, which every caller states and
+> none defaults: the privacy ADR-0449 §4:1 names, or none, and whether understanding's ask has
+> answered; it makes one `covers` bound holding that privacy where one is given and the ask has not
+> answered, and meets the sight it had only in that sight's bounds by requester and by sender, so a
+> `covers` bound the sight had is never kept; §3:1's two inputs are required in the same way.
 
 > **Normative.** `ActivationState._see` makes, each time it makes the work's sight, the writing
-> sight beside it from the same requesters, senders and activation with no privacy given; the
-> write checks ADR-0452 §4:3 names, and the plan store they write through, read it from the work's
-> state, and no stage makes either sight (ADR-0383 §9:2).
+> sight beside it: `Sight.of_work` with no privacy where the work's activation was minted, and
+> `Sight.of_unminted_work` with no privacy where it was not, from the same requesters, senders and
+> sight it had; the writing sight is held on the work's state and read through one accessor in
+> `orchestration/activation_state.py` by the write checks ADR-0452 §4:3 names and the plan store
+> they write through alone, and by no other code, and no stage makes either sight (ADR-0383 §9:2).
 
 > **Normative.** The shared obligation of each conformance suite (ADR-0383 §9:3) reads, beside its
-> sights today, a work's sight that carries a `covers` bound and a sight §3:1 makes with one, and
-> ADR-0383 §9:2's named test admits §3:1's constructor at `ActivationState._see` alone.
+> sights today, a work's sight that carries a `covers` bound and a sight §3:1 makes with one;
+> ADR-0383 §9:2's named test admits §3:1's constructor at `ActivationState._see` alone; and PI-b3a
+> writes a named test that fails where any module but the two §3:3 names reads the writing sight.
 
 **Why a constructor.** ADR-0383 §9:2 has no code make a sight "save through §6's `core`
 constructors"; `Sight.meet` takes two sights of one reader and one activation and adds bounds, it
@@ -229,6 +255,16 @@ validator), so the sight ADR-0449 §7:1 gives such a work is of the producer's r
 work's bound, and needs a constructor of its own if `Sight.of_producer` is to stay without one.
 Adding an input to `Sight.of_producer` was weighed and not taken: a producer's own sight would then
 be made by a constructor that can carry the bound, which ADR-0442 §8:2 says it has none of.
+ADR-0383 §6:10 has the sight made "by `core` constructors for a work, for a producer and for a
+run": §3:1 is a constructor for a work, a live one whose identifier was not minted, so §6:10 stays
+true and takes no record, where ADR-0385 recorded the owner's act's constructor as a reader §6:10
+did not name.
+
+**Why the inputs are required, and the writing sight fenced.** A caller that left the privacy out
+would make a work's sight with no `covers` bound before the ask, against ADR-0420 §6:8, and nothing
+would show it; so every caller states the privacy, and PI-b3a's callers state none until PI-b3b. The
+writing sight sees more than the work's sight from PI-b3b; held on the state, any stage could read
+by it, so §3:3 gives it one accessor and two readers, and §3:4 a test that fails on a third.
 
 **What ADR-0442 §8:2 then reads.** "A producer's sight" is the sight a producer makes for its own
 reads of an ended work (ADR-0383 §6:7), with no activation and no `covers` bound; the sight
@@ -266,7 +302,7 @@ episodes the bound leaves out and the ceiling holds (a held story names such mem
 §6:1) would add none of their voices to the cut, so the cut's say and level, which bound the
 second pass and every later stage on the voices' ground (`Keeping.said`, ADR-0412 §4:5), and the
 voices' grounds listed, would differ from `main`'s; under §4:1 they are `main`'s. *Read; not
-driven.*
+driven.* Where the ask does not answer the cut's link reads keep the bound (row X4).
 
 **A remade sight replaces the bound.** Each time a work's sight is made, at its start, at each
 join, at the ask and at the re-run's start, its `covers` bound is the one made then from
@@ -279,17 +315,20 @@ show nothing more, against ADR-0452 §8:1; and a bound could never be left out. 
 
 > **Normative.** From PI-b3b, once understanding's ask has answered, at the re-run's start and
 > before the re-run's recall searches, the episode window is chosen again through the sight the
-> re-run carries, as the windows stage chooses it, and that window decision replaces the first
-> pass's for the re-run and every later stage.
+> re-run carries, as the windows stage chooses it, admitting no episode that ended after the first
+> choice was made, and that window decision replaces the first pass's for the re-run and every
+> later stage.
 
 > **Normative.** From PI-b3b, once understanding's ask has answered, at the re-run's start the
-> channel's reader reads the intake window again through the sight the re-run carries, for the
-> input it brought in and no other, so no message that waits since is in it (ADR-0293 §6:2, §6:3).
+> channel's reader reads the channel window again through the sight the re-run carries, for the
+> input it brought in, admitting nothing written, frozen, ended or asked after its first read of
+> that window was made.
 
 > **Normative.** For the length of the build, where a join narrows the cut's privacy, the person
-> block, the intake window and the episode window's ids are not read again; recall, every look-up,
-> a story's view and each fetch by id of recall's and the window's ids are made through the sight
-> made at that join.
+> block is not assembled again, and the channel window, the episode window's ids and recall's
+> searches made before the join are not made again; each read made from the join, every look-up, a
+> story's view, a later run of recall, planning's re-read of the profile and pins, and each fetch
+> by id of recall's and the window's ids, is made through the sight made at that join.
 
 > **Normative.** §5:3 ends when the build no longer converts at a people set that names no entity
 > (ADR-0452 §8:2), and at the latest at the last lane.
@@ -301,113 +340,166 @@ re-run after the ask would be shown less than `main` shows it once the keeping's
 (the windows and the person block read whole). With them, ADR-0442 §14's note that after the ask
 "PI-b reads within the ceiling and the bounds by sender, which see the same" and ADR-0454's row W4
 stay true. The person block's second read is ADR-0454 §3:4's, which records ADR-0338 §7:1 and
-ADR-0410 §2:3 for it; this decision adds the two windows. **What each needs in code**: the episode
-window, `WindowsStage.assemble` called again through the re-run's sight after
+ADR-0410 §2:3 for it; this decision adds the two windows.
+
+**The bound on the second read.** Read as the first read was, the newest page, a second read would
+take in what came after it: a hub chat message that waits for the next work (ADR-0293 §6:2), a line
+episode that froze, or a card asked, in between, which `main` never shows this work. Each reader
+can bound its second read with no Protocol change: the hub chat's reader by reading the transcript
+before the input's last position plus one (`ConversationStore.transcript`'s `before`); the line's
+reader by the first read's moment, admitting no episode whose processing ended after it and no
+card written after it (`EpisodeProcessingRecord.ended_at`, `ApprovalRequest.written_at`); the
+selector likewise, admitting no episode that ended after the first choice. The line's and the
+selector's are applied to what the store returns, so a window read so may hold fewer records than
+its size, never one the first read could not have held (row X6). **What each needs in code**: the
+episode window, the windows stage's assembly called again through the re-run's sight after
 `_ActivationPass.rerun_begins`, a task's pass adding its linked episodes as the windows stage does;
-the intake window, the pass keeping the channel's reader and the input it took in, and
-`windowed` called again for it; an event's window is supplied by its channel and is no read, and
-the ask never answers for an event's work, which has no sender (ADR-0449 §6:1). **What it costs**:
-one conversation read, one walk of the selector and one assembly of the block per re-run after the
-ask. With one person admitted the ask answers only in a person's work with a sender whose
-starting privacy is anyone or names another person (`ask_answers`): a place the owner's command
-set so, and none of the owner's default or sensitive chats.
+the channel window, the pass keeping the channel's reader, the input it took in and the first
+read's bound, and `windowed` called again with it; an event's window is supplied by its channel
+and is no read, and the ask never answers for an event's work, which has no sender (ADR-0449
+§6:1). **What it costs**: one conversation read, one walk of the selector and one assembly of the
+block per re-run after the ask. With one person admitted the ask answers only in a person's work
+with a sender whose starting privacy is anyone or names another person (`ask_answers`): a place
+the owner's command set so, and none of the owner's default or sensitive chats.
 
 **Which clauses fix a read as once.** ADR-0282 §3:1 gives the working episode "the window
 decision: present once the windows stage has made it", §3:3 has "The windows stage writes the
-window decision" and §3:4 "The selector runs in the windows stage"; a decision made again at the
-re-run's start, in the re-run's recall stage, falsifies each in that case, so §11 records them
-superseded in part. ADR-0293 §6:4, "The window is the conversation's recent transcript, brought in
-by the reader with the new input", and ADR-0383 §7:9, "a channel's reader reads a work's window
-only once that work's sight is made", stay true: the second read is the reader's read of that
-input's window, made once the re-run's sight is made. ADR-0394 §4:5's "its understanding is shown
-its windows" reads the windows the re-run holds.
+window decision" and §3:4 "The selector runs in the windows stage"; and §2:2 has "A stage never
+writes another stage's part" and §2:5 a stage make "the reads that choose them, and only those".
+A decision made again at the re-run's start, in the re-run's recall stage, falsifies each in that
+case, so §11 records them superseded in part, as ADR-0300 recorded §2:5 for recall's story
+look-ups. Re-choosing it in the windows stage instead was weighed: its row answers only where
+there is no window decision and runs once unscoped, so clearing the decision for the re-run would
+change §3:1 and the controller's table too, and the channel window's second read is the reader's,
+not the windows stage's. ADR-0293 §6:4, "The window is the conversation's recent transcript,
+brought in by the reader with the new input", and ADR-0383 §7:9, "a channel's reader reads a work's
+window only once that work's sight is made", stay true: bounded as above, the second read is the
+reader's read of that input's window, made once the re-run's sight is made. ADR-0394 §4:5's "its
+understanding is shown its windows" reads the windows the re-run holds.
 
 **Why §5:3, and the routes.** ADR-0452 §8:1 has a work whose starting or join privacy is one of the
 build's conversions shown, by its `covers` bound made from that narrower value, "records whose
 privacy covers that value". Its starting privacy is read before the first read, so a work that
 starts from a conversion, an approve's work or a task's firing, reads everything through that
-bound and §8:1 holds of it whole. A join is not: the person block, the intake window and the
-episode window's ids were read before it, through the wider bound, and a join reads none of them
-again (`still_held` only removes; one window decision per pass; *read*). So from a join §8:1 holds
-of every read made through the sight made then, recall, the look-ups, a story's view and the fetch
-by id among them, and not of those three. **The routes known today, by condition: a work that a
+bound and §8:1 holds of it whole. A join is not: the person block, the channel window, the episode
+window's ids and recall's searches made before it were read through the wider bound, and a join
+makes none of them again (`still_held` only removes; one window decision per pass; recall's runs
+are not made again by a join; *read*). So from a join §8:1 holds of every read made through the
+sight made then, and not of those four. **The routes known today, by condition: a work that a
 joined input whose score the build converted at a people set narrows; this list is not
 exhaustive.** A work that takes in its own approval's tap outcome, asked in a default chat with
 providers (*evaluated* by ADR-0452, the join read on PI-b1); a work that takes in an older work's
-input by a take, one of them converted (*read*, not driven). A profile part of the owner alone is
-left out of such a block at the start by ADR-0420 §9:5's test until the ask answers (ADR-0454
-§3:2), so §5:3 reaches the block's pinned memories, its slot's memories and its suggestions, and
-the two windows. §11 records ADR-0452 §8:1 superseded in that phrase for those three reads, and
-amends its note and rows.
+input by a take, one of them converted (*read*, not driven). §11 records ADR-0452 §8:1 superseded
+in that phrase for those four reads, and amends its note and rows.
 
-**Reading (b), considered and not taken.** The three could be read again at every join that
-narrows the cut's privacy. It would take further records on ADR-0338 §7:1 and ADR-0410 §2:3, beside
-ADR-0454's, and on ADR-0282 §3:1, §3:3 and §3:4 for a join; cost one assembly of the block and one
-walk of the selector per such join, every approval answered in a default chat with providers among
-them; and change what planning is shown in the middle of a work, after its tap. §5:3 only narrows
-what is shown, and ends with the conversions that make the route.
+**What the block shows after such a join.** A profile part of the owner alone is left out of the
+block at the start by ADR-0420 §9:5's test until the ask answers (ADR-0454 §3:2), and ADR-0454
+§3:1 keeps a part the start left out out of planning's news, so no part reaches the work after the
+join. A pin is not under the start test (ADR-0454 §2:3): a pin of the owner alone the block left
+out is read by planning's re-read of pins through the sight as it stands (ADR-0360 §4:4), which
+from the join holds it, and is told to planning as "- Now pinned: ..." (ADR-0360 §4:1), so the work
+is shown it, as news that says it was pinned when it was pinned before the work began (*read*;
+#4154). ADR-0360 §4:4 is not superseded: it reads the store as it stands, and does. What stays as
+assembled is the block's slot's memories and its suggestions.
+
+**Reading (b), considered and not taken.** The four could be read again at every join that narrows
+the cut's privacy. It would take further records on ADR-0338 §7:1 and ADR-0410 §2:3, beside
+ADR-0454's, and on ADR-0282 §2:2, §2:5, §3:1, §3:3 and §3:4 for a join; cost one assembly of the
+block, one walk of the selector and a run of recall per such join, every approval answered in a
+default chat with providers among them; and change what planning is shown in the middle of a work,
+after its tap. §5:3 only narrows what is shown, and ends with the conversions that make the route.
 
 ### 6. The privacy ground
 
 > **Normative.** For the length of the build, ADR-0420 §7:1's privacy ground is not given for a
-> block whose reading is missing (ADR-0448 §3:1), beside ADR-0449 §4:2's exception, so no re-run is
-> owed on such a block, and the work's mark and activation's score keep it as on `main`.
+> first-pass block whose people (`people_of`, as `RunBlocks.shown` meets them) are no one, beside
+> ADR-0449 §4:2's exception: no such block is shed, no re-run is owed on it on that ground, the
+> work's mark keeps it as on `main`, and the reply and card `main`'s check of a send refuses as
+> outside that mark stay refused.
+
+> **Normative.** §6:1 ends when the check of a send against the mark is replaced by
+> `check_privacy` (ADR-0420 §4:10, ADR-0451 §2:3), and at the latest at the last lane.
 
 > **Normative.** A block the privacy ground sheds is held on the work's state, in memory, by the
-> activation whose entry or view it renders or by the identifier of the record it renders, from the
-> re-run's start, and is kept back from every run after it, after understanding's ask as before
-> it, beside the keeping ADR-0449 §5:1 keeps (ADR-0420 §7:3).
+> activation whose entry, or whose offer's or peer's view, it renders, from the re-run's start, and
+> is kept back from every run after it, after understanding's ask as before it, beside the keeping
+> ADR-0449 §5:1 keeps (ADR-0420 §7:3).
 
 > **Normative.** The privacy ground reads the cut's privacy as it stands when the ground is read
 > (`ActivationState.cut_privacy`).
 
 > **Normative.** A link of the first pass's understanding names a block for ADR-0420 §7:1's
-> exemption only where it names the activation the block's entry or view is of; an activation
-> reached only through a linked story's members is not named.
+> exemption only where it names the activation the block's entry, or offer's or peer's view, is
+> of; an activation reached only through a linked story's members is not named.
 
 > **Normative.** The privacy ground decides only where the cut's mode decides; in the counting
 > mode it is counted, as the voices' grounds are, in the event the taking of the cut writes
 > (`grounds_cut_counted`), and no re-run is due on it.
 
-**Why §6:1, and why not shed and hold the mark.** Under §7:1 as written, a first-pass block whose
-reading is missing does not cover the cut's privacy; the ground sheds it, the re-run counts the
-work's score and mark afresh (ADR-0438 §2:6, ADR-0394 §4:4), and the reply and card `main`'s check
-of a send refuses as outside a mark of no one would be checked against the owner's: a send `main`
-holds back would go out, on a fault. Keeping the mark at no one while shedding the block was
-weighed: it reads against ADR-0420 §7:3, "its voice and its hold together (ADR-0414 §9:1)",
-ADR-0414 §9:1, "the CUB's voice and its hold go together", ADR-0438 §2:6, "no run the re-run
-discounted contributes", and ADR-0394 §4:4, "the mark is met afresh from the floor", and it would
-refuse a reply `main` sends where a voices' re-run sheds the block. §6:1 changes one clause, the
-ground's reach, already superseded in part for converted blocks: such a block is shown as `main`
-shows it, no re-run follows on it, and every outcome is `main`'s (row X8). A re-run owed on another
-ground keeps it back from the second pass where the built keeping does (ADR-0449 §5:1) and counts
-afresh, as on `main`. It ends with ADR-0448 §3:5 for the block's source.
+**Why §6:1.** Under §7:1 as written, a first-pass block whose people are no one, and whose
+privacy does not cover the cut's privacy, is shed; the re-run counts the work's mark afresh
+(ADR-0394 §4:4), and the reply and card `main`'s check of a send refuses as outside a mark of no
+one would be checked against a mark the shed block no longer meets: a send `main` holds back would
+go out. Such a block arises from a block whose reading is missing (ADR-0448 §3:1), from another
+work's entry whose say holds a stranger, adds no one or was not read, and from a work in a place
+whose starting viewers the owner's command set to name no person (*evaluated* for the conversions,
+the Context). Keeping the mark at no one while shedding the block was weighed: it reads against
+ADR-0420 §7:3, "its voice and its hold together (ADR-0414 §9:1)", ADR-0414 §9:1, "the CUB's voice
+and its hold go together", ADR-0438 §2:6, "no run the re-run discounted contributes", and ADR-0394
+§4:4, "the mark is met afresh from the floor", and it would refuse a reply `main` sends where a
+voices' re-run sheds the block. §6:1 changes one clause, the ground's reach, already superseded in
+part for converted blocks: such a block is shown as `main` shows it and no re-run follows on it on
+that ground (rows X8, X9). A re-run owed on another ground keeps it back from the second pass where
+the built keeping does (ADR-0449 §5:1) and counts afresh, as on `main`. The condition is the
+block's people, not its privacy: an owner's entry whose say was not read has people the owner and
+privacy the owner alone, so in a default chat with providers it is shed and re-runs as ADR-0449's
+row U4 has it, and the mark, which it never narrowed, is the same either way.
 
-**Why §6:2.** ADR-0449 §5:1 keeps a block no bound store returns "exactly as the built floor
-keeping keeps it back", by the people-set test; that test does not keep back an entry narrower by
-entities alone (an entry of the owner against a cut of the owner, *evaluated* by the survey), which
-ADR-0420 §7:3 sheds and ADR-0449's row U4 has "not shown" to the second pass. So §7:3, a marked
-clause ADR-0449 §2:5 gives PI-b3, is read as keeping the shed block back beside §5:1's keeping, and
-§5:1 as governing the floor keeping's own test. `TakenCut.first_pass` holds bare blocks today, so
-PI-b3c gives a first-pass block its key (ADR-0449 §12 left the keys to the lane). **After the
-ask**: §7:3 speaks of the second pass, which a re-run on the ask is, so a shed block stays out; no
-case is known, since in a work the ask reaches the floor keeping already keeps back from the first
-pass every block narrower than its starting privacy of anyone (ADR-0449's row U5b).
+**What §6:1 does not reach.** A first-pass block whose people are not no one and do not take in
+the owner, another work's entry at people naming only a person `create_person` made, makes
+`main`'s mark no one in the owner's own chats, as a block at people no one does, and its privacy
+covers no cut of the owner's; the ground sheds it, the re-run's mark is the owner's, and the reply
+and card `main` refuses are sent (row X14; *evaluated* on `main`'s `core`; reached only through the
+owner's own commands, not driven). Nor does it reach a re-run on the voices' ground that PI-b3b's
+bound adds (row X4).
 
-**Why §6:3.** A join after the cut only narrows `cut_privacy`, and a block that covers a privacy
+**Why §6:1 ends there.** The mark is what `main`'s check of a send reads; once `check_privacy`
+reads the activation's score in its place (ADR-0444 §2:5, as ADR-0451 §2:3 builds it), a re-run
+counting the score afresh is ADR-0420's own design. ADR-0414 §9:2 has the re-run trigger "on an
+earlier CUB that would ... narrow its privacy"; ADR-0414 binds the deployed hub (§1:2 there), and
+nothing is deployed before the last lane (ADR-0417 §9:5), by which §6:1 has ended, as ADR-0449 §4's
+note reads ADR-0414 §9:2 for §4:2. ADR-0449 §4:2's *is given as §7:1 has it for every other block*
+stays true, §7:1 being read as this decision and ADR-0449 §4:2 leave it.
+
+**Why §6:3's shed set.** ADR-0449 §5:1 keeps a block no bound store returns "exactly as the built
+floor keeping keeps it back", by the people-set test; that test does not keep back an entry
+narrower by entities alone (an entry of the owner against a cut of the owner, *evaluated* by the
+survey), which ADR-0420 §7:3 sheds and ADR-0449's row U4 has "not shown" to the second pass. So
+§7:3, a marked clause ADR-0449 §2:5 gives PI-b3, is read as keeping the shed block back beside
+§5:1's keeping, and §5:1 as governing the floor keeping's own test. `TakenCut.first_pass` holds
+bare blocks today, so PI-b3c gives a first-pass block its key (ADR-0449 §12 left the keys to the
+lane). **After the ask**: §7:3 speaks of the second pass, which a re-run on the ask is, so a shed
+block stays out where `main` shows it once the keeping's bound is no one. It is reached where the
+starting privacy names another person beside the owner and the providers: a converted block whose
+people are the owner and that person passes the first pass's floor keeping and does not cover the
+cut's privacy (row X10, read). Where the starting privacy is anyone, the floor keeping already keeps
+back from the first pass every block narrower than anyone (ADR-0449's row U5b).
+
+**Why §6:4.** A join after the cut only narrows `cut_privacy`, and a block that covers a privacy
 covers every narrower one, so reading it as it stands can only take a ground away, never add one;
 "a later join makes nothing re-run" (`rerun_owed`, ADR-0372 §6:6) stays true, and the voices'
 ground reads the cut's say and level as they stand the same way. Nothing loops: a re-run is begun
 once, and its grounds are none once it has begun (`rerun_grounds`, `rerun_begins`; *read*). A
-re-run found owed and then not owed after a join leaves the first pass's held say, level and mark
-as `rerun_found` kept them.
+re-run found owed and then not owed after a join leaves `rerun_pending` set, as `main` already does
+for the voices' ground (#4155).
 
-**Why §6:4.** ADR-0420 §7:1's words are "which no link of the first pass's understanding names". A
+**Why §6:5.** ADR-0420 §7:1's words are "which no link of the first pass's understanding names". A
 story link names a story; the cut walks its members for voices (`_linked_said`), which is the
 voices' ground's, not a naming of each member. The narrower reading only withholds more, and no
-merged row shows such an entry (ADR-0442's row B3, ADR-0449's row U4).
+merged row shows such an entry (ADR-0442's row B3, ADR-0449's row U4). A story's view is exempt by
+ADR-0449 §4:2 and needs no link.
 
-**Why §6:5.** ADR-0420 §12:1 adds no mode constant, and ADR-0449's row U7 has the `covers` bound
+**Why §6:6.** ADR-0420 §12:1 adds no mode constant, and ADR-0449's row U7 has the `covers` bound
 decide whatever the mode; the re-run is due only where the mode decides (`_ActivationPass.
 rerun_due`), so the ground follows it as the ask does, and the count is the built count's
 (ADR-0398 §6:3). ADR-0442 §12's table has the counts of the floor keeping "removed with the
@@ -437,20 +529,25 @@ was written at a privacy of the owner alone (ADR-0449 §8's list): `TaskManager.
 `_work_plans` (a spawn's write check reads the writing sight, ADR-0452 §4:3; a cancel does not);
 `TelegramCards.on_line`; the tidy-up, whose sight is the work's (`Sight.of_tidy_up`); the cut's
 link reads (`_linked_said`), where a member not given back adds nothing; and `Engine._work_stop`.
-*Read; not driven.* ADR-0449 §8:2 binds the same scorings for them.
+*Read; not driven.* ADR-0449 §8:2 binds the same scorings for them. Within one work, a task it
+spawned is not among what an activation holds as its own (ADR-0383 §7:4), so X1 reaches its own
+task as ADR-0449's row U2 reaches its listing.
 
-**The owner still does each act.** By the owner's own sight, which carries no `covers` bound and
-holds every record whose privacy names the owner (ADR-0420 §6:9): the Task Manager's cancel command
-(`cancel_outside_a_work`) and `stop_activation`; the approvals panel, which lists and taps every
-request; and in a sensitive chat at the owner alone, whose `covers` bound the owner alone is, a
-cancel, a tidy-up and a stop. The cut's voices are no act. No record becomes reachable by no route.
+**The owner still does each act.** In a sensitive chat at the owner alone, whose `covers` bound the
+owner alone is: a cancel planning makes there (`ScheduledTaskCalls._cancel`), a tidy-up and a stop.
+A hub chat conversation starts as a default chat (ADR-0424's record on ADR-0420 §8:5), so the owner
+makes one sensitive by `set_starting_viewers` leaving the common providers out (ADR-0424 §3:3),
+which the wire and the command line carry. By the owner's own sight, which carries no `covers`
+bound: `stop_activation`, and the approvals panel, which lists and taps every request. The cut's
+voices are no act. No record becomes reachable by no route.
 
 **ADR-0442 §12:1.** "The line window's approval cards are shown as built (`TelegramCards.on_line`):
-ADR-0420 §6:12 rebuilds the hub's own lines and leaves the cards as they are." It is read as the
-mechanism, the cards read through the plan store bound to the work's sight as built, which PI-b3
-does not change; what that read returns changes with the sight. Its §14's bullet *The line
-window's cards (§12:1)*, among the changes that move nothing shown, is unmarked and false from
-PI-b3b, and §11 amends it.
+ADR-0420 §6:12 rebuilds the hub's own lines and leaves the cards as they are." Its mechanism stays:
+the cards are read through the plan store bound to the work's sight as built, which PI-b3 does not
+change. What that read returns changes with the sight, and ADR-0442 §14 put the cards among the
+changes that move nothing shown, so a reader holding §12:1 alone would expect the cards `main`
+shows; §11 records §12:1 superseded in *are shown as built*, for a request the work's `covers` bound
+leaves out, and amends §14's bullet.
 
 ### 8. The fixtures
 
@@ -470,27 +567,29 @@ member.
 Each row is a case where what a model is shown, or what a work does, changes as one of PI-b3's
 changes lands, or where it does not though a merged row says it does, in production composition
 with one person admitted. Marked with one of: *only narrows what is shown*; *only narrows what a
-work does*; *no change against `main`*; *test-only*. "Listed" says whether a merged row lists it.
+work does*; *a send `main` holds back goes out*; *no change against `main`*; *test-only*. "Listed"
+says whether a merged row lists it.
 
 | Row | Case | `main` | From | Mark | Rests on | Listed | Fact |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| X1 | A default-chat work with providers cancels a task it or an earlier default-chat work spawned | Cancelled | PI-b3b: answered as for a task never written | Only narrows what a work does: a call `main` runs is not done | §7:1; ADR-0449 §8:1 | No: ADR-0449's row U2 names the listing | Read |
-| X2 | The line window's cards, in the owner's line chat with providers or the carrier, of requests other works asked at the owner alone | Shown | PI-b3b: not shown; the panel shows and taps them | Only narrows what is shown | §7:1; ADR-0442 §12:1 | No; ADR-0442 §14's bullet says nothing moves | Read |
+| X1 | A default-chat work with providers cancels a task it or an earlier default-chat work spawned | Cancelled | PI-b3b: answered as for a task never written; a sensitive chat's cancel does it | Only narrows what a work does: a call `main` runs is not done | §7:1; ADR-0449 §8:1; ADR-0383 §7:4 | No: ADR-0449's row U2 names the listing | Read |
+| X2 | The line window's cards, in the owner's line chat with providers or the carrier, of requests other works asked at the owner alone | Shown | PI-b3b: not shown; the panel shows and taps them | Only narrows what is shown | §7:1; ADR-0442 §12:1 as §11 records it | No; ADR-0442 §14's bullet says nothing moves | Read |
 | X3 | A tidy-up asked in a default chat with providers, and notes and episodes at the owner alone | Read into the summary | PI-b3b: left out | Only narrows what is shown | §7:1; ADR-0442 §8:1 | No | Read |
-| X4 | The cut's voices in such a work, from a link whose episodes, or a linked story's members, are at the owner alone | Their voices count | PI-b3b: none, as a member not given back | Only narrows what is shown; the voices' ground may keep back more or re-run where `main` had none | §7:1; ADR-0398 §4:4 | No | Read, not evaluated |
+| X4 | The cut's voices in such a work whose ask does not answer, from a link whose episodes, or a linked story's members, are at the owner alone | Their voices count | PI-b3b: none, as a member not given back | Only narrows what is shown; a voices' re-run where `main` had none, and where the first pass was shown a block at people no one, the re-run's mark is the owner's and a send `main` holds back goes out | §7:1; ADR-0398 §4:4; ADR-0394 §4:4 | No | Read, not evaluated |
 | X5 | Such a work's stop of an ended work whose episode its bound leaves out | `already_ended` | PI-b3b: `no_such_activation` | Only narrows what is said | §7:1 | No: ADR-0452 §3 lists the owner's act | Read |
-| X6 | A re-run on understanding's ask, and the intake window, the episode window and the person block | Shown whole, the keeping's bound no one | PI-b3b: read again through the re-run's sight, so shown as on `main` | No change against `main` | §5:1, §5:2; ADR-0454 §3:4; ADR-0420 §6:5 | ADR-0442 §14's note on the ask; ADR-0454's W4 | Read |
-| X7 | A work a converted join narrows (§5:3's routes), and a pin, a slot's memory, a suggestion or a window's record at the owner alone read before the join | Shown: the floor is the owner alone | PI-b3b: not shown; recall, the look-ups and a story's view show such records from the join | Only narrows what is shown | §5:3 | No: ADR-0452 §8:1 and its row say shown | Read |
-| X8 | A first-pass block whose reading is missing, in the owner's own chats | Shown to the one pass; mark no one; reply and card refused | PI-b3c: the same; no re-run on it | No change against `main` | §6:1 | ADR-0449's row U6 says shed and re-run | Read |
-| X9 | In the owner's own chats, another work's entry at people no one | Shown to the first pass, kept back after the cut | PI-b3c: where its say names the owner, privacy the owner alone, no re-run, as on `main`; where its say holds a stranger, adds no one or was not read, the work re-runs and its second pass is not shown it | Only narrows what is shown; a re-run where `main` had none | §6; ADR-0420 §7 | ADR-0449's row U5, whose condition this narrows | Evaluated |
-| X10 | A block the ground sheds, after understanding's ask | Shown to the second pass | PI-b3c: not shown | Only narrows what is shown; no case known (§6's note) | §6:2; ADR-0420 §7:3 | No | Read |
+| X6 | A re-run on understanding's ask, and the channel window, the episode window and the person block | Shown whole, the keeping's bound no one | PI-b3b: read again through the re-run's sight, bounded to what the first reads could have held | No change against `main`, save that a window may hold fewer records than its size where records arrived since | §5:1, §5:2; ADR-0454 §3:4; ADR-0420 §6:5 | ADR-0442 §14's note on the ask; ADR-0454's W4 | Read |
+| X7 | A work a converted join narrows (§5:3's routes), and a slot's memory, a suggestion, a channel window's record, an episode window's episode or a record recall would find, at the owner alone, read or searched before the join | Shown: the floor is the owner alone | PI-b3b: not shown; every look-up, a story's view and a later run of recall show such records from the join; a pin the block left out is shown as "Now pinned" news (#4154) | Only narrows what is shown | §5:3; ADR-0360 §4:1, §4:4 | No: ADR-0452 §8:1 and its row say shown | Read |
+| X8 | A first-pass block whose reading is missing, at people no one | Shown to the one pass; mark no one; reply and card refused | PI-b3c: the same; no re-run on it on the privacy ground | No change against `main` | §6:1 | ADR-0449's row U6 says shed and re-run | Read |
+| X9 | Another work's entry at people no one, its say holding a stranger, adding no one, not read or the owner's | Shown to the first pass, kept back after the cut; mark no one | PI-b3c: the same; no re-run on it on the privacy ground | No change against `main` | §6:1 | ADR-0449's row U5, which this makes not occur | Evaluated |
+| X10 | A block the ground sheds, in a work whose ask answers and whose starting privacy names the owner, another person and the providers | Shown to the second pass | PI-b3c: not shown | Only narrows what is shown | §6:3; ADR-0420 §7:3 | No | Read |
 | X11 | The owner's line chat with the carrier linked and no member of the group, and a record at the owner and the providers | Shown | PI-b3b: not shown | Only narrows what is shown; not reached once ADR-0420 §14's fifth step is done | §8; ADR-0449 §4:1 | ADR-0454's W2, for profile parts | Read; the privacies evaluated by the survey |
-| X12 | An engine built in the counting mode, and the privacy ground | No ground | PI-b3c: counted, no re-run | Test-only: production decides (`app/composition.py`) | §6:5 | No | Read |
+| X12 | An engine built in the counting mode, and the privacy ground | No ground | PI-b3c: counted, no re-run | Test-only: production decides (`app/composition.py`) | §6:6 | No | Read |
 | X13 | A work whose ask answers, and the cut's link reads | Through the sight, nothing kept | PI-b3b: through the sight without the `covers` bound | No change against `main` | §4:1 | No | Read |
+| X14 | In the owner's own chats, another work's entry at people naming only a person `create_person` made, its say holding a stranger or not read: a work in a place whose starting viewers the owner's command set to that person, on a forward there | Shown to the first pass; mark no one; reply and card refused | PI-b3c: shed; the work re-runs, its second pass not shown it; its mark the owner's; the reply and card sent | A send `main` holds back goes out | ADR-0420 §7; §6's note | ADR-0449's row U5 by its wording | Evaluated on `core`; the route read, not driven |
 
 **Changes that move nothing shown:** PI-b3a (§2:2); §3's sights, the writing sight equal to the
 work's until PI-b3b; a remade sight replacing its bound (§4's note), which moves only what ADR-0449
-and ADR-0452 already list; §6:3 and §6:4, each against the readings their notes weigh; §8 for the
+and ADR-0452 already list; §6:4 and §6:5, each against the readings their notes weigh; §8 for the
 fixture's own cases.
 
 ### 10. What ends when
@@ -499,84 +598,98 @@ fixture's own cases.
 | --- | --- |
 | §2 | When PI-b3c merges |
 | §3, §4 | At the latest the last lane |
-| §5:1, §5:2 | At the latest the last lane, with ADR-0454 §3:4 |
+| §5:1, §5:2 and row X6 | At the latest the last lane, with ADR-0454 §3:4 |
 | §5:3 and row X7 | As §5:4 says, with ADR-0452 §8:1's outcome |
-| §6:1 and row X8 | For a block's source, with ADR-0448 §3:5; at the latest the last lane |
-| §6:2 to §6:5 | At the latest the last lane; §6:5 with `CutMode` (ADR-0442 §12:2) |
-| §7 and rows X1 to X5 | When ADR-0449 §8:4's test passes, §7:2's cases among it |
+| §6:1 and rows X8, X9 | As §6:2 says |
+| §6:3 to §6:6 | At the latest the last lane; §6:6 with `CutMode` (ADR-0442 §12:2) |
+| §7 and rows X2 to X5, and X1 for an earlier work's task | When ADR-0449 §8:4's test passes, §7:2's cases among it |
+| Row X1, for a task the same work spawned | As ADR-0449 §10 ends row U2: not with §8:4's test, which tests a later work, but with a decision that a work holds what it made, or once the build no longer scores a task at a people set narrower than the cut's privacy |
 | §8 | When §7:2's and ADR-0449 §8:4's tests pass |
-| Rows X6, X13 | With §5:1, §5:2 and §4:1 |
-| Row X9 | Never by a lane of the build: ADR-0420 §7's own outcome against `main` |
-| Rows X10, X12 | With §6:2; with `CutMode` at the last lane |
+| Row X13 | With §4:1 |
+| Row X10 | With §6:3 |
+| Row X12 | With `CutMode` at the last lane |
 | Row X11 | When the carrier is made a member (ADR-0420 §14's fifth step) |
+| Row X14 | As §6:2 ends §6:1, unless a ruling ends it first |
 
 ### 11. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its partial supersessions on the status lines of
-> ADR-0449, ADR-0420, ADR-0282 and ADR-0452 and in a dated header note on each, and its amendments
-> in dated header notes on ADR-0449, ADR-0452 and ADR-0442 alone, atomically with this ADR under
-> ADR-0070 and ADR-0082, preserving their ratified bodies; the changes take effect on this ADR's
-> ratification.
+> ADR-0449, ADR-0420, ADR-0282, ADR-0452 and ADR-0442 and in a dated header note on each, and its
+> amendments in dated header notes on ADR-0449, ADR-0452 and ADR-0442 alone, atomically with this
+> ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the changes take effect on this
+> ADR's ratification.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
 | ADR-0449 §2:1, in *three changes, PI-b1, PI-b2 and PI-b3*; §2:8, in *reads as the three changes together* | **Partially superseded** for the length of the build: PI-b is five changes, PI-b3 built as three, and each "PI-b" §2:8 reads reads as the five | §2:1, §2:6 |
-| ADR-0449 §2:5, §2:6, §2:7 and each "PI-b3" and "from PI-b3" of ADR-0449, ADR-0452 and ADR-0454 | Read: as the three changes together, *in the same change* kept whole in PI-b3b, *before PI-b3 merges* as before PI-b3c | §2:6 and §2's table |
-| ADR-0420 §7:1, for a block whose reading is missing | **Partially superseded** for the length of the build, beside ADR-0449 §4:2: no ground for such a block | §6:1 |
-| ADR-0282 §3:1, in *present once the windows stage has made it*; §3:3, in *The windows stage writes the window decision*; §3:4, in *The selector runs in the windows stage* | **Partially superseded** for the length of the build, for a re-run on understanding's ask: the episode window is chosen again at the re-run's start, before its recall searches, and that decision replaces the first | §5:1 |
-| ADR-0452 §8:1, in *it is shown records whose privacy covers that value* | **Partially superseded** for the length of the build, for a work a join narrows: not of the person block, the intake window and the episode window's ids read before that join | §5:3 |
-| ADR-0449's rows U5 and U6 | **Amended**: U5's case holds where the entry's say holds a stranger, adds no one or was not read; U6 does not occur | §6, rows X8, X9 |
+| ADR-0449 §2:5, §2:6, §2:7; ADR-0451 §2:5; each "PI-b3" and "from PI-b3" of ADR-0449, ADR-0452 and ADR-0454 | Read: as the three changes together, *in the same change* kept whole in PI-b3b, *before PI-b3 merges* as before PI-b3c | §2:6 and §2's table |
+| ADR-0420 §7:1, for a first-pass block whose people are no one | **Partially superseded** for the length of the build, beside ADR-0449 §4:2: no ground for such a block | §6:1 |
+| ADR-0282 §2:2, in *A stage never writes another stage's part*; §2:5, in *and only those*; §3:1, in *present once the windows stage has made it*; §3:3, in *The windows stage writes the window decision*; §3:4, in *The selector runs in the windows stage* | **Partially superseded** for the length of the build, for a re-run on understanding's ask: the episode window is chosen again at the re-run's start, in its recall stage, before its recall searches, and that decision replaces the first | §5:1 |
+| ADR-0452 §8:1, in *it is shown records whose privacy covers that value* | **Partially superseded** for the length of the build, for a work a join narrows: not of the person block's assembly, the channel window, the episode window's ids and recall's searches made before that join | §5:3 |
+| ADR-0442 §12:1, in *are shown as built* | **Partially superseded** for the length of the build: a card of a request the work's `covers` bound leaves out is not shown in the line window, the read staying as built | §7 |
+| ADR-0449's rows U5 and U6 | **Amended**: neither occurs for a block at people no one; U5's wording reaches row X14 | §6, rows X8, X9, X14 |
+| ADR-0449's header record on ADR-0442, in *PI is five changes, PI-b built as three* | **Amended**: PI is seven changes, PI-b five, PI-b3 built as three | §2 |
 | ADR-0452 §8's note *No change against `main`* and §9's last two rows, *No change against `main`* | **Amended**: false for X7's reads | §5:3 |
-| ADR-0442 §12's table, its third row, *PI-b replaces: removed with the keeping (FLAG below)*; §14's bullet *The line window's cards (§12:1)* | **Amended**: the counts stay over what no bound store returns; the cards move with the sight | §6:5, §7 |
-| ADR-0442 §8:2 and its note; ADR-0449 §7:1 | Applied: a producer's own sight without the bound, §3:1's with it | §3 |
-| ADR-0420 §6:8, §15; ADR-0449 §1:3, §2's contract note; ADR-0442 §5:1 as ADR-0449 left it | Applied: `of_work`'s inputs, the bound kept out of the meet | §3:2, §4 |
-| ADR-0383 §9:2, §9:3; ADR-0452 §4:3 | Applied: both sights made where a work's is, the suites' sights | §3:3, §3:4 |
+| ADR-0442 §12's table, its third row, *PI-b replaces: removed with the keeping (FLAG below)*; §14's bullet *The line window's cards (§12:1)* | **Amended**: the counts stay over what no bound store returns; the cards move with the sight | §6:6, §7 |
+| ADR-0442 §8:2 and its note; ADR-0449 §7:1; ADR-0383 §6:10 | Applied: a producer's own sight without the bound, §3:1's with it, a constructor for a work | §3 |
+| ADR-0420 §6:8, §15; ADR-0449 §1:3, §2's contract note; ADR-0442 §5:1 as ADR-0449 left it | Applied: `of_work`'s required inputs, the bound kept out of the meet | §3:2, §4 |
+| ADR-0383 §9:2, §9:3; ADR-0452 §4:3 | Applied: both sights made where a work's is, the writing sight fenced, the suites' sights | §3:3, §3:4 |
 | ADR-0449 §4:1; ADR-0442 §5:2 | Applied: the moment the ask answers is `asked_narrower` | §4:1 |
 | ADR-0420 §6:5; ADR-0338 §7:1 and ADR-0410 §2:3 as ADR-0454 records them; ADR-0454 §3:4; ADR-0442 §14's note on the ask | Applied: the reads after the ask | §5:1, §5:2 |
-| ADR-0293 §6:2 to §6:4; ADR-0383 §7:9; ADR-0394 §4:5 | Read: each stays true with §5:2's read | §5's note |
+| ADR-0293 §6:2 to §6:4; ADR-0383 §7:9; ADR-0394 §4:5 | Read: each stays true with §5:2's bounded read | §5's note |
+| ADR-0360 §4:1, §4:4; ADR-0454 §2:3, §3:1 | Read: the news reads pins through the sight as it stands; a part stays out of it | §5's note |
 | ADR-0452 §8:2 | Applied: §5:3 ends with the conversions | §5:4 |
-| ADR-0420 §7:3; ADR-0414 §9:1; ADR-0438 §2:6; ADR-0394 §4:4; ADR-0448 §3:1, §3:5 | Stand: §6:1 sheds nothing it would have to hold | §6:1 |
-| ADR-0449 §5:1; ADR-0420 §7:3 | Read side by side: the shed set beside the built keeping | §6:2 |
-| ADR-0372 §6:6; ADR-0420 §7:2 | Applied: a join takes a ground away, never adds one | §6:3 |
-| ADR-0420 §12:1; ADR-0398 §6:3; ADR-0442 §12:2; ADR-0449's row U7 | Applied: the ground and the count | §6:5 |
-| ADR-0449 §8:1, §8:2, §8:4, §8:5; ADR-0442 §12:1 | Applied; §7:2 adds cases to §8:4's test, a stacked addition; §12:1 read as the mechanism | §7 |
+| ADR-0420 §7:3; ADR-0414 §9:1, §9:2, §1:2; ADR-0438 §2:6; ADR-0394 §4:4; ADR-0448 §3:1 | Stand: §6:1 sheds nothing it would have to hold; ADR-0414 binds the deployed hub | §6:1 |
+| ADR-0449 §4:2's *is given as §7:1 has it for every other block* | Read: §7:1 as superseded | §6:1 |
+| ADR-0420 §4:10; ADR-0444 §2:5; ADR-0451 §2:3 | Applied: §6:1 ends with the mark's check | §6:2 |
+| ADR-0449 §5:1; ADR-0420 §7:3 | Read side by side: the shed set beside the built keeping | §6:3 |
+| ADR-0372 §6:6; ADR-0420 §7:2 | Applied: a join takes a ground away, never adds one | §6:4 |
+| ADR-0420 §12:1; ADR-0398 §6:3; ADR-0442 §12:2; ADR-0449's row U7 | Applied: the ground and the count | §6:6 |
+| ADR-0449 §8:1, §8:2, §8:4, §8:5, §10's row U2; ADR-0424 §3:3 and its record on ADR-0420 §8:5 | Applied; §7:2 adds cases to §8:4's test, a stacked addition | §7 |
 | ADR-0420 §14's fifth step; ADR-0449 §8:3; ADR-0452 §4:5, §8:3 | Applied: the fixture's carrier a member | §8 |
 
 **Why these records, and no others.** ADR-0082 §1's test, clause by clause:
 
 - A reader holding ADR-0449 §2:1 or §2:8 alone would brief PI-b3 as one change.
-- One holding ADR-0420 §7:1 alone would re-run a work on a block whose reading is missing, and so
-  send a reply `main` holds back, which §6:1 does not.
-- One holding ADR-0282 §3:1, §3:3 or §3:4 alone would hold one window decision per pass, made by
-  the windows stage alone, which §5:1 does not.
-- One holding ADR-0452 §8:1 alone would show a work a pin or a window's record of the owner alone
-  read before a converted join, which §5:3 does not.
+- One holding ADR-0420 §7:1 alone would re-run a work on a block at people no one, and so send a
+  reply `main` holds back, which §6:1 does not.
+- One holding ADR-0282 §2:2, §2:5, §3:1, §3:3 or §3:4 alone would hold one window decision per pass,
+  made by the windows stage alone, which §5:1 does not.
+- One holding ADR-0452 §8:1 alone would show a work a slot's memory, a window's record or what
+  recall would find, of the owner alone, read before a converted join, which §5:3 does not.
+- One holding ADR-0442 §12:1 alone, with its §14, would expect the line window's cards as on
+  `main`, which §7 does not.
 
 Those take partial supersessions on their status lines and in dated notes (ADR-0082 §1). ADR-0449's
-rows U5 and U6, ADR-0452's §8's note and §9's rows, and ADR-0442's §12 table and §14 bullet are
-unmarked and supply no obligation (ADR-0089 §3:1); they state as fact what §6, §5:3 and §7 make
-false, so they are amended under ADR-0070 §1 in dated notes, changing no decision, and no status
-line takes a qualifier for them (ADR-0082 §2). ADR-0449 §2:5 to §2:7 stay true read by §2:6;
-ADR-0442 §8:2, §12:1 and §14's note on the ask, ADR-0293 §6:4, ADR-0383 §7:9 and ADR-0394 §4:5 stay
-true as §3's, §7's and §5's notes read them; ADR-0338 §7:1 and ADR-0410 §2:3 take their records from
-ADR-0454 for the person block, and nothing more is read once from them here. **What was searched**:
-ADR-0449 and ADR-0452 whole; ADR-0442 whole; ADR-0420 §4, §6, §7, §9, §12, §14, §15 and §19;
-ADR-0282 §3 and §4; ADR-0293 §6; ADR-0338 §7; ADR-0383 §7 and §9; ADR-0394 §4; ADR-0414 §9;
-ADR-0438 §2:6; ADR-0448 §3; and ADR-0454 §3. A sentence not read may still count PI-b3 as
-one change; §2:6 reads it.
+rows U5 and U6 and its record on ADR-0442, ADR-0452's §8's note and §9's rows, and ADR-0442's §12
+table and §14 bullet are unmarked and supply no obligation (ADR-0089 §3:1); they state as fact what
+§2, §6, §5:3 and §7 make false, so they are amended under ADR-0070 §1 in dated notes, changing no
+decision, and no status line takes a qualifier for them (ADR-0082 §2). ADR-0449 §2:5 to §2:7 and
+ADR-0451 §2:5 stay true read by §2:6; ADR-0442 §8:2 and §14's note on the ask, ADR-0383 §6:10 and
+§7:9, ADR-0293 §6:4, ADR-0394 §4:5 and ADR-0360 §4:4 stay true as §3's and §5's notes read them;
+ADR-0338 §7:1 and ADR-0410 §2:3 take their records from ADR-0454 for the person block, and nothing
+more is read once from them here. **What was searched**: ADR-0449 and ADR-0452 whole; ADR-0442
+whole; ADR-0420 §4, §6, §7, §8:5, §9, §12, §14, §15 and §19; ADR-0282 §2 to §4; ADR-0293 §6;
+ADR-0338 §7; ADR-0360 §4; ADR-0383 §6, §7 and §9; ADR-0394 §4; ADR-0414 §9; ADR-0424 §3; ADR-0438
+§2:6; ADR-0444 §2; ADR-0445 §2; ADR-0448 §3; ADR-0451 §2; and ADR-0454 §2 and §3. A sentence not
+read may still count PI-b3 as one change; §2:6 reads it.
 
 ### 12. What this decision leaves to others
 
-- **The coordinator**, as duties owed and not rules, before any deploy: §7:2's cases passing
-  through the real composition with ADR-0449 §8:4's test (a default chat cancels a task it
-  spawned; the line chat shows a waiting card; a tidy-up there reads its notes); ADR-0452 §3:3's
-  ruling, §6:3's ending (#4145) and §11's duties as already owed; and #4091 fixed or ruled, the
-  source of §6:1's block.
-- **PI-b3's changes**: every name, module and test; the key a shed block is held by (§6:2); how the
-  pass reaches its reader for §5:2. Points for their briefs, not rules:
+- **The coordinator**, as duties owed and not rules: a ruling on row X14 before PI-b3c is briefed;
+  and before any deploy, §7:2's cases passing through the real composition with ADR-0449 §8:4's
+  test (a default chat cancels a task it spawned; the line chat shows a waiting card; a tidy-up
+  there reads its notes); ADR-0452 §3:3's ruling, ADR-0452 §6:3's ending (#4145) and ADR-0452 §11's
+  duties as already owed; and #4091 fixed or ruled.
+- **PI-b3's changes**: every name, module and test; the key a shed block is held by (§6:3); how the
+  pass reaches its reader and holds the first read's bound for §5:2. Points for their briefs, not
+  rules:
+  - PI-b3b's brief carries §5's bound on the second reads: the hub chat's transcript read before
+    the input's last position plus one; the line's episodes and cards, and the selector's
+    episodes, none ended or written after the first read's moment.
   - PI-b1's named test, `test_nothing_in_src_reads_the_values_or_the_start_test`, fails on the
     first reader of `cut_privacy`, `present_privacy` or the start test; PI-b3b rewrites it unless
-    PI-b2, PO-d2 or PT-b reads one first.
+    PI-b2 reads one first, PO-d2 and PT-b merging after PI-b3c.
   - The keeping's readers PI-b3b changes: `keeping` and `Keeping` in `orchestration/cut.py`;
     `Engine._understand`; `PhasePath`'s keeping and `people_keeps`; planning's `_hold` and `_keeps`
     and `_profile_kept`; recall's `_Finds.keeps_source`; the digests' `_chosen`; `StoryReads`,
@@ -596,11 +709,12 @@ one change; §2:6 reads it.
     defaults `records_mark` and `check_decides` off; a hub chat admitted with no senders has
     Unknown as its requester and an `anyone` bound; `SIGHTS` holds no `covers` sight (§3:4);
     `Sight.meet` keeps both bounds; a stamp at viewers no one with a named speaker is refused by
-    `Stamp`'s validator; an entry at people no one with an owner's say converts to the owner alone
-    and does not re-run (row X9); an approve's work admitted with no `starting_privacy` reads its
-    trigger's.
+    `Stamp`'s validator; an entry at people no one takes no privacy ground whatever its say (§6:1);
+    an approve's work admitted with no `starting_privacy` reads its trigger's.
   - Where #4145 is open when PI-b3b is briefed, its brief and pull request carry ADR-0452 §6:4's
     exception.
+- **Issues filed**: #4154, the "Now pinned" news after a converted join; #4155, `rerun_pending` left
+  set after a join takes a ground away.
 - **The last lane**: the conversions (ADR-0417 §9:6), `CutMode` and the counts (ADR-0442 §12:2).
 - **The owner**, as the merged decisions already leave to them: ADR-0420 §19's sixth question,
   "Keep it, or show such a part everywhere its viewers cover the place, lowering the activations it
@@ -620,10 +734,10 @@ one change; §2:6 reads it.
 No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2026-12-11:
 
 - As first given: the cut (§2), with the lane's correction that the bound on the borrowed sight is
-  PI-b3b's; the two sights and where they are made (§3); the shed set (§6:2), first given as
+  PI-b3b's; the two sights and where they are made (§3); the shed set (§6:3), first given as
   following from the keeping as built where it gives the same outcome; the cut's privacy as it
-  stands (§6:3); the link exemption (§6:4); the counting mode (§6:5); the five outcomes and their
-  cases (§7); the fixtures (§8); row X9's condition; and §12's duties and points.
+  stands (§6:4); the link exemption (§6:5); the counting mode (§6:6); the five outcomes and their
+  cases (§7); the fixtures (§8); and §12's duties and points.
 - Given anew after this decision's lane stopped on them:
   - §4:1, first given as the bound left out at the re-run's start; the lane found that the cut's
     link reads come between the ask's answer and that start and would then differ from `main`'s,
@@ -634,30 +748,39 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
     which it found holding with ADR-0282 §3's records; it found the join's half against ADR-0452
     §8:1, and the coordinator ruled §5:3, the narrowing, recorded.
   - §6:1, first given as a shed unread block keeping the mark at no one; the lane found that against
-    ADR-0420 §7:3, ADR-0414 §9:1, ADR-0438 §2:6 and ADR-0394 §4:4, and the ground's reach is now the
+    ADR-0420 §7:3, ADR-0414 §9:1, ADR-0438 §2:6 and ADR-0394 §4:4, and the ground's reach became the
     rule.
+- Given after a pre-review of the draft: §6:1's condition, a first-pass block whose people are no
+  one, and §6:2's ending, where the draft had a block whose reading is missing; the bound on §5's
+  second reads; recall's searches and the news on pins in §5:3; the records on ADR-0282 §2:2 and
+  §2:5 and on ADR-0442 §12:1; §3:2's required inputs and §3:3's fence on the writing sight, with
+  the unminted work's writing sight; X1's route through a sensitive chat and its ending within one
+  work; and the minor readings of ADR-0451 §2:5, ADR-0383 §6:10, ADR-0414 §9:2 and ADR-0449 §4:2.
+  Row X14 is the lane's finding on testing that ruling's aim, and is left to a ruling (§12).
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
 the notes; §3:1's name and why it is a constructor of its own; §5's account of the clauses that fix
-a read as once and what each re-read needs; §9's rows and their marks; §10's endings; and §11's
-account of why each record is owed and in which form.
+a read as once, the bounds and what each re-read needs; §9's rows and their marks; §10's endings;
+and §11's account of why each record is owed and in which form.
 
 ## Consequences
 
 - PI-b3's three changes can each be reviewed against merged text, each knowing what it builds and
   what it moves; PI-b3a moves nothing.
-- `core` gains one constructor on `Sight` and two inputs to `Sight.of_work`, and no type, field,
-  value, Protocol member or frame.
+- `core` gains one constructor on `Sight` and two required inputs to `Sight.of_work`, and no type,
+  field, value, Protocol member or frame.
 - A work whose ask answers reads its links, its windows and its person block as `main` does after
-  the ask.
+  the ask, its windows holding nothing that arrived since their first read.
 - **What a person would see**, were `main` deployed between PI-b3b's merge and ADR-0449 §8:4's test
   passing with providers in the group (it is not, ADR-0417 §9:5), beyond ADR-0449's Consequences:
   a default chat that cannot cancel a task it set, a line chat whose window shows no other work's
   waiting card, a tidy-up there that leaves out what default chats wrote, and, after the owner's
-  yes in a default chat, a work shown what the owner alone may see through recall and look-ups but
-  not in its pins or its windows. Each is done from the owner's own sight or a sensitive chat.
-- A block whose reading is missing re-runs nothing, so no reply `main` refuses is sent on that
-  fault.
+  yes in a default chat, a work shown what the owner alone may see through its later look-ups and
+  recall, and a pin as "Now pinned", but not in its slot's memories, its windows or what recall
+  found before the yes. Each is done from a sensitive chat or the owner's own sight.
+- A first-pass block at people no one re-runs nothing on the privacy ground, so no reply `main`
+  refuses is sent on its account; row X14, a block at people naming only another person, is left
+  to a ruling.
 - **Revisit** if the build is deployed before ADR-0449 §8:4's test passes, if a read or act not in
   §7 is found to reach ADR-0449 §8:1's records, or if a join route not in §5's note is found.
 
@@ -669,16 +792,27 @@ account of why each record is owed and in which form.
   the keeping both, against *in the same change*.
 - **A `covers` input on `Sight.of_producer` (for §3:1).** A producer's own sight would be made by a
   constructor that can carry the bound, which ADR-0442 §8:2 says it has none of.
+- **`of_work`'s privacy defaulted to none (for §3:2).** A caller that left it out would make a
+  work's sight with no bound before the ask, and nothing would show it.
 - **The bound left out at the re-run's start (for §4:1).** The cut's link reads would differ from
   `main`'s, against ADR-0449 §4:1's *from the moment understanding's ask answers*.
 - **The reads made once, after the ask (for §5:1, §5:2).** The second pass would be shown less than
   ADR-0420 §6:5 admits and `main` shows.
-- **Reading the three again at every narrowing join (for §5:3).** Further records, a read per
+- **The second reads unbounded (for §5:1, §5:2).** The re-run would be shown messages and episodes
+  that arrived since, a message meant for the next work among them, which `main` never shows it.
+- **Re-choosing the episode window in the windows stage (for §5:1).** Its row answers only with no
+  decision and runs once, and the channel window's second read is the reader's.
+- **Reading the four again at every narrowing join (for §5:3).** Further records, a read per
   approval answered in a default chat with providers, and planning shown more in the middle of a
   work, for an outcome that ends with the conversions.
-- **Shedding a block whose reading is missing and holding the mark (for §6:1).** It reads against
-  four marked clauses and refuses replies `main` sends.
-- **The cut's privacy as taken (for §6:3).** It needs a value held at the cut and differs only where
+- **Superseding ADR-0360 §4:4 for pins after a join (for §5:3).** The news reads the store as it
+  stands; its wording is #4154's.
+- **The ground withheld for a block whose reading is missing alone (for §6:1).** By cause it is
+  undefined in operation, and by contribution it leaves an entry at people no one with a stranger's
+  say shedding and sending what `main` refuses.
+- **Shedding a block at people no one and holding the mark (for §6:1).** It reads against four
+  marked clauses and refuses replies `main` sends.
+- **The cut's privacy as taken (for §6:4).** It needs a value held at the cut and differs only where
   a join narrows it, when reading it as it stands can only take a ground away.
-- **A link naming an entry through a story (for §6:4).** It reads "names" past the link's own
+- **A link naming an entry through a story (for §6:5).** It reads "names" past the link's own
   member, as the voices' walk does for another purpose.
