@@ -4141,6 +4141,62 @@ def permissions_defaults(
     raise typer.Exit(asyncio.run(_permissions(write)))
 
 
+#: The word ``permissions audience`` takes for no one, the audience every kind starts at
+#: (ADR-0420 §3:2), beside the words ``--viewers`` takes elsewhere.
+_AUDIENCE_NO_ONE: Final = "no-one"
+
+#: ``permissions audience``'s ``--viewers``, required with no default: hoisted to module
+#: scope for the reason the ``beliefs`` enum options are (ruff's B008).
+_AUDIENCE_VIEWERS_OPTION = typer.Option(
+    ...,
+    "--viewers",
+    help=(
+        "Comma-separated: 'me', 'providers' for the common providers, a person's, an "
+        "entity's or a group's identifier; or 'anyone' alone, or 'no-one' alone."
+    ),
+)
+
+
+def _audience_typed(typed: str) -> Viewers:
+    """The stated audience ``--viewers`` names: ``no-one`` alone, or as ``--viewers`` reads.
+
+    Raises:
+        typer.BadParameter: If it names nothing, or ``no-one`` or ``anyone`` beside anything
+            else.
+    """
+    names = [one.strip() for one in typed.split(",") if one.strip()]
+    if _AUDIENCE_NO_ONE in names:
+        if len(names) != 1:
+            msg = "'no-one' takes in no one; name it alone"
+            raise typer.BadParameter(msg)
+        return Viewers.no_one()
+    return _viewers_typed(typed)
+
+
+@permissions_app.command(
+    "audience",
+    help=(
+        "Set whom a kind's calls may put something in front of, beside the service they "
+        "go through and where they send to: its stated audience. Every kind starts at no "
+        "one. A group is kept as named, so whoever is in it when a call is made counts."
+    ),
+)
+def permissions_audience(
+    capability: str = _ROW_CAPABILITY_ARGUMENT,
+    kind: str = _ROW_KIND_ARGUMENT,
+    viewers: str = _AUDIENCE_VIEWERS_OPTION,
+) -> None:
+    """Set a kind's stated audience (ADR-0420 §3:9, ADR-0444 §4)."""
+    named = _kind(capability, kind)
+    chosen = _audience_typed(viewers)
+
+    async def write(engine: AssistantEngine) -> int:
+        result = await engine.set_kind_audience(kind=named, audience=chosen)
+        return _EXIT_OK if table_inspection.render_change(console, result) else _EXIT_ERROR
+
+    raise typer.Exit(asyncio.run(_permissions(write)))
+
+
 @app.command()
 def sources() -> None:
     """List the sources you can connect me to, and say which are connected.
