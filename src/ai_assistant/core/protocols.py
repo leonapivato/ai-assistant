@@ -16328,15 +16328,16 @@ class PersonModelStore(Protocol):
         other value is text with a UTF-8 encoding, not blank, within the store's bound
         on a field's length, which a composition-root constant holds, and for a time
         zone a name ``zoneinfo`` resolves; the field is written; its
-        change-log entry is appended with the old value, the new, the act, the
-        instant and ``score``; the field's part takes ``score``, or is unset where the
+        change-log entry is appended with the old value, the one the store, as bound,
+        holds (:meth:`bound`, ADR-0454 §5:1), the new, the act, the instant and
+        ``score``; the field's part takes ``score``, or is unset where the
         field is cleared, and the profile's score is its parts' as they then stand
         (ADR-0419 §2:2 to §2:4); and every pending field suggestion of that field and
         value is marked accepted (§8:9), each narrowing to the privacy of ``score`` as
         ADR-0436 §2:1 and §2:2 have it and taking in no stamp of ``score`` (ADR-0443
         §4:1, §8:1), so its persons, Unknown and their sureness stay as they were.
-        A value equal to the one held changes and logs nothing (§3:3), and still marks
-        such a suggestion accepted.
+        A value equal to the one the store, as bound, holds changes and logs nothing
+        (§3:3), and still marks such a suggestion accepted.
 
         Args:
             person_id: Whose field.
@@ -16478,8 +16479,8 @@ class PersonModelStore(Protocol):
     ) -> PersonModelWrite:
         """Record a suggestion as pending (ADR-0338 §9:2, §9:5).
 
-        Not recorded (``unchanged``) where the profile already holds a field
-        suggestion's value, a pin suggestion's memory has a standing pin, an equal
+        Not recorded (``unchanged``) where the profile, as the store holds it, already
+        holds a field suggestion's value, a pin suggestion's memory has a standing pin, an equal
         suggestion is pending, or the person dismissed an equal one. A field
         suggestion's value is validated as a field's is (§9:2).
 
@@ -16613,12 +16614,14 @@ class PersonModelStore(Protocol):
         (:meth:`~ai_assistant.core.types.Sight.holds_person`), and by ``export_domain``'s
         one-domain bound by that person's domain, until the last lane (§8:4); an
         ``anyone`` or an ``entity`` bound holds no person. Their profile is held with them,
-        as before PI-b. Each change, pin, mark and suggestion is held with its person and
-        also by its own stamps (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person``
-        or an ``entity`` bound where its privacy is anyone or names that identity, an
-        ``anyone`` bound where it is anyone, a ``covers`` bound where it covers the
-        viewers the bound holds. No record is seen by a home, and no
-        :class:`~ai_assistant.core.types.ScoreSightMode` is read.
+        and each of its parts also by its own score, through the sight as it stands
+        (ADR-0442 §9:4; ADR-0449 §2:3; ADR-0454 §2:1). Each part, change, pin, mark and
+        suggestion is held with its person and also by its own stamps
+        (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person`` or an ``entity`` bound
+        where its privacy is anyone or names that identity, an ``anyone`` bound where it
+        is anyone, a ``covers`` bound where it covers the viewers the bound holds. No
+        record is seen by a home, and no :class:`~ai_assistant.core.types.ScoreSightMode`
+        is read.
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the people
@@ -16626,8 +16629,11 @@ class PersonModelStore(Protocol):
         :meth:`~ai_assistant.core.types.Sight.holds_person` and
         :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else (§7:3):
         :meth:`read` gives ``None`` for a person it does not hold, as for one never
-        held, and leaves out of a model it gives every change, pin, mark and suggestion
-        it does not hold; :meth:`export` carries only what it holds. :meth:`clear` is the
+        held, and leaves out of a model it gives every part, change, pin, mark and
+        suggestion it does not hold, a profile without a part it does not hold being one
+        whose field is not set and whose score is the parts it holds and the hub's stamp
+        (:meth:`~ai_assistant.core.types.Profile.without`); :meth:`export` carries only
+        what it holds. :meth:`clear` is the
         one member that reaches past what it holds: it erases each person it holds whole,
         with every change, pin, mark and suggestion of them, those it does not hold by
         their stamps included, and counts each one it erased.
@@ -16636,10 +16642,22 @@ class PersonModelStore(Protocol):
         beside the one withheld; one naming a pin, a mark or a suggestion it does not hold
         is refused ``unknown_record``. A pin, a mark or a suggestion it does not hold is,
         to every write, as one never recorded (§7:2, §8:2): it does not make a pin, a mark
-        or a suggestion ``unchanged``, no answer names it, and no write accepts it. A
-        write's own checks are
-        decided over every record the store holds, as the unbound store decides them
-        (§7:11): a minted id is one no pin, mark or suggestion of any person carries.
+        or a suggestion ``unchanged``, no answer names it, and no write accepts it.
+
+        **A write naming a field whose part it does not hold**, for the length of the
+        build (ADR-0454 §5:1 to §5:3), is decided as for a field holding no value: no value
+        is read from that part for the write's check or its change's ``old``; setting a
+        value answers ``written``, logs a change holding no ``old`` at ``score`` and
+        replaces the field's value and part with that value and score; and clearing the
+        field answers ``unchanged`` and changes nothing. :meth:`accept_suggestion` decides
+        a field suggestion so, its change and part taking the score it gives them, and
+        whether the profile already holds a suggestion's value reads no part it does not
+        hold. No value of such a part enters a change's ``old`` or any answer, and the
+        changes that wrote it stay in the log, each under its own stamps.
+
+        Save a field's value, as above, a write's own checks are decided over every record
+        the store holds, as the unbound store decides them (§7:11): a minted id is one no
+        pin, mark or suggestion of any person carries.
 
         Args:
             sight: The sight to bind this store to.

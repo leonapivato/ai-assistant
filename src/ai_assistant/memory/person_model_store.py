@@ -80,15 +80,21 @@ never anyone's.
 connection, bound to a sight; it withholds, whatever mode it was built in (ADR-0420
 §6:10). A ``Person``, which carries no stamp, is held where every bound of the sight by
 requester and by sender is a ``person`` bound for that person (ADR-0442 §9:3,
-:meth:`~ai_assistant.core.types.Sight.holds_person`); its profile is held with it, as
-``main`` held it until PI-b; and each change, pin, mark and suggestion is held with its
-person and also by its own stamps (§9:4, :meth:`~ai_assistant.core.types.Sight.sees`).
-Every statement keeps a row only where so held, before anything is ordered or counted, so
-the bound store answers as this store would holding only those records; a write naming a
-person it does not hold is refused ``unknown_person``, and one naming a pin, a mark or a
-suggestion it does not hold ``unknown_record``, as for one never held (§7:5, §8:2). A
-write's own checks, a minted id's uniqueness above all, are decided over every row
-(§7:11).
+:meth:`~ai_assistant.core.types.Sight.holds_person`); its profile is held with it, and
+each of its parts, each field's row, also by its own score, as each change, pin, mark and
+suggestion is held with its person and also by its own stamps (§9:4, ADR-0454 §2:1;
+:meth:`~ai_assistant.core.types.Sight.sees`). Every statement keeps a change, pin, mark
+or suggestion row only where so held, before anything is ordered or counted, and a read
+of the profile checks every field's row against the stored profile's score and then
+leaves out each part not held, the score then the parts held and the hub's stamp
+(:meth:`~ai_assistant.core.types.Profile.without`), so the bound store answers as this
+store would holding only those records; a write naming a person it does not hold is
+refused ``unknown_person``, and one naming a pin, a mark or a suggestion it does not hold
+``unknown_record``, as for one never held (§7:5, §8:2). A write naming a field whose part
+it does not hold is decided as for a field holding no value (ADR-0454 §5:1, §5:2): no
+value is read from that part, a set replaces the field's value and part, and a clear
+changes nothing. A write's other checks, a minted id's uniqueness above all, are decided
+over every row (§7:11), and the person's stored score is always every field's.
 
 Where the file goes, and the bound on a field's length, are the composition root's.
 """
@@ -1244,12 +1250,36 @@ class SqlitePersonModelStore:
             conn.execute("SELECT 1 FROM persons WHERE id = ?", (person_id,)).fetchone() is not None
         )
 
-    @staticmethod
-    def _held_value(conn: sqlite3.Connection, person_id: str, field: ProfileField) -> str | None:
+    def _held_value(
+        self, conn: sqlite3.Connection, person_id: str, field: ProfileField
+    ) -> str | None:
+        """The value ``field`` holds, where this store, as bound, holds its part.
+
+        ADR-0454 §5:1, §5:2: a field whose part the sight does not hold is, to a write's
+        check and its change's ``old``, a field holding no value, so no value of that part
+        is read into either.
+        """
         row = conn.execute(
-            "SELECT value FROM fields WHERE person_id = ? AND field = ?", (person_id, field.value)
+            "SELECT value, score FROM fields WHERE person_id = ? AND field = ?",
+            (person_id, field.value),
         ).fetchone()
-        return None if row is None else str(row[0])
+        if row is None or not self._sees_own(row[1]):
+            return None
+        return str(row[0])
+
+    def _held_profile(self, rows: Sequence[Sequence[Any]], person: Sequence[Any]) -> Profile:
+        """A person's profile as this store, as bound, holds it (ADR-0454 §2:1).
+
+        Every field's row is read and checked against the person's stored score, which is
+        every row's (:func:`_profile_from`, :meth:`_profile_score_now`); each part the sight
+        does not hold by its score is then left out, the profile's score with it
+        (:meth:`~ai_assistant.core.types.Profile.without`). Unbound, every part.
+        """
+        profile = _profile_from(rows, person)
+        sight = self._withholding()
+        if sight is None:
+            return profile
+        return profile.without(one.field for one in profile.parts if not sight.sees(one.score))
 
     @staticmethod
     def _insert_change(conn: sqlite3.Connection, change: ProfileChange) -> None:
@@ -1425,7 +1455,7 @@ class SqlitePersonModelStore:
             ).fetchall()
         return PersonModel(
             person=_person_from(row),
-            profile=_profile_from(fields, row),
+            profile=self._held_profile(fields, row),
             changes=tuple(_change_from(one) for one in changes),
             pins=tuple(_pin_from(one) for one in pins),
             style_marks=tuple(_mark_from(one) for one in marks),
@@ -1474,7 +1504,7 @@ class SqlitePersonModelStore:
         return PersonModelExport(
             persons=tuple(one for one, _ in people),
             profiles=tuple(
-                (one.id, _profile_from([row[1:] for row in fields if row[0] == one.id], held))
+                (one.id, self._held_profile([row[1:] for row in fields if row[0] == one.id], held))
                 for one, held in people
             ),
             changes=tuple(_change_from(row) for row in changes),
@@ -1583,6 +1613,11 @@ class SqlitePersonModelStore:
         stamp (§2:4, :meth:`_profile_score_now`). Each suggestion the write takes up
         narrows to the privacy of ``accepting`` and takes in no stamp of it (ADR-0443 §4:1,
         :meth:`_accept_equal`): the accepting write's score, ``score`` where none is given.
+
+        ``old`` is the value this store, as bound, holds (ADR-0454 §5:1): where its sight
+        does not hold the field's part, none, so a set answers ``written``, logs a change
+        holding no ``old`` and writes the row over, value and part, and a clear changes
+        nothing; the changes that wrote the part stay in the log under their own stamps.
         """
         old = self._held_value(conn, person_id, field)
         at = self._now()
@@ -1853,6 +1888,7 @@ class SqlitePersonModelStore:
             fault = _value_fault(field, proposed.value, chars=self._chars)
             if fault is not None:
                 return _refused(PersonModelRefusal.INVALID_VALUE, reason=fault)
+            # ADR-0454 §5:2: only a part this store, as bound, holds.
             if self._held_value(conn, person_id, field) == proposed.value:
                 return PersonModelWrite(kind=_UNCHANGED)
             return None

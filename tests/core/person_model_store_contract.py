@@ -66,7 +66,9 @@ from ai_assistant.core.types import (
     derived_reach,
     derived_say,
     holders_of,
+    narrowed_to_the_meet,
     privacy_of,
+    profile_score,
     scores_together,
 )
 from ai_assistant.testing import OWNERS_SCORE
@@ -76,7 +78,7 @@ from sight_equivalence import AN_ENTITY, OWN_ACTIVATION, SIGHTS, ReadCall, asser
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from ai_assistant.core.types import LevelField, PersonModel, SayField
+    from ai_assistant.core.types import LevelField, PersonModel, PersonModelExport, SayField
 
 pytestmark = pytest.mark.anyio
 
@@ -1893,15 +1895,17 @@ class PersonModelStoreContract:
         anyones = {one.id for one in everything.pins if privacy_of(one.score).is_anyone}
         assert len(unseen) == 1
         assert anyones
+        ((_, profile),) = everything.profiles
+        assert profile.language == _HIDDEN, "the premise: a part at no one"
         for name, sight in SIGHTS.items():
             exported = await store.bound(sight).export()
             if name in {"owners-work", "run-over-the-owners-domain", "run-over-the-shared-things"}:
-                assert exported == everything.model_copy(
-                    update={"pins": tuple(one for one in everything.pins if one.id not in unseen)}
-                ), name
+                assert exported == _seen_by_the_owner(everything), name
                 model = await store.bound(sight).read(OWNER_PERSON_ID)
                 assert model is not None, name
                 assert {one.id for one in model.pins} & unseen == set(), name
+                assert model.profile.language is None, name
+                assert ProfileField.LANGUAGE not in {one.field for one in model.profile.parts}
             else:
                 assert exported == type(exported)(), name
                 assert await store.bound(sight).read(OWNER_PERSON_ID) is None, name
@@ -1996,8 +2000,7 @@ class PersonModelStoreContract:
         ]
         assert [one.kind for one in theirs] == [WRITTEN] * len(theirs)
         unseen = {one.record_id for one in theirs}
-        sight = Sight.of_owners_act(None) if sight_name == "owners-act" else SIGHTS["owners-work"]
-        bound = store.bound(sight)
+        bound = store.bound(_sight(sight_name))
         written = [
             await bound.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS),
             await bound.add_style_mark(OWNER_PERSON_ID, MEMORY, score=OWNERS_STAMPS),
@@ -2021,6 +2024,180 @@ class PersonModelStoreContract:
         theirs_now = exported[str(theirs[2].record_id)]
         assert (theirs_now.state, theirs_now.score) == (SuggestionState.PENDING, _ENTITYS)
         assert exported[str(written[2].record_id)].state is SuggestionState.ACCEPTED
+
+    # --- a profile's parts, each by its own score (ADR-0454 §2:1, §5) -------------------
+
+    @pytest.mark.parametrize("sight_name", ["owners-act", "owners-work"])
+    async def test_each_part_is_held_by_its_own_score_and_the_profile_scored_by_those_held(
+        self, sight_store_factory: SightStoreFactory, sight_name: str
+    ) -> None:
+        """ADR-0454 §2:1, ADR-0442 §9:4 from PI-b2: a bound store holds each part of a
+        profile with its person and also by its own score, through the sight as it stands.
+
+        A part at the owner alone, one of two stamps whose meet names the owner and one at
+        anyone are held; one at the entity alone and one at no one (two stamps met) are not.
+        ``read`` and ``export`` give the profile without the parts not held, its score the
+        parts held and the hub's stamp; the unbound store holds every part, so the stored
+        score stays every part's.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        for field, value, score in (
+            (ProfileField.NAME, "Sam", OWNERS_STAMPS),
+            (ProfileField.ADDRESS, "Sammy", _TWO_STAMPS_HELD),
+            (ProfileField.TIME_ZONE, "Europe/Rome", _ANYONES),
+            (ProfileField.ASSISTANT_NAME, "Hal", _ENTITYS),
+            (ProfileField.LANGUAGE, _HIDDEN, _NO_ONES_PART),
+        ):
+            written = await store.set_field(OWNER_PERSON_ID, field, value, act=PANEL, score=score)
+            assert written.kind is WRITTEN
+        bound = store.bound(_sight(sight_name))
+
+        model = await bound.read(OWNER_PERSON_ID)
+
+        assert model is not None
+        held = {ProfileField.NAME, ProfileField.ADDRESS, ProfileField.TIME_ZONE}
+        assert {one.field for one in model.profile.parts} == held
+        assert (model.profile.name, model.profile.address, model.profile.time_zone) == (
+            "Sam",
+            "Sammy",
+            "Europe/Rome",
+        )
+        assert model.profile.assistant_name is None
+        assert model.profile.language is None
+        assert model.profile.score == profile_score(model.profile.parts)
+        assert {one.field for one in model.changes} == held
+        ((_, exported),) = (await bound.export()).profiles
+        assert exported == model.profile
+        whole = (await owner(store)).profile
+        assert {one.field for one in whole.parts} == set(ProfileField)
+        assert whole.score == profile_score(whole.parts)
+        assert model.profile == whole.without((ProfileField.ASSISTANT_NAME, ProfileField.LANGUAGE))
+
+    async def _hidden(self, factory: SightStoreFactory) -> PersonModelStore:
+        """A store whose owner's language is a part at no one, written unbound, as ADR-0448
+        §3:1's fault leaves one: no sight of the owner holds it (ADR-0454 §5's routes)."""
+        store = factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        written = await store.set_field(
+            OWNER_PERSON_ID, ProfileField.LANGUAGE, _HIDDEN, act=PANEL, score=_NO_ONES_PART
+        )
+        assert written.kind is WRITTEN
+        return store
+
+    @pytest.mark.parametrize("sight_name", ["owners-act", "owners-work"])
+    async def test_a_set_of_the_hidden_value_is_written_with_no_old_and_replaces_the_part(
+        self, sight_store_factory: SightStoreFactory, sight_name: str
+    ) -> None:
+        """ADR-0454 §5:1, its table's first row: a set equal to the value of a part the
+        sight does not hold is decided as for a field holding no value: ``written``, a change
+        holding no ``old`` at the write's score, and the field's part replaced, which the
+        bound store then holds. The change that wrote the hidden part stays in the log under
+        its own stamps (§5:3)."""
+        store = await self._hidden(sight_store_factory)
+        bound = store.bound(_sight(sight_name))
+
+        written = await bound.set_field(
+            OWNER_PERSON_ID, ProfileField.LANGUAGE, _HIDDEN, act=PANEL, score=OWNERS_STAMPS
+        )
+
+        assert (written.kind, written.refusal, written.record_id) == (WRITTEN, None, None)
+        model = await bound.read(OWNER_PERSON_ID)
+        assert model is not None
+        assert model.profile.language == _HIDDEN
+        assert model.profile.part(ProfileField.LANGUAGE) == ProfilePart(
+            field=ProfileField.LANGUAGE, score=OWNERS_STAMPS
+        )
+        ((change),) = model.changes
+        assert (change.old, change.new, change.score) == (None, _HIDDEN, OWNERS_STAMPS)
+        log = (await store.export()).changes
+        assert [(one.old, one.new, one.score) for one in log] == [
+            (None, _HIDDEN, _NO_ONES_PART),
+            (None, _HIDDEN, OWNERS_STAMPS),
+        ]
+
+    @pytest.mark.parametrize("sight_name", ["owners-act", "owners-work"])
+    async def test_a_set_of_another_value_logs_no_old_and_replaces_value_and_part(
+        self, sight_store_factory: SightStoreFactory, sight_name: str
+    ) -> None:
+        """ADR-0454 §5:1, its table's second row: ``written``, a change with no ``old``, and
+        the row's value and part replaced; the hidden value enters no answer and no change
+        the bound store holds (§5:3), and its own change stays in the log."""
+        store = await self._hidden(sight_store_factory)
+        bound = store.bound(_sight(sight_name))
+
+        written = await bound.set_field(
+            OWNER_PERSON_ID, ProfileField.LANGUAGE, "Latin", act=PANEL, score=OWNERS_STAMPS
+        )
+
+        assert written.kind is WRITTEN
+        model = await bound.read(OWNER_PERSON_ID)
+        assert model is not None
+        assert [(one.old, one.new) for one in model.changes] == [(None, "Latin")]
+        whole = await owner(store)
+        assert whole.profile.language == "Latin"
+        assert whole.profile.part(ProfileField.LANGUAGE) == ProfilePart(
+            field=ProfileField.LANGUAGE, score=OWNERS_STAMPS
+        )
+        assert [(one.old, one.new, one.score) for one in whole.changes] == [
+            (None, _HIDDEN, _NO_ONES_PART),
+            (None, "Latin", OWNERS_STAMPS),
+        ]
+        assert _HIDDEN not in _strings(written.model_dump(mode="json"))
+        assert _HIDDEN not in _strings(model.model_dump(mode="json"))
+        assert _HIDDEN not in _strings((await bound.export()).model_dump(mode="json"))
+
+    @pytest.mark.parametrize("sight_name", ["owners-act", "owners-work"])
+    async def test_a_clear_of_a_part_not_held_is_unchanged_and_changes_nothing(
+        self, sight_store_factory: SightStoreFactory, sight_name: str
+    ) -> None:
+        """ADR-0454 §5:1, its table's third row: clearing a field whose part the sight does
+        not hold answers ``unchanged``, logs nothing, and the hidden part stays."""
+        store = await self._hidden(sight_store_factory)
+        before = await store.export()
+
+        cleared = await store.bound(_sight(sight_name)).set_field(
+            OWNER_PERSON_ID, ProfileField.LANGUAGE, None, act=PANEL, score=OWNERS_STAMPS
+        )
+
+        assert (cleared.kind, cleared.refusal, cleared.record_id) == (UNCHANGED, None, None)
+        assert await store.export() == before
+
+    @pytest.mark.parametrize("sight_name", ["owners-act", "owners-work"])
+    async def test_an_accepted_suggestion_over_a_part_not_held_is_written_with_no_old(
+        self, sight_store_factory: SightStoreFactory, sight_name: str
+    ) -> None:
+        """ADR-0454 §5:2, its table's fourth and fifth rows: a field suggestion equal to the
+        hidden value is recorded, as for a field holding no value, where the unbound store
+        holds it already; accepted, it is written as §5:1 has it, its change holding no
+        ``old`` and its change and part at ADR-0443 §4:2's score, the suggestion's narrowed
+        to the acceptance's privacy."""
+        store = await self._hidden(sight_store_factory)
+        bound = store.bound(_sight(sight_name))
+        proposed = field_suggestion(ProfileField.LANGUAGE, _HIDDEN)
+        unbound = await store.record_suggestion(OWNER_PERSON_ID, proposed, score=OWNERS_STAMPS)
+        assert unbound.kind is UNCHANGED, "the premise: the store holds the value"
+
+        recorded = await bound.record_suggestion(OWNER_PERSON_ID, proposed, score=OWNERS_STAMPS)
+        assert recorded.kind is WRITTEN
+        assert recorded.record_id is not None
+        accepted = await bound.accept_suggestion(
+            OWNER_PERSON_ID, recorded.record_id, by=OWNER_PERSON_ID, score=OWNERS_STAMPS
+        )
+
+        assert (accepted.kind, accepted.record_id) == (WRITTEN, recorded.record_id)
+        model = await bound.read(OWNER_PERSON_ID)
+        assert model is not None
+        ((change),) = model.changes
+        named = narrowed_to_the_meet(OWNERS_STAMPS, privacy_of(OWNERS_STAMPS))
+        assert (change.old, change.new, change.suggestion_id) == (
+            None,
+            _HIDDEN,
+            recorded.record_id,
+        )
+        assert change.score == named
+        assert model.profile.part(ProfileField.LANGUAGE) == ProfilePart(
+            field=ProfileField.LANGUAGE, score=named
+        )
+        assert len((await store.export()).changes) == 2
 
     async def test_a_bound_store_refuses_a_write_for_a_person_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory
@@ -2166,18 +2343,12 @@ class PersonModelStoreContract:
         owner's domain, a ``Person`` by its person's domain for ``export_domain``.
 
         The sight from the shared things holds nothing of it. Neither holds the pin scored
-        the entity's alone (§9:4, §14's row A4).
+        the entity's alone (§9:4, §14's row A4), nor the part at no one (ADR-0454 §2:1).
         """
         store, _ = await self._sight_pair(sight_store_factory, mode)
         everything = await store.export()
         assert everything.persons
-        seen = everything.model_copy(
-            update={
-                "pins": tuple(
-                    one for one in everything.pins if OWNER_PERSON_ID in _names(one.score)
-                )
-            }
-        )
+        seen = _seen_by_the_owner(everything)
         assert seen != everything
         for act in ("from-none", "from-the-owners-domain"):
             assert await store.bound(_OWNERS_ACTS[act]).export() == seen, act
@@ -2227,11 +2398,65 @@ _ANYONES: Final = Score.of(
     Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
 )
 
+#: A part at privacy no one, as ADR-0448 §3:1's fault leaves one: no stamp names viewers of
+#: no one alone, so two stamps whose viewers meet in no one (ADR-0454 §10's harness note).
+_NO_ONES_PART: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID,)),
+        sureness=Sureness.NORMAL,
+    ),
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL),
+)
+
+#: A part of two stamps the owner's sights hold: its privacy, their meet, names the owner.
+_TWO_STAMPS_HELD: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    ),
+    Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.WEAK),
+)
+
+#: The value of a part no sight of the owner holds: no answer of a bound store names it.
+_HIDDEN: Final = "Quenya"
+
+
+def _seen_by_the_owner(exported: PersonModelExport) -> PersonModelExport:
+    """``exported`` less every record a sight of the owner does not hold by its stamps.
+
+    Read off each record's privacy (:func:`_names`), not off the sight's predicate: each
+    profile without its parts that name neither the owner nor anyone, and the changes, pins,
+    marks and suggestions alike (ADR-0442 §9:4, ADR-0454 §2:1).
+    """
+
+    def held(score: Score) -> bool:
+        return OWNER_PERSON_ID in _names(score)
+
+    return exported.model_copy(
+        update={
+            "profiles": tuple(
+                (person, profile.without(one.field for one in profile.parts if not held(one.score)))
+                for person, profile in exported.profiles
+            ),
+            "changes": tuple(one for one in exported.changes if held(one.score)),
+            "pins": tuple(one for one in exported.pins if held(one.score)),
+            "style_marks": tuple(one for one in exported.style_marks if held(one.score)),
+            "suggestions": tuple(one for one in exported.suggestions if held(one.score)),
+        }
+    )
+
 
 def _names(score: Score) -> tuple[str, ...]:
     """Whom a score's privacy lets see: anyone as the owner's own, else whom it names."""
     privacy = privacy_of(score)
     return (OWNER_PERSON_ID, AN_ENTITY) if privacy.is_anyone else privacy.names
+
+
+def _sight(name: str) -> Sight:
+    """The owner's own act's sight, from none, or the owner's work's, by name."""
+    return Sight.of_owners_act(None) if name == "owners-act" else SIGHTS["owners-work"]
 
 
 def _numbered() -> Callable[[str], str]:
@@ -2245,9 +2470,11 @@ async def _sight_history(
 ) -> None:
     """One history touching every kind of record the store holds, in one order.
 
-    Last, a pin scored anyone and a pin scored the entity's alone (ADR-0420 §6:7), each
-    written only where ``keeping`` keeps its score, so a store given the history less one a
-    sight does not see is the same store holding only what it sees (ADR-0383 §9:3).
+    Last, a pin scored anyone and a pin scored the entity's alone (ADR-0420 §6:7), and a
+    field whose part is at privacy no one, two stamps met (ADR-0454 §2:1), each written only
+    where ``keeping`` keeps its score, so a store given the history less one a sight does
+    not see is the same store holding only what it sees (ADR-0383 §9:3): a profile without
+    that part, and a log without the change that wrote it.
     """
     for field, value in (
         (ProfileField.NAME, "Sam"),
@@ -2290,6 +2517,11 @@ async def _sight_history(
         if keeping(score):
             pinned = await store.add_pin(OWNER_PERSON_ID, memory, act=PANEL, score=score)
             assert pinned.kind is WRITTEN
+    if keeping(_NO_ONES_PART):
+        written = await store.set_field(
+            OWNER_PERSON_ID, ProfileField.LANGUAGE, _HIDDEN, act=PANEL, score=_NO_ONES_PART
+        )
+        assert written.kind is WRITTEN
 
 
 def _sight_battery() -> list[ReadCall[PersonModelStore]]:
