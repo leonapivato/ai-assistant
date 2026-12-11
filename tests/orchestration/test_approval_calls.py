@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from sight_support import holder, in_a_work
+from test_pass_sight import _admitted
 
 from ai_assistant.core.channel_validation import APPROVALS, declared_input, origin_kind
 from ai_assistant.core.types import (
@@ -34,6 +35,7 @@ from ai_assistant.core.types import (
     DataTier,
     DeliveryStatus,
     Idempotency,
+    InputSender,
     PeopleSet,
     PermissionDecision,
     PermissionOutcome,
@@ -46,6 +48,9 @@ from ai_assistant.core.types import (
     Reversibility,
     RiskLevel,
     Say,
+    Score,
+    Sight,
+    Stamp,
     Sureness,
     TicketState,
     ToolCall,
@@ -53,9 +58,13 @@ from ai_assistant.core.types import (
     ToolDefinition,
     ToolOutcome,
     ToolResult,
+    Viewers,
     converted_score,
+    privacy_of,
+    scores_together,
 )
 from ai_assistant.orchestration.acting import Unwritten
+from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
 from ai_assistant.orchestration.approval_calls import (
     OUTSIDE_LINE,
     ApprovalAsker,
@@ -546,3 +555,44 @@ async def test_a_request_takes_the_asking_works_say_and_level_when_the_call_runs
 
 def _nothing() -> None:
     return None
+
+
+async def test_a_request_after_an_unread_block_is_written_and_held_by_its_asking_work_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0448 §3:1, ADR-0383 §7:4: written, seen by no sight but the asking activation's.
+
+    The owner's work, admitted as the chat's reader admits one, has taken in a block whose
+    reading is missing, Unknown at viewers no one, so the request's privacy is no one. The
+    guard reads the request as the one its activation asked, which the store holds
+    whatever its stamps (ADR-0388 §6:2's figure is of what the bound store holds), so it is
+    written: the work's own bound store gives it back, and the owner's act does not.
+    """
+    plans = FakePlanStore()
+    runner = ApprovalCalls(stores=holder(plans=plans), expiry=_DAY, now=lambda: _AT, wake=_nothing)
+    unread = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+    state = _admitted(InputSender(speaker=OWNER_PERSON_ID))
+    sight = state.sight
+    assert sight is not None
+    assert sight.activation is not None
+    written = state.written_now()
+    monkeypatch.setattr(
+        state,
+        "written_now",
+        lambda: replace(written, carried=scores_together(written.carried, unread)),
+    )
+    asker = replace(_asker(), activation_id=sight.activation)
+    effect = _effect().model_copy(update={"activation_id": sight.activation})
+    token = CURRENT_ACTIVATION.set(ActivationScope(state))
+    try:
+        with asking(asker):
+            answer = await runner.run_claiming(_call(), effect, match=None, deliberate_repeat=False)
+    finally:
+        CURRENT_ACTIVATION.reset(token)
+
+    assert isinstance(answer, ToolResult), answer
+    assert answer.outcome is ToolOutcome.SUCCEEDED
+    (request,) = (await plans.export()).approval_requests
+    assert privacy_of(request.score) == Viewers.no_one()
+    assert [one.id for one in (await plans.bound(sight).export()).approval_requests] == [request.id]
+    assert (await plans.bound(Sight.of_owners_act(None)).export()).approval_requests == ()
