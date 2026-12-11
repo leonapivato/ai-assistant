@@ -1005,6 +1005,48 @@ def test_the_start_is_never_the_activation_score() -> None:
     assert not _shown_at_its_start(state, _stamp(_OTHER, _ANYONE), start=state.start_score)
 
 
+def test_the_hubs_kept_stamps_narrow_no_privacy_and_are_not_in_the_start() -> None:
+    """PT-a's kept steps (ADR-0445 §2:2, §6:2): every activation's score holds the hub's stamp
+    from admission. Its viewers are anyone, so the present privacy is its trigger's; the
+    starting privacy and the cut's privacy read the trigger's and the joins' scores, which a
+    kept step is not in; and the start is not the activation's score, so a kept stamp is not
+    held in it where its trigger's score does not hold it (ADR-0414 §15:7: the input's voices,
+    not what the work is shown)."""
+    state = _taken_in(Score.of(_stamp(OWNER_PERSON_ID, _OWNER)), Sureness.NORMAL)
+    assert state.shown_stamps, "the premise: the hub's kept steps"
+    assert HUB_STAMP in state.activation_score.stamps
+    assert HUB_STAMP not in state.trigger.score.stamps
+
+    assert state.present_privacy == privacy_of(state.trigger.score) == _OWNER
+    assert state.starting_privacy == state.cut_privacy == _OWNER
+    assert HUB_STAMP not in state.start_score.stamps
+    assert HUB_ENTITY_ID not in holders_of(state.start_score)
+
+
+def test_a_hub_stamp_the_trigger_itself_carries_is_in_the_start() -> None:
+    """Where the input that started the work itself carries the hub's stamp, a task's
+    instruction written beside it, it is in the start as "whatever that input itself carries"
+    (ADR-0414 §15:7); it narrows nothing and its voice is skipped either way (ADR-0418 §6:3)."""
+    built = converted_score(
+        OWNERS_SAY,
+        Sureness.NORMAL,
+        Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
+    )
+    task = _task(Score.of(*built.stamps, HUB_STAMP))
+    state = admit_channel(
+        ChannelInput(target=SCHEDULE, payload=TextChannelPayload(text=task.instruction)),
+        None,
+        clock=lambda: _AT,
+        id_factory=lambda: _ID,
+        task=task,
+        check_decides=True,
+    )
+
+    assert state.start_score == task.score
+    assert HUB_STAMP in state.start_score.stamps
+    assert state.present_privacy == state.starting_privacy == _OWNER
+
+
 # --- the start test against the clause, over a grid --------------------------------------------
 
 _SURENESSES: Final = (Sureness.WEAK, Sureness.NORMAL)
