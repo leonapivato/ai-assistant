@@ -24,6 +24,7 @@ from test_the_lowering import _OWNER_WEAK, _UNKNOWN
 from understanding_support import understanding_stage
 
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
     ActionRequest,
@@ -86,7 +87,11 @@ async def test_understandings_doubt_decides_the_booking_through_the_check(
     (call,) = reported(completer.calls[1], 0)
     if doubt is RequesterDoubt.NONE:
         assert call["outcome"] == "done"
-        assert voices == {(OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW)}
+        # ADR-0445 §13's row 17: beside the hub's voice, a kept step of every score, skipped.
+        assert voices == {
+            (HUB_ENTITY_ID, Sureness.NORMAL, VoiceOutcome.SKIPPED),
+            (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW),
+        }
         assert harness.invoker.invocations != []
     else:
         assert call["outcome"] == "refused"

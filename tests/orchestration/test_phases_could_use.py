@@ -30,6 +30,7 @@ from test_phases_task_scheduler import _responder, _spawning, _until_scheduled
 from test_phases_work_facts import _one_frozen
 
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     SOLE_KIND,
     UNKNOWN,
@@ -165,11 +166,13 @@ async def test_an_unidentified_senders_work_is_offered_its_reply_alone_and_still
     assert episode.processing_record is not None
     (entry,) = [one for one in episode.processing_record.call_records if one.call_id == "r1"]
     assert entry.outcome is CallOutcomeKind.REFUSED
-    # ADR-0418 §6:16: the record keeps the check's outcome, Unknown's voice reading no row.
+    # ADR-0418 §6:16: the record keeps the check's outcome, Unknown's voice reading no row;
+    # ADR-0445 §13's row 17: beside the hub's, a kept step of every score, skipped.
     assert entry.check is None
     assert entry.authority is not None
     assert [(one.speaker, one.outcome) for one in entry.authority.voices] == [
-        (UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER)
+        (HUB_ENTITY_ID, VoiceOutcome.SKIPPED),
+        (UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER),
     ]
 
 

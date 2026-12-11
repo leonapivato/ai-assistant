@@ -32,6 +32,7 @@ from test_said import (
 
 from ai_assistant.core.types import (
     HUB_ENTITY_ID,
+    HUB_STAMP,
     OWNER_PERSON_ID,
     UNKNOWN,
     ApprovalGiver,
@@ -51,6 +52,7 @@ from ai_assistant.core.types import (
     derived_say,
     holders_of,
     score_of,
+    with_hubs_stamp,
 )
 from ai_assistant.orchestration.cut import (
     Block,
@@ -203,6 +205,11 @@ def test_a_blocks_contribution_is_no_part_of_its_equality() -> None:
 # --- §2:1, §2:2: the union, each step from the fold's moment ----------------------------------
 
 
+def _started(state: ActivationState) -> Score:
+    """The score at admission: the trigger's, with the hub's kept steps (ADR-0445 §6:2)."""
+    return with_hubs_stamp(state.trigger.score)
+
+
 def _shown(state: ActivationState, run: int, *sources: HeldSource) -> None:
     """An understanding run handed ``sources``, as the stage keeps them."""
     held = BlockList()
@@ -211,9 +218,12 @@ def _shown(state: ActivationState, run: int, *sources: HeldSource) -> None:
     handed_understanding(state, run, held.blocks)
 
 
-def test_at_admission_the_score_is_the_triggers() -> None:
+def test_at_admission_the_score_is_the_triggers_and_the_hubs() -> None:
+    """§2:2 and ADR-0445 §6:2: from admission, the trigger's score and the hub's stamp for
+    what the work is shown at its start, each a kept step."""
     state = _work()
-    assert state.activation_score == state.trigger.score
+    assert state.activation_score == _started(state)
+    assert HUB_STAMP not in state.trigger.score.stamps, "the premise: the trigger's holds none"
 
 
 def test_a_runs_blocks_come_in_as_the_run_is_handed_them_and_not_before() -> None:
@@ -232,9 +242,7 @@ def test_a_join_comes_in_from_its_join() -> None:
     joined = _joined(BOTH, Sureness.WEAK)
     assert UNKNOWN not in holders_of(state.activation_score)
     state.take_inputs((joined,), merged=())
-    assert state.activation_score == Score(
-        stamps=(*state.trigger.score.stamps, *joined.score.stamps)
-    )
+    assert state.activation_score == Score(stamps=(*_started(state).stamps, *joined.score.stamps))
 
 
 def test_a_digests_run_contributes_nothing_and_its_findings_do_once_shown() -> None:
@@ -243,11 +251,11 @@ def test_a_digests_run_contributes_nothing_and_its_findings_do_once_shown() -> N
     read = Recorded(people=NO_ONE, said=UNRULED)
     handed_digest(state, "result:1", (_listed(BlockKind.RESULT, read),))
     assert state.mark == NO_ONE, "the mark met it"
-    assert state.activation_score == state.trigger.score, "the score did not"
+    assert state.activation_score == _started(state), "the score did not"
     findings = Findings(BuiltFrom((read,)))
     handed_round(state, "round:2", (_listed(BlockKind.EVIDENCE, findings),))
     assert state.activation_score == Score(
-        stamps=(*state.trigger.score.stamps, *_conversion(findings).stamps)
+        stamps=(*_started(state).stamps, *_conversion(findings).stamps)
     )
 
 
@@ -257,7 +265,7 @@ def test_a_relay_mark_adds_no_stamp() -> None:
     state = _work()
     state.understood(_version(1, relayed=True), limit=4)
     assert state.said_now() == (BOTH, Sureness.NORMAL)
-    assert state.activation_score == state.trigger.score
+    assert state.activation_score == _started(state)
 
 
 def test_a_sureness_with_no_stamp_is_not_in_the_score() -> None:
@@ -269,7 +277,7 @@ def test_a_sureness_with_no_stamp_is_not_in_the_score() -> None:
         else tapped.started_facts.model_copy(update={"level": Sureness.WEAK})
     )
     assert tapped.said_now() == (OWNERS_SAY, Sureness.WEAK)
-    assert tapped.activation_score == tapped.trigger.score
+    assert tapped.activation_score == _started(tapped)
     assert derived_level(tapped.activation_score) is Sureness.NORMAL
 
 
@@ -278,9 +286,7 @@ def test_a_joins_sureness_adds_no_stamp() -> None:
     state = _work()
     joined = _joined(OWNERS_SAY, Sureness.NORMAL)
     state.take_inputs((joined,), merged=())
-    assert state.activation_score == Score(
-        stamps=(*state.trigger.score.stamps, *joined.score.stamps)
-    )
+    assert state.activation_score == Score(stamps=(*_started(state).stamps, *joined.score.stamps))
 
 
 def test_a_re_run_counts_the_score_afresh_keeping_its_trigger_and_its_joins() -> None:
@@ -294,9 +300,7 @@ def test_a_re_run_counts_the_score_afresh_keeping_its_trigger_and_its_joins() ->
     assert UNKNOWN in holders_of(state.activation_score), "the first pass's page"
     state.take_cut(TakenCut(people=OWNER, links=0, unread=0, first_pass=(page,)))
     state.rerun_begins()
-    assert state.activation_score == Score(
-        stamps=(*state.trigger.score.stamps, *joined.score.stamps)
-    )
+    assert state.activation_score == Score(stamps=(*_started(state).stamps, *joined.score.stamps))
     note = _note(OWNERS_SAY, Sureness.NORMAL)
     _shown(state, 2, note)
     assert set(note.score.stamps) <= set(state.activation_score.stamps), "the second pass's"
@@ -326,7 +330,7 @@ def test_a_held_tap_is_no_step_of_the_score() -> None:
         sureness=Sureness.WEAK,
     )
     state.hold_taps((("approval:1", tap),))
-    assert state.activation_score == state.trigger.score
+    assert state.activation_score == _started(state)
 
 
 def test_a_block_converting_to_no_stamp_fails_closed() -> None:

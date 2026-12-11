@@ -942,7 +942,8 @@ def test_row_a_a_forwards_writes_keep_the_owners_privacy_and_hold_both_voices(ca
         assert derived_placement(score).reach == OWNER, name
         assert derived_say(score) == OWNER_AND_STRANGER, name
         assert derived_level(score) is level, name
-        assert holders_of(score) == frozenset({UNKNOWN, OWNER_PERSON_ID}), name
+        # ADR-0445 §13's row 18: the hub among the holders, its stamp a kept step.
+        assert holders_of(score) == frozenset({UNKNOWN, OWNER_PERSON_ID, HUB_ENTITY_ID}), name
 
 
 @pytest.mark.parametrize("level", [Sureness.NORMAL, Sureness.WEAK, Sureness.STRONG])
