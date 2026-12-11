@@ -22,7 +22,7 @@ none does, where it ties no entity, where no connection is registered for the ca
 account kind, or where no identity store is wired; none for a connection the hub carries
 itself.
 
-**A place's audience as a target** (:func:`place_audience`; §3:4, §8:2, §8:3; ADR-0444
+**A place's audience as a target** (:func:`place_target_audience`; §3:4, §8:2, §8:3; ADR-0444
 §5:2, §5:3) is its record's where one sets it, else its kind's declared audience, every
 group resolved, with its carrier. It is **unidentified** where it "cannot be read":
 reading its settings fails, reading the link of its carrier fails, or reading the members
@@ -91,7 +91,7 @@ __all__ = [
     "AudienceUnread",
     "CallReach",
     "call_audience",
-    "place_audience",
+    "place_target_audience",
     "reach_of",
 ]
 
@@ -243,7 +243,7 @@ def _with(audience: Viewers, carrier: tuple[str, ...]) -> Viewers:
     return Viewers.named((*audience.names, *carrier))
 
 
-async def place_audience(
+async def place_target_audience(
     places: PlaceSettingsStore | None, identities: IdentityStore | None, place: str
 ) -> _Target:
     """A place's audience as a call's target (ADR-0420 §3:4, §8:2, §8:3; ADR-0444 §5:2).
@@ -338,7 +338,7 @@ async def _target(
     if reach.addresses is not None:
         return await _addressees(identities, reach.addresses)
     if reach.place is not None:
-        return await place_audience(places, identities, reach.place)
+        return await place_target_audience(places, identities, reach.place)
     return None
 
 
