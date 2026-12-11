@@ -7,8 +7,9 @@ connection (ADR-0414 §15:3, §15:7, §15:8). PI-b2's person block and PT-b's to
 import it (ADR-0445 §2:3); where it sits is PI-b's to choose (ADR-0449 §12), and it reads a
 work's start, which the engine holds here, so it is written here.
 
-**Built by lane PI-b1 and called by nothing** (ADR-0449 §2:2): nothing in ``src`` imports
-this module until PI-b2 or PT-b.
+**Its readers.** Built by lane PI-b1 (ADR-0449 §2:2). PI-b2's person block reads it, through
+:func:`score_changes_nothing_at_start`, the test of a profile part by every stamp of its score
+(ADR-0420 §9:5; ADR-0454 §2:2); PT-b's tools and chats are its other reader (ADR-0445 §2:3).
 
 **The test** (ADR-0420 §10:4). A stamp changes nothing about the work as it starts where
 **both** hold:
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.types import Score, Speaker, Stamp, Viewers
 
-__all__ = ["changes_nothing_at_start"]
+__all__ = ["changes_nothing_at_start", "score_changes_nothing_at_start"]
 
 
 def changes_nothing_at_start(
@@ -88,6 +89,47 @@ def changes_nothing_at_start(
     if not viewers_cover(stamp.viewers, starting_privacy):
         return False
     return skipped or _held_no_higher(stamp, start)
+
+
+def score_changes_nothing_at_start(
+    score: Score,
+    *,
+    start: Score,
+    starting_privacy: Viewers,
+    requesters: Sequence[Speaker],
+    trusted: Mapping[str, Collection[str]],
+) -> bool:
+    """Whether every stamp of ``score`` changes nothing about the work as it starts.
+
+    ADR-0454 §2:2: a part of a profile is put in front at the start only where the test
+    passes for every stamp of its score (ADR-0420 §9:5 reads a part "only where its stamps
+    would change nothing"). Read for each stamp, the viewers limb answers as the part's
+    privacy would and the voice limb as the lowest sureness a speaker holds in it would
+    (ADR-0454 §2's note).
+
+    Args:
+        score: The whole score shown at the start: a part of a profile's.
+        start: The work as it starts, as :func:`changes_nothing_at_start` takes it.
+        starting_privacy: The work's starting privacy.
+        requesters: The work's requesters, each once in their one order.
+        trusted: For each person requester, and for no one else, their trusted entities.
+
+    Returns:
+        Whether every stamp of it changes nothing.
+
+    Raises:
+        ValueError: As :func:`changes_nothing_at_start` raises.
+    """
+    return all(
+        changes_nothing_at_start(
+            one,
+            start=start,
+            starting_privacy=starting_privacy,
+            requesters=requesters,
+            trusted=trusted,
+        )
+        for one in score.stamps
+    )
 
 
 def _held_no_higher(stamp: Stamp, start: Score) -> bool:

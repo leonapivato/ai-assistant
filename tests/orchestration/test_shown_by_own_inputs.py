@@ -60,6 +60,7 @@ from ai_assistant.core.types import (
     SupportOrigin,
     Sureness,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     converted_score,
 )
@@ -569,6 +570,12 @@ async def test_the_news_re_read_chooses_its_pins_by_the_same_voices() -> None:
         work_facts=OWNERS_FACTS,
         held_senders=(OWNER_SENDER,),
         shown_chosen_by=PLAIN,
+        # ADR-0454 §3:1: the start the re-read tests each part at, the owner's own chat's.
+        looks_narrower=False,
+        requesters=(OWNER_PERSON_ID,),
+        start_score=OWNERS_STAMPS,
+        trigger=SimpleNamespace(score=OWNERS_STAMPS),
+        starting_privacy=Viewers.named((OWNER_PERSON_ID,)),
     )
 
     token = CURRENT_ACTIVATION.set(ActivationScope(_admitted()))

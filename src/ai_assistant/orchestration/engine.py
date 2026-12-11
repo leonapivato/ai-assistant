@@ -73,6 +73,7 @@ from ai_assistant.core.errors import (
     AssistantError,
     ConfigurationError,
     ConversationStoreError,
+    IdentityStoreError,
     MemoryStoreError,
     MemoryStoreStaleError,
     ModelError,
@@ -327,7 +328,7 @@ from ai_assistant.orchestration.payloads import (
     positive_page_argument,
 )
 from ai_assistant.orchestration.permission_check import TAP_LEVEL_NEEDED, place_connection
-from ai_assistant.orchestration.person_block import person_zone
+from ai_assistant.orchestration.person_block import person_requesters, person_zone, start_test
 from ai_assistant.orchestration.person_calls import recorded_wording
 from ai_assistant.orchestration.phase_path import (
     PlaceTarget,
@@ -502,7 +503,7 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.delivery import DeliveryOutbox
     from ai_assistant.orchestration.grants import GrantOperations
     from ai_assistant.orchestration.matters import InProgressEntry
-    from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
+    from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks, StartTest
     from ai_assistant.orchestration.phase_path import PhasePath, PhaseWorking
     from ai_assistant.orchestration.recall import RecallStage
     from ai_assistant.orchestration.story_links import (
@@ -9721,6 +9722,8 @@ class Engine:
                         # ADR-0410 §2:2, §2:3: chosen by the voices fixed as the first
                         # understanding run is built, which every run reads.
                         chosen_by=shown_chosen_by(state, self._cut_mode),
+                        # ADR-0454 §3:1: tested at the same start as the block.
+                        start=await self._start_test(state),
                     )
                     if state is not None
                     and person is None
@@ -9914,20 +9917,31 @@ class Engine:
         wired. What it returns is what ``shown`` puts in front of the run (ADR-0394 §2:3),
         the whole block where none is handed, and only that block's pinned memories are
         held as given; the state keeps the block whole, as every planning round reads it.
+
+        **Each part of its profile is tested at the start** (ADR-0420 §9:5; ADR-0454 §2:2,
+        §2:4; ADR-0453 §3:4), against the work's start and each person requester's trust
+        marks as the identity store reads them (:meth:`_start_trust`), and the verdict is
+        held on the block. Once understanding's ask has answered for the work, from its
+        re-run's beginning, the verdict is lifted on the block the state keeps (§3:2,
+        :meth:`~ai_assistant.orchestration.person_block.PersonBlock.lifted`), so the second
+        pass and every later round are shown each part the work's sight holds.
         """
         if self._person_blocks is None or state is None:
             return None
         if not state.person_block_assembled:
             state.person_block_assembled = True
+            person_id = persons_work(state.work_facts, state.held_senders)
             # ADR-0368 §9:5, ADR-0338 §2:3: a block only for a person's work.
             # ADR-0383 §7:7: assembled through the stores bound to the work's sight.
             state.person_block = await self._person_blocks.assemble(
-                persons_work(state.work_facts, state.held_senders),
+                person_id,
                 supply=working.supply,
                 sight=working.sight,
                 # ADR-0410 §2:2, §2:3: its items chosen once, here, by the voices of the
                 # work's own inputs it holds now and its sureness, and no link's.
                 chosen_by=shown_chosen_by(state, self._cut_mode),
+                # ADR-0454 §2:2: each part tested at the start, beside the voices.
+                start=None if person_id is None else await self._start_test(state),
             )
         elif state.person_block is not None:
             # §7:10, for an understanding run again on joined input as for a planning
@@ -9935,12 +9949,43 @@ class Engine:
             state.person_block = await self._person_blocks.still_held(
                 state.person_block, sight=working.sight
             )
+        if state.person_block is not None and state.looks_narrower:
+            # ADR-0454 §3:2: the ask has answered, so the start test's verdict is lifted.
+            state.person_block = state.person_block.lifted()
         person = state.person_block if shown is None else shown.person(state.person_block)
         if person is not None:
             # ADR-0309 §5:10: what understanding is shown of the block is supply the
             # episode's placement inherits from, whether or not a round is planned.
             state.gave_person_memories(person.pinned)
         return person
+
+    async def _start_test(self, state: ActivationState) -> StartTest | None:
+        """The start test the work's readers of its chosen profile take (ADR-0454 §3:1).
+
+        :func:`~ai_assistant.orchestration.person_block.start_test` over each person
+        requester's trust marks as :meth:`_start_trust` reads them; ``None`` once
+        understanding's ask has answered for the work (§3:2).
+        """
+        return start_test(state, trusted=await self._start_trust(state))
+
+    async def _start_trust(self, state: ActivationState) -> dict[str, tuple[str, ...]] | None:
+        """Each person requester's trusted entities, as the authority check reads them.
+
+        ADR-0454 §2:4: read from the identity store, as ``IdentityStore.trusted_by`` reads
+        them now; ``None`` where no identity store is wired, or a read fails, which is
+        logged under a fixed event name with a code-owned reason alone: each person
+        requester is then given no trusted entity, the narrowest answer.
+        """
+        identities = self._identities
+        if identities is None:
+            return None
+        try:
+            return {
+                one: await identities.trusted_by(one) for one in person_requesters(state.requesters)
+            }
+        except IdentityStoreError:
+            _log.warning("start_trust_unread", stage="understanding", reason="trust_unread")
+            return None
 
     def _recorded_understanding(
         self,

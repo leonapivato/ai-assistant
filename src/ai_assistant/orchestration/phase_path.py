@@ -450,7 +450,7 @@ from ai_assistant.orchestration.message_tools import (
 )
 from ai_assistant.orchestration.outside_content import joined_parties, rests_on_outside_content
 from ai_assistant.orchestration.permission_check import CheckSubject, place_connection
-from ai_assistant.orchestration.person_block import chosen_profile
+from ai_assistant.orchestration.person_block import chosen_profile, start_test
 from ai_assistant.orchestration.person_calls import (
     PERSON_MODEL_CALLS,
     PERSON_MODEL_CAPABILITIES,
@@ -590,7 +590,7 @@ if TYPE_CHECKING:
     from ai_assistant.orchestration.disclosure import TurnSupply
     from ai_assistant.orchestration.lookups import EpisodeLookedUp, LookUps
     from ai_assistant.orchestration.matters import InProgressEntry, Matters
-    from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks
+    from ai_assistant.orchestration.person_block import PersonBlock, PersonBlocks, StartTest
     from ai_assistant.orchestration.place_acts import HolderUnread
     from ai_assistant.orchestration.planning import FullViewPart, PlannedCall
     from ai_assistant.orchestration.recall import RecallStage
@@ -4485,13 +4485,14 @@ async def place_name(
     return None if named is None else named[0]
 
 
-async def place_named(
+async def place_named(  # noqa: PLR0913 — the read, its work's facts and sight, and its two choices
     blocks: PersonBlocks | None,
     facts: WorkFacts | None,
     *,
     sight: Sight,
     stage: str,
     chosen_by: ChosenBy | None = None,
+    start: StartTest | None = None,
 ) -> tuple[str, Profile] | None:
     """:func:`place_name`'s name, with the profile it was read from.
 
@@ -4505,6 +4506,9 @@ async def place_named(
     (§3:2). Where it counts, or ``chosen_by`` is ``None``, the name and the profile are
     as built.
 
+    **Tested at the start** (ADR-0454 §2:2, §3:1): the name is given only where ``start``
+    shows its part too, the same start the work's person block takes, whatever the mode.
+
     Args:
         blocks: The person blocks, whose store is read; ``None`` where none is wired.
         facts: The work's facts as they stand; ``None`` where none were recorded.
@@ -4512,10 +4516,13 @@ async def place_named(
         stage: The stage asking, named in the log entry of a read that failed.
         chosen_by: The voices the work's items are chosen by, fixed on its state
             (:func:`~ai_assistant.orchestration.cut.shown_chosen_by`); ``None`` chooses nothing.
+        start: The work's start test
+            (:func:`~ai_assistant.orchestration.person_block.start_test`); ``None`` tests
+            nothing.
 
     Returns:
-        The name and its profile, or ``None`` where :func:`place_name` gives none or the
-        voices leave the name out.
+        The name and its profile, or ``None`` where :func:`place_name` gives none, or the
+        voices or the start test leave the name out.
     """
     if blocks is None or facts is None or facts.for_whom.kind is not WorkForKind.PERSON:
         return None
@@ -4529,7 +4536,7 @@ async def place_named(
         return None
     if model is None:
         return None
-    chosen = chosen_profile(model, chosen_by, shows=frozenset({ProfileField.NAME}))
+    chosen = chosen_profile(model, chosen_by, shows=frozenset({ProfileField.NAME}), start=start)
     name = chosen.profile.value(ProfileField.NAME)
     return None if name is None else (name, chosen.profile)
 
@@ -5861,6 +5868,9 @@ class PhasePath:
                 stage="planning",
                 # ADR-0410 §2:3: chosen by the voices the first understanding run fixed.
                 chosen_by=shown_chosen_by(state, self._cut_mode),
+                # ADR-0454 §2:4, §3:1: the same start; no identity store is held here, so
+                # each person requester is given no trusted entity.
+                start=start_test(state, trusted=None),
             )
             if state is not None and no_persons
             else None
@@ -6051,6 +6061,13 @@ class PhasePath:
         pinned memory and a field are put in front only where the voices the block was
         chosen by would put them in front, so the news names no other; a pin that still
         reaches a memory they leave out is not told as no longer pinned.
+
+        **Tested at the same start** (ADR-0454 §3:1): each part is put in front only where
+        the start test the block took shows it, until understanding's ask has answered
+        (§3:2), so no part the start left out is told as news; one left out is withheld,
+        never said to be not set. ``PhasePath`` holds no identity store, so each person
+        requester is given no trusted entity (§2:4), which leaves out at least what the
+        block's assembly did.
         """
         blocks = self._person_blocks
         if blocks is None or state is None or state.person_block is None:
@@ -6094,7 +6111,7 @@ class PhasePath:
             if spent > blocks.budget_chars:
                 break
             shown.append(memory)
-        profile = chosen_profile(model, by)
+        profile = chosen_profile(model, by, start=start_test(state, trusted=None))
         return PersonNow(
             profile=profile.profile,
             pinned=tuple(shown),
