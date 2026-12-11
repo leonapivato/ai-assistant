@@ -12,7 +12,7 @@
   what it leaves (§12); and whose each point is (§13).
 - Authorization: the coordinator's rulings of 2026-12-11, given to the lane that wrote this
   decision, which the coordinator assigned 0453; two of them given anew, and two corrected, after
-  that lane stopped on its check of them (§13). The work is owner-directed and under no milestone,
+  that lane stopped on its check of them, and one given after it stopped on its first draft (§13). The work is owner-directed and under no milestone,
   by the owner's direction of 2026-12-06 that the one build needs none. No owner sentence is
   quoted here and none was asked: **every rule below is the coordinator's ruling, and every
   wording this decision's own** (§13).
@@ -36,7 +36,7 @@ decision; ADR-0420 §10:5 with §11; §8; and §9." PT-a has merged. A read-only
 PT-b, made before any of its code, found points the merged text leaves open and outcomes ADR-0445
 §13 does not list; ADR-0445 §15:1 bars citing it for a case its rulings do not name. The
 coordinator ruled each point; the lane writing this decision checked each ruling against the
-merged text and the code, stopped on two, and the coordinator gave them anew (§13). ADR-0450,
+merged text and the code, stopped on two, and on a third once drafted, and the coordinator ruled them anew (§13). ADR-0450,
 ADR-0451 and ADR-0452 did the same for earlier lanes.
 
 **As read**, on `main` at `e41d442b4`; on PI-b1's branch (orchestration/the-privacies-a-work-holds,
@@ -365,7 +365,8 @@ same check (ADR-0368 §8:5).
 Each row is a case where PT-b gives a work otherwise than `main`, beyond ADR-0445 §13's rows, in
 production composition with one person admitted, marked as ADR-0445 §13 marks: *only narrows what
 is shown*; *something is now shown or offered that was not*; *a refusal becomes an ask*; *test-only*;
-or — where nothing moves. "§13" says whether a row there lists it.
+or — where nothing moves; and, for row R8's one case, *a work can now name, and send into, a
+place `main` would not let it name*. "§13" says whether a row there lists it.
 
 | Row | Case | `main` | From PT-b | Mark | Rests on | §13 | Fact |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -376,9 +377,9 @@ or — where nothing moves. "§13" says whether a row there lists it.
 | R5 | A work that is no person's, and every Connections entry: the owner's chats, the approvals and the email account | The owner's profile name where the phase read one | The hub's own words | Only narrows what is shown | §7:3 | Not listed; ADR-0445 §4's note for a chat | Read |
 | R6 | A stranger's or an unidentified sender's work, and every declaration Unknown has no row for | Not offered | Offered; each call refused by `PhasePath._not_here` or not done, no request raised | Something is now offered that was not; no call moves | ADR-0420 §10:5; §8's note | By ADR-0445 §10:3's condition only: row 5 names an event's work | Read |
 | R7 | A chat whose group or carrier's link cannot be read when its stamp is formed, its record readable | Shown as the filter weighs it, its viewers read narrower | Shown by the entry | Only narrows what is shown | §5:2 | Not listed: ADR-0445 §7:1 names a record's and a settings' fault | Read; the narrower viewers evaluated |
-| R8 | An item's `where` naming a conversation of the owner's the recent listing does not hold, whose own stamp fails the test | An entry and a label where `CouldUse.shows` lets the system's chat be shown; otherwise no `where` | An entry and a label; a text into it reaching the checks and written only through the store bound to the work's sight | Something is now shown that was not | §7:2; ADR-0364 §3:5; ADR-0445 §9:2 | Not listed | Read |
+| R8 | An item's `where` naming a conversation of the owner's the recent listing does not hold, whose own stamp fails the test | An entry and a label where `CouldUse.shows` lets the system's chat be shown; otherwise no `where` | An entry and a label; a text into it reaching the checks and written only through the store bound to the work's sight | Something is now shown that was not; and, in the one case its note names, a work can now name, and send into, a conversation `main` would not let it name | §7:2; ADR-0364 §3:5; ADR-0445 §9:2; ADR-0445 §13's row 7 | Not listed | Read; not driven |
 
-**Row R8 and a work `main` hid the system's chat from.** `CouldUse.shows` weighs the system's chat as
+**Row R8: the one row that names, and can send, where `main` does not.** `CouldUse.shows` weighs the system's chat as
 one connection, by whether any `send_text` into it could run at the work's ceiling. Where the
 ceiling could not and the check can, which ADR-0445 §13's row 7 names for an entity requester's
 work on a kind whose default row its sureness meets, `main` neither lists a conversation to it nor
@@ -388,7 +389,8 @@ and the work's sight holds the conversation, through a message of it its sight s
 (ADR-0442 §9:2). With the starting rows, `to_household` lets Unknown in and the ceiling meets it, so
 the case needs the owner's command to make `to_household` stricter while leaving a default row the
 entity's sureness meets, and an entity requester's work in production, which ADR-0445 §13's row 7
-marks unverified. *Read; not driven.*
+marks unverified. *Read; not driven.* The case stands as recorded: it is the outcome ADR-0445 §13's
+row 7 already accepts for a listed conversation, and no rule here bars the label (§13).
 
 **Changes that move no call's outcome:**
 
@@ -466,8 +468,8 @@ record.
     `test_phases_approval_outcome.py`; the helpers ADR-0451 §12 names are rewired by whichever of
     PT-b and PO-d2 merges second.
   - **A comment made false.** `Engine._scheduling`'s "spawn is offered only to a person's work".
-- **The coordinator**: whether row R8's case of a work `main` hid the system's chat from stands as
-  ADR-0445 §13's row 7 has it for a listed conversation; and the decision §3:2 names.
+- **The coordinator**: row R8, with ADR-0445 §13's row 7, told to the owner as outcomes they can
+  overrule.
 - **The last lane**: what a requester's live stamp is in the finished design (§3:2).
 - **The owner**, as earlier decisions left it and this decision does not touch: ADR-0445 §15,
   "whether a work that is no person's may raise a confirmation request (ADR-0441 §6:2 stands until
@@ -494,6 +496,10 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
   §5:2, first given as showing every chat whose stamp cannot be formed by the entry, which ADR-0445
   §7:2 does not for a thing-record fault outside the origin, a list place or an asked place, now
   read with §7:2.
+- Given after this lane stopped on it, on writing §7:2: row R8's case of an entity requester's work
+  whose ceiling `main` hid the system's chat from stands as recorded, the outcome ADR-0445 §13's
+  row 7 accepts for a listed conversation, with no rule barring the label, and is told to the owner
+  with row 7 as outcomes they can overrule (§12).
 - Corrected on the lane's report: §4's reading, with the objection and the record it would take
   stated; and §7:2, whose entry a search would not return where the stamp fails the test.
 - Accepted from the lane's report: §6:1's precision, an empty set per person requester; §7:3's
@@ -513,7 +519,8 @@ the notes; the evaluations on `core` and on PI-b1's test; §9's rows and their m
 - In a work that is no person's, no Connections entry names the owner by a name a person wrote.
 - One row shows an entry a search would not return (R8), and in one case reached only by an owner's
   command and an entity requester's work lets a work name, and send into, a conversation `main`
-  would not let it name, as ADR-0445 §13's row 7 already does for a listed one.
+  would not let it name, as ADR-0445 §13's row 7 already does for a listed one; both are told to
+  the owner as outcomes they can overrule.
 - No `core` value, Protocol member or wire frame moves with PT-b.
 - **Revisit** if a decision rules what a live requester stamp is (§3:2), if a route to shape A not
   in §3's table is found, if PI-b2 removes a name §7:3 reaches, or if the build is deployed before
