@@ -4160,17 +4160,22 @@ _AUDIENCE_VIEWERS_OPTION = typer.Option(
 def _audience_typed(typed: str) -> Viewers:
     """The stated audience ``--viewers`` names: ``no-one`` alone, or as ``--viewers`` reads.
 
+    A word or identifier named twice counts once, ``no-one`` and ``anyone`` as ``me`` does.
+
     Raises:
         typer.BadParameter: If it names nothing, or ``no-one`` or ``anyone`` beside anything
             else.
     """
-    names = [one.strip() for one in typed.split(",") if one.strip()]
+    names = list(dict.fromkeys(one.strip() for one in typed.split(",") if one.strip()))
+    if not names:
+        msg = "name at least one viewer: me, providers, an identifier, anyone, or no-one"
+        raise typer.BadParameter(msg)
     if _AUDIENCE_NO_ONE in names:
         if len(names) != 1:
             msg = "'no-one' takes in no one; name it alone"
             raise typer.BadParameter(msg)
         return Viewers.no_one()
-    return _viewers_typed(typed)
+    return _viewers_typed(",".join(names))
 
 
 @permissions_app.command(

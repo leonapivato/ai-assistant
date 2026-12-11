@@ -343,6 +343,40 @@ def test_an_audience_that_names_nothing_or_mixes_its_words_is_a_usage_error(
     assert engine.calls == []
 
 
+@pytest.mark.parametrize(
+    ("typed", "audience"),
+    [
+        ("no-one,no-one", Viewers.no_one()),
+        ("anyone, anyone", Viewers.anyone()),
+        ("me,me", Viewers.named([OWNER_PERSON_ID])),
+    ],
+    ids=["no-one", "anyone", "me"],
+)
+def test_a_word_named_twice_counts_once(
+    monkeypatch: pytest.MonkeyPatch, typed: str, audience: Viewers
+) -> None:
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("audience", "send_text", "reply", "--viewers", typed) == 0
+    assert engine.calls == [("set_kind_audience", {"kind": _REPLY, "audience": audience})]
+
+
+def test_an_audience_naming_nothing_says_the_words_it_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    result = CliRunner().invoke(
+        cli.app, ["permissions", "audience", "send_text", "reply", "--viewers", " , "]
+    )
+
+    assert result.exit_code == 2
+    assert "no-one" in result.output
+    assert engine.calls == []
+
+
 def test_audience_takes_viewers_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, _ = _engine()
     _wire(monkeypatch, engine)
