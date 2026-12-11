@@ -3204,11 +3204,11 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     do, once, in PO-b's change (ADR-0420 §3:9, as ADR-0444 §2:3, §3:4 and §4:1 cut it),
 #:     on two limbs. The method-set limb: ``AssistantEngine`` gains ``set_kind_audience``,
 #:     taking a ``CallKind`` and a ``Viewers`` and answering a ``RowChange``, which a hub
-#:     at 170 does not serve. And the type limb: that answer may carry
-#:     ``RowChange.audience``, set where the change set the kind's stated audience, and a
-#:     ``RowRefusal`` of ``unknown_viewer``, a member a peer at 170 refuses, so a frame
-#:     carrying either is invalid for the older peer. The row commands' answers cross as
-#:     they did. ``KindAudience`` and ``PermissionTableStore.audience_history`` are still
+#:     at 170 does not serve. And the type limb: that answer may carry a ``RowRefusal`` of
+#:     ``unknown_viewer``, a member a peer at 170 refuses, so a frame carrying it is invalid
+#:     for the older peer. ``RowChange.audience`` is 170's (PO-a), which a peer at 170
+#:     already admits; this answer is the first to set it. The row commands' answers cross
+#:     as they did. ``KindAudience`` and ``PermissionTableStore.audience_history`` are still
 #:     carried by no frame (ADR-0444 §3:4).
 PROTOCOL_VERSION: Final[int] = 171
 

@@ -27,9 +27,8 @@ speaker has an identity to read, so every change naming one answers ``unknown_sp
 for a person the audience names (ADR-0444 §3:3, §4:2; ADR-0429 §5:3), each before the
 store is called. The owner is held by every identity store from its creation (ADR-0366
 §2:5), so the owner is read for none; with no identity store, no other person is held. A
-group and an entity are kept as named and read for nothing here (ADR-0444 §4:3): a group
-is resolved to its present members by the code that reads the audience, which reads a
-group the identity store does not hold as having none (ADR-0444 §5:2).
+group and an entity are kept as named and read for nothing here: a group is resolved to
+its present members by the code that reads the audience (ADR-0420 §2:2, ADR-0444 §4:3).
 """
 
 from __future__ import annotations

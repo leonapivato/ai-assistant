@@ -12156,9 +12156,9 @@ class AssistantEngine(Protocol):
         from its creation (ADR-0366 §2:5), so naming the owner is never refused.
 
         **A group is kept as named** (§4:3): stored as named and resolved to its present
-        members by the code that reads it, so this member resolves none and refuses none;
-        nor does it read whether an entity is held. ``unknown_viewer`` reads the persons
-        alone (§3:3, §4:2).
+        members by the code that reads it (ADR-0420 §2:2), so this member resolves none and
+        refuses none; nor does it read whether an entity is held. ``unknown_viewer`` reads
+        the persons alone (§3:3, §4:2).
 
         **Nothing reads a kind's stated audience before the privacy check does** (ADR-0444
         §2:7): a change here moves no call's outcome until then.

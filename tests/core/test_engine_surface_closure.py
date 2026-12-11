@@ -2268,7 +2268,8 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
 
     **171 is ADR-0420 §3:9's change PO-b, on both limbs** (ADR-0420 §12:5, ADR-0444 §2:3,
     §3:4): ``set_kind_audience`` joins the method set, which **rises to 89**, and its answer
-    may carry ``RowChange.audience`` and ``unknown_viewer``, which a peer at 170 refuses.
+    may carry ``unknown_viewer``, which a peer at 170 refuses; ``RowChange.audience`` is
+    170's, which this answer is the first to set.
 
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
