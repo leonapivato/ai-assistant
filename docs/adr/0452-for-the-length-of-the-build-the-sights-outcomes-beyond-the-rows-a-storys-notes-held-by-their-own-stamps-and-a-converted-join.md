@@ -89,8 +89,9 @@ names.
 > **Normative.** §2 to §8 hold from this decision's merge, each until the moment it names, describe
 > what the hub does from the change each names, and decide nothing about the finished design; each
 > holds at the latest until the last lane, save §2:1 to §2:3's holding by a record's own stamps and
-> §5, which are ADR-0420 §6:7's own and hold until a decision provides otherwise, and §3 and §6,
-> which must be ruled or ended before any deploy.
+> §5, which are ADR-0420 §6:7's own, and §2:4 and §2:5, which are ADR-0383 §7:5's and §8:2's, each
+> of which holds until a decision provides otherwise, and §3 and §6, which must be ruled or ended
+> before any deploy.
 
 > **Normative.** This decision adds no bound, exception or widening to the sight ADR-0420 §6:7 to
 > §6:10, ADR-0442 §8 and §9 and ADR-0449 §4:1 give PI-a and PI-b3; §4:3 reads which of its bounds
@@ -177,9 +178,10 @@ which the row leaves out and which is unmarked text (ADR-0089 §3:1), read as co
 likewise. It is a reading of merged clauses, recorded so that a reviewer has it in one place, and
 takes no record on any earlier decision.
 
-**When it ends.** That a note and a version are held by their own stamps is ADR-0420 §6:7's and
-does not end with the build. What ends, with ADR-0442 §9 and at the latest the last lane (ADR-0442
-§13), is the further condition that the story holding them is held.
+**When it ends.** That a note and a version are held by their own stamps is ADR-0420 §6:7's, and
+§2:4 and §2:5 are ADR-0383 §7:5's and §8:2's; none ends with the build, each holding until a
+decision provides otherwise (§1:2). What ends, with ADR-0442 §9 and at the latest the last lane
+(ADR-0442 §13), is the further condition that the story holding them is held.
 
 ### 3. The owner's acts on a record the owner's sight does not hold
 
