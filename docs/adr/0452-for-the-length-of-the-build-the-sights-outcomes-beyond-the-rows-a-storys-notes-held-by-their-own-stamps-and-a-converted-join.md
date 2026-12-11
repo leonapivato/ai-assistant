@@ -153,9 +153,9 @@ naming a record never written gives".
 So PI-a's head builds §2:1 to §2:3 and does not yet build §2:4 and §2:5: a split's or a move's
 named note is a write that changes a record the store does not give back, plainly ADR-0383 §7:5's,
 and naming it is §8:2's; a merge rewrites each carried note's story and pending position, a change
-to that note, which PI-a already refuses for the like case of a conversation keeping a message the
-sight does not hold (`_stamp_deleted_sync`); and a flag's decision and a draft name a version, which
-§8:2 reaches. The production routes are narrow: a model names a note only by a label the work was
+to that note; and a flag's decision and a draft name a version, which §8:2 reaches. §2:4 is the
+same reading of ADR-0383 §7:5 under which PI-a refuses the owner's delete of a conversation that
+keeps a message its sight does not hold (`_stamp_deleted_sync`, §3:2). The production routes are narrow: a model names a note only by a label the work was
 shown, so planning cannot name one it does not hold; the owner's `move_story_members` names notes
 by identifier, and a merge is reached wherever a story is absorbed that carries a note narrower
 than the merging sight. No note is shown to anyone by these paths: each keeps its own score.
@@ -684,12 +684,14 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
   adding a case; ADR-0388 §5:1 superseded in part; §3's account of what still removes such a record
   and §4's routes, the owner's forward among them, as this lane found them; the fence widened to
   ADR-0420's header; and the duty to re-run PI-a's orchestration slice.
-- Given anew after a pre-review of the second draft: §4:1 scoped to the bounds by requester and by
-  sender, and §4:3 to §4:5; ADR-0383 §8:3's second limb, and lineage and log lines, brought into §6;
-  §2's account of what PI-a's head builds, with §2:4 and §2:5 as this lane read ADR-0383 §7:5 and
-  §8:2; ADR-0293 §2:3 and ADR-0004 §6 superseded in part, and §3 ruled before any deploy; ADR-0388
-  §5:1's record held until a decision; the take, the request with no tap and the fault on a default
-  chat's own message brought into §8; §4's reason for reading with no maker; and §3's added acts.
+- Given anew after a pre-review of the second draft, and after this lane stopped on its §2:
+  §2:4 and §2:5 as this lane read ADR-0383 §7:5 and §8:2, which PI-a's lane builds, with §2's
+  account of what PI-a's head builds; §4:1 scoped to the bounds by requester and by sender, and §4:3
+  to §4:5; ADR-0383 §8:3's second limb, and lineage and log lines, brought into §6; ADR-0293 §2:3
+  and ADR-0004 §6 superseded in part, and §3 ruled before any deploy; ADR-0388 §5:1's record held
+  until a decision; the take, the fault on a default chat's own message and the request with no
+  tap, this last not reached in production and given no test case, brought into §8; §4's reason
+  for reading with no maker; and §3's added acts.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and in
 each section's notes; the routes, acts and fields of §3, §4, §6 and §8 as found, each marked with
