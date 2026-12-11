@@ -121,7 +121,14 @@ async def test_for_an_unidentified_sender_nothing_shown_or_decided_moves(
             shown, planned, _ = await _unidentified_in_a_chat_set_to_anyone(
                 tmp_path / str(kept), patched, deciding=True, link=link
             )
-            runs.append((shown, planned, _outcomes(made), made))
+            runs.append(
+                (
+                    [_plain(one) for one in shown],
+                    [_plain(one) for one in planned],
+                    _outcomes(made),
+                    made,
+                )
+            )
     (shown, planned, outcomes, made), (was_shown, was_planned, was_outcomes, _) = runs
     assert (shown, planned, outcomes) == (was_shown, was_planned, was_outcomes)
     strangers = [one for one in made if one.activation_id != made[0].activation_id]
