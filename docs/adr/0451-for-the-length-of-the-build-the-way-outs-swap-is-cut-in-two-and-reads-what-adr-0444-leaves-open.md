@@ -19,10 +19,10 @@
   stored shape, wire frame or code. It cuts PO-d into two changes, reads what ADR-0420's way out
   and ADR-0444 leave open for them, and reads ADR-0444 §1:3's bar on `core` types against the
   `CallAudience` PO-c built (§1:4); so it takes the architecture review.
-- **Partially supersedes**, for the length of the build, ADR-0444 (§2:1, in *five changes, PO-a
-  to PO-e*; §2:8, in *binds PO-d*, for PO-d1 alone); and **amends** ADR-0444's unmarked text in its
+- **Partially supersedes**, for the length of the build, ADR-0444 (§2:1, in *five changes, PO-a to
+  PO-e*; §2:8, in *binds PO-d*, for PO-d1 alone); and **amends** ADR-0444's unmarked text in its
   title, the places that count PO's changes or say which can merge before PI, §2's note, the
-  Consequences and Alternatives that §11 names, §15's lead, its rows 3, 4 and 13 and two of its
+  Consequences and Alternatives that §11 names, §15's lead, its rows 3, 4, 12 and 13 and two of its
   bullets, and ADR-0420's unmarked note on `reaches_named_addresses` in §4 (§11). It amends nothing
   else.
 
@@ -95,6 +95,19 @@ alone), on PI-a's branch (core/the-sight-by-stamps) and on PT-a's
   it leaves `orchestration/bound_stores.py` as it is. Every Protocol member's signature in
   `core/protocols.py` at PI-a's head equals its signature at PI-a's base, as ADR-0442 §10:1 has it.
   *Read (the source diff's files); evaluated: the 360 members' arguments and returns compared.*
+
+- **A place whose audience is no one.** `set_place_audience` takes an audience of no one for a
+  place the hub carries itself, a hub chat conversation or the approvals, which has no carrier, and
+  `set_starting_viewers` then takes starting viewers of no one (`set_audience`,
+  `set_starting_viewers` and `starting_viewers_of` in `orchestration/place_acts.py`). A stranger's
+  message in such a chat is stamped Unknown with viewers of no one, so its work's privacy and mark
+  are no one (`message_said`, `speakers_under`, `derived_reach`); `main` refuses its reply into
+  that chat (`send_outcome` gives `no_persons_work`), where `check_privacy` covers it. An owner's
+  work holding a block whose reading is missing (ADR-0448 §3:1) has privacy and mark no one too:
+  `main` refuses its reply and its card (`for_outside_the_mark`), where `check_privacy` covers the
+  reply and the panel's audience covers the card. *Read; each outcome evaluated.* A stranger's
+  activation is never absorbed by, or offered to, an owner's: absorbing and offering read two
+  activations as the same person's first (`_same_matter` in `orchestration/matters.py`). *Read.*
 
 **Words** are ADR-0420's, ADR-0444's and ADR-0449's: a call's audience, a stated audience, a
 provider, a target, covered and short, the build, the last lane, a default chat with providers.
@@ -221,6 +234,21 @@ the build's habit for tables and trust (`AuthorizingStage._tables_now`, `_truste
 ADR-0444 §9:2's tie: a call not done before the checks carries no `PrivacyCheck`. Its reason is
 not `_CHECK_UNREAD`'s words, which say the permissions could not be read: PO-d2's brief words one
 true of an identity-store fault.
+
+**Why §3:1's faults are no broken call.** ADR-0423 §3:2 reads: "A call the code beside its tool's
+declaration cannot sort, a target it cannot read or an audience it cannot look up among them, is a
+**broken call**: it comes back not done, as a call its tool's own checks stop comes back (ADR-0364
+§6:2), before any table is read or any ruling sought, and it is never run." ADR-0444 §5:1 reads that
+broken call as "the call whose sorting cannot read what it needs". The look-up's three faults are
+not the sorting's. A group a stated audience names is read from the table of the kind the call has
+already been sorted into, after a table is read, which ADR-0423 §3:2's call never reaches; and a
+provider's link and an address's link belong to `search_web`, `read_forecast` and `send_email`,
+each with one kind, which the code beside the declaration gives without reading anything
+(`_name` in `orchestration/call_kinds.py`, *read*). The call is sorted; the look-up reads the
+audience the check compares, not the kind. So §3:1's call is not a broken call: it comes back not
+done with §3:1's reason rather than as a call its tool's checks stop, and it is not run, as a
+broken call is not. A read the sorting itself needs, of a place's settings or a group's members,
+is ADR-0423 §3:2's case (§6's note, row V10).
 
 **What it costs.** An informational event's work, whose privacy is anyone, would under a fold of a
 provider's fault into unresolved run a search, anyone covering it; under §3:1 a fault reading the
@@ -402,6 +430,30 @@ composition with one person admitted, marked with one of: *only lowers*; *a send
 | V8 | A call naming a stored record whose score cannot be read (§3:2) | Runs, or asks on its row | Not done | Only lowers; reached only on a store fault | §3:2 | No | Read |
 | V9 | A round's own message short on privacy: row 13, and row 3's message limb | — | Held, back to planning | Test-only: planning writes no round's own message | ADR-0444 §7; the Context | Rows 3, 13, marked otherwise | Read |
 | V10 | A text that is no reply and into no requester's own place, where the sorting's read of the place's settings or of a group's members fails | Sent where its checks pass: the sorting reads the declared audience, which cannot fail | A broken call: not done, never run | Only lowers; reached only on a store fault | §6's note; ADR-0423 §3:2 | No | Read |
+| V11 | **The one row that sends where `main` refuses.** A reply into a hub chat conversation whose audience the owner set to no one, from a work whose privacy is no one; and, where the approvals place's audience is set to no one, a card from such a work | Not done: the declared audience, the owner, is outside the mark of no one; the card likewise | Covered: the reply is sent where its row passes; the card covers the panel, and a request is written | A send can now go out | ADR-0420 §4:3 with §2:1; §9's note on V11 | Row 12, for the fault route; otherwise no | Evaluated |
+
+**Row V11, the one row that sends where `main` refuses.** It is ADR-0420's covering applied as
+written: a call is covered where its privacy covers its target's audience (§4:3 there), and
+`viewers_cover` of any privacy and an audience of no one is true, since no one names nothing
+(§2:1 there). No build rule refuses it: the covering is the design's. It is reached two ways.
+
+- **With no fault**: two owner commands, a hub chat conversation's audience and then its starting
+  viewers each set to no one, as ADR-0420 §8:4 lets them be, and a stranger writing in that chat
+  from an unlinked device. Its work is no person's, so a reply into its own origin is all it can
+  send there unasked. What the reply can hold is bounded by its ceiling: with Unknown among its
+  requesters, a record is within it only where its privacy is anyone (ADR-0420 §6:1), so the reply
+  is built from the work's own input, what the work itself made (ADR-0383 §7:4) and records at
+  anyone; PI-a's `Sight.of_work` gives such a work an `anyone` bound (*read*).
+- **With a fault**: the audience command, on that chat or on the approvals place, and a work of the
+  owner's holding a block whose reading is missing (ADR-0448 §3:1, #4091), which narrows its
+  privacy and mark to no one. Its ceiling is the owner's, so its reply can hold anything the owner
+  may see, sensitive-chat records among them, and the request it writes can carry the same.
+
+Who in fact reads such a reply is the owner on the hub chat's page and every device in that chat,
+the same as for any reply `main` passes there; the place's audience of no one is the owner's own
+statement that no one will. ADR-0444 §15's row 12 says a work whose privacy names no one writes no
+request; on the fault route with the approvals place set to no one it writes one, and §11 amends
+that row.
 
 **Changes that move no call's outcome:**
 
@@ -430,6 +482,7 @@ composition with one person admitted, marked with one of: *only lowers*; *a send
 | Rows V7, V8 | With §3 |
 | Row V9 | With a decision that has planning write a round's own message |
 | Row V10 | With §6 |
+| Row V11 | Never by a lane of the build: ADR-0420's covering. Its fault route goes when #4091's fault is fixed |
 
 ### 11. Relationship to earlier decisions
 
@@ -450,6 +503,7 @@ composition with one person admitted, marked with one of: *only lowers*; *a send
 | ADR-0444 §15's bullet *A privacy shortfall's reason words are the authority check's* | **Amended**: a reason per ground, and the words a later model reads move | §5's note |
 | ADR-0444 §15's row 13's mark and row 3's *the round's message is held* | **Amended**: test-only | §9's row V9 |
 | ADR-0444 §15's row 4's *asks* | **Amended**: in a work that is no person's, not done | §9's row V5 |
+| ADR-0444 §15's row 12's *no request* | **Amended**: where the approvals place's audience is set to no one, a request is written, and a reply into a place whose audience is no one is sent | §9's row V11 |
 | ADR-0420 §4's note, *`reaches_named_addresses` is kept* | **Amended**: no reader is left, and PO-d2 removes it | §7 |
 | ADR-0444 §1:3; ADR-0420 §3:8, §4:4, §15; ADR-0444 §2:4 | Read: `CallAudience` is among what ADR-0420 gives PO | §1:4 |
 | ADR-0444 §1:2, §2:5, §2:7, §6:2, §10:1, §12:5, §13:1, §13:2, §15, §16 and its header records; ADR-0445 §2:5 | Read: "PO-d" as §2:6 reads it | §2:6 |
@@ -462,6 +516,8 @@ composition with one person admitted, marked with one of: *only lowers*; *a send
 | ADR-0420 §12:1 | Applied: the function left with no reader goes | §7 |
 | ADR-0449 §8:2, §8:4, §8:5, §12; ADR-0438 §2:3, §2:4, §3:2 | Applied and left standing; §8:3 to §8:5 add cases and a rule by this decision's own clauses | §8 |
 | ADR-0420 §4:3, §6:2, §14, §19; ADR-0444 §9:5, §17 | Applied: a sensitive chat's task or request, and rows V5 and V6 | §8's notes |
+| ADR-0420 §2:1, §4:3, §6:1, §8:1, §8:4; ADR-0383 §7:4; ADR-0448 §3:1 | Applied: row V11, the covering as written | §9's note on V11 |
+| ADR-0423 §3:2; ADR-0444 §5:1 | Read: §3:1's faults are not the sorting's, so not a broken call | §3's note |
 
 **Why these records, and no others.** A reader holding ADR-0444 §2:1 alone would brief PO-d as one
 change, and one holding ADR-0444 §2:8 alone would hold PO-d1 behind PI, which §2:4 does not; those
@@ -470,7 +526,7 @@ ADR-0445 §2:5 order them", and §2:8 carries its record, so a reader following 
 recorded;
 ADR-0420 §12:2 and ADR-0442 §3:6 take none for the reason ADR-0444 §16 gave for its own reading of
 them. The ADR-0444 sentences §11's table marks **Amended** are each made or shown false by the
-cut, by rows V1 to V5 or V9, or by §5's note, and ADR-0420 §4's note that
+cut, by rows V1 to V5, V9 or V11, or by §5's note, and ADR-0420 §4's note that
 `reaches_named_addresses` is kept is false once §7 removes it. Those are unmarked, so under
 ADR-0089 §3:1 they bind nothing, and the records amend them under ADR-0070 §1 as text a fact makes
 false; the status line carries the partial supersessions alone and the amendments sit in the dated
@@ -490,7 +546,8 @@ may still describe PO as one swap; §2:6 reads it.
 - **The coordinator**: which of PO-d1 and PI-a merges first, and the rebase (§2's note); and, as
   ADR-0449 §12 has it, that the test §8:3 names passes through the real composition before the
   deploy, a case added for every source found later (§8:4), and a decision for any source no
-  merged clause ends.
+  merged clause ends; #4091 fixed or ruled before any deploy, for row V11's fault route; and row
+  V11 told to the owner as one they can overrule.
 - **PO-d's briefs**: every name, module and test; the fixed-ground hand-off's shape, rebuilt for
   more than the repeat (ADR-0444 §17); the reason words (§3:1, §5's note); how the code beside each
   declaration names its records (ADR-0444 §6:2); and these harness traps. Every fixture's common
@@ -503,6 +560,9 @@ may still describe PO as one swap; §2:6 reads it.
   imported by six other test files and `say_support.py` by five, PT-b's among them, so whichever of
   PO-d2 and PT-b merges second rewires what the first left. `place_target_audience` must not feed
   the sorting (§6's note).
+- **The finished design**: whether a place that takes text may be set to an audience of no one.
+  ADR-0420 §8:1 has `set_place_audience` set a place's audience, and §8:4 refuses only "an audience
+  that, with the carrier, its starting viewers do not cover", which no one never is (row V11).
 - **The last lane**: what replaces each conversion in the finished design (ADR-0417 §9:6), and the
   endings ADR-0449 §8's list names.
 - **A decision on a request's surfaces**: which surfaces a request may be shown on (ADR-0444 §17),
@@ -540,10 +600,16 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**:
   request asked, in a default chat with providers; the reason words a later model reads (§5's
   note); the ADR-0444 sentences §11 amends beyond the first draft's; §4:3 given to PO-d2; row V10;
   and ADR-0449 §2:7 read, not recorded, the pre-review finding its record not owed.
+- Given on 2026-12-11 after the lane stopped on two of the pre-review's rulings: row V11, first
+  given as a fault route alone; the lane found a route that needs no fault, and the coordinator
+  ruled the row with both routes, their ceilings, and what is owed. Row V10's broken call, first
+  given as not a broken call; the lane found ADR-0423 §3:2 makes it one, and the coordinator
+  withdrew that limb and had §3's note read §3:1 against the same clause.
 - Accepted from the lane's report: §1:4 as a reading with no record, and §2's note on PI-a.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
-the notes; §1:3's form; the reach of §2:6; row V10's outcome as ADR-0423 §3:2 has it; §9's rows
+the notes; §1:3's form; the reach of §2:6; row V10's outcome as ADR-0423 §3:2 has it, and §3's
+reading of why §3:1's faults are no broken call; §9's rows
 and their marks; §10's endings; and §11's account of what was read and why these decisions take
 records.
 
@@ -561,6 +627,9 @@ records.
   one asking as it always will, and a stranger's text from one into the line is not done.
 - A fault reading a call's audience, a named record's score or what the sorting needs leaves the
   call not done, never run on a guessed audience.
+- One row sends where `main` refuses (V11): a reply into a place whose audience the owner set to
+  no one, from a work whose privacy is no one, and on a fault a card onto a panel set so; it is
+  told to the owner as overrulable.
 - No `core` value, Protocol member or wire frame moves with PO-d.
 - **Revisit** if the build is deployed before §8:3's test passes, if a source not in §8:4's list is
   found to narrow a default-chat work's score (it adds a case), or if a decision says on which
