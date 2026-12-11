@@ -345,6 +345,7 @@ def test_the_change_kinds_and_refusals_are_the_closed_sets_named() -> None:
         "stricter_than_unknowns",
         "unknown_kind",
         "unknown_speaker",
+        "unknown_viewer",  # ADR-0444 §3:3, the seventh
     ]
 
 

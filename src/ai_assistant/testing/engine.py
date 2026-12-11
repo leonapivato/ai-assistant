@@ -1544,6 +1544,19 @@ class FakeAssistantEngine:
         )
         return self._checked(changed, "set_default_rows")
 
+    async def set_kind_audience(self, *, kind: CallKind, audience: Viewers) -> RowChange:
+        """Set ``kind``'s stated audience, by the owner's act (ADR-0444 §4:2)."""
+        held = owners_tables.kind_argument(kind)
+        stated = owners_tables.audience_argument(audience)
+        check_arguments(
+            "set_kind_audience", max_bytes=self._max_payload_bytes, kind=held, audience=stated
+        )
+        self.calls.append(("set_kind_audience", {"kind": held, "audience": stated}))
+        changed = await owners_tables.set_kind_audience(
+            self.tables, held, stated, tools=self.declared_tools, identities=self.identities
+        )
+        return self._checked(changed, "set_kind_audience")
+
     # --- the person model, for the panels (ADR-0338 §8:1-§8:3) ------------
     #
     # The engine's own reading and writes (:mod:`~ai_assistant.orchestration.person_panel`),

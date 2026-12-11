@@ -8046,6 +8046,33 @@ class Engine:
 
         return await self._tracked(changed(), "set_default_rows", checked=True)
 
+    async def set_kind_audience(self, *, kind: CallKind, audience: Viewers) -> RowChange:
+        """Set ``kind``'s stated audience, by the owner's act (ADR-0420 §3:9, ADR-0444 §4).
+
+        Raises:
+            RuntimeError: If the engine is shutting down.
+            ValueError: If an argument is malformed.
+            PermissionTableStoreError: If the table store cannot be read or written.
+            IdentityStoreError: If the identity store cannot be read.
+        """
+        self._reject_if_closing()
+        held = owners_tables.kind_argument(kind)
+        stated = owners_tables.audience_argument(audience)
+        check_arguments(
+            "set_kind_audience", max_bytes=self._max_payload_bytes, kind=held, audience=stated
+        )
+
+        async def changed() -> RowChange:
+            return await owners_tables.set_kind_audience(
+                self._tables,
+                held,
+                stated,
+                tools=await self._declared(),
+                identities=self._identities,
+            )
+
+        return await self._tracked(changed(), "set_kind_audience", checked=True)
+
     async def _approval_facts(
         self, memory: Bound[MemoryStore], requests: Sequence[ApprovalRequest]
     ) -> dict[str, CardFacts]:
