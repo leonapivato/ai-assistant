@@ -1,9 +1,11 @@
 """The hub's stamps, through the production root as this build composes it (lane PT-a).
 
 ADR-0445 §2:2 and §2's note "What PT-a changes": ``HUB_STAMP`` enters every activation's score
-from admission as kept steps, and that "alters nothing a call does, what is sent or what a
-model is shown"; it moves only what a record holds, one skipped voice of the hub's in each
-check (§13's row 17). Each case drives the root as composed, with production's modes, the
+from admission as kept steps. It moves what a record holds, one skipped voice of the hub's in
+each check (ADR-0445 §13's row 17), and what ADR-0450's rows (§5) record beyond that note: a
+stored story narrowed later (§2:1), which the last case here follows as far as a fault can be
+injected through the root, and what the owner's ``assistant episode <id>`` and ``assistant
+export`` print (§4:1). Each case drives the root as composed, with production's modes, the
 model-facing seams alone substituted (:mod:`phases_composition_support`), twice: once as
 ``main`` builds a work, with no kept step of the hub's
 (:data:`~ai_assistant.orchestration.activation_state.HUBS_SHOWN` empty), and once as this
@@ -224,8 +226,8 @@ async def _a_story_then_an_event_at_no_one(
 async def test_a_story_the_owners_chat_started_is_not_narrowed_by_an_event_at_no_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """How far a later narrowing of a stored story reaches through the root, a fault
-    injected where one can be: an event whose place's settings cannot be read is labelled
+    """How far a later narrowing of a stored story (ADR-0450 §2:1) reaches through the root,
+    a fault injected where one can be: an event whose place's settings cannot be read is labelled
     no one, and its understanding names the owner's story. Its link is refused, the story
     being of another home than the event's work, so nothing is narrowed in either build.
     And on the root's route a story starts by, a turn naming the earlier turn it is shown,
