@@ -8986,11 +8986,19 @@ class RecordedCall(BaseModel):
             :class:`AuthorityCheck`. Optional and absent by default, so an entry recorded
             before the field validates unchanged; ``check`` stays beside it, read for every
             entry recorded before lane Q, until the last lane (§10:6).
+        privacy: What ADR-0420 §4's privacy check decided of it, whole (§4:7): a
+            :class:`PrivacyCheck`. Optional and absent by default, so an entry recorded
+            before the field validates unchanged as one carrying no such record; set from
+            lane PO-d exactly where ``authority`` is kept for the call (ADR-0444 §9:2), so
+            never without it, and of the kind ``authority`` was checked as. A call run under
+            a ticket is never short on it, and only such a call is answered by its ticket
+            (§4:6).
 
     Raises:
         ValueError: If it carries a reason without an outcome, a delivery on a call
-            that sent nothing: one with no outcome, refused or needing the user; or what
-            a call showed on one that was not done.
+            that sent nothing: one with no outcome, refused or needing the user; what a
+            call showed on one that was not done; or a privacy check that is not beside
+            its authority check as §4:6 and ADR-0444 §9:2 have it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -9006,6 +9014,7 @@ class RecordedCall(BaseModel):
     showed: CallShowed | None = None
     check: CallCheck | None = None
     authority: AuthorityCheck | None = None
+    privacy: PrivacyCheck | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> Self:
@@ -9018,7 +9027,29 @@ class RecordedCall(BaseModel):
         if self.showed is not None and self.outcome is not CallOutcomeKind.DONE:
             msg = "only a call that was done keeps what its result showed (ADR-0358 §11:2)"
             raise ValueError(msg)
+        self._privacy_beside_its_authority()
         return self
+
+    def _privacy_beside_its_authority(self) -> None:
+        privacy, authority = self.privacy, self.authority
+        if privacy is None:
+            return
+        if authority is None or authority.kind != privacy.kind:
+            msg = (
+                "a call's privacy check is kept exactly where its authority check is, of "
+                "one kind (ADR-0444 §9:2)"
+            )
+            raise ValueError(msg)
+        ticketed = authority.confirmer is not None
+        verdict = privacy.verdict
+        if (ticketed and verdict is PrivacyVerdict.SHORT) or (
+            not ticketed and verdict is PrivacyVerdict.ANSWERED_BY_TICKET
+        ):
+            msg = (
+                "a call under a ticket is never short on privacy, and only such a call is "
+                "answered by its ticket (ADR-0420 §4:6)"
+            )
+            raise ValueError(msg)
 
 
 #: The Task Scheduler's channel type, whose input is a task's occurrence: its work carries its
@@ -33547,6 +33578,162 @@ class AuthorityCheck(BaseModel):
         if isinstance(self.confirmer, Unknown) and self.verdict is not CheckVerdict.REFUSES:
             msg = "a ticket whose confirmer is Unknown is refused (ADR-0441 §10:3)"
             raise ValueError(msg)
+
+
+# --- the privacy check's outcome (ADR-0420 §3:8, §4:3, §4:4) ----------------------------
+#
+# From lane PO a call's privacy is checked by one pure function, ``check_privacy``, which
+# is ``orchestration``'s and no ``core`` symbol, as ``check_authority`` is (ADR-0420 §4:1,
+# §15's note). Its outcome is one record, :class:`PrivacyCheck`, holding the call's
+# :class:`CallAudience` whole, which a call's episode entry keeps in
+# ``RecordedCall.privacy`` (§4:7). These are the values alone, each refusing what its
+# clause says cannot hold together; how a call's audience is looked up and what a caller
+# does with an outcome are not here. Lane PO-c builds them and nothing writes them until
+# PO-d (ADR-0444 §2:4, §2:7).
+
+#: A call's provider where no entity is linked to the connection its values travel to
+#: (ADR-0420 §3:3): **unresolved**, one of the three values §3:8 gives a provider.
+type _Unresolved = Literal["unresolved"]
+
+#: A call's target's audience where the identity store holds no identity for its target,
+#: or a place's audience cannot be read (ADR-0420 §3:4, §3:5; ADR-0444 §5:2):
+#: **unidentified**, one of the three values §3:8 gives a target's audience.
+type _Unidentified = Literal["unidentified"]
+
+
+def _resolved_audience(viewers: Viewers, what: str) -> None:
+    """Refuse viewers naming a group in a call's audience (ADR-0444 §11:3).
+
+    Raises:
+        ValueError: If ``viewers`` names a group.
+    """
+    if viewers.groups:
+        msg = (
+            f"a call's {what} names no group, but its members when it was looked up "
+            "(ADR-0444 §11:3, ADR-0420 §2:2)"
+        )
+        raise ValueError(msg)
+
+
+class CallAudience(BaseModel):
+    """A call's audience, its three parts held apart (ADR-0420 §3:8).
+
+    Its **stated audience** is its kind's, ``KindTable.audience`` as the table store held
+    it when the call was checked (§3:1, ADR-0444 §6:3). Its **provider** is the entity the
+    identity store links to the connection outside the hub its values travel to (§3:3): an
+    entity's identifier, ``"unresolved"`` where no entity is linked to that connection, or
+    ``None`` where the call reaches no connection outside the hub (§3:7). Its **target's
+    audience** is who the place or address it sends to puts it in front of (§3:4): a
+    :class:`Viewers`, ``"unidentified"`` where the identity store holds no identity for
+    its target or a place's audience cannot be read (§3:5, ADR-0444 §5:2), or ``None``
+    where it sends to no target.
+
+    Each audience it holds has every group resolved to its members when it was looked up
+    (ADR-0444 §11:3, ADR-0420 §2:2), so it names persons and entities alone.
+
+    Attributes:
+        stated_audience: Its kind's stated audience, every group resolved.
+        provider: Its provider: an entity's identifier, ``"unresolved"``, or ``None``.
+        target_audience: Its target's audience: viewers with every group resolved,
+            ``"unidentified"``, or ``None``.
+
+    Raises:
+        ValueError: If any of those does not hold.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    stated_audience: Viewers
+    provider: _Unresolved | NonBlankEncodableText | None = None
+    target_audience: _Unidentified | Viewers | None = None
+
+    @model_validator(mode="after")
+    def _an_audience_as_section_3_8_states_it(self) -> Self:
+        _resolved_audience(self.stated_audience, "stated audience")
+        if isinstance(self.target_audience, Viewers):
+            _resolved_audience(self.target_audience, "target's audience")
+        provider = self.provider
+        if (
+            provider is not None
+            and provider != "unresolved"
+            and identity_kind(provider) is not IdentityKind.ENTITY
+        ):
+            msg = "a call's provider is an entity, unresolved or none (ADR-0420 §3:3, §3:8)"
+            raise ValueError(msg)
+        return self
+
+
+class PrivacyVerdict(StrEnum):
+    """What the privacy check decided of a call (ADR-0420 §4:3, §4:4, §4:6). Closed."""
+
+    COVERED = "covered"
+    """The privacy covers its stated audience, its provider and its target's audience,
+    and it reaches no unresolved provider or unidentified target unless the privacy is
+    anyone (§4:3)."""
+    SHORT = "short"
+    """It is not covered, and runs under no ticket (§4:3)."""
+    ANSWERED_BY_TICKET = "answered_by_ticket"
+    """It is not covered, and runs under a ticket, which answers the privacy check for
+    every stamp in its score (§4:6)."""
+
+
+def _privacy_covers(privacy: Viewers, audience: CallAudience) -> bool:
+    """Whether ``privacy`` covers ``audience``, as ADR-0420 §4:3 reads it.
+
+    The record's own reading, for its validator: ``check_privacy`` decides the verdict,
+    and a record whose verdict this reading contradicts is refused.
+    """
+    if not viewers_cover(privacy, audience.stated_audience):
+        return False
+    provider = audience.provider
+    if provider is not None and not (
+        privacy.is_anyone
+        if provider == "unresolved"
+        else viewers_cover(privacy, Viewers.named((provider,)))
+    ):
+        return False
+    target = audience.target_audience
+    if target is None:
+        return True
+    if isinstance(target, Viewers):
+        return viewers_cover(privacy, target)
+    return privacy.is_anyone
+
+
+class PrivacyCheck(BaseModel):
+    """What the privacy check decided of one call (ADR-0420 §4:4).
+
+    Its kind; the privacy it compared, ``privacy_of`` the activation's score taken together
+    with the score of each stored record the call names (§4:2, ADR-0444 §6:1), which as a
+    stamp's viewers names no group; the call's :class:`CallAudience`, whole; and its
+    verdict. It is **covered** exactly where the privacy covers the audience as §4:3 has
+    it, and otherwise **short**, or **answered by a ticket** where the call runs under one
+    (§4:6).
+
+    Attributes:
+        kind: The kind the call was checked as.
+        privacy: The privacy it compared.
+        audience: The call's audience, whole.
+        verdict: Covered, short, or answered by a ticket.
+
+    Raises:
+        ValueError: If any of those does not hold.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: CallKind
+    privacy: Viewers
+    audience: CallAudience
+    verdict: PrivacyVerdict
+
+    @model_validator(mode="after")
+    def _an_outcome_as_section_4_4_states_it(self) -> Self:
+        if self.privacy.groups:
+            msg = "a privacy compared is a score's, whose stamps name no group (ADR-0417 §3:7)"
+            raise ValueError(msg)
+        if (self.verdict is PrivacyVerdict.COVERED) != _privacy_covers(self.privacy, self.audience):
+            msg = "a call is covered exactly where its privacy covers its audience (§4:3)"
+            raise ValueError(msg)
+        return self
 
 
 # --- the record types §6 moves, made whole once the stamp types are defined ------------

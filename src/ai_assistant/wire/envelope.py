@@ -3210,7 +3210,17 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     already admits; this answer is the first to set it. The row commands' answers cross
 #:     as they did. ``KindAudience`` and ``PermissionTableStore.audience_history`` are still
 #:     carried by no frame (ADR-0444 §3:4).
-PROTOCOL_VERSION: Final[int] = 171
+#: 172: ADR-0124 §9:2 advances the version, as ADR-0420 §12:5 has each lane of its build do,
+#:     once, in PO-c's change (ADR-0420 §4:7, as ADR-0444 §2:4 cuts it), on the type limb
+#:     alone; no member changes its signature. Wherever a frame carries an
+#:     ``EpisodicMemory``'s processing record, on every episode answer and
+#:     ``DomainExport``'s episodes, a ``RecordedCall`` carries ``privacy``, optional, a
+#:     ``PrivacyCheck`` with its ``CallAudience`` and the closed ``PrivacyVerdict``. Nothing
+#:     writes it before PO-d, but the codec sends the field unset too, which a peer at 171
+#:     refuses as extra, so a frame carrying any call's entry is invalid for the older peer;
+#:     an entry recorded before it decodes unchanged as one carrying no such record. No
+#:     export label moves: the memory store's records are exported with none.
+PROTOCOL_VERSION: Final[int] = 172
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

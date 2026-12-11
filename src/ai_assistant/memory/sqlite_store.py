@@ -93,6 +93,7 @@ from ai_assistant.memory._channel_reads import (
 )
 from ai_assistant.memory._episode_format import (
     AUTHORITY_RECORD_FORMAT,
+    CHANNEL_ITEM_SCORES_RECORD_FORMAT,
     FORMATTED_RECORD_FORMAT,
     LOWERING_RECORD_FORMAT,
     MEMORY_RECORD_FORMAT,
@@ -734,18 +735,23 @@ class SqliteMemoryStore:
                 REQUESTERS_RECORD_FORMAT,
                 AUTHORITY_RECORD_FORMAT,
                 LOWERING_RECORD_FORMAT,
+                CHANNEL_ITEM_SCORES_RECORD_FORMAT,
             }:
                 if existing_format == FORMATTED_RECORD_FORMAT:
                     # ADR-0418 §5:9: Q's step, each episode's facts to its requesters and
                     # each stored sender to its speaker, every record carried whole.
                     upgrade_requesters(conn)
-                # ADR-0418 §6:16's step and §8:2's, each by the label alone: an entry
-                # written at 36 reads unchanged as one carrying no ``authority``, and a
-                # version written at 37 as one doubting nothing (ADR-0417 §8:9). Then
-                # ADR-0417 §6:2's: each channel item holding a text and stored with no
-                # score takes ADR-0446 §2's: its trigger's, where the trigger supplied it,
-                # and otherwise its version's taken together with its episode's (#4081).
-                upgrade_channel_item_scores(conn)
+                if existing_format != CHANNEL_ITEM_SCORES_RECORD_FORMAT:
+                    # ADR-0418 §6:16's step and §8:2's, each by the label alone: an entry
+                    # written at 36 reads unchanged as one carrying no ``authority``, and a
+                    # version written at 37 as one doubting nothing (ADR-0417 §8:9). Then
+                    # ADR-0417 §6:2's: each channel item holding a text and stored with no
+                    # score takes ADR-0446 §2's: its trigger's, where the trigger supplied
+                    # it, and otherwise its version's taken together with its episode's
+                    # (#4081).
+                    upgrade_channel_item_scores(conn)
+                # ADR-0420 §4:7's step, by the label alone: an entry written at 39 reads
+                # unchanged as one carrying no ``privacy`` (ADR-0444 §12:3).
                 conn.execute(
                     "UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,)
                 )

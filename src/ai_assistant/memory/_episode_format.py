@@ -336,7 +336,8 @@ AUTHORITY_RECORD_FORMAT: Final[int] = 37
 #: would not read (ADR-0326 §5:3).
 LOWERING_RECORD_FORMAT: Final[int] = 38
 
-#: The memory store's own label, the one this build writes. It advances to 39 for ADR-0417
+#: The memory store's label for ADR-0417 §6:2's record of a channel item's score. It
+#: advanced to 39 for ADR-0417
 #: §6:2's record of a channel item's score, a stored shape changed again by a later lane of
 #: the build (ADR-0417 §8:9, ADR-0428 §5:2): an ``UnderstandingReferent`` of kind
 #: ``channel_item`` holding a text, a non-empty excerpt, requires its ``score``, that text's
@@ -347,7 +348,21 @@ LOWERING_RECORD_FORMAT: Final[int] = 38
 #: the episode's own; no stored score moves (§4:2); a file at 35 to 37 takes its steps and
 #: then this one; a file at any earlier label, 12 to 34, is dropped by the format step as
 #: before. An older build, which serves 12 to 38, refuses a file at 39 (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 39
+CHANNEL_ITEM_SCORES_RECORD_FORMAT: Final[int] = 39
+
+#: The memory store's own label, the one this build writes. It advances to 40 for ADR-0420
+#: §4:7's record, in a schema change of its own (ADR-0417 §8:9, ADR-0444 §12:3): each
+#: ``RecordedCall`` gains ``privacy``, what ADR-0420 §4's privacy check decided of the call,
+#: a ``PrivacyCheck`` holding the call's ``CallAudience`` and the closed ``PrivacyVerdict``:
+#: a field of a ``core`` model the store serialises in every episode with a processing
+#: record, and members of a closed enumeration a stored episode names (ADR-0326 §2:3), as
+#: ``authority`` was added at :data:`AUTHORITY_RECORD_FORMAT`. Nothing writes it before
+#: PO-d (ADR-0444 §2:4). A file at 39 is upgraded in place by the label alone, since an
+#: entry written at 39 validates unchanged as one carrying no such record; a file at 35 to
+#: 38 takes its steps and then this one; a file at any earlier label, 12 to 34, is dropped
+#: by the format step as before. An older build, which serves 12 to 39, refuses a file at
+#: 40, whose episodes it would not read (ADR-0326 §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 40
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -391,6 +406,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         REQUESTERS_RECORD_FORMAT,
         AUTHORITY_RECORD_FORMAT,
         LOWERING_RECORD_FORMAT,
+        CHANNEL_ITEM_SCORES_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )
