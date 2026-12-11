@@ -21,11 +21,14 @@
   code, and adds no rule to what ADR-0442 §3 has PI-a build beyond stating, in §2, the reading
   PI-a builds of a story's notes and summaries.
 - **Partially supersedes**, each for the length of the build: ADR-0383 (§8:3, in *so no member
-  ... a reader is shown names a withheld record*, for a held story's member entries); ADR-0388
-  (§5:1, in *and it sees nothing else*); and ADR-0449 (§8:1, in *is not shown*, for a work after a
-  join of a converted input) (§10). It **amends** the unmarked text of ADR-0442 (§2's note, §14's
-  note on ADR-0420 §6:6, two of its Consequences), ADR-0448 (§4's note on spawning) and ADR-0449
-  (rows U1 and U3, §11's note on ADR-0442, two of its Consequences) (§10). It amends nothing else.
+  ... a reader is shown names a withheld record*, for a held story's member entries); ADR-0420
+  (§6:6, in *no count ... and no name of a record left out*, for a held story's member entries,
+  from PI-b3 while §6:1 here holds); ADR-0388 (§5:1, in *and it sees nothing else*); and ADR-0449
+  (§8:1, in *is not shown*, for a work after a join of a converted input) (§10). It **amends** the
+  unmarked text of ADR-0420 (§6's note and a Consequence on what a default chat reads), ADR-0442
+  (§2's note, §14's note on ADR-0420 §6:6, two of its Consequences), ADR-0448 (§4's note on
+  spawning) and ADR-0449 (rows U1 and U3, §11's note on ADR-0442, two of its Consequences) (§10).
+  It amends nothing else.
 
 ## Context
 
@@ -270,7 +273,8 @@ record on ADR-0388 retires what §2:3, §2:5, §3:2 and §7:1 rule by a home, no
 says the same of a producer's sight, an `anyone` bound alone where it records no requesters, and not
 of a work's; its §8's note read ADR-0383 §6:7's "sees nothing" so, with no record. A reader holding
 ADR-0388 alone would build a sight that sees nothing but its own (ADR-0082 §1), so §10 records §5:1
-superseded in that limb.
+superseded in that limb. A record whose privacy is anyone is one anyone may see, so nothing is shown
+to anyone its stamps exclude.
 
 ### 6. A held story's member entries
 
@@ -283,8 +287,12 @@ superseded in that limb.
 > being read through the memory store bound to the same sight, and a story's count of changes a
 > model is shown counts only the pending episodes that store gives back.
 
-> **Normative.** §6:1 is accepted for the length of the build, as identifiers and a count, and ends
-> when #4145 is closed by a change or a later decision provides otherwise.
+> **Normative.** §6:1 is accepted for the length of the build, as identifiers and a count; it ends
+> when #4145 is closed by a change or a decision ends it, and must have ended before any deploy.
+
+> **Normative.** Where #4145 is not fixed when PI-b3 is briefed, PI-b3's brief carries that PI-b3
+> builds ADR-0420 §6:6 for every read save a held story's member entries, which stay as §6:1 has
+> them, and that PI-b3's pull request names that exception.
 
 **Why it happens.** A story's privacy is its creating write's, met with each later write that
 narrows it (ADR-0433 §2:2), while an episode member's score takes in everything its work was shown
@@ -315,13 +323,21 @@ PI-a. ADR-0442 §9:5, a later marked clause, holds the entries with their story 
 it (ADR-0383 §8:2, §8:3)". §10 records §8:3 superseded in part, for a held story's member entries
 alone, and amends that note.
 
-**ADR-0420 §6:6 and ADR-0414 §10:15.** ADR-0420 §6:6, "no count, no label and no name of a record
+**Why ADR-0420 §6:6 takes a record.** ADR-0420 §6:6, "no count, no label and no name of a record
 left out", is built by PI-b3 (ADR-0449 §2:5), so §6:1 makes it false from PI-b3's merge if #4145 is
-still open then; its record is left to the coordinator to place before PI-b3 is briefed (§11).
-ADR-0414 §10:15 binds the running hub only once its build is deployed (ADR-0414 §1:2), so §6:1 must
-have ended before any deploy; it takes no record, as nothing is deployed before the last lane
-(ADR-0417 §9:5). Neither makes a record visible to anyone its stamps exclude: a name and a count are
-given, and no episode.
+still open then. §10 records §6:6 superseded in part, for a held story's member entries alone, from
+PI-b3's merge for as long as §6:1 holds, and §6:4 says what PI-b3's brief then carries.
+
+**Why §6:1 must end before any deploy.** ADR-0414 §1:2 reads: "Nothing is built from this decision
+until a build is agreed under the coordinator's planning, and nothing in it changes what the running
+hub reads, shows, offers, allows, asks, sends or writes before that build is deployed." ADR-0414
+§10:15 reads: "A reader is shown a CUB's names, a member, link, pin, mark, lineage, reply or
+evidence, only where it sees the record named; a name of a record it does not see is left out, as
+ADR-0383 §8:2 has a record never written, so no name a reader is shown names a record withheld from
+it and no view marks one withheld (ADR-0383 §8:3)." So §10:15 binds the hub once the build is
+deployed, and §6:1 makes it false; §6:3 has §6:1 end before then, and ADR-0414 takes no record, as
+nothing is deployed before the last lane (ADR-0417 §9:5). Neither §6:1 nor its records make a record
+visible to anyone its stamps exclude: a name and a count are given, and no episode.
 
 ### 7. An entity requester and spawning
 
@@ -427,14 +443,17 @@ informational event's work and one whose start level was read late, under §8:1 
 ### 10. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its partial supersessions on the status lines of
-> ADR-0383, ADR-0388 and ADR-0449 and in a dated header note on each, and its amendments in dated
-> header notes on ADR-0442, ADR-0448 and ADR-0449, with the qualifier on ADR-0448's status line,
+> ADR-0383, ADR-0388, ADR-0420 and ADR-0449 and in a dated header note on each, and its amendments
+> in dated header notes on ADR-0420, ADR-0442, ADR-0448 and ADR-0449, with the qualifier on
+> ADR-0448's status line,
 > atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the
 > changes take effect on this ADR's ratification.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
 | ADR-0383 §8:3, in *so no member, link, pin, mark, lineage, reply or evidence a reader is shown names a withheld record*, as ADR-0414's record keeps it | **Partially superseded** for the length of the build, for a held story's member entries alone: a view's member rows and count and its pending episodes may name and count an episode the reader's sight does not hold | §6 |
+| ADR-0420 §6:6, in *no count, no label and no name of a record left out* | **Partially superseded** from PI-b3's merge for as long as §6:1 holds, for a held story's member entries alone: their rows and count and a story's pending episodes may name and count an episode left out; PI-b3's brief carries the exception where #4145 is open (§6:4) | §6 |
+| ADR-0420 §6's note, *a default chat's activation reads nothing a sensitive chat wrote*, and its Consequence *a default chat reads nothing a sensitive chat wrote* | **Amended**: unmarked text §8:1 makes false for a work from a converted join, an approve's work and a task's firing, as `main`'s floor already does | §8 |
 | ADR-0388 §5:1, in *and it sees nothing else* | **Partially superseded** for the length of the build: such a work's sight also sees every record whose privacy is anyone | §5 |
 | ADR-0449 §8:1, in *is not shown* | **Partially superseded** for the length of the build, for a work from a join of an input the build converted at a people set: from that join it shows such a record where §4:1's bound, made from the narrowed value, finds it | §8 |
 | ADR-0449's Consequences *A work's `covers` bound follows ... whatever converted block it saw* and *What a person would see ... a default chat that does not recall what default chats wrote*; row U1's *Not shown*; row U3's *Where it names the owner alone, a sensitive chat*; §11's note *ADR-0442 §2's note and its Consequences on what a default chat reads stay true under §4:1* | **Amended**: unmarked text §8:1 makes false | §8 |
@@ -448,29 +467,29 @@ informational event's work and one whose start level was read late, under §8:1 
 | ADR-0388 §6:2 | Applied, read with stamps: *the home the record lands in* read as the record by its stamps, with no maker | §4 |
 | ADR-0448 §3:1, §3:5; ADR-0388 §6's note | Read: each stays true | §4 |
 | ADR-0388 §5:2, §5:3; ADR-0442 §8:2 | Applied | §5 |
-| ADR-0420 §6:6 | Not changed here: built by PI-b3, whose briefing owes a record on it while #4145 is open (§11) | §6 |
-| ADR-0414 §10:15, §1:2 | Read: bind the deployed hub, so §6:1 ends before any deploy | §6 |
+| ADR-0414 §10:15, §1:2 | Read: they bind the deployed hub, so §6:1 must end before any deploy (§6:3) | §6 |
 | ADR-0448 §4:1 and §5's task row | Stand on their other limb | §7 |
 | ADR-0420 §6:1, §6:2, §7:2; ADR-0449 §3:1, §4:1, §8:2, §8:4, §8:5 | Applied; §8:3 adds cases to §8:4's test, a stacked addition | §8 |
 
 **Why these records, and no others.** A reader holding ADR-0383 alone would give a reader no member
-naming a withheld episode, which §6:1 gives; one holding ADR-0388 alone would build a degraded work's
+naming a withheld episode, which §6:1 gives, and one holding ADR-0420 alone would have PI-b3 build
+§6:6 for every read, a story's member entries among them; one holding ADR-0388 alone would build a degraded work's
 sight that sees nothing but its own, which §5:1 does not; one holding ADR-0449 alone would expect a
 default-chat work never to be shown what earlier default-chat works wrote at the owner alone, which
 §8:1 shows after a converted join. Those are marked clauses each made false in a case, so each takes
 a partial supersession on its status line and in a dated note (ADR-0082 §1). The other texts are
 unmarked and supply no obligation (ADR-0089 §3:1); they state as fact what §6:1, §7 and §8:1 make
-false, so they are amended under ADR-0070 §1, changing no decision. On ADR-0442's line, led by
-`Partially superseded by`, and on ADR-0449's once this records its supersession, the amendments sit
-in the dated notes alone (ADR-0082 §2); ADR-0448's line reads `Accepted`, so its amendment takes a
+false, so they are amended under ADR-0070 §1, changing no decision. On ADR-0420's and ADR-0442's
+lines, led by `Partially superseded by`, and on ADR-0449's once this records its supersession, the
+amendments sit in the dated notes alone (ADR-0082 §2), while each partial supersession takes its pair
+on the line; ADR-0448's line reads `Accepted`, so its amendment takes a
 qualifier there as well. §2's reading, §3, §4 and §7's other limb make no marked clause false (their
 notes), and §8:3 adds cases to the test ADR-0449 §8:4 names without making §8:4 false.
 
 **ADR-0420.** §8:1 also makes ADR-0420's unmarked §6 note, "a default chat's activation reads nothing
 a sensitive chat wrote", and its Consequence "a default chat reads nothing a sensitive chat wrote"
-false in a case, which on `main` they already are, the floor being the owner alone. This decision
-writes no record on ADR-0420: another paper lane's open draft writes its header, and the record is
-left to the coordinator to place (§11).
+false in a case, which on `main` they already are, the floor being the owner alone; and §6:1 makes
+its marked §6:6 false from PI-b3 while #4145 is open (§6's note). Each takes its record there.
 
 ### 11. What this decision leaves to others
 
@@ -479,16 +498,17 @@ left to the coordinator to place (§11).
   cannot see; and whether a story's member entries are held by what each member's own score lets a
   sight see (§6, #4145).
 - **The coordinator**, as duties owed and not rules:
-  - ruling #4145 before a second person is admitted, and before PI-b3 is briefed either ending it or
-    placing the record on ADR-0420 §6:6 that §6:1 then owes (§6);
-  - placing the amendment of ADR-0420's §6 note and Consequence on what a default chat reads (§10);
-  - before any deploy: that §8:3's cases pass through the real composition; that the upgrade
-    comparison CI runs (`just upgrade-check`, `_memory_seen_carry` in `scripts/upgrade_stores.py`),
-    which judges what the base wrote by home and from PI-a reads it back by `export_domain`'s sight,
-    passes on the deployed head; that a story's count of changes counting only the pending episodes
-    the bound memory store gives back, and §2's notes withheld from a story view that `read_matter`
-    shows a work with an unidentified sender, are driven through the production root, neither of
-    which the reviews of PI-a drove.
+  - ruling #4145 before a second person is admitted, and, where it is not fixed when PI-b3 is
+    briefed, carrying §6:4's exception in PI-b3's brief;
+  - before PI-a's Codex round: the orchestration test slice re-run whole on PI-a's head, its worker
+    having re-run only three files after a revert;
+  - before any deploy: #4145 fixed, or a decision that ends §6:1's outcome (§6:3); §8:3's cases
+    passing through the real composition; the upgrade comparison CI runs (`just upgrade-check`;
+    `_memory_seen_carry` in `scripts/upgrade_stores.py`), which judges what the base wrote by home
+    and from PI-a reads it back by `export_domain`'s sight, passing on the deployed head; and a
+    story's count of changes counting only the pending episodes the bound memory store gives back,
+    and §2's notes withheld from a story view that `read_matter` shows a work with an unidentified
+    sender, each driven through the production root, which the reviews of PI-a did not do.
 - **PI-a's and PI-b3's changes**: every name, test and docstring; whether PI-b3 pins §8:1 as it
   stands.
 - **The owner**: nothing.
@@ -503,13 +523,18 @@ this lane on the two reviews of PI-a and the pre-review of PI-b1: §2, as a read
 §3's outcome, with what still removes such a record left to this lane to verify and the open point
 of the design; §4's outcome; §5's outcome; §6's outcome, as identifiers and a count, with #4145;
 §7's amendment; §8's outcome, its ending and its case in ADR-0449 §8:4's test; and §11's duties.
+Given anew the same day, after this lane stopped on its draft: §6's outcome ending before any deploy
+(§6:3), with ADR-0383 §8:3 and ADR-0420 §6:6 superseded in part and PI-b3's brief carrying the
+exception (§6:4); ADR-0449 §8:1 superseded in part, with the approve's work's and a task's firing's
+routes, each adding a case (§8); ADR-0388 §5:1 superseded in part (§5); §3's account of what still
+removes such a record and §4's routes, the owner's forward among them, as this lane found them; the
+fence widened to ADR-0420's header; and the duty to re-run PI-a's orchestration slice (§11).
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and in
-each section's notes; the routes and acts of §3, §4, §6 and §8, each marked with how it was
-established, the approve's work's and a task's firing's routes in §8 and the owner's own command in
-§4 among them; the evaluations on `core`; §9's rows and their marks; that §6:1 ends before any
-deploy, read from ADR-0414 §1:2; and §10's account of the records, the partial supersessions of
-ADR-0383 §8:3, ADR-0388 §5:1 and ADR-0449 §8:1 among them.
+each section's notes; the routes and acts of §3, §4, §6 and §8 as found, each marked with how it was
+established; the evaluations on `core`; §9's rows and their marks; and §10's account of why each
+record is owed and in which form, the partial supersession of ADR-0420 §6:6 taking its pair on that
+status line among them.
 
 ## Consequences
 
@@ -518,17 +543,21 @@ ADR-0383 §8:3, ADR-0388 §5:1 and ADR-0449 §8:1 among them.
 - **What a person would see**, were the build deployed between PI-a's merge and the end of §3 (it is
   not, ADR-0417 §9:5): they cannot delete a conversation of theirs that holds a message they cannot
   see, and nothing in the build removes that conversation or that message; the same holds of a
-  memory record, a story or a pin they cannot see, save what the retention purge takes at its
-  deadline. Each such record reaches them by a fault, by a place their own command set without them,
-  or by a story narrowed to no one.
+  memory record, a story or a pin they cannot see, save that the memory and notification purges
+  take an episode, a memory with a deadline and a notification with a retention at its deadline.
+  Each such record reaches them by a fault, by a place their own command set without them, or by a
+  story narrowed to no one.
 - A work whose activation's score leaves the owner out, after a fault or a forward on a line place
-  the owner set without the owner, cannot ask for a yes or set a task.
+  the owner set without the owner, cannot ask for a yes or set a task; no merged clause ends the
+  forward's route.
 - A degraded work with no recorded facts sees what anyone may see.
 - A story's member counts may count, and its member entries name, episodes the reader does not see;
   no episode's text is given.
 - From PI-b3, a default-chat work with providers that took in its own approval's yes, an approve's
   work and a task's firing of a request or a task written there read what the owner alone may see,
-  as on `main`, until the conversions end.
+  as on `main`, until the conversions end. **What a person would see**, were `main` deployed between
+  PI-b3 and the last lane (it is not): a reminder set in a default chat, firing later, may be shown
+  what a sensitive chat wrote, as on `main` today, and its way out narrows with it.
 - **Revisit** if a second person is admitted (§6, #4145), if a route not in §3's, §4's or §8's
   tables is found, if a decision provides what an owner's act may do to a record the owner's sight
   does not hold, or if the build is deployed before the last lane.
