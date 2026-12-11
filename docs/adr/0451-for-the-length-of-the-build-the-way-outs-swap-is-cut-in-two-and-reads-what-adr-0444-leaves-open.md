@@ -1,6 +1,6 @@
 # 451. For the length of the build, the way out's swap is cut in two and reads what ADR-0444 leaves open
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PO-d, the way out's swap (ADR-0444 §2:5), and what it does that ADR-0444 §15's rows
   do not name, holding for the length of the build alone, each point until the moment §10 names
