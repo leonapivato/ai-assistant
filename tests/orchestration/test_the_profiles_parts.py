@@ -21,7 +21,7 @@ alone is told from one at the owner and the providers.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
 from identity_support import owners_identities
@@ -29,24 +29,28 @@ from phases_support import (
     chat_turn,
     open_conversation,
     phases_harness,
+    replies,
     replying,
     said,
     until,
 )
 from structlog.testing import capture_logs
+from tables_support import started_tables
 from task_support import AT as TASK_AT
 from task_support import activation as task_activation
 from task_support import seams, spawn_effect
 from test_engine import AT
-from test_phases_approvals import _ask, _frozen, _held, _Planner, _tap, _until_requests
+from test_phases_approvals import _ask, _frozen, _held, _Planner, _Policy, _tap, _until_requests
 from test_phases_approvals import _harness as _approvals_harness
 from test_phases_task_scheduler import _until_scheduled
 from understanding_support import OWNERS_SIGHT, STATED_PROPOSAL, recall_stage, understanding_stage
 
+from ai_assistant.core.errors import IdentityStoreError
 from ai_assistant.core.types import (
     COMMON_PROVIDERS_GROUP_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
+    UNKNOWN,
     ChannelIdentity,
     ChannelInput,
     DueNow,
@@ -73,8 +77,10 @@ from ai_assistant.core.types import (
     viewers_cover,
 )
 from ai_assistant.orchestration import engine as engine_module
+from ai_assistant.orchestration import phase_path as phase_path_module
 from ai_assistant.orchestration.activation_state import ActivationState, admit_channel
 from ai_assistant.orchestration.approvals import THE_APPROVALS
+from ai_assistant.orchestration.authorizer import AuthorizingStage
 from ai_assistant.orchestration.channel_kinds import SenderReads, place_of
 from ai_assistant.orchestration.cut import CutMode
 from ai_assistant.orchestration.disclosure import UnboundedAudienceSupply
@@ -88,6 +94,7 @@ from ai_assistant.orchestration.person_block import (
 from ai_assistant.orchestration.phase_path import place_named
 from ai_assistant.orchestration.place_acts import connection_account
 from ai_assistant.orchestration.say_check import SayCheckMode
+from ai_assistant.orchestration.send_check import SendCheckMode
 from ai_assistant.orchestration.start_check import score_changes_nothing_at_start
 from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import (
@@ -97,17 +104,18 @@ from ai_assistant.testing import (
     FakeModelProvider,
     FakePersonModelStore,
     FakePlaceSettingsStore,
+    FakeToolCallingCompleter,
 )
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNERS_FACTS
 from ai_assistant.testing.scores import OWNERS_SAY
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, MutableMapping
+    from collections.abc import Callable, MutableMapping, Sequence
 
     from test_engine import Harness
 
-    from ai_assistant.core.types import PlanningExchange, Sight
+    from ai_assistant.core.types import OfferedTool, PlanningExchange, Sight
     from ai_assistant.orchestration.cut import ChosenBy
     from ai_assistant.orchestration.disclosure import TurnSupply
 
@@ -175,12 +183,13 @@ class _Hub:
         decides: bool = True,
         model: FakeModelProvider | None = None,
         identities: FakeIdentityStore | None = None,
+        planning: FakeToolCallingCompleter | None = None,
         **knobs: Any,
     ) -> None:
         self.store = FakeMemoryStore(now=lambda: AT)
         self.people = FakePersonModelStore(now=lambda: AT, sight_mode=SightMode.WITHHOLD)
         self.model = model or _model(STATED_PROPOSAL)
-        self.planning = replying()
+        self.planning = replying() if planning is None else planning
         self.settings = FakePlaceSettingsStore()
         self.identities = owners_identities() if identities is None else identities
         self.blocks = _Watched(store=self.people, memory=self.store)
@@ -193,9 +202,18 @@ class _Hub:
             identities=self.identities,
             cut_mode=mode,
             person_blocks=self.blocks,
+            phases={
+                "authorizing": _authorizing(decides=decides and mode is CutMode.DECIDE),
+                "tables": started_tables(),
+            },
             **knobs,
         )
-        _composed(self.harness, decides=decides and mode is CutMode.DECIDE)
+        deciding = decides and mode is CutMode.DECIDE
+        # The premise: the engine reads the phases' modes as the composition root builds them.
+        assert self.harness.engine._say_check is (
+            SayCheckMode.DECIDE if deciding else SayCheckMode.COUNT
+        )
+        assert self.harness.engine._records_mark is deciding
         self.provider = ""
         self.carrier = ""
         self.conversation: str | None = None
@@ -273,11 +291,18 @@ def _no_one(entity: str) -> Score:
     return hidden
 
 
-def _composed(harness: Harness, *, decides: bool = True) -> None:
-    """The check's mode and the mark's recording as the composition root builds them where
-    ``decides`` (ADR-0397 §7:6; ADR-0393 §4:4's end, ``mark_recorded``), counting otherwise."""
-    harness.engine._say_check = SayCheckMode.DECIDE if decides else SayCheckMode.COUNT
-    harness.engine._records_mark = decides
+def _authorizing(*, decides: bool = True) -> type[AuthorizingStage]:
+    """The phases' authorizer as the composition root builds it where ``decides``: its check of
+    everyone in a work's say and its check of a send both deciding (``SAY_CHECK_MODE``,
+    ``SEND_CHECK_MODE``), so the engine reads the say check from it and records the mark
+    (ADR-0397 §7:6; ADR-0393 §4:4's end, ``mark_recorded``); both counting otherwise."""
+    say = SayCheckMode.DECIDE if decides else SayCheckMode.COUNT
+    send = SendCheckMode.DECIDE if decides else SendCheckMode.COUNT
+
+    def build(**seams: Any) -> AuthorizingStage:
+        return AuthorizingStage(**seams, say_check=say, send_check=send)
+
+    return cast("type[AuthorizingStage]", build)
 
 
 def _model(*replies: str) -> FakeModelProvider:
@@ -603,11 +628,16 @@ def _task(score: Score) -> TaskSpawn:
 
 @pytest.mark.parametrize("row", ["w3", "w5"])
 async def test_a_tasks_firing_is_shown_the_parts_that_cover_its_start(row: str) -> None:
-    """Rows W3 and W5 for a task's firing, a person's work held to its floor from its first
-    pass: a task set in a place at anyone starts at anyone and is shown the name at anyone,
-    not the address at the owner alone (W3); one at the owner alone with a part at no one is
-    shown its sibling, not that part (W5). ``main`` kept the whole profile back in both;
-    every part shown covers the starting privacy."""
+    """Rows W3 and W5 for a task's firing, a person's work, under production's modes.
+
+    The task is the owner's, so its work has a sender from the check's switch (ADR-0398 §5:1,
+    ``has_a_sender``). W3: a task set in a place at anyone starts at anyone, so its keeping
+    holds it to that floor from its first pass, where ``main`` kept the whole profile back for
+    the address at the owner alone; it is shown the name at anyone and not the address. W5: a
+    task at the owner alone starts where the owner's own chats do, so nothing is kept back
+    before the cut, where ``main`` showed the whole profile, the part at no one among it, and
+    kept it back after the cut; from PI-b2 the work's sight never holds the part at no one,
+    and its sibling is shown (§2:1). Every part shown covers the starting privacy."""
     hub = await _Hub(task_scheduler=seams()).with_providers()
     if row == "w3":
         await hub.part(ProfileField.NAME, NAME, ANYONES)
@@ -687,8 +717,13 @@ async def test_an_approves_work_is_shown_the_parts_that_cover_its_requests_priva
         understanding=understanding_stage(),
         recall=recall_stage(memory_store),
         cut_mode=CutMode.DECIDE,
+        phases={
+            "policy": _Policy(),
+            "round_limit": 8,
+            "authorizing": _authorizing(),
+            "tables": started_tables(),
+        },
     )
-    _composed(harness)
     await harness.engine.start()
     try:
         conversation = await open_conversation(harness)
@@ -836,3 +871,178 @@ async def test_the_chosen_profile_holds_the_verdict_beside_the_voices_view() -> 
     assert chosen.profile.address is None
     assert chosen.withheld == chosen.at_start == frozenset({ProfileField.ADDRESS})
     assert chosen.chosen == model.profile
+
+
+# --- §3:1 at each call of the place name (the pre-review's m1) --------------------------------
+
+
+async def test_both_calls_of_the_place_name_hand_it_the_works_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§3:1: understanding's call of the place name (the engine's) and planning's (the
+    phases') each hand it the work's start test, the one the work's start gives.
+
+    Production cannot reach a name here today: a work that is no person's holds no
+    ``Person`` in its sight from PI-a (§7's last rows), so each call reads none whatever it is
+    handed. So this pins each call at the nearest seam that would fail, the start each hands
+    ``place_named``, in an unidentified sender's work driven through the engine."""
+    handed: list[tuple[str, StartTest | None]] = []
+    admitted: list[ActivationState] = []
+    real_named = place_named
+    real_admit: Callable[..., ActivationState] = admit_channel
+
+    async def spied(*args: Any, **kwargs: Any) -> tuple[str, Any] | None:
+        handed.append((kwargs["stage"], kwargs.get("start")))
+        return await real_named(*args, **kwargs)
+
+    def admit(*args: Any, **kwargs: Any) -> ActivationState:
+        state = real_admit(*args, **kwargs)
+        admitted.append(state)
+        return state
+
+    monkeypatch.setattr(engine_module, "place_named", spied)
+    monkeypatch.setattr(phase_path_module, "place_named", spied)
+    monkeypatch.setattr(engine_module, "admit_channel", admit)
+    hub = await _Hub(identities=FakeIdentityStore()).with_providers()
+
+    await hub.turn()
+
+    (state,) = admitted
+    assert {stage for stage, _ in handed} == {"understanding", "planning"}
+    for stage, start in handed:
+        assert start is not None, stage
+        assert start.start == state.start_score, stage
+        assert start.trigger == state.trigger.score, stage
+        assert start.start_privacy == state.starting_privacy, stage
+
+
+# --- §2:4: the trust marks the engine reads (the pre-review's m2) ------------------------------
+
+
+def _providers_part(hub: _Hub) -> Score:
+    """A part in the provider's voice at anyone: it changes nothing at the start only where
+    every requester trusts the provider, its voice then skipped (ADR-0418 §6:3, §6:4)."""
+    return Score.of(Stamp(speaker=hub.provider, viewers=Viewers.anyone(), sureness=Sureness.NORMAL))
+
+
+@pytest.mark.parametrize("trusts", [True, False], ids=["trusted", "not-trusted"])
+async def test_an_entitys_part_is_shown_only_where_the_owner_trusts_the_entity(
+    *, trusts: bool
+) -> None:
+    """§2:4: the engine reads each person requester's trust marks from the identity store, as
+    the authority check reads them, so a part in an entity's voice is shown in the owner's
+    work where the owner marked that entity trusted, and left out where they did not."""
+    hub = await _Hub(mode=CutMode.COUNT, decides=False).with_providers()
+    if trusts:
+        marked = await hub.identities.mark_trusted(hub.provider, by=OWNER_PERSON_ID)
+        assert marked.kind.value == "written"
+    await hub.part(ProfileField.NAME, NAME, _providers_part(hub))
+    await hub.open(Viewers.named((OWNER_PERSON_ID,)))
+
+    await hub.turn()
+
+    assert (NAME in hub.understood()) is trusts
+    (_, block) = hub.blocks.assembled[0]
+    assert block is not None
+    assert (ProfileField.NAME in block.at_start) is not trusts
+
+
+async def test_trust_marks_that_cannot_be_read_give_each_person_requester_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§2:4's fault: where the identity store cannot be read for the trust marks, each person
+    requester is given no trusted entity, the narrowest answer, so the entity's part is left
+    out though the owner trusts it; the fault is logged under a fixed event name with a
+    code-owned reason alone."""
+    hub = await _Hub(mode=CutMode.COUNT, decides=False).with_providers()
+    await hub.identities.mark_trusted(hub.provider, by=OWNER_PERSON_ID)
+    await hub.part(ProfileField.NAME, NAME, _providers_part(hub))
+    await hub.open(Viewers.named((OWNER_PERSON_ID,)))
+
+    async def unread(person_id: str) -> tuple[str, ...]:
+        del person_id
+        msg = "the identity store cannot be read"
+        raise IdentityStoreError(msg)
+
+    monkeypatch.setattr(hub.identities, "trusted_by", unread)
+
+    with capture_logs() as logs:
+        await hub.turn()
+
+    assert NAME not in hub.understood()
+    (unread_event, *_) = _event(logs, "start_trust_unread")
+    assert (unread_event["stage"], unread_event["reason"]) == ("understanding", "trust_unread")
+    assert set(unread_event) <= {"event", "stage", "reason", "log_level"}
+
+
+# --- §3:2 for planning's re-read (the pre-review's m3) ----------------------------------------
+
+#: The address the owner sets while the work's first round runs.
+LATER: Final = "Wanderling"
+
+
+class _ChangingMidWork(FakeToolCallingCompleter):
+    """Planning that, as the work's first round is asked, sees the owner set the address at
+    the owner alone, so the next round's re-read finds a field changed since it was shown."""
+
+    def __init__(self) -> None:
+        super().__init__(response=replies("On it."))
+        self.people: FakePersonModelStore | None = None
+
+    async def respond(
+        self, exchange: PlanningExchange, tools: Sequence[OfferedTool], *, model: str | None = None
+    ) -> RoundResponse:
+        if not exchange.steps and self.people is not None:
+            await self.people.set_field(
+                OWNER_PERSON_ID, ProfileField.ADDRESS, LATER, act=PANEL, score=ALONE
+            )
+        return await super().respond(exchange, tools, model=model)
+
+
+@pytest.mark.parametrize("asks", [True, False], ids=["the-ask-answers", "no-ask"])
+async def test_the_re_read_tells_a_changed_part_as_news_only_once_the_ask_answers(
+    *, asks: bool
+) -> None:
+    """§3:2 for planning's re-read: in a place at anyone the address at the owner alone is
+    left out at the start. Where understanding's ask answers, the work re-runs and its re-read
+    is shown each part its sight holds, so the address the owner sets while the first round
+    runs is told as news in the next; where it does not, the re-read takes the start test, and
+    the change is not told (§3:1)."""
+    changing = _ChangingMidWork()
+    told = (ASKING, STATED_PROPOSAL) if asks else (STATED_PROPOSAL,)
+    hub = await _Hub(model=_model(*told), planning=changing).with_providers()
+    changing.people = hub.people
+    await hub.part(ProfileField.NAME, NAME, ANYONES)
+    await hub.part(ProfileField.ADDRESS, ADDRESS, ALONE)
+    await hub.open(Viewers.anyone())
+
+    await hub.turn()
+
+    assert len(hub.planning.calls) >= 2, "the premise: a later round with its news"
+    assert (LATER in hub.exchange(1)) is asks
+
+
+# --- W11: a part holding Unknown (ADR-0442 §14's B4) ------------------------------------------
+
+
+@pytest.mark.parametrize("deciding", [True, False], ids=["deciding", "counting"])
+async def test_w11_a_part_holding_unknown_is_left_out_of_a_work_holding_none(
+    *, deciding: bool
+) -> None:
+    """Row W11: a part holding Unknown, at the start of the owner's work in their own chat,
+    which holds no Unknown, is left out by both filters where the voices decide, and by the
+    start test alone where they count (§2:5)."""
+    mode = CutMode.DECIDE if deciding else CutMode.COUNT
+    hub = await _Hub(mode=mode, decides=deciding).with_providers()
+    await hub.part(
+        ProfileField.NAME, NAME, Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+    )
+    await hub.open(Viewers.named((OWNER_PERSON_ID,)))
+
+    with capture_logs() as logs:
+        await hub.turn()
+
+    assert NAME not in hub.understood()
+    assert NAME not in hub.briefing()
+    (assembled,) = _event(logs, "person_block")
+    assert assembled["start_left_out_fields"] == (0 if deciding else 1)

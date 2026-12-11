@@ -208,7 +208,8 @@ def voice_skipped(
     trusted by every requester: every requester trusts the hub, and a person requester the
     entities ``trusted`` names for them (§6:4). The same private rule the check reads, with
     its arguments checked as the check checks them, so the two never drift apart. Read by
-    ADR-0420 §10:4's start test (ADR-0449 §2:2), which nothing in production calls yet.
+    ADR-0420 §10:4's start test (ADR-0449 §2:2), which the person block's start test calls
+    from PI-b2 (ADR-0454 §2:2).
 
     Args:
         speaker: The voice's speaker.

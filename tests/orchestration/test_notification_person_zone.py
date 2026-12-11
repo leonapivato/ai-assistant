@@ -325,12 +325,13 @@ async def test_a_zone_whose_part_the_run_does_not_hold_is_left_out_and_the_hubs_
     §8:3, §14's row A6, test-only: no production code drives this stage), which sees no
     record whose privacy is no one (§14's row A4's case). From PI-b2 the person-model store
     bound to it holds each part of the profile by its own score (ADR-0454 §2:1), so it does
-    not hold the zone's part at no one and gives the profile without it: the part is left
-    out everywhere, as ADR-0454 §7's row W5 has it, and the candidate is ruled in the hub's
-    zone, where nothing is quiet, and written at the score of what the run read, the owner
-    alone. Until PI-b2 the store gave the whole profile, the record took its score narrowed
-    to no one, and the store bound to the run refused its admission (ADR-0388 §6:2),
-    writing nothing.
+    not hold the zone's part at no one and gives the profile without it, a part read as
+    never written and so a field not set (§4:2): the candidate is ruled in the hub's zone,
+    where nothing is quiet, and written at the score of what the run read, the owner alone.
+    No row of ADR-0454 §7 lists it: a run's reads are test-only (ADR-0442 §14's row A6), and
+    nothing in ``src`` constructs this stage. Until PI-b2 the store gave the whole profile,
+    the record took its score narrowed to no one, and the store bound to the run refused its
+    admission (ADR-0388 §6:2), writing nothing.
     """
     store = await _store(NotificationReach.INTERRUPT)
     stage = _stage(

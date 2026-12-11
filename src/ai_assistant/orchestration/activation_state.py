@@ -1362,7 +1362,7 @@ class ActivationState:
         stamps.extend(one.stamp for one in self._shown)
         return Score(stamps=tuple(stamps))
 
-    # --- the privacies the work holds (ADR-0449 §2:2), read by nothing yet ----------------
+    # --- the privacies the work holds (ADR-0449 §2:2); the start test's read by PI-b2 -----
 
     @property
     def present_privacy(self) -> Viewers:
@@ -1400,9 +1400,11 @@ class ActivationState:
         - **An approve's work**: its request's score's privacy, read from the request in hand
           when the work was admitted, and not its trigger's (ADR-0449 §3:1, ADR-0414 §5:9).
 
-        Built by PI-b1 and read by nothing (ADR-0449 §2:2): PI-b3's ``covers`` bound is made
-        from it met with each join's (§4:1, :attr:`cut_privacy`), and ADR-0420 §10:4's test
-        reads it (:func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start`).
+        Built by PI-b1 (ADR-0449 §2:2): PI-b3's ``covers`` bound is made from it met with
+        each join's (§4:1, :attr:`cut_privacy`), and ADR-0420 §10:4's test reads it
+        (:func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start`), as the
+        person block's start test reads it from PI-b2
+        (:func:`~ai_assistant.orchestration.person_block.start_test`, ADR-0454 §2:2).
         A state built without admission reads its trigger's, as a work an input started does.
 
         It follows its trigger's score, which holds every message its reader read as waiting
@@ -1481,8 +1483,10 @@ class ActivationState:
         work, holds no read: its start is its trigger's score. Derived each time from those
         two; never stored.
 
-        Built by PI-b1 and read by nothing (ADR-0449 §2:2): it is the ``start`` that
-        :func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start` is handed.
+        Built by PI-b1 (ADR-0449 §2:2): it is the ``start`` that
+        :func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start` is handed,
+        read from PI-b2 by the person block's start test
+        (:func:`~ai_assistant.orchestration.person_block.start_test`, ADR-0454 §2:2).
         """
         live = tuple(_live_stamp(one) for one in self.sender_reads.trigger.values())
         if not live:
@@ -2454,7 +2458,8 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     where its caller gives it, which an approve's work's does, its request's score's privacy;
     otherwise ``privacy_of`` its trigger's score as admitted here, the privacy of the stamps
     of the inputs that started it, a task's firing's its instruction's. Fixed here, once,
-    and read by nothing yet (:attr:`ActivationState.starting_privacy`).
+    and read by the person block's start test (:attr:`ActivationState.starting_privacy`;
+    ADR-0454 §2:2).
     """
     arrival = tuple(message_viewers)
     floor = labels_floor(labels)
