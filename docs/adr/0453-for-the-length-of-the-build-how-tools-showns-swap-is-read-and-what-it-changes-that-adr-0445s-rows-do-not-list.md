@@ -346,8 +346,10 @@ in `channel_kinds.card_places` and is no one's to remove. *Read.* §6:2 removes 
 > a place a text may be sent into, within its list where a work keeps one (ADR-0445 §3:2), the
 > text reaching the checks and written only through that store (ADR-0445 §3:4).
 
-> **Normative.** Where an item's `where` names a conversation of the owner's that the work's sight
-> does not hold, it takes no label and the conversation no entry.
+> **Normative.** Where an item's `where` names a conversation of the owner's that is none of the
+> work's own places and that the work's sight does not hold, it takes no label and the
+> conversation no entry; a work's own place, its origin or a joined or taken input's place, is
+> named from the input as ADR-0387 §4:1 and §4:2 have it, whatever its sight holds.
 
 **§7:1.** ADR-0420 §10:4's tail reads: "a tool not shown is not offered, a call naming it is
 answered as a call naming no tool is, a call that would act through a connection not shown is
@@ -372,8 +374,11 @@ suggested place or a recent conversation among them, is read through the bound s
 §3:4 reads: "a hub chat conversation a work's sight does not hold is not listed to it (ADR-0387
 §4:1, §4:3)", and ADR-0447 §2:1 has "no write and no listing" built for one, §2:4 an informational
 event's work "listed" no other. So a `where` entry is an entry on a list, and for a conversation
-the sight does not hold §7:3 gives it none, as ADR-0445 §9:2's "otherwise none" has a place not
-shown take no label. **What `main` does there today:** `_Request._where` gives the label where
+the sight does not hold, and that is none of the work's own places, §7:3 gives it none, as ADR-0445 §9:2's "otherwise none" has a place not
+shown take no label. A work's own place is outside it: ADR-0387 §4:3 and ADR-0445 §3:4 speak of a
+place "not one of the work's own", ADR-0387 §4:1 and §4:2 have an own place named from its input
+and not from a read of the bound store, and ADR-0447 §2:2 keeps a stranger's reply into its own
+origin, a conversation its sight need not hold. **What `main` does there today:** `_Request._where` gives the label where
 `CouldUse.shows` lets the system's chat be shown, and `_Request._built_entry` builds the entry from
 the place string alone, reading no bound store (*read*). **Whether a work is shown such an item is
 not established**: an item the work's sight holds may name a conversation the sight holds through no
@@ -429,7 +434,7 @@ lists it.
 | R7 | A chat whose group or carrier's link cannot be read when its stamp is formed, its record readable | Shown as the filter weighs it; a message intake stamps there takes the narrower viewers `starting_viewers_now` gives | Shown by the entry | Only narrows what is shown | §5:2 | Not listed: ADR-0445 §7:1 names a record's and a settings' fault | Read; the narrower viewers evaluated |
 | R8 | An item's `where` naming a conversation of the owner's the recent listing does not hold and the work's sight holds, whose own stamp fails the test | An entry and a label where `CouldUse.shows` lets the system's chat be shown; otherwise no `where` | An entry and a label; a text into it reaching the checks and written only through the store bound to the work's sight | Something is now shown that was not; no send moves | §7:2; ADR-0364 §3:5; ADR-0445 §9:2 | Not listed | Read; the check evaluated |
 | R9 | The line's carrier linked and no member of the common providers' group, which ADR-0420 §8:9's members exclude, reached only by `set_group_members` leaving it out: an owner's work in the line's chat, and each hub chat conversation whose viewers name no carrier | Shown; found | Shown by the entry; not found | Only narrows what is shown | ADR-0445 §4:2, §5:1 | Not listed | Read; the classification evaluated as R3's |
-| R10 | An item's `where` naming a conversation of the owner's the work's sight does not hold | An entry, built from the place string, and a label where `CouldUse.shows` lets the system's chat be shown | No label and no entry; a text naming it meets a label never minted | Only narrows what is shown | §7:3; ADR-0445 §3:4, §9:2; ADR-0387 §4:1, §4:3; ADR-0447 §2:1, §2:4 | Not listed | Read; whether a work is shown such an item not established (§7's note) |
+| R10 | An item's `where` naming a conversation of the owner's that is none of the work's own places and that the work's sight does not hold | An entry, built from the place string, and a label where `CouldUse.shows` lets the system's chat be shown | No label and no entry; a text naming it meets a label never minted | Only narrows what is shown | §7:3; ADR-0445 §3:4, §9:2; ADR-0387 §4:1, §4:3; ADR-0447 §2:1, §2:4 | Not listed | Read; whether a work is shown such an item not established (§7's note) |
 
 **Rows R3 and R9 against the ordinary deployed state.** Neither is it. ADR-0420 §8:9 makes the
 carrier of the owner's own line chat a member of the common providers' group; with it a member, a
@@ -502,7 +507,7 @@ that row.
 | ADR-0441 §4:2; ADR-0418 §6:3, §6:4; ADR-0381 §3:3 | Applied: the trust marks, or none | §6:1 |
 | ADR-0445 §2:5, §11:2 and its note; ADR-0451 §2:6, §7:1, §12 | Applied: who removes what, by symbol | §6:2 |
 | ADR-0420 §10:4's tail; ADR-0445 §8, §15 | Applied: the words | §7:1 |
-| ADR-0364 §3:5; ADR-0445 §3:2, §3:4, §6:2, §9:2; ADR-0387 §4:1, §4:3; ADR-0447 §2:1, §2:4 | Applied: an item's `where`, within a work's list and its sight; none where the sight does not hold the conversation | §7:2, §7:3 |
+| ADR-0364 §3:5; ADR-0445 §3:2, §3:4, §6:2, §9:2; ADR-0387 §4:1, §4:2, §4:3; ADR-0447 §2:1, §2:2, §2:4 | Applied: an item's `where`, within a work's list and its sight; none where the sight does not hold a conversation that is none of the work's own places; an own place named from its input | §7:2, §7:3 |
 | ADR-0364 §3:3; ADR-0445 §4:2 and its note; ADR-0375 §12 | Read: an entry names its person by a `P` label; the note's premise is #4150's | §7's note |
 | ADR-0420 §8:9, §10:5, §14; ADR-0418; ADR-0441 §6:2; ADR-0368 §8:5; ADR-0416 §6 | Applied: what a work that is no person's runs; the deployed group's members | §8's note, §9 |
 | ADR-0445 §2:1, §2:3, §2:5; ADR-0449 §2:2, §2:6, §2:7 | Read: one change, its bare "§11" ADR-0445's own | §2 |
@@ -547,9 +552,12 @@ takes none here: no rule of this decision makes it false.
     `test_phases_approval_outcome.py`; the helpers ADR-0451 §12 names are rewired by whichever of
     PT-b and PO-d2 merges second.
   - **A comment made false.** `Engine._scheduling`'s "spawn is offered only to a person's work".
-  - **An item's `where`.** `_Request._where` and `_Request._built_entry` read the conversation
-    through the store bound to the work's sight before giving a label or an entry (§7:2, §7:3);
-    today they read none.
+  - **An item's `where`.** For a conversation that is none of the work's own places,
+    `_Request._where` and `_Request._built_entry` read it through the store bound to the work's
+    sight before giving a label or an entry (§7:2, §7:3); today they read none. A work's own place,
+    the origin `_Request._connection_entries` adds among them, is named from its input as before
+    (ADR-0387 §4:1, §4:2), so a stranger's reply into its own origin keeps its label (ADR-0447
+    §2:2).
 - **The coordinator**: row R8 told to the owner, beside ADR-0445 §13's row 7, as a showing they can
   overrule.
 - **The last lane**: what a requester's live stamp is in the finished design (§3:2).
@@ -595,6 +603,8 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
   and a trust-mark fault read as none; and what §3:1 rests on.
 - Corrected on the lane's report: §7:2, whose entry a search would not return where the stamp fails
   the test.
+- Corrected by this lane on the architecture review's round, applying the clauses §7:3 rests on:
+  §7:3 reaches only a conversation that is none of the work's own places.
 - Accepted from the lane's report: §6:1's precision, an empty set per person requester; and the
   survey's objection to §5:1.
 
