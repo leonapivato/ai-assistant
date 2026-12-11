@@ -22,11 +22,14 @@ this module until PI-b2 or PT-b.
   no voice exactly where the start already holds Unknown (ADR-0420 §9:5's own example).
 
 **The start** (ADR-0414 §15:7): "the voices of the input that started it: its requesters' and
-whatever that input itself carries, not the voices of what recall then brings". It is read as
-the score of the stamps of the input that started the work, ``ActivationState.trigger.score``,
-which on ``main`` is the activation's score as it stands at admission, nothing else being kept
-by then; "held in the start" is a stamp of the speaker in it, and a requester holding no stamp
-there is not held. The caller hands the start in; the test reads only its stamps.
+whatever that input itself carries, not the voices of what recall then brings". ``start`` is
+``ActivationState.start_score`` and never ``ActivationState.activation_score``: the trigger's
+score taken together with its requesters' live stamps as the authority check reads them
+(ADR-0441 §4:2), each at the sureness its link was read at, so a requester's voice is held at
+that sureness whether or not the trigger's score holds a stamp of theirs (the coordinator's
+ruling on PR #4143). The activation's score, from the hub's stamps and PT-b, holds kept stamps
+of the tools and chats the work is shown, which must not count as held. "Held in the start" is
+a stamp of the speaker in ``start``; the test reads only its stamps.
 
 **Which sureness the skip reads.** The stamp's own. The check reads a voice at its speaker's
 lowest sureness in the score it is handed, here the start taken with the stamp, and that is
@@ -66,8 +69,8 @@ def changes_nothing_at_start(
     Args:
         stamp: The stamp shown at the start: a part of a profile's, a tool's or a
             connection's.
-        start: The work as it starts, on the voices side: its trigger's score as admitted
-            (ADR-0414 §15:7).
+        start: The work as it starts, on the voices side (ADR-0414 §15:7):
+            ``ActivationState.start_score``, never ``activation_score``.
         starting_privacy: The work's starting privacy (ADR-0420 §6:2, ADR-0449 §3:1), as
             ``ActivationState.starting_privacy`` holds it.
         requesters: The work's requesters, each once in their one order.

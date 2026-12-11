@@ -1404,6 +1404,11 @@ class ActivationState:
         from it met with each join's (§4:1, :attr:`cut_privacy`), and ADR-0420 §10:4's test
         reads it (:func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start`).
         A state built without admission reads its trigger's, as a work an input started does.
+
+        It follows its trigger's score, which holds every message its reader read as waiting
+        when the work was admitted, so it also meets a message that was then never marked
+        taken in and reaches no stage: narrower than the inputs that started it, never wider,
+        as its trigger's score and its floor are on ``main``.
         """
         held = self._starting_privacy
         return privacy_of(self.trigger.score) if held is None else held
@@ -1421,6 +1426,12 @@ class ActivationState:
         before it, and is the same on a re-run's second pass as on its first, since a join
         is no run and a re-run discounts none.
 
+        For the length of the build a joined input whose score the build converted at a
+        people set, which names no entity, an approval's tap outcome among them, narrows it
+        with every entity left out, as ADR-0449 §8 records of the build's conversions. It
+        keeps meeting joins after the cut is taken, so a reader that wants the cut's privacy
+        as taken reads it at the cut.
+
         Built by PI-b1 and read by nothing (ADR-0449 §2:2): PI-b3 makes the ``covers`` bound
         from it (§4:1). Derived each time from what was kept; never stored.
         """
@@ -1437,6 +1448,38 @@ class ActivationState:
         admission; a re-run and a join take none out. Kept in memory alone.
         """
         return self._shown
+
+    @property
+    def start_score(self) -> Score:
+        """The work as it starts, on the voices side: the start ADR-0420 §10:4's test reads.
+
+        ADR-0414 §15:7: "the voices of the input that started it: its requesters' and
+        whatever that input itself carries, not the voices of what recall then brings". Its
+        trigger's score as admitted, taken together, by ``scores_together``, with the live
+        stamp of each of its trigger's senders as its reader read the link when the input
+        was taken in (:attr:`sender_reads`, ADR-0441 §4:2), the stamps :meth:`checked_score`
+        hands the authority check for them. So a requester found from a sender holds a voice
+        here at the sureness the check reads it at, whether or not the trigger's score holds
+        a stamp of theirs, and is read at the lower of the two where it holds both (§15:8,
+        "at a sureness no lower than theirs there"). No joined input's sender, relay mark,
+        run's block or kept step is in it: it is never :attr:`activation_score`, which from
+        the hub's stamps holds kept stamps of what the work is shown, and which must not
+        count as held.
+
+        **When it is fixed.** Its trigger's score, at admission; its trigger's senders'
+        reads, which the engine sets once as the work's turn begins (``Engine._phases_turn``,
+        ``Engine._line_turn``), before any stage runs, and never changes after (a join's
+        reads are kept beside them). A work no person sent, a task's firing or an approve's
+        work, holds no read: its start is its trigger's score. Derived each time from those
+        two; never stored.
+
+        Built by PI-b1 and read by nothing (ADR-0449 §2:2): it is the ``start`` that
+        :func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start` is handed.
+        """
+        live = tuple(_live_stamp(one) for one in self.sender_reads.trigger.values())
+        if not live:
+            return self.trigger.score
+        return scores_together(self.trigger.score, Score(stamps=live))
 
     @property
     def lowered(self) -> tuple[Stamp, ...]:
