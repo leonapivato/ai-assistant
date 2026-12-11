@@ -1402,6 +1402,11 @@ class TaskManager:
         no work's, whose task is scored for its home's people, and that is its mark too.
         ``seen_by`` is the writing work's sight, which must see the task by its score
         (ADR-0388 §6:2, ADR-0420 §6:7); ``None`` for the replace, the owner's own act.
+        Read with no maker, unlike a request's guard: ADR-0383 §7:4 records no task as
+        made by an activation, so the plan store holds a task by its stamps alone, and a
+        task its writer's sight does not see is one the spawn chain's figure would not
+        count (ADR-0388 §6:1). After ADR-0448 §3:1's fallback such a spawn is refused,
+        not written.
 
         Raises:
             _NotOffered: If ``seen_by`` does not see the task: nothing is written.
