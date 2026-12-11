@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     UNKNOWN,
     AuthorityCheck,
     ChannelInput,
+    FixedGround,
     IdentityKind,
     InputSender,
     PeopleSet,
@@ -281,29 +282,43 @@ def _derived(score: Score) -> tuple[object, ...]:
     )
 
 
+#: A trusted entity the probe's person requesters mark, as ``IdentityStore.trusted_by`` reads one.
+_TRUSTED: Final = "entity:doorbell"
+
+#: The check's arguments as the probe passes them: none trusted and no fixed ground, then
+#: production's, each person requester trusting an entity and a fixed ground found, under
+#: which every voice the check does not skip must be ``confirmed`` (ADR-0418 §6:5).
+_ARGUMENTS: Final = {
+    "bare": ((), ()),
+    "as_production": ((_TRUSTED,), (FixedGround.DELIBERATE_REPEAT,)),
+}
+
+
 def _checks(state: ActivationState) -> dict[str, AuthorityCheck | type[Exception]]:
     """ADR-0418 §6's check of a call of the kind under each table, as the authorizer runs it
-    over the work's requesters and its checked score (ADR-0441 §4:1)."""
+    over the work's requesters and its checked score (ADR-0441 §4:1), with each set of
+    :data:`_ARGUMENTS`."""
     requesters = state.requesters
     assert requesters is not None
-    trusted = {
-        one: ()
-        for one in requesters
-        if isinstance(one, str) and identity_kind(one) is IdentityKind.PERSON
-    }
     made: dict[str, AuthorityCheck | type[Exception]] = {}
-    for name, table in TABLES.items():
-        try:
-            made[name] = check_authority(
-                KIND,
-                table,
-                score=state.checked_score(),
-                requesters=requesters,
-                trusted=trusted,
-                fixed_grounds=(),
-            )
-        except ValueError as error:
-            made[name] = type(error)
+    for arguments, (entities, grounds) in _ARGUMENTS.items():
+        trusted = {
+            one: entities
+            for one in requesters
+            if isinstance(one, str) and identity_kind(one) is IdentityKind.PERSON
+        }
+        for name, table in TABLES.items():
+            try:
+                made[f"{arguments}/{name}"] = check_authority(
+                    KIND,
+                    table,
+                    score=state.checked_score(),
+                    requesters=requesters,
+                    trusted=trusted,
+                    fixed_grounds=grounds,
+                )
+            except ValueError as error:
+                made[f"{arguments}/{name}"] = type(error)
     return made
 
 
@@ -448,6 +463,82 @@ def test_a_record_as_read_by_the_hub_stays_a_hold_of_the_hubs() -> None:
     with _as_on_main():
         was = block.contribution
     assert block.contribution == was
+
+
+def test_under_productions_arguments_the_hub_stays_skipped() -> None:
+    """With a trusted entity marked and a fixed ground found, as the authorizer passes them,
+    the hub's voice is still skipped, never one the ground asks to be ``confirmed``: so the
+    comparison above is not vacuous for production's arguments."""
+    for name, made in _checks(_owners()).items():
+        if not name.startswith("as_production/"):
+            continue
+        assert isinstance(made, AuthorityCheck), name
+        assert [one for one in made.voices if one.speaker == HUB_ENTITY_ID] == [_HUBS_VOICE]
+
+
+# --- a story narrowed later ---------------------------------------------------------------
+
+#: A placement that reaches no one: a changing write's, where the work's mark is no one.
+_NO_ONE: Final = Placement(reach=PeopleSet.no_one(), set_by=PlacementSetter.DERIVED)
+
+
+async def _narrowed(score: Score) -> Score:
+    """A story started with ``score`` in the real story store, then linked by a work whose
+    changing write reaches no one (``story_links._Writes``' score, ``rule_score`` of the
+    work's mark): the story's header score after the store narrows it."""
+    from ai_assistant.core.types import (  # noqa: PLC0415
+        StoryActor,
+        StoryMember,
+        StoryMemberKind,
+        rule_score,
+    )
+    from ai_assistant.memory.story_store import SqliteStoryStore  # noqa: PLC0415
+
+    store = SqliteStoryStore(path=":memory:")
+    try:
+        made = await store.create(
+            [StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-1")],
+            score=score,
+            actor=StoryActor.UNDERSTANDING,
+            trigger="act-1",
+        )
+        assert made.story_id is not None
+        linked = await store.link(
+            made.story_id,
+            [StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-2")],
+            actor=StoryActor.UNDERSTANDING,
+            trigger="act-2",
+            score=rule_score(_NO_ONE),
+        )
+        assert linked.refusal is None
+        header = await store.header(made.story_id)
+        assert header is not None
+        return header.score
+    finally:
+        store.close()
+
+
+async def test_a_story_narrowed_later_to_viewers_leaving_the_owner_out_keeps_no_one() -> None:
+    """What moves beyond a record's holders: a story the owner's work started, whose header
+    held the owner alone on ``main``, holds the hub beside them from this build. A later
+    narrowing to viewers that leave the owner out keeps a record's only speaker among its
+    viewers (ADR-0417 §4:3), so on ``main`` it keeps the owner; with two speakers it is the
+    exact meet, and the story reaches no one. Narrower, never wider, failing closed: an
+    outcome of this build accepted by the coordinator's ruling, which a decision of its own
+    is to record. Reached only where a work's mark leaves the owner out, a fault path."""
+    with _as_on_main():
+        was = _owners().written_now().at(_PLACEMENTS[0])
+    now = _owners().written_now().at(_PLACEMENTS[0])
+    assert holders_of(was) == {OWNER_PERSON_ID}, "the premise: main's header, the owner's alone"
+    assert holders_of(now) == {OWNER_PERSON_ID, HUB_ENTITY_ID}
+    assert privacy_of(was) == privacy_of(now), "the same when written"
+    assert derived_reach(was) == derived_reach(now) == PeopleSet.owner()
+    on_main = await _narrowed(was)
+    built = await _narrowed(now)
+    assert privacy_of(on_main).names == (OWNER_PERSON_ID,)
+    assert derived_reach(on_main) == PeopleSet.owner()
+    assert privacy_of(built).names == ()
+    assert derived_reach(built) == PeopleSet.no_one()
 
 
 # --- what reads a check's voices ------------------------------------------------------------
