@@ -9277,11 +9277,19 @@ class StoryStore(Protocol):
           :meth:`current_summary` (whose summary is the newest one held, and whose
           pending notes are those held) and :meth:`export`, applied before a page is
           cut, so it is no gap, no count and no cursor; and :meth:`write_summary`
-          refuses ``not_held`` for a note it takes in that is not held. That no name it
-          gives back is of a story it does not hold (§8:3) rests on the refusals this
-          store makes of a name across homes (§4:7): a story member, a merge or a move,
-          a summary version's flag and summary version read, and a ``decided`` line,
-          each refused ``another_home`` with nothing written.
+          refuses ``not_held`` for a note it takes in that is not held. A split or a
+          move naming a note not held answers as one naming a note never written; a
+          merge whose absorbed story carries one is refused ``unknown_story`` naming the
+          absorbed story, as a merge of a story never written is; a flag in a version
+          not held is ``unknown_flag``; and a summary write naming such a version as
+          read raises as one naming a version never written (§7:5, §8:2).
+        - **§8:3's guarantee is not claimed.** The refusals of a name across homes
+          (§4:7), a story member, a merge or a move, a summary version's flag and
+          summary version read, and a ``decided`` line, each refused ``another_home``,
+          still stand; but under stamps two records of one home need not be seen by one
+          sight, so a held story's member entries, the stories its log lines and lineage
+          name, and its pending episodes can name a record the sight does not hold
+          (#4145). The content of such a record is never given back by this store.
         - :meth:`create`, :meth:`link`, :meth:`unlink`, :meth:`merge`, :meth:`split` and
           :meth:`move` refuse ``unknown_story`` for a story they name, written to or as a
           member, that it does not hold, in that refusal's place in the fixed check
