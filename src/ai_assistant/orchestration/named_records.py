@@ -57,13 +57,17 @@ no such record (ADR-0451 §3:2): a caller must not run the call on it. Every exc
 read raises is such a fault, a driver's error no store wrapped among them; only a
 cancellation passes through. A store not wired to the holder cannot read the record, and
 is unread too, as the look-up of a call's audience reads an identity store not wired; so
-is an argument that names a record by no id, or by a label no check mapped, which
-planning's check never passes.
+is an argument that names a record by no id, which planning's check never passes.
+
+**The spelling of an id is never read.** Planning's check replaces every label argument
+with the id its label names, or refuses the call, before the check (ADR-0307 §5:3); and a
+stored id may be any non-blank text, ``M3`` among them. So every value an argument holds
+is read as an id: a label planning did not map, read so, names no record any store holds
+and supplies nothing, as a label that names nothing is answered (ADR-0420 §4:12).
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
@@ -152,10 +156,6 @@ _STORED: Final = frozenset(
 
 #: The most notes one page of a story's notes holds, as the move's own check reads them.
 _NOTES_PAGE: Final = MAX_STORY_PAGE
-
-#: A planning label's shape, as ``core`` checks one (``S1``, ``E2``, ``M3`` …): an
-#: argument holding one was never mapped to an id, so what it names cannot be read.
-_A_LABEL: Final = re.compile(r"[SENMRATLP][1-9][0-9]{0,8}")
 
 #: The declared tools whose calls name no stored record (ADR-0444 §6's note): their
 #: arguments are text, a query, a place or an account, never a label of a stored record.
@@ -281,11 +281,7 @@ def _ids(value: FrozenJson, argument: str) -> tuple[str, ...]:
     if not all(isinstance(one, str) and one.strip() for one in listed):
         msg = f"the argument {argument!r} names its records by no id"
         raise ValueError(msg)
-    ids = tuple(str(one) for one in listed)
-    if any(_A_LABEL.fullmatch(one) for one in ids):
-        msg = f"the argument {argument!r} holds a label no check mapped to an id"
-        raise ValueError(msg)
-    return ids
+    return tuple(str(one) for one in listed)
 
 
 def records_named(capability: str, parameters: Mapping[str, FrozenJson]) -> tuple[NamedRecord, ...]:
@@ -305,8 +301,8 @@ def records_named(capability: str, parameters: Mapping[str, FrozenJson]) -> tupl
 
     Raises:
         ValueError: If the capability is placed in neither map; if an argument that names
-            records holds anything but an id or a list of ids, a label among them, or names
-            notes with no story to name them on; or if a ``request_approval``'s nested call
+            records holds anything but an id or a list of ids, or names notes with no story
+            to name them on; or if a ``request_approval``'s nested call
             cannot be read, or is itself a ``request_approval``.
     """
     if capability == REQUEST_APPROVAL_CAPABILITY:
