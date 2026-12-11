@@ -19,11 +19,15 @@
   under no milestone (the owner, 2026-12-06: "do the one build, no milestone needed"). No other
   owner sentence is quoted, and none was asked: **every rule below is the coordinator's ruling, and
   every wording this decision's own** (§12).
-- **A decision only.** It changes no Protocol, type, field, store, stored shape, wire frame or
-  code. It adds no rule to what ADR-0442 §3 has PI-a build beyond stating, in §2, the reading of
-  merged clauses PI-a builds a story's notes and summaries by, and adds one reading of a write's
-  check for PI-b3 (§4:3).
+- **Contract-surface decision; a decision only.** It changes no Protocol member's signature, type,
+  field, store, stored shape, wire frame or code. It fixes part of one Protocol member's documented
+  meaning, `StoryStore.bound`'s, in what §2 and §6:1 say a bound story store gives back and refuses,
+  which PI-a documents with its conformance suite and canonical fake (§1:4), so it takes the
+  architecture review. It adds no rule to what ADR-0442 §3 has PI-a build beyond stating, in §2,
+  the reading of merged clauses PI-a builds a story's notes and summaries by, and adds one reading of
+  a write's check for PI-b3 (§4:3).
 - **Partially supersedes**: ADR-0004 (§6's view, export and delete limbs, for §3's records);
+  ADR-0369 (§10:6, for what a held story names of a record its sight does not hold);
   ADR-0293 (§2:3, for a conversation keeping a message the owner's sight does not hold); ADR-0383
   (§8:3, for what a held story names of a record its sight does not hold); ADR-0388 (§5:1, in *and
   it sees nothing else*, until a decision provides otherwise; §6:2, in *the writer's sight*, for a
@@ -96,6 +100,11 @@ names.
 > **Normative.** This decision adds no bound, exception or widening to the sight ADR-0420 §6:7 to
 > §6:10, ADR-0442 §8 and §9 and ADR-0449 §4:1 give PI-a and PI-b3; §4:3 reads which of its bounds
 > two write checks are read against, and changes none of them.
+
+> **Normative.** PI-a documents §2:1 to §2:5 and §6:1 in `StoryStore.bound`'s documented meaning,
+> with its conformance suite and its canonical fake, in the one triad change ADR-0442 §10:1 names, and
+> changes no member's signature; this decision, beside ADR-0442 §10:3, is the merged record golden
+> rule 5 and ADR-0015 §5 ask for before it does.
 
 ### 2. A story's notes and summaries
 
@@ -448,6 +457,15 @@ reply, evidence); the record says so and claims nothing of them. PI-a's `StorySt
 docstring still rests the guarantee on "the refusals this store makes of a name across homes
 (§4:7)", which under stamps no longer give it (§11).
 
+**Why ADR-0369 §10:6 takes a record.** ADR-0369 §10:6 reads: "A record the filter withholds is
+absent: nothing marks, counts or names it, and nothing is fetched in its place." No later decision
+records it superseded, and ADR-0383 §8 is what it asks of a store, not its replacement. §6:1 marks,
+counts and names a withheld record through what a held story gives with it, a model-visible member
+count and merge-target label among them, so §10 records §10:6 superseded in part with the same scope
+and ending as ADR-0383 §8:3's record: for what §6:1 names alone, for the length of the build, ending
+before any deploy. Its last limb, that nothing is fetched in a withheld record's place, is not
+touched.
+
 **Why ADR-0420 §6:6 takes a record.** ADR-0420 §6:6, "no count, no label and no name of a record
 left out", is built by PI-b3 (ADR-0449 §2:5), so §6:1 makes it false from PI-b3's merge if #4145 is
 still open then. §10 records §6:6 superseded in part, for what §6:1 names, from PI-b3's merge for as
@@ -588,15 +606,16 @@ informational event's work and one whose start level was read late, under §8:1 
 ### 10. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its partial supersessions on the status lines of
-> ADR-0004, ADR-0293, ADR-0383, ADR-0388, ADR-0420 and ADR-0449 and in a dated header note on each,
-> and its amendments in dated header notes on ADR-0420, ADR-0442, ADR-0448 and ADR-0449, atomically
-> with this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the changes take
-> effect on this ADR's ratification.
+> ADR-0004, ADR-0293, ADR-0369, ADR-0383, ADR-0388, ADR-0420 and ADR-0449 and in a dated header note
+> on each, and its amendments in dated header notes on ADR-0420, ADR-0442, ADR-0448 and ADR-0449,
+> atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the
+> changes take effect on this ADR's ratification.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
 | ADR-0004 §6's view, export and delete limbs | **Partially superseded** for the length of the build, each only as it reaches a record the owner's sight does not hold, which §3:3 has ruled before any deploy | §3 |
 | ADR-0293 §2:3 | **Partially superseded** for the length of the build: a conversation the owner's sight holds that keeps a message or marker it does not hold is not deleted, ADR-0383 §7:5 governing; ADR-0385 §5:3 covers only a conversation that sight does not see | §3:2 |
+| ADR-0369 §10:6, in *nothing marks, counts or names it* | **Partially superseded** for the length of the build, for what §6:1 names alone, with the same scope and ending as ADR-0383 §8:3's record; its last limb stands | §6 |
 | ADR-0383 §8:3, in *so no member, link, pin, mark, lineage, reply or evidence a reader is shown names a withheld record, and no view marks one forgotten, missing or withheld*, as ADR-0414's record keeps it | **Partially superseded** for the length of the build, for what §6:1 names alone: a held story's member entries, log lines and `merged_into` may name and count a record the reader's sight does not hold, and the owner's view marks such an episode forgotten; it must have ended before any deploy | §6 |
 | ADR-0388 §5:1, in *and it sees nothing else* | **Partially superseded** until a decision provides otherwise: such a work's sight also sees every record whose privacy is anyone | §5 |
 | ADR-0388 §6:2, in *the writer's sight*, for a request and a task | **Partially superseded** from PI-b3 for the length of the build: read as the writing work's bounds by requester and by sender alone, never its `covers` bound | §4:3 |
@@ -623,8 +642,8 @@ informational event's work and one whose start level was read late, under §8:1 
   owner's sight does not hold, which §3 does not.
 - One holding ADR-0293 alone would build a delete that deletes a conversation keeping such a
   message, which §3:2 refuses.
-- One holding ADR-0383 alone would show no name of a withheld record and mark none forgotten, which
-  §6:1 does.
+- One holding ADR-0383 or ADR-0369 alone would show no name or count of a withheld record and mark
+  none forgotten, which §6:1 does.
 - One holding ADR-0388 alone would build a degraded work's sight that sees nothing but its own, which
   §5:1 does not, and from PI-b3 would refuse every request and task in a default chat with providers,
   which §4:3 does not.
