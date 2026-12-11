@@ -1,6 +1,6 @@
 # 452. For the length of the build, the sight's outcomes beyond the rows, a story's notes held by their own stamps, and a converted join
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PI-a, the sight by stamps (ADR-0442 §3:2; draft PR #4115), and what its change does
   that ADR-0442 §14's rows and ADR-0448 §5's do not name; and lane PI-b3, the reads by stamps
