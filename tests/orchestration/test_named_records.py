@@ -12,14 +12,19 @@ its admission write was not made (§4:2).
 
 from __future__ import annotations
 
+import importlib
+import pkgutil
+import sqlite3
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from story_support import AT, activation, address, episode
+from story_support import AT, OWNER_ONLY, activation, address, episode
 from task_support import CHAT
 from test_pass_sight import _OWNER, _UNIDENTIFIED, _admitted
 
+from ai_assistant import orchestration, tools
 from ai_assistant.core.errors import MemoryStoreError, PlanningError, StoryStoreError
 from ai_assistant.core.types import (
     COMMON_PROVIDERS_GROUP_ID,
@@ -32,7 +37,6 @@ from ai_assistant.core.types import (
     LabelKind,
     LinkAct,
     LinkActHow,
-    PrivacyVerdict,
     RecordHome,
     Score,
     SightMode,
@@ -42,6 +46,7 @@ from ai_assistant.core.types import (
     Sureness,
     TaskSpawn,
     TaskWriteAnswer,
+    ToolDefinition,
     Viewers,
     converted_score,
     privacy_of,
@@ -51,8 +56,10 @@ from ai_assistant.memory.story_store import SqliteStoryStore
 from ai_assistant.models.embeddings import HashingEmbedder
 from ai_assistant.orchestration.bound_stores import BoundStores
 from ai_assistant.orchestration.named_records import (
+    FOLLOWS_MERGES,
     NAMED_LABEL_ARGUMENTS,
     NAMED_UNREAD,
+    NAMES_NO_STORED_RECORD,
     NamedRecord,
     named_scores,
     records_named,
@@ -71,7 +78,7 @@ from ai_assistant.testing import (
 )
 from ai_assistant.testing.identities import FakeIdentityStore
 from ai_assistant.testing.memories import memory, said_support
-from ai_assistant.testing.scores import placed_home_stamps
+from ai_assistant.testing.scores import placed_home_stamps, rescored
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -160,6 +167,32 @@ _TABLE: Final[tuple[tuple[str, dict[str, FrozenJson], tuple[NamedRecord, ...]], 
 )
 
 
+#: The capabilities of the story tools, whose code follows a named story through its
+#: merges; ``read_matter`` is not one.
+_STORY_TOOLS: Final = frozenset(
+    {
+        "start_matter",
+        "note_matter",
+        "tidy_matter",
+        "add_to_matter",
+        "remove_from_matter",
+        "merge_matters",
+        "move_to_matter",
+        "split_matter",
+        "group_matters",
+    }
+)
+
+
+def _as_the_tool_reads(capability: str, named: tuple[NamedRecord, ...]) -> tuple[NamedRecord, ...]:
+    """``named`` with each story a story tool names followed through its merges."""
+    if capability not in _STORY_TOOLS:
+        return named
+    return tuple(
+        replace(one, follows_merges=True) if one.kind is LabelKind.STORY else one for one in named
+    )
+
+
 # --- which records a call names (ADR-0444 §6's table) --------------------------------
 
 
@@ -170,15 +203,69 @@ def test_each_row_of_the_table_names_its_records(
     capability: str, parameters: dict[str, FrozenJson], named: tuple[NamedRecord, ...]
 ) -> None:
     """ADR-0444 §6's table: each tool's call names the records its label arguments name,
-    a split argument read where its id was written and a note on the story it leaves."""
-    assert records_named(capability, parameters) == named
+    a split argument read where its id was written and a note on the story it leaves; a
+    story a story tool names is followed through its merges, ``read_matter``'s is not."""
+    assert records_named(capability, parameters) == _as_the_tool_reads(capability, named)
+
+
+def test_remember_facts_records_are_named_though_it_is_not_offered() -> None:
+    """ADR-0416 §6:1 withholds it only "while the observer does not run": were it offered
+    again, its episodes, results and memory would be named, not silently nothing."""
+    named = records_named(
+        "remember_fact",
+        {
+            "rests_on_stimuli": [_E],
+            "rests_on_responses": ["activation:e2"],
+            "rests_on_results": [_R],
+            "memory": _M,
+            "fact": "The trip is in June.",
+        },
+    )
+    assert named == (
+        NamedRecord(kind=LabelKind.EPISODE, id=_E),
+        NamedRecord(kind=LabelKind.EPISODE, id="activation:e2"),
+        NamedRecord(kind=LabelKind.RESULT, id=_R),
+        NamedRecord(kind=LabelKind.MEMORY, id=_M),
+    )
 
 
 def test_the_tools_that_name_records_are_the_tables() -> None:
-    """Every declared tool whose call names a stored record is a row of the table, and no
-    other: a place (``spawn_task``'s ``places``, ``send_email``'s ``from``) is no stored
-    record, and ``remember_fact`` is no declaration the running hub offers."""
-    assert set(NAMED_LABEL_ARGUMENTS) == {row[0] for row in _TABLE}
+    """Every declared tool whose call names a stored record is a row of the table, with
+    ``remember_fact``, and no other: a place (``spawn_task``'s ``places``,
+    ``send_email``'s ``from``) is no stored record."""
+    assert set(NAMED_LABEL_ARGUMENTS) == {row[0] for row in _TABLE} | {"remember_fact"}
+    assert FOLLOWS_MERGES == _STORY_TOOLS
+
+
+def _declarations() -> dict[str, ToolDefinition]:
+    """Every tool declared at a module's top level in ``orchestration`` and ``tools``, by
+    capability: what the running hub registers is drawn from them."""
+    found: dict[str, ToolDefinition] = {}
+    for package in (orchestration, tools):
+        for module in pkgutil.walk_packages(package.__path__, f"{package.__name__}."):
+            for value in vars(importlib.import_module(module.name)).values():
+                held = value if isinstance(value, tuple) else (value,)
+                for one in held:
+                    if isinstance(one, ToolDefinition):
+                        found[str(one.capability)] = one
+    return found
+
+
+def test_every_declared_tool_is_placed_so_none_silently_names_nothing() -> None:
+    """A closed world: each declaration's capability names its records by the map, names
+    none by the explicit set, or is ``request_approval``, which names its nested call's;
+    a tool declared later and placed in neither fails here."""
+    declared = _declarations()
+    placed = {*NAMED_LABEL_ARGUMENTS, *NAMES_NO_STORED_RECORD, "request_approval"}
+    assert {"send_email", "search_web", "pin_memory", "request_approval"} <= set(declared)
+    assert set(declared) <= placed, set(declared) - placed
+    assert not set(NAMED_LABEL_ARGUMENTS) & NAMES_NO_STORED_RECORD
+    assert set(declared) >= NAMES_NO_STORED_RECORD
+
+
+def test_a_capability_placed_in_neither_cannot_be_read() -> None:
+    with pytest.raises(ValueError, match="no map places"):
+        records_named("a_tool_added_later", {"memory": _M})
 
 
 @pytest.mark.parametrize(
@@ -197,8 +284,6 @@ def test_the_tools_that_name_records_are_the_tables() -> None:
         "search_connections",
         "list_tasks",
         "set_profile_field",
-        "remember_fact",
-        "request_approval",
     ],
 )
 def test_every_other_tool_names_no_record(capability: str) -> None:
@@ -209,7 +294,7 @@ def test_every_other_tool_names_no_record(capability: str) -> None:
 def test_an_argument_left_out_names_nothing_and_a_record_named_twice_is_named_once() -> None:
     named = records_named("move_to_matter", {"matter": _S, "to": _S, "episodes": [_E, _E]})
     assert named == (
-        NamedRecord(kind=LabelKind.STORY, id=_S),
+        NamedRecord(kind=LabelKind.STORY, id=_S, follows_merges=True),
         NamedRecord(kind=LabelKind.EPISODE, id=_E),
     )
 
@@ -226,11 +311,57 @@ def test_an_argument_naming_its_records_by_no_id_cannot_be_read(
         records_named("pin_memory", parameters)
 
 
+def test_an_argument_holding_a_label_no_check_mapped_cannot_be_read() -> None:
+    """Planning's check maps every label to an id first; one left a label is unread."""
+    with pytest.raises(ValueError, match="label no check mapped"):
+        records_named("pin_memory", {"memory": "M3"})
+    with pytest.raises(ValueError, match="label no check mapped"):
+        records_named("move_to_matter", {"matter": _S, "episodes": [_E, "E2"]})
+
+
+# --- a request's nested call (ADR-0444 §8:2) -----------------------------------------
+
+
+def test_a_request_names_what_the_call_it_asks_about_names() -> None:
+    """ADR-0444 §8:2: the nested call's named records, read from ``call``, which holds
+    ``{"tool": <capability>, "arguments": {...}}`` (``approvals.nested_call``)."""
+    asked: dict[str, FrozenJson] = {
+        "call": {"tool": "note_matter", "arguments": {"matter": _S, "note": "Pack."}},
+        "why": "to note it",
+    }
+    assert records_named("request_approval", asked) == (
+        NamedRecord(kind=LabelKind.STORY, id=_S, follows_merges=True),
+    )
+    searched: dict[str, FrozenJson] = {
+        "call": {"tool": "search_web", "arguments": {"query": "weather"}}
+    }
+    assert records_named("request_approval", searched) == ()
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {},
+        {"call": "pin_memory"},
+        {"call": {"tool": "pin_memory"}},
+        {"call": {"tool": "", "arguments": {}}},
+        {"call": {"tool": "request_approval", "arguments": {"call": {}}}},
+        {"call": {"tool": "a_tool_added_later", "arguments": {}}},
+    ],
+    ids=["no call", "not an object", "no arguments", "no tool", "a request", "unplaced"],
+)
+def test_a_nested_call_that_cannot_be_read_is_unread(asked: dict[str, FrozenJson]) -> None:
+    with pytest.raises(ValueError, match="cannot be read"):
+        records_named("request_approval", asked)
+
+
 def test_a_note_is_named_on_the_story_the_call_names_it_on() -> None:
     with pytest.raises(ValueError, match="no story"):
         records_named("move_to_matter", {"notes": [_N]})
     with pytest.raises(ValueError, match="on the story"):
         NamedRecord(kind=LabelKind.STORY, id=_S, story=_S2)
+    with pytest.raises(ValueError, match="only a story"):
+        NamedRecord(kind=LabelKind.MEMORY, id=_M, follows_merges=True)
 
 
 # --- the world: each store, fake or SQLite, built to withhold ------------------------
@@ -252,7 +383,8 @@ def _effect(name: str) -> ActivationEffect:
 class _World:
     """The memory, story and plan stores behind one holder, seeded with the owner's
     records: a memory, a past and a running work's episodes, a story with a note, and a
-    task."""
+    task, each scored at a privacy of the owner alone, so a stranger's sight sees none of
+    them by its home on ``main`` or by its stamps on the sight by stamps."""
 
     def __init__(self, memory_store: MemoryStore, stories: StoryStore, plans: PlanStore) -> None:
         self.memory = memory_store
@@ -264,8 +396,12 @@ class _World:
         self.scores: dict[str, Score] = {}
 
     async def seed(self) -> None:
-        fact = memory(_MEMORY, "Plan the camping trip.", said_support(when=AT, added_at=AT))
-        for one in (fact, episode(_EARLIER), episode(_RUNNING, open_=True)):
+        fact = rescored(
+            memory(_MEMORY, "Plan the camping trip.", said_support(when=AT, added_at=AT)),
+            placement=OWNER_ONLY,
+        )
+        earlier = episode(_EARLIER, placement=OWNER_ONLY)
+        for one in (fact, earlier, episode(_RUNNING, open_=True)):
             await self.memory.add(one)
             self.scores[one.id] = one.score
         story_score = placed_home_stamps(_OWNERS, OWNERS_SCORE)
@@ -304,6 +440,8 @@ class _World:
         assert written.answer is TaskWriteAnswer.WRITTEN, written
         (task,) = await self.plans.scheduled_tasks([_TASK])
         self.scores[_TASK] = task.score
+        for record, score in self.scores.items():
+            assert privacy_of(score) == Viewers.named((OWNER_PERSON_ID,)), record
 
 
 def _fakes() -> _World:
@@ -376,7 +514,7 @@ async def _supplied(
     if found is NAMED_UNREAD:
         return found
     assert isinstance(found, tuple)
-    return {one.record.id: one.score for one in found}
+    return {one.stands_as or one.record.id: one.score for one in found}
 
 
 # --- what each supplies, per store (ADR-0420 §4:2, §4:12; ADR-0451 §3:2) --------------
@@ -482,6 +620,42 @@ async def test_an_argument_naming_no_id_is_unread() -> None:
     assert found is NAMED_UNREAD
 
 
+async def test_a_driver_error_no_store_wrapped_is_unread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every fault fails closed: the SQLite memory store's read raises its driver's error
+    unwrapped, and it is answered unread all the same, never raised to the caller."""
+    world = await _seeded(_sqlite)
+
+    def locked(*_: object, **__: object) -> object:
+        msg = "database is locked"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.setattr(SqliteMemoryStore, "_get_sync", locked)
+
+    found = await named_scores(
+        "pin_memory", {"memory": _MEMORY}, stores=world.stores, sight=_sight(_OWNERS_SIGHT)
+    )
+
+    assert found is NAMED_UNREAD
+
+
+async def test_a_request_reads_the_records_its_nested_call_names() -> None:
+    """ADR-0444 §8:2: a card's surfaces take the nested call's named records; one that
+    cannot be read is unread."""
+    world = await _seeded(_fakes)
+    sight = _sight(_OWNERS_SIGHT)
+    asked: dict[str, FrozenJson] = {
+        "call": {"tool": "pin_memory", "arguments": {"memory": _MEMORY}}
+    }
+
+    supplied = await _supplied(world, "request_approval", asked, sight)
+    unread = await named_scores(
+        "request_approval", {"call": "pin_memory"}, stores=world.stores, sight=sight
+    )
+
+    assert supplied == {_MEMORY: world.scores[_MEMORY]}
+    assert unread is NAMED_UNREAD
+
+
 async def test_a_call_naming_no_record_reads_no_store(monkeypatch: pytest.MonkeyPatch) -> None:
     world = await _seeded(_fakes)
     _break(world, monkeypatch)
@@ -537,7 +711,74 @@ async def test_a_running_works_episode_the_sight_does_not_see_supplies_none(buil
     assert supplied == {}
 
 
-# --- a note on a story merged since it was shown -------------------------------------
+# --- a story or a note on a story merged since it was shown -------------------------
+
+
+async def _merged_into_the_owners(world: _World) -> str:
+    """Merge a story whose privacy is anyone into one whose privacy is the owner alone,
+    and answer the anyone story's id."""
+    anyone = Score.of(
+        Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+    )
+    wide = await world.stories.create([activation("a-wide")], actor=StoryActor.OWNER, score=anyone)
+    assert wide.story_id is not None
+    merged = await world.stories.merge(str(wide.story_id), world.story, actor=StoryActor.OWNER)
+    assert merged.refusal is None, merged
+    return str(wide.story_id)
+
+
+@_BACKENDS
+async def test_a_story_tool_supplies_the_named_story_and_the_one_it_stands_as_now(
+    build: Any,
+) -> None:
+    """ADR-0420 §4:2: each record as its tool's code reads it and as it stands when the
+    call is checked. A story tool acts on the story the named one was merged into, so both
+    scores are supplied, and together they are never wider than either: a story at anyone
+    merged into one at the owner alone compares the owner alone."""
+    world = await _seeded(build)
+    wide = await _merged_into_the_owners(world)
+    now = await world.stories.header(world.story)
+    assert now is not None
+
+    found = await named_scores(
+        "note_matter",
+        {"matter": wide, "note": "Pack."},
+        stores=world.stores,
+        sight=_sight(_OWNERS_SIGHT),
+    )
+
+    assert isinstance(found, tuple)
+    assert [(one.record.id, one.stands_as) for one in found] == [
+        (wide, None),
+        (wide, world.story),
+    ]
+    assert found[0].score.stamps[0].viewers == Viewers.anyone()
+    assert found[1].score == now.score
+    together = check_privacy(
+        CallKind(capability="note_matter", name="any"),
+        CallAudience(stated_audience=Viewers.no_one(), provider=None, target_audience=None),
+        Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+        ),
+        named=(one.score for one in found),
+        under_a_ticket=False,
+    )
+    assert together.privacy == Viewers.named((OWNER_PERSON_ID,))
+
+
+@_BACKENDS
+async def test_read_matter_reads_the_story_as_named(build: Any) -> None:
+    """``read_matter`` shows a merged story's header alone (``stories.summary``): its story
+    supplies its own score, not followed."""
+    world = await _seeded(build)
+    wide = await _merged_into_the_owners(world)
+
+    found = await named_scores(
+        "read_matter", {"matter": wide}, stores=world.stores, sight=_sight(_OWNERS_SIGHT)
+    )
+
+    assert isinstance(found, tuple)
+    assert [(one.record.id, one.stands_as) for one in found] == [(wide, None)]
 
 
 async def test_a_note_is_read_on_the_story_its_story_was_merged_into() -> None:
@@ -562,16 +803,18 @@ async def test_a_note_is_read_on_the_story_its_story_was_merged_into() -> None:
 
     assert isinstance(supplied, dict)
     assert supplied[world.note] == world.scores[world.note]
+    assert str(target.story_id) in supplied
 
 
-# --- with providers: the common providers' group has a member, the line's carrier is
-# --- linked (ADR-0451 §12)
+# --- a score that names entities: the common providers' group has members and the
+# --- line's carrier is linked (ADR-0451 §12)
 
 
-async def test_a_record_placed_with_providers_supplies_its_score_whole() -> None:
-    """On a fixture whose common providers' group has a member and whose line's carrier
-    is linked, a record written in the line's chat with providers supplies its score with
-    the providers in it, and narrows the privacy a call naming it compares."""
+async def test_a_score_naming_entities_is_supplied_whole() -> None:
+    """On a fixture whose common providers' group has members and whose line's carrier is
+    linked, a record whose score names those entities supplies that score whole, entities
+    included, not a person-only reach of it. The read takes no identity store, so the
+    fixture changes nothing on its path: what it pins is that the score is the record's own."""
     identities = FakeIdentityStore()
     act = LinkAct(how=LinkActHow.COMMAND, by=OWNER_PERSON_ID)
     search = await identities.create_entity(by=OWNER_PERSON_ID)
@@ -600,14 +843,3 @@ async def test_a_record_placed_with_providers_supplies_its_score_whole() -> None
     assert isinstance(found, tuple)
     assert [one.score for one in found] == [placed]
     assert privacy_of(found[0].score) == with_providers
-    checked = check_privacy(
-        CallKind(capability="pin_memory", name="any"),
-        CallAudience(stated_audience=Viewers.no_one(), provider=None, target_audience=None),
-        Score.of(
-            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
-        ),
-        named=(one.score for one in found),
-        under_a_ticket=False,
-    )
-    assert checked.privacy == with_providers
-    assert checked.verdict is PrivacyVerdict.COVERED

@@ -27,6 +27,7 @@ from ai_assistant.core.types import (
 from ai_assistant.orchestration.call_audience import (
     SORTING_UNREAD,
     CardSurfaces,
+    SortingUnread,
     card_surfaces,
     sorting_audience,
 )
@@ -139,12 +140,30 @@ async def test_a_group_with_members_is_resolved_and_its_entities_name_no_one() -
     found = await sorting_audience(household.places, household.identities, _CHAT)
 
     assert found == _OWNERS
-    assert not isinstance(found, type(SORTING_UNREAD))
+    assert not isinstance(found, SortingUnread)
     assert not found.groups
     assert _sorted(found) == "to_household"
 
 
-async def test_a_group_with_no_members_names_no_one() -> None:
+async def test_a_group_holding_a_person_is_resolved_to_that_person() -> None:
+    """Resolution, not dropping the group: a group whose members include a person with no
+    access sorts ``to_contact`` (ADR-0429 §6:3), where a group dropped unresolved would
+    leave the owner alone and sort ``to_household``."""
+    household = await _household()
+    await household.identities.set_group_members(
+        _GROUP, (household.search, household.contact), by=OWNER_PERSON_ID
+    )
+    await household.places.set_audience(
+        _CHAT, Viewers.named((OWNER_PERSON_ID, _GROUP)), starting_viewers=_ANYONE
+    )
+
+    found = await sorting_audience(household.places, household.identities, _CHAT)
+
+    assert found == PeopleSet.named(people=(OWNER_PERSON_ID, household.contact))
+    assert _sorted(found) == "to_contact"
+
+
+async def test_a_group_the_store_does_not_hold_names_no_one() -> None:
     household = await _household()
     await household.places.set_audience(
         _CHAT, Viewers.named((_EMPTY_GROUP,)), starting_viewers=_ANYONE
@@ -153,6 +172,21 @@ async def test_a_group_with_no_members_names_no_one() -> None:
     found = await sorting_audience(household.places, household.identities, _CHAT)
 
     assert found == PeopleSet.no_one()
+
+
+async def test_a_held_group_with_no_members_names_no_one() -> None:
+    """The common providers' group as the store first holds it, before the deploy gives it
+    members: held, and naming no one."""
+    identities = FakeIdentityStore()
+    held = await identities.group(_GROUP)
+    assert held is not None
+    assert not held.members
+    places = FakePlaceSettingsStore()
+    await places.set_audience(
+        _CHAT, Viewers.named((OWNER_PERSON_ID, _GROUP)), starting_viewers=_ANYONE
+    )
+
+    assert await sorting_audience(places, identities, _CHAT) == _OWNERS
 
 
 async def test_a_group_whose_read_fails_is_unread_never_no_members() -> None:

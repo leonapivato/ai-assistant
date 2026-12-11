@@ -4,6 +4,14 @@ The swap's reads, the named records' scores, the sorting's read and a card's sur
 built and called by nothing in ``src``; and the ``PrivacyCheck`` slot on ``CallVerdict``,
 ``MessageVerdict`` and ``_Checked`` is ``None`` by default and set or read by nothing. PO-d2
 is their first reader. ``PhasePath.attach_audiences`` and its audience callable stay.
+
+What the static reading sees: an import of the module, under any alias; a name of PO-d1's,
+as a name, an attribute, an imported name or its alias, or a string equal to one (a
+``getattr`` or an ``importlib`` call with a literal); and, outside ``core`` and the check
+that builds a ``PrivacyCheck``, any ``privacy`` keyword, ``privacy`` attribute or
+``"privacy"`` string. What it cannot see: a name built at run time (an f-string or a
+concatenation), a read through ``vars``, ``__dict__`` or ``**`` of a mapping whose keys are
+not literals, and ``eval`` or ``exec``.
 """
 
 from __future__ import annotations
@@ -49,6 +57,11 @@ _SLOT_READERS: Final = (
     "ai_assistant.orchestration.phase_path",
 )
 
+#: Where a ``privacy`` field is a record's own: ``core``'s types, and PO-c's check, which
+#: builds a ``PrivacyCheck``.
+_CORE: Final = "ai_assistant.core."
+_BUILDS_THE_CHECK: Final = "ai_assistant.orchestration.privacy_check"
+
 
 def _modules() -> list[tuple[str, ast.Module]]:
     found: list[tuple[str, ast.Module]] = []
@@ -59,17 +72,23 @@ def _modules() -> list[tuple[str, ast.Module]]:
 
 
 def _imports(tree: ast.Module) -> set[str]:
+    """Every module the code imports, by its own name whatever its alias, and every string
+    it holds whole, as ``importlib.import_module`` would be handed one."""
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names.update(one.name for one in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module is not None:
             names.add(node.module)
+            names.update(f"{node.module}.{one.name}" for one in node.names)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names.add(node.value)
     return names
 
 
 def _referred(tree: ast.Module) -> set[str]:
-    """Every name the code refers to, as a name, an attribute or an imported name."""
+    """Every name the code refers to: a name, an attribute, an imported name and its alias,
+    and a string equal to a name, as ``getattr`` would be handed one."""
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
@@ -77,8 +96,24 @@ def _referred(tree: ast.Module) -> set[str]:
         elif isinstance(node, ast.Attribute):
             names.add(node.attr)
         elif isinstance(node, ast.ImportFrom | ast.Import):
-            names.update(one.asname or one.name for one in node.names)
+            for one in node.names:
+                names.add(one.name)
+                if one.asname is not None:
+                    names.add(one.asname)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names.add(node.value)
     return names
+
+
+def _touches_privacy(tree: ast.Module) -> bool:
+    """Whether the code passes a ``privacy`` argument, reads a ``privacy`` attribute or
+    holds the string ``"privacy"``."""
+    return any(
+        (isinstance(node, ast.keyword) and node.arg == "privacy")
+        or (isinstance(node, ast.Attribute) and node.attr == "privacy")
+        or (isinstance(node, ast.Constant) and node.value == "privacy")
+        for node in ast.walk(tree)
+    )
 
 
 def test_nothing_in_src_reads_the_swaps_reads() -> None:
@@ -87,7 +122,7 @@ def test_nothing_in_src_reads_the_swaps_reads() -> None:
     for module, tree in _modules():
         if module in {_UNWIRED, _BESIDE}:
             continue
-        assert _UNWIRED not in _imports(tree), module
+        assert not any(one.startswith(_UNWIRED) for one in _imports(tree)), module
         assert not set(_NAMES) & _referred(tree), module
 
 
@@ -101,19 +136,16 @@ def test_the_slots_default_to_none() -> None:
 
 
 def test_nothing_in_src_sets_or_reads_a_slot() -> None:
-    """Only the authorizer and the phases refer to the three classes, and neither passes a
-    ``privacy`` argument or reads a ``privacy`` attribute anywhere."""
+    """Only the authorizer and the phases refer to the three classes; and no module but
+    ``core``'s and the check that builds a ``PrivacyCheck`` passes a ``privacy`` argument,
+    reads a ``privacy`` attribute or holds the string, so no verdict handed anywhere has
+    its slot set or read."""
     for module, tree in _modules():
-        if module in _SLOT_READERS:
-            assert not any(
-                isinstance(node, ast.keyword) and node.arg == "privacy" for node in ast.walk(tree)
-            ), module
-            assert not any(
-                isinstance(node, ast.Attribute) and node.attr == "privacy"
-                for node in ast.walk(tree)
-            ), module
-        else:
+        if module not in _SLOT_READERS:
             assert not set(_SLOTTED) & _referred(tree), module
+        if module.startswith(_CORE) or module == _BUILDS_THE_CHECK:
+            continue
+        assert not _touches_privacy(tree), module
 
 
 def test_the_phases_audience_callable_stays() -> None:
