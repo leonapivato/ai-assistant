@@ -20,6 +20,7 @@ import pytest
 from phases_support import phases_harness
 from story_support import (
     AT,
+    OWNER_ONLY,
     WORK_ACTIVATION,
     activation,
     address,
@@ -45,16 +46,20 @@ from ai_assistant.core.types import (
     ProposedCall,
     RecordHome,
     Say,
+    Score,
     SightBound,
     SightMode,
     SightReader,
+    Stamp,
     StoryActor,
     StoryNoteAuthor,
     StoryRefusalReason,
     Sureness,
     ToolCall,
     ToolOutcome,
+    Viewers,
     converted_score,
+    privacy_of,
     said_score,
     with_hubs_stamp,
 )
@@ -622,3 +627,34 @@ async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> Non
 
     assert captured.home == RecordHome.shared()
     assert handed == [RecordHome.shared()]
+
+
+async def test_a_storys_changes_count_no_pending_episode_the_sight_does_not_hold() -> None:
+    """ADR-0420 §6:6: no count of a record left out.
+
+    A story anyone may see holds two pending episodes, one anyone may see and one the
+    owner's alone (its member entries are held with the story, ADR-0442 §9:5). An
+    unidentified sender's work holds the story and is shown the first episode only, and
+    its view counts that one change alone; the owner's work counts both.
+    """
+    world = _World(SightMode.WITHHOLD)
+    anyones = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+    shared = episode("a-shared").model_copy(update={"score": anyones})
+    owners = episode("a-owners", placement=OWNER_ONLY)
+    await world.memory.write_atomic(
+        [MemoryWrite(record=one, mode=MemoryWriteMode.INSERT_IF_ABSENT) for one in (shared, owners)]
+    )
+    made = await world.stories.create(
+        [activation("a-shared"), activation("a-owners")], actor=StoryActor.OWNER, score=anyones
+    )
+    assert made.story_id is not None
+    counts = []
+    for sender in (_UNIDENTIFIED, _OWNER):
+        with work_of(sender) as work:
+            view = await world.reads.view(
+                made.story_id, sight=_sight(work), audience=_BOUNDED, owner_records=True
+            )
+        assert view is not None
+        counts.append(view.changes)
+    assert privacy_of(owners.score) == Viewers.named((OWNER_PERSON_ID,))
+    assert counts == [1, 2]
