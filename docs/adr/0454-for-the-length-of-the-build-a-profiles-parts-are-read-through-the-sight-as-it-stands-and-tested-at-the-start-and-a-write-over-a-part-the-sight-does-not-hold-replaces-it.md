@@ -1,6 +1,6 @@
 # 454. For the length of the build, a profile's parts are read through the sight as it stands and tested at the start, and a write over a part the sight does not hold replaces it
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PI-b2, the profile's parts (ADR-0449 §2:3, §2:4), and what its change does that
   ADR-0442 §14's rows and ADR-0449 §9's do not name, holding for the length of the build alone,
