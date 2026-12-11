@@ -1466,10 +1466,13 @@ class ActivationState:
         trigger's score as admitted, taken together, by ``scores_together``, with the live
         stamp of each of its trigger's senders as its reader read the link when the input
         was taken in (:attr:`sender_reads`, ADR-0441 §4:2), the stamps :meth:`checked_score`
-        hands the authority check for them. So a requester found from a sender holds a voice
-        here at the sureness the check reads it at, whether or not the trigger's score holds
-        a stamp of theirs, and is read at the lower of the two where it holds both (§15:8,
-        "at a sureness no lower than theirs there"). No joined input's sender, relay mark,
+        hands the authority check for them, which ADR-0453 §3:3 lets the start test read for
+        the length of the build. So a requester found from a sender holds a voice here at the
+        sureness the check reads it at, whether or not the trigger's score holds a stamp of
+        theirs, and is read at the lower of the two where it holds both (§15:8, "at a sureness
+        no lower than theirs there"). A chat's stamp or a profile part that passes the test
+        only by a live stamp is not kept or shown at the start (ADR-0453 §3:1, §3:4), which the
+        lanes that read this value build. No joined input's sender, relay mark,
         run's block or kept step is in it: it is never :attr:`activation_score`, which from
         the hub's stamps holds kept stamps of what the work is shown, and which must not
         count as held.

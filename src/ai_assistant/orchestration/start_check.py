@@ -23,18 +23,20 @@ this module until PI-b2 or PT-b.
 
 **The start** (ADR-0414 §15:7): "the voices of the input that started it: its requesters' and
 whatever that input itself carries, not the voices of what recall then brings". ``start`` is
-``ActivationState.start_score`` and never ``ActivationState.activation_score``: the trigger's
-score taken together with its requesters' live stamps as the authority check reads them
-(ADR-0441 §4:2), each at the sureness its link was read at, so a requester's voice is held at
-that sureness whether or not the trigger's score holds a stamp of theirs (the coordinator's
-ruling on PR #4143). The activation's score, from the hub's stamps and PT-b, holds kept stamps
-of the tools and chats the work is shown, which must not count as held. "Held in the start" is
-a stamp of the speaker in ``start``; the test reads only its stamps.
+``ActivationState.start_score`` and never ``ActivationState.activation_score``: the trigger's score
+taken together with its requesters' live stamps as the authority check reads them (ADR-0441 §4:2),
+each at the sureness its link was read at, so a requester's voice is held at that sureness whether
+or not the trigger's score holds a stamp of theirs (the coordinator's ruling on PR #4143, recorded
+as ADR-0453 §3:3, which lets this test read a live stamp for the length of the build). What passes
+only by a live stamp is not kept or shown at the start (ADR-0453 §3:1, §3:4): the callers decide
+that, not this test. The activation's score, from the hub's stamps and PT-b, holds kept stamps of
+the tools and chats the work is shown, which must not count as held. "Held in the start" is a stamp
+of the speaker in ``start``; the test reads only its stamps.
 
-**Which sureness the skip reads.** The stamp's own. The check reads a voice at its speaker's
-lowest sureness in the score it is handed, here the start taken with the stamp, and that is
-lower than the stamp's own only where the start holds the speaker at a lower sureness, which
-the second limb then answers: the test's answer is the same either way.
+**Which sureness the skip reads.** The stamp's own. The check reads a voice at its speaker's lowest
+sureness in the score it is handed, here the start taken with the stamp, and that is lower than the
+stamp's own only where the start holds the speaker at a lower sureness, which the second limb then
+answers: the test's answer is the same either way.
 """
 
 from __future__ import annotations
