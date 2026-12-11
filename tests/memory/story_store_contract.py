@@ -3959,7 +3959,7 @@ class StoryStoreContract:
     async def test_a_held_storys_notes_and_versions_are_held_by_their_own_stamps(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """ADR-0420 §6:7, §11:2; ADR-0417 §6: a note and a version each by its own score.
+        """ADR-0452 §2:1 to §2:3 (ADR-0420 §6:7, §11:2; ADR-0417 §6): each by its own score.
 
         A story anyone may see carries a note anyone may see, one the owner's alone, one
         the entity's alone (ADR-0442 §14's row A4) and one no one may see (ADR-0448 §3:1),
@@ -4047,7 +4047,7 @@ class StoryStoreContract:
     async def test_a_write_naming_a_note_or_version_not_held_is_as_for_one_never_written(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
     ) -> None:
-        """ADR-0383 §7:5, §8:2, through an unidentified sender's work (row A1).
+        """ADR-0452 §2:4, §2:5 (ADR-0383 §7:5, §8:2), through an unidentified sender's work.
 
         A story anyone may see carries a note anyone may see and one the owner's alone, and
         a version the owner's alone raising a flag. A split or a move naming the owner's
