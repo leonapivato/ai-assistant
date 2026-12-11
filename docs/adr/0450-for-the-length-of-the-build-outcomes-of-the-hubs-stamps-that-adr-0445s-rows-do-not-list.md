@@ -103,26 +103,31 @@ header: privacy the owner; PT-a's: no one); and, by this lane, `narrowed_to` and
 another person, to the owner and to anyone: `narrowed_to` differs only where the score's one
 speaker is not Unknown, and `narrowed_to_the_meet` never differs.
 
-**Where it is reached, and where not.** It needs a narrowing whose viewers leave the owner out,
-which the owner's commands cannot hand a story (`command_score`, ADR-0443 §5:1). By reading:
+**Where it is reached.** It needs a narrowing whose viewers leave the owner out. A command's own
+record cannot hand a story such viewers (`command_score`, ADR-0443 §5:1). It is reached on two
+routes, each read and neither driven:
 
 - **ADR-0448 §3:1's fault:** an owner's work shown a block whose reading is missing has a mark of
   no one, and its link into its own story narrows that story to no one.
-- **Until PI-a merges, an owner's work shown a record of ADR-0442 §14's row A4:** a record whose
-  privacy names neither the owner nor anyone, which only a place or a connection whose starting
-  viewers the owner's commands set without the owner gives (`set_starting_viewers` asks only that
-  they cover the place's audience with its carrier). On `main` the owner's sight holds it by its
-  derived home, the shared things (`SightBound.homes_seen`), a fetch of it is kept back by no cut in
-  a work with a sender (`cut.kept_back`), and its reach is no one (`derived_reach` leaves entities
-  out), so the work's mark is no one with no fault. From PI-a the owner's sight does not hold it
-  (row A4).
-- **ADR-0448 §3:3's fault**, an input admitted where its place's settings could not be read: for
-  an event's work, PT-a's root test shows its link into the owner's story refused as of another
-  home before the store is asked (`story_links._Writes._of_another_home`). Whether that fault
-  reaches such a story otherwise is not established.
-- **A story an entity's work starts** holds Unknown beside the entity, an entity's say being a
-  stranger's (`sender_said`, converted as Unknown by ADR-0417 §9), so it narrows exactly on `main`
-  too.
+- **Until PI-a merges, an owner's work shown a record whose privacy names neither the owner nor
+  anyone** (ADR-0442 §14's row A4). Such a record exists only where the owner's own command has set
+  a place's or a connection's starting viewers to leave the owner out (`set_starting_viewers` asks
+  only that they cover the place's audience with its carrier). On `main` the owner's sight holds it
+  by its derived home, the shared things (`SightBound.homes_seen`), a fetch of it is kept back by no
+  cut in a work with a sender (`cut.kept_back`), and its reach is no one (`derived_reach` leaves
+  entities out), so the work's mark is no one with no fault. The route closes when PI-a merges,
+  since from then the owner's sight does not hold such a record (row A4).
+
+**This decision's own readings, not rulings:**
+
+- **ADR-0448 §3:3's fault**, an input admitted where its place's settings could not be read, does
+  not reach a story of the owner's through a link: for an event's work, PT-a's root test shows the
+  link refused as of another home before the store is asked
+  (`story_links._Writes._of_another_home`). Whether that fault reaches such a story otherwise is
+  not established.
+- **A story an entity's work starts** already narrows exactly on `main`: it holds Unknown beside
+  the entity, an entity's say being a stranger's (`sender_said`, converted as Unknown by ADR-0417
+  §9).
 
 **What was not reached.** PT-a's lane did not reach the difference through the composition root on
 the two routes it tried: an event admitted at no one has its link refused as above, and on the
@@ -174,7 +179,7 @@ stamps exclude, and no row turns a refusal into an ask.
 
 | Case | `main` | PT-a | Mark | Reached | Rests on | Read or evaluated |
 | --- | --- | --- | --- | --- | --- | --- |
-| A stored story whose header holds the owner alone on `main`, narrowed later to viewers that leave the owner out | Its privacy the owner | The meet: no one where the viewers are no one | Only narrows | On ADR-0448 §3:1's fault; until PI-a merges, also by an owner's work shown a row-A4 record; not through the root on the two routes PT-a's lane tried | §2; ADR-0417 §4:3; ADR-0433 §2:1, §2:2; ADR-0438 §3:1 | Evaluated through the real story store and in `core`; the reach read |
+| A stored story whose header holds the owner alone on `main`, narrowed later to viewers that leave the owner out | Its privacy the owner | The meet: no one where the viewers are no one | Only narrows | On ADR-0448 §3:1's fault; until PI-a merges, also by an owner's work shown a row-A4 record, which needs the owner's own command to have set viewers that leave the owner out; both read, not driven; not through the root on the two routes PT-a's lane tried | §2; ADR-0417 §4:3; ADR-0433 §2:1, §2:2; ADR-0438 §3:1 | Evaluated through the real story store and in `core`; the reach read |
 | An approval's work whose asking activation could not be read, a text its place list allows refused, in a round whose check holds the hub's voice | Told "nothing allows it for whom this work acts for" | Told "where the request was asked could not be read, so this message is not sent" | Something a model is shown moves, on the asked-unread fault path alone; no verdict moves | On that fault path | §3; ADR-0382 §4:4; ADR-0418 §6:3, §6:4 | Evaluated by the pre-review; read here |
 | `assistant episodes show`, each check | The start's voices | One more line, the hub's voice, skipped; the JSON's score and checks hold the hub | Something a person is shown moves; nothing derived moves | Every check, every record a work wrote | §4; ADR-0445 §13's row 17 | Read |
 | `assistant export`, each record a work wrote | Its score | Its score with the hub's stamp | Something a person is shown moves; nothing derived moves | Every such record | §4; ADR-0445 §13's row 18 | Read |
@@ -226,11 +231,15 @@ privacy names the owner "as built" is unmarked and was written of placement by h
 No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2026-12-11, given
 on the pre-review of PT-a's draft: §2's outcome accepted, holding for the length of the build;
 §3's reading standing, recorded as a row; §4's lines accepted, as a row; and §7's first item.
+Given anew after this lane stopped on it: where §2 is reached, which the first ruling had as the
+fault paths of ADR-0448 §3:1 and §3:3 alone, recorded as §2's note has it, ADR-0448 §3:1's fault
+and, until PI-a merges, an owner's work shown a row-A4 record, on this lane's reading; and §4's
+JSON and export beside the check's lines, accepted from this lane's report.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
-§2 to §4's notes; where §2 is reached, the row-A4 route until PI-a and §3:3's refusal as another
-home among it; the evaluation of `narrowed_to` and `narrowed_to_the_meet` in `core`; §4's export
-and JSON beside the check's lines; §5's rows and their marks; and §6's account of the records.
+§2 to §4's notes; the reading of the code behind where §2 is reached, and §2's two readings
+marked as this decision's own; the evaluation of `narrowed_to` and `narrowed_to_the_meet` in
+`core`; §5's rows and their marks; and §6's account of the records.
 
 ## Consequences
 
