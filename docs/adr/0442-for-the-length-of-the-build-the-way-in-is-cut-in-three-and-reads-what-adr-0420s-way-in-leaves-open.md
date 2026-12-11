@@ -1,6 +1,6 @@
 # 442. For the length of the build, the way in is cut in three and reads what ADR-0420's way in leaves open
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0449 (§3:1, in *three changes, PI-a, PI-b and PI-c*: for the length of the build PI is five changes, PI-b built as three, PI-b1, PI-b2 and PI-b3, each one lane and one pull request leaving `main` working)
 - Date: 2026-12-08
 - Scope: the readings lane PI, ADR-0420's way in (ADR-0420 §6, §7, §9:4 to §9:6 and §4:12), is
   built on, holding for the length of the build alone, each ending where §13 says. It states its
@@ -28,6 +28,8 @@
   ADR-0412 (§3:2, in *and what a fetch returned*; §4:1, in *a fetch planning makes*; §4:2, in *as
   built*: a fetch reads to the work's limit); and ADR-0420 (§6:9 and §6:10, for `export_domain`'s
   sight alone, until the last lane). It amends nothing else.
+- Partially superseded: 2026-12-11 by [ADR-0449](0449-for-the-length-of-the-build-the-reads-by-stamps-are-cut-in-three-and-a-default-chat-with-providers-recalls-what-default-chats-wrote-only-from-the-last-lane.md) — for the length of the build alone. §3:1, in *three changes, PI-a, PI-b and PI-c*: PI is built as five changes, PI-b as three, PI-b1 (values read by nothing), PI-b2 (a profile's parts) and PI-b3 (the swap), each one lane and one pull request leaving `main` working. §3:3's *in the same change* is kept whole inside PI-b3, and each "PI-b" a merged clause names reads as the three together, each "from PI-b" as from the change that builds its clause (ADR-0449 §2). The replacement takes effect on ratification of ADR-0449. The ratified body below is preserved.
+- Amended: 2026-12-11 by [ADR-0449](0449-for-the-length-of-the-build-the-reads-by-stamps-are-cut-in-three-and-a-default-chat-with-providers-recalls-what-default-chats-wrote-only-from-the-last-lane.md) — unmarked text a fact makes false. §3's note, *PI-b the floor keeping for the `covers` bound*, and the first two rows of §12's table, *PI-b replaces: removed*, read as replaced over the reads ADR-0420 §6:3 lists alone: the built keeping stays, on every run, over the blocks no such read brings (ADR-0412 §3:2), and the voices' keeping stays (ADR-0449 §5). §12's note, *every block a read of §6:3 hands it covers it*, does not hold for a view built from covering records, whose contribution is converted from people sets with entities left out (ADR-0438 §2:3; ADR-0449 §4). §14's row B3's `main` column, *Shown to both passes*, holds for an entry narrower by entities alone (ADR-0449 §9's rows U5 and U5b). No marked clause changes: an amendment under ADR-0070 §1, recorded in this note (ADR-0082 §1, §2). It takes effect on ratification of ADR-0449.
 
 ## Context
 
