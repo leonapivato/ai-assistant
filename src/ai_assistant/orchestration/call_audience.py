@@ -3,7 +3,8 @@
 What :func:`~ai_assistant.orchestration.privacy_check.check_privacy` is handed as a call's
 audience (ADR-0420 §3:8, §4:1), looked up here and kept apart from the pure check, since
 it reads the store of place settings and the identity store (ADR-0444 §2:4). **Built by
-lane PO-c and called by nothing**: PO-d's authorizer is its first caller (ADR-0444 §2:7).
+lane PO-c and called by nothing**: PO-d2's authorizer is its first caller (ADR-0444 §2:7,
+ADR-0451 §2:6).
 
 **What a call reaches** (:class:`CallReach`, :func:`reach_of`; ADR-0420 §3's note). This
 module names, for each declared tool, the connection outside the hub its values travel to
@@ -45,14 +46,15 @@ and a recipient value that is not a non-blank text, a number, a mapping or a bla
 them, is one the look-up cannot read, so unidentified too (§3:5). An email naming no
 recipient at all names no one (ADR-0429 §6:2 read as written).
 
-**What is not decided here.** Where a read this look-up needs fails outside ADR-0444
-§5:2's limbs, the members of a group the stated audience names, the link of a provider's
-connection or the link of an email address, no clause says what the call's audience is,
-so the look-up answers :data:`AUDIENCE_UNREAD` and decides no verdict, folding no fault
-into unresolved, unidentified or anyone (the coordinator's ruling of 2026-12-11). It is no
-``CallAudience`` and cannot be checked as one: **a caller must not run the call on it**,
-and what a caller does instead is decided by no merged decision yet (ADR-0444 §17:1 bars
-reading §5:2 for it), a decision the coordinator owes before PO-d. Which ``send_text``
+**A fault outside ADR-0444 §5:2's limbs.** Where a read this look-up needs fails outside
+them, the members of a group the stated audience names, the link of a provider's
+connection or the link of an email address, the look-up answers :data:`AUDIENCE_UNREAD`
+and decides no verdict, folding no fault into unresolved, unidentified, no one or anyone.
+It is no ``CallAudience`` and cannot be checked as one: **a caller must not run the call
+on it**. ADR-0451 §3:1 rules what the caller does: the call is not run and not done,
+neither the privacy check nor the authority check runs for it or is kept, and its reason
+says that who would see the call could not be read; it is no broken call (§3's note).
+Which ``send_text``
 calls are sorted before any audience is read is ADR-0418 §4:8's sorting's: a call sorted
 ``reply`` or ``to_self`` reaches the check whatever its target's audience (ADR-0444 §5:1),
 and this look-up answers such a target's audience as for any place, unidentified where it
@@ -143,13 +145,13 @@ _log = structlog.get_logger(__name__)
 
 
 class AudienceUnread(Enum):
-    """A call's audience could not be looked up, for a fault no clause reads (ADR-0444 §5).
+    """A call's audience could not be looked up (ADR-0444 §5; ADR-0451 §3:1).
 
     A read the look-up needs failed outside ADR-0444 §5:2's limbs: the members of a group
     the kind's stated audience names, the link of the provider's connection, or the link of
     an email address. No verdict is decided of it here. It is no ``CallAudience``, so
-    ``check_privacy`` refuses it, and a caller must not run the call on it: what the caller
-    does instead awaits a decision no merged text makes yet.
+    ``check_privacy`` refuses it, and a caller must not run the call on it: ADR-0451 §3:1
+    has the call not run and not done, with neither check run or kept for it.
     """
 
     UNREAD = "unread"
