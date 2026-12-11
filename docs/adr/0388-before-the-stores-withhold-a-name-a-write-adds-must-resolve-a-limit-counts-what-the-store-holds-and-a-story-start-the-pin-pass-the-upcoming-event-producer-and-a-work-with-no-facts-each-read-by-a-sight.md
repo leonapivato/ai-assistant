@@ -1,6 +1,6 @@
 # 388. Before the stores withhold: a name a write adds must resolve, a limit counts what the store holds, and a story's start, the pin pass, the upcoming-event producer and a work with no facts each read by a sight
 
-- Status: Partially superseded by ADR-0414 (§4:3, whole, and what §2:3, §2:5, §3:2 and §7:1 rule by a home: a record's home retires)
+- Status: Partially superseded by ADR-0414 (§4:3, whole, and what §2:3, §2:5, §3:2 and §7:1 rule by a home: a record's home retires) and ADR-0452 (§5:1, in *and it sees nothing else*, for the length of the build: such a work's sight of an anyone bound and its activation also sees every record whose privacy is anyone)
 - Date: 2026-11-26
 - Scope: an amendment to decisions D1 and D2 of milestone 22, "Every record has a home"
   (acceptance [#3709](https://github.com/leonapivato/ai-assistant/issues/3709), batch
@@ -26,6 +26,7 @@
   the addition alone), as §8 records.
 - Partially superseded: 2026-12-05 by [ADR-0414](0414-every-block-a-model-is-shown-has-a-stamp-privacy-is-the-viewers-of-every-hold-widening-and-vouching-are-calls-and-a-record-has-holders-in-place-of-a-home.md) — §4:3, whole, and §2:3, §2:5, §3:2 and §7:1 in what they rule by a home: a record's home retires, and records are read by their stamps; the rest of each stands (ADR-0414 §14). Every other clause stands. This replacement takes effect on ratification of ADR-0414. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 - Note: 2026-12-06 by [ADR-0416](0416-for-now-no-routine-job-that-reads-content-runs-each-is-removed-with-a-return-and-remember-is-not-offered-while-the-observer-is-off.md) — §4 and §7 have no subject while ADR-0416 stands: for now the observer's pin pass and the upcoming-event producer do not run (ADR-0416 §3:1). Both are rewritten by none of it and re-decided by the decision that returns the job (ADR-0416 §7:3). Nothing here is superseded, and the ratified body below is preserved. This note takes effect on ratification of ADR-0416, and accompanies the numbered draft under ADR-0070 and ADR-0082.
+- Partially superseded: 2026-12-11 by [ADR-0452](0452-for-the-length-of-the-build-the-sights-outcomes-beyond-the-rows-a-storys-notes-held-by-their-own-stamps-and-a-converted-join.md) — for the length of the build alone, from PI-a's merge. §5:1, in *and it sees nothing else*: a work whose facts were not recorded keeps the work's sight §5:1 gives it, an anyone bound alone and its activation, and from PI-a an anyone bound sees a record whose privacy is anyone (ADR-0420 §6:7), so that sight sees its own records and every record whose privacy is anyone; remade once its facts are recorded it is still the meet of the two (§5:2), and a record of anyone is within every ceiling (ADR-0452 §5). Every other limb of §5:1, and every other clause, stands. This replacement takes effect on ratification of ADR-0452. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the earlier records and the ratified body below are preserved.
 
 ## Context
 

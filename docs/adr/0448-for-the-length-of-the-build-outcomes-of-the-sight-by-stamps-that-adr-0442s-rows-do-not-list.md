@@ -1,6 +1,6 @@
 # 448. For the length of the build, outcomes of the sight by stamps that ADR-0442's rows do not list
 
-- Status: Accepted
+- Status: Accepted, §4's note on an entity requester's spawn amended by ADR-0452
 - Date: 2026-12-09
 - Scope: lane PI-a, the sight by stamps (ADR-0442 §3:2; draft PR #4115), and what its change does
   that ADR-0442 §14's rows do not name, holding for the length of the build alone, each outcome
@@ -17,6 +17,7 @@
   code, and adds no rule to the sight PI-a builds: it records what follows from that sight, so
   that PI-a's reviewers read merged text, and orders PI-a's merge after one other change (§3:4).
 - **Supersedes nothing and amends nothing** (§6). No header record is written on any earlier ADR.
+- Amended: 2026-12-11 by [ADR-0452](0452-for-the-length-of-the-build-the-sights-outcomes-beyond-the-rows-a-storys-notes-held-by-their-own-stamps-and-a-converted-join.md) — §4's note *A task with no stamp of the owner's moves which export holds it*, where it says *an entity requester's work may spawn a task on `spawn_task`'s starting default row*: the engine offers spawn only to a person's work (`Engine._scheduling`), and a work with a sender that is no person is no person's work (`persons_work`), so no entity requester's work spawns a task and no production task carries an entity requester (ADR-0452 §7). The note's other limb, a person's work standing at none where a row lets its call run, stands, and so do §4:1 and §5's row on a task with no stamp of the owner's. The amended text was unmarked and supplied no obligation (ADR-0089 §3:1), so no decision here changes: an amendment under ADR-0070 §1 (ADR-0082 §1). It takes effect on ratification of ADR-0452. The ratified body below is preserved.
 
 ## Context
 
