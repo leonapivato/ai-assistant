@@ -27,11 +27,13 @@
   the reading of merged clauses PI-a builds a story's notes and summaries by, and adds one reading of
   a write's check for PI-b3 (§4:3).
 - **Partially supersedes**: ADR-0004 (§6's view, export and delete limbs, for §3's records);
-  ADR-0369 (§10:6, for what a held story names of a record its sight does not hold);
+  ADR-0369 (§10:6, for what a held story names of a record its sight does not hold, and for what
+  §4:6's write checks answer);
   ADR-0293 (§2:3, for a conversation keeping a message the owner's sight does not hold); ADR-0383
   (§8:3, for what a held story names of a record its sight does not hold); ADR-0388 (§5:1, in *and
   it sees nothing else*, until a decision provides otherwise; §6:2, in *the writer's sight*, for a
-  request and a task); ADR-0420 (§6:6, from PI-b3 while §6:1 here holds); and ADR-0449 (§8:1, in
+  request and a task); ADR-0420 (§6:6, from PI-b3, while §6:1 here holds and for what §4:6's write
+  checks answer); and ADR-0449 (§8:1, in
   *is not shown*) (§10). Each but ADR-0388 §5:1's holds for the length of the build. It **amends**
   the unmarked text of ADR-0420 (§6's note and a Consequence on what a default chat reads),
   ADR-0442 (§2's note, §14's note on ADR-0420 §6:6, two of its Consequences), ADR-0448 (§4's note
@@ -307,7 +309,15 @@ gives it.
 
 > **Normative.** PI-b3 pins §4:3 by a test on a fixture whose common providers' group has a member
 > and whose line's carrier is linked, in which a default-chat work asks for approval and spawns a
-> task and both are written.
+> task and both are written, and which pins what the check answers there when an equal request
+> already waits.
+
+> **Normative.** From PI-b3 for the length of the build, ending as §4:4 ends §4:3, what §4:3's checks
+> answer a person's work, whose requester is the owner, may reflect a request or a task its `covers`
+> bound leaves out: the answer that an equal request already waits for its answer, with the time it
+> has waited since and that it is on the approvals panel, and a spawn's refusal because it would take
+> the person's pending scheduled tasks past the pending limit, or the chain of steps past the chain
+> limit.
 
 **Why it follows, from PI-a.** ADR-0388 §6:2 has a write that a store checks against "whether an
 equal record is already waiting", or against a chain or pending limit, "made only where the
@@ -353,9 +363,26 @@ bound store holds", holds of the store §4:3 binds.
 spawns, and its bounds by requester and by sender are a `person` bound for the owner, which sees
 every request and task whose privacy is anyone or names the owner: with one person admitted, every
 one written (§3's note). `main`'s guard and store read the owner's domain, which held the same
-records. So the figures, and an answer that an equal request already waits, are those `main` gives.
+records. So the figures, and an answer that an equal request already waits, are those `main` gives
+(*verified* on `main`: `ApprovalCalls.run` and `TaskManager`'s refusal texts, read).
 Under §4:3 a default-chat work's task is written and, its privacy being the owner alone, not listed
 back to it, as ADR-0449's row U2 says.
+
+**Why §4:6, and what the build's end does not settle.** ADR-0420 §6:6 asks for "no count, no label and
+no name of a record left out", and ADR-0369 §10:6 that nothing "marks, counts or names" a withheld
+record. From PI-b3, a default-chat work with providers asking for a call an equal request already
+waits on, where that request's privacy does not cover the work's `covers` bound, is told that it
+waits and since when (`"not asked again: the same request already waits for its answer"` with its
+time, in `ApprovalCalls.run`); and a spawn refused by the pending or the chain limit counts tasks
+that bound leaves out (`TaskManager`'s refusal texts). Each is a trace of a record left out, though
+`main` tells the same work the same. Answering as though no equal request waits would write the
+duplicate ADR-0388 §6:2 exists to prevent. So §4:6 records the answers, and §10 records ADR-0420
+§6:6 and ADR-0369 §10:6 superseded in part for exactly them, ending as §4:4 ends §4:3. Once the build
+no longer scores a request and a task at a people set that names no entity, a request asked in the
+same default chat covers the bound and its answer tells nothing §6:6 forbids; but an equal request
+rightly narrower, asked in a sensitive chat, would still be one the bound leaves out. What ADR-0388
+§6:2's checks answer then, told at the price of a trace or not told at the price of a duplicate, is
+left to a decision before the last lane is briefed (§11); this decision does not choose.
 
 **ADR-0448 §3:1 stays true.** Its "every record the work writes afterwards carries privacy no one
 and is seen by no sight but the writing activation's own" speaks of what the work writes; under
@@ -593,6 +620,7 @@ now given that was not*; *no change against `main`*.
 | The owner's delete of a conversation keeping such a message | Deleted whole | PI-a: nothing deleted, `False` | Only narrows what an act reaches | As above | §3:2; ADR-0383 §7:5 | Read |
 | A new request or task whose score its writer's bounds by requester and by sender do not see | Written | PI-a: not written; answered as not offered | Only narrows what a work may write | By §4's routes, a fault or the owner's own command | §4:1; ADR-0388 §6:2 | Read; the privacy evaluated |
 | A request or task a default-chat work with providers writes, at the owner alone | Written | PI-b3: written, its check read without the `covers` bound | No change against `main` | Every such ask and spawn | §4:3 | The privacy evaluated; PI-b3's bound read from ADR-0449 §4:1 |
+| What that check answers where an equal request waits, or a pending or chain limit refuses, over a record the `covers` bound leaves out | The same answer | PI-b3: the same answer, a trace of a record left out | No change against `main`; against ADR-0420 §6:6 and ADR-0369 §10:6, a trace | Wherever such a record exists | §4:6 | The answers read on `main` |
 | A work whose facts were not recorded, and a record whose privacy is anyone | A transcript message scored anyone seen; nothing else of anyone | PI-a: every record of anyone seen | Something is now shown that was not, within every ceiling | `record_started`'s defect path alone | §5; ADR-0420 §6:7 | Read |
 | A held story's member entries, log lines and `merged_into`, naming or counting a record the sight does not hold | Named only records of the story's home, which the sight held whole | PI-a: named and counted, the owner's view marking such an episode forgotten; no text | Something is now given that was not: names, fields and a count | Wherever an episode, a note or a merge target is narrower than the story holding it | §6; ADR-0442 §9:5 | Read |
 | A work whose starting or join privacy is a conversion narrower than its place's audience, and a record of the owner alone | Shown: the floor is the owner alone | PI-b3: shown | No change against `main`; against ADR-0449's rows U1 and U3, shown where they say not | By §8's routes, a list not exhaustive | §8:1; ADR-0420 §7:2; ADR-0449 §4:1 | The scores evaluated on `core`; the join read |
@@ -615,11 +643,11 @@ informational event's work and one whose start level was read late, under §8:1 
 | --- | --- | --- |
 | ADR-0004 §6's view, export and delete limbs | **Partially superseded** for the length of the build, each only as it reaches a record the owner's sight does not hold, which §3:3 has ruled before any deploy | §3 |
 | ADR-0293 §2:3 | **Partially superseded** for the length of the build: a conversation the owner's sight holds that keeps a message or marker it does not hold is not deleted, ADR-0383 §7:5 governing; ADR-0385 §5:3 covers only a conversation that sight does not see | §3:2 |
-| ADR-0369 §10:6, in *nothing marks, counts or names it* | **Partially superseded** for the length of the build, for what §6:1 names alone, with the same scope and ending as ADR-0383 §8:3's record; its last limb stands | §6 |
+| ADR-0369 §10:6, in *nothing marks, counts or names it* | **Partially superseded** for the length of the build in two cases alone: what §6:1 names, with the same scope and ending as ADR-0383 §8:3's record; and from PI-b3 the answers §4:6 names, ending as §4:4 ends §4:3. Its last limb stands | §6, §4:6 |
 | ADR-0383 §8:3, in *so no member, link, pin, mark, lineage, reply or evidence a reader is shown names a withheld record, and no view marks one forgotten, missing or withheld*, as ADR-0414's record keeps it | **Partially superseded** for the length of the build, for what §6:1 names alone: a held story's member entries, log lines and `merged_into` may name and count a record the reader's sight does not hold, and the owner's view marks such an episode forgotten; it must have ended before any deploy | §6 |
 | ADR-0388 §5:1, in *and it sees nothing else* | **Partially superseded** until a decision provides otherwise: such a work's sight also sees every record whose privacy is anyone | §5 |
 | ADR-0388 §6:2, in *the writer's sight*, for a request and a task | **Partially superseded** from PI-b3 for the length of the build: read as the writing work's bounds by requester and by sender alone, never its `covers` bound | §4:3 |
-| ADR-0420 §6:6, in *no count, no label and no name of a record left out* | **Partially superseded** from PI-b3's merge for as long as §6:1 holds, for what §6:1 names alone; PI-b3's brief carries the exception where #4145 is open (§6:4) | §6 |
+| ADR-0420 §6:6, in *no count, no label and no name of a record left out* | **Partially superseded** from PI-b3's merge in two cases alone: what §6:1 names, for as long as §6:1 holds, PI-b3's brief carrying the exception where #4145 is open (§6:4); and the answers §4:6 names, ending as §4:4 ends §4:3 | §6, §4:6 |
 | ADR-0449 §8:1, in *is not shown* | **Partially superseded** for the length of the build, for a work from a join of an input the build converted at a people set, and for a work whose own message a fault fixed at no one: such a record is shown where §4:1's bound, made from the narrower value, finds it | §8 |
 | ADR-0420 §6's note, *a default chat's activation reads nothing a sensitive chat wrote*, and its Consequence *a default chat reads nothing a sensitive chat wrote* | **Amended**: unmarked text §8:1 makes false for a work from a converted join, an approve's work and a task's firing, as `main`'s floor already does | §8 |
 | ADR-0449's Consequences *A work's `covers` bound follows ... whatever converted block it saw* and *What a person would see ... a default chat that does not recall what default chats wrote*; row U1's *Not shown*; row U3's *Where it names the owner alone, a sensitive chat*; §11's note *ADR-0442 §2's note and its Consequences on what a default chat reads stay true under §4:1* | **Amended**: unmarked text §8:1 makes false | §8 |
@@ -647,8 +675,9 @@ informational event's work and one whose start level was read late, under §8:1 
 - One holding ADR-0388 alone would build a degraded work's sight that sees nothing but its own, which
   §5:1 does not, and from PI-b3 would refuse every request and task in a default chat with providers,
   which §4:3 does not.
-- One holding ADR-0420 alone would have PI-b3 build §6:6 for every read, a story's member entries,
-  log lines and lineage among them.
+- One holding ADR-0420 or ADR-0369 alone would have PI-b3 build §6:6 for every read, a story's
+  member entries, log lines and lineage among them, and have a write check tell no work of an equal
+  request or a task its `covers` bound leaves out.
 - One holding ADR-0449 alone would expect a default-chat work never to be shown what earlier
   default-chat works wrote at the owner alone, which §8:1 and §8:4 show.
 
@@ -668,6 +697,9 @@ in dated notes, changing no decision, and no line takes a qualifier for them (AD
 - **The coordinator**, as duties owed and not rules:
   - ruling #4145 before a second person is admitted, and, where it is not fixed when PI-b3 is
     briefed, carrying §6:4's exception in PI-b3's brief;
+  - before the last lane is briefed: a decision on what ADR-0388 §6:2's checks answer where an
+    equal waiting record is one the writer's `covers` bound leaves out, told at the price of a
+    trace or not told at the price of a duplicate; this decision does not choose (§4's note);
   - before PI-a's Codex round: the orchestration test slice re-run whole on PI-a's head, its worker
     having re-run only three files after a revert;
   - before any deploy: the owner's word, or a decision, on whether the owner's delete of a place of
@@ -713,6 +745,9 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
   until a decision; the take, the fault on a default chat's own message and the request with no
   tap, this last not reached in production and given no test case, brought into §8; §4's reason
   for reading with no maker; and §3's added acts.
+- Given after the architecture review's round: §4:6, with ADR-0420 §6:6 and ADR-0369 §10:6
+  superseded in part for its answers, and the decision §11 leaves on what those checks answer
+  after the build; and ADR-0369 §10:6's record for §6:1 and §1:4, as this lane fixed them.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and in
 each section's notes; the routes, acts and fields of §3, §4, §6 and §8 as found, each marked with
