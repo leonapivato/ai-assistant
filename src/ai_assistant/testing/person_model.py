@@ -45,9 +45,13 @@ indivisible step, which is the exclusion the contract asks of it.
 state, with the sight set, which withholds, whatever mode it was built in (ADR-0420
 §6:10). The copy answers as this fake would holding only the people the sight holds
 (ADR-0442 §9:3, :meth:`~ai_assistant.core.types.Sight.holds_person`), each with their
-profile, and of their changes, pins, marks and suggestions those the sight also sees by
-their own stamps (§9:4); it refuses a write naming another person ``unknown_person``, and
-one naming a pin, a mark or a suggestion it does not see ``unknown_record``.
+profile, and of their profile's parts, changes, pins, marks and suggestions those the
+sight also sees by their own stamps (§9:4, ADR-0454 §2:1): a profile without each part it
+does not see, its score then the parts it sees with the hub's stamp. It refuses a write
+naming another person ``unknown_person``, and one naming a pin, a mark or a suggestion it
+does not see ``unknown_record``; a write naming a field whose part it does not see is
+decided as for a field holding no value, replacing that part where it sets one and
+changing nothing where it clears it (ADR-0454 §5:1 to §5:3).
 """
 
 from __future__ import annotations
@@ -337,6 +341,19 @@ class FakePersonModelStore:
         """
         return self._sight is None or self._sight.sees_carried(score, RecordHome.person(person_id))
 
+    def _profile(self, held: _Held) -> Profile:
+        """The person's profile as this fake, as bound, holds it (ADR-0454 §2:1).
+
+        Without each part the sight does not see by its score, the score then the parts it
+        sees and the hub's stamp (:meth:`~ai_assistant.core.types.Profile.without`).
+        """
+        profile = held.profile
+        if self._sight is None:
+            return profile
+        return profile.without(
+            one.field for one in profile.parts if not self._sight.sees(one.score)
+        )
+
     def _held(self, person_id: str) -> _Held | None:
         """The person's records, where this fake, as bound, holds them."""
         return self._people.get(person_id) if self._sees(person_id) else None
@@ -375,7 +392,7 @@ class FakePersonModelStore:
         # ADR-0442 §9:4: each change, pin, mark and suggestion also by its own stamps.
         return PersonModel(
             person=held.person,
-            profile=held.profile,
+            profile=self._profile(held),
             changes=tuple(one for one in held.changes if self._sees_own(one.score, one.person_id)),
             pins=tuple(one for one in held.pins if self._sees_own(one.score, one.person_id)),
             style_marks=tuple(
@@ -395,7 +412,7 @@ class FakePersonModelStore:
         sees = self._sees_own
         return PersonModelExport(
             persons=tuple(one.person for one in people),
-            profiles=tuple((one.person.id, one.profile) for one in people),
+            profiles=tuple((one.person.id, self._profile(one)) for one in people),
             changes=tuple(
                 change
                 for one in people
@@ -471,7 +488,9 @@ class FakePersonModelStore:
         score: Score,
         accepting: Score | None = None,
     ) -> PersonModelWrite:
-        old = held.profile.value(field)
+        # ADR-0454 §5:1: the value this fake, as bound, holds; none where its sight does not
+        # see the field's part, so a set replaces that part and a clear changes nothing.
+        old = self._profile(held).value(field)
         profile = held.profile
         at = self._now()
         # Everything the write records is built before anything held changes (§10:2).
@@ -679,7 +698,8 @@ class FakePersonModelStore:
             fault = profile_value_fault(suggestion.field, suggestion.value, chars=self._chars)
             if fault is not None:
                 return _refused(PersonModelRefusal.INVALID_VALUE, reason=fault)
-            if held.profile.value(suggestion.field) == suggestion.value:
+            # ADR-0454 §5:2: only a part this fake, as bound, sees.
+            if self._profile(held).value(suggestion.field) == suggestion.value:
                 return PersonModelWrite(kind=_UNCHANGED)
         elif any(
             pin.memory_id == suggestion.memory_id
