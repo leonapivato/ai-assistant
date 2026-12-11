@@ -1,6 +1,7 @@
-"""Presentation for the permission-table commands (ADR-0418 §9).
+"""Presentation for the permission-table commands (ADR-0418 §9, ADR-0444 §4).
 
-The command line's view of every held kind's table and of what a row command did.
+The command line's view of every held kind's table and of what a row command, or the
+command that sets a kind's stated audience, did.
 **Rendering only**: which kinds are held, every row and every outcome, each refusal among
 them, are the hub's, so this module states what it answered and decides none of it.
 
@@ -17,6 +18,7 @@ import shlex
 from typing import TYPE_CHECKING, Final, assert_never
 
 from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
     OWNER_PERSON_ID,
     AnyKnownSpeaker,
     RowChangeKind,
@@ -30,12 +32,14 @@ if TYPE_CHECKING:
 
     from rich.console import Console
 
-    from ai_assistant.core.types import CallKind, KindTable, Row, RowChange
+    from ai_assistant.core.types import CallKind, KindTable, Row, RowChange, Viewers
 
 __all__ = [
+    "AUDIENCE_WORDS",
     "HOW_TO_ACT",
     "NO_TABLES",
     "SPEAKER_WORDS",
+    "audience_text",
     "kind_text",
     "render_change",
     "render_listing",
@@ -50,8 +54,13 @@ NO_TABLES: Final = "No kind's table is held yet: the hub writes them as it start
 HOW_TO_ACT: Final = (
     "Add a row for someone with 'assistant permissions add', change its threshold with "
     "'assistant permissions set', remove it with 'assistant permissions remove', and set "
-    "a kind's default row and whether Unknown may with 'assistant permissions defaults'."
+    "a kind's default row and whether Unknown may with 'assistant permissions defaults'. "
+    "Set whom a kind's calls may put something in front of with 'assistant permissions "
+    "audience'."
 )
+
+#: How a kind's stated audience names the owner and the common providers, in its words.
+AUDIENCE_WORDS: Final = {OWNER_PERSON_ID: "you", COMMON_PROVIDERS_GROUP_ID: "the common providers"}
 
 #: The word a command takes for the owner, in place of their identifier.
 SPEAKER_WORDS: Final = {"me": OWNER_PERSON_ID}
@@ -60,6 +69,10 @@ SPEAKER_WORDS: Final = {"me": OWNER_PERSON_ID}
 _REFUSED: Final[dict[RowRefusal, str]] = {
     RowRefusal.UNKNOWN_KIND: "no tool this hub declares has that kind",
     RowRefusal.UNKNOWN_SPEAKER: "the hub knows no one by that identifier",
+    RowRefusal.UNKNOWN_VIEWER: (
+        "the hub knows no person by an identifier the audience names: make them first with "
+        "'assistant person create'"
+    ),
     RowRefusal.KIND_NOT_HELD: "the hub holds no table for that kind yet",
     RowRefusal.NOT_A_ROWS_SPEAKER: (
         "no row names a group, the hub or Unknown as its own: Unknown's row is set with "
@@ -93,6 +106,17 @@ def speaker_named(typed: str) -> str:
 def kind_text(kind: CallKind) -> str:
     """A kind as the commands take it: its capability, then its name."""
     return f"{word(kind.capability)} {word(kind.name)}"
+
+
+def audience_text(audience: Viewers) -> str:
+    """A kind's stated audience in the commands' words, each group by its name (§4:3)."""
+    if audience.is_anyone:
+        return "anyone"
+    if not audience.names:
+        return "no one"
+    first = [spoken for one, spoken in AUDIENCE_WORDS.items() if one in audience.names]
+    rest = [word(one) for one in audience.names if one not in AUDIENCE_WORDS]
+    return ", ".join((*first, *rest))
 
 
 def _subject(row: Row) -> str:
@@ -139,6 +163,12 @@ def render_change(console: Console, change: RowChange) -> bool:
                 _print(console, f"Removed: {_row_text(row).strip()}")
             for row in change.made:
                 _print(console, f"Made: {_row_text(row).strip()}")
+            if change.audience is not None:
+                _print(
+                    console,
+                    f"Set: its calls may put something in front of "
+                    f"{audience_text(change.audience)}",
+                )
             return True
         case RowChangeKind.UNCHANGED:
             _print(console, "Already so. Nothing was changed.")
