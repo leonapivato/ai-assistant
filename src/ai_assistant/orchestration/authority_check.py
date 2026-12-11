@@ -7,7 +7,10 @@ store, clock or model of its own; and **a call run under a ticket by another**,
 :func:`check_confirmed` (§6:9), of the kind, its table or none and the ticket's confirmer
 alone. Each gives one :class:`~ai_assistant.core.types.AuthorityCheck`. This module is
 those two functions and **nothing else**: what a caller hands them and what it does with
-an outcome are the caller's (ADR-0418 §6's note; ADR-0441 §4 to §9).
+an outcome are the caller's (ADR-0418 §6's note; ADR-0441 §4 to §9). Beside them it lends
+two of its readings, the addressees (:func:`addressees_of`) and the skip rule
+(:func:`voice_skipped`, which ADR-0420 §10:4's start test reads, ADR-0449 §2:2), each the
+one the check itself applies, so nothing reads either rule twice.
 
 **Built by lane Q2a, and from lane Q2c the authorizer's check** (ADR-0418 §10:3, ADR-0441
 §2:4): every call the authorizer decides is decided here. R's interim function of the same
@@ -75,7 +78,7 @@ from ai_assistant.core.types import (
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
-__all__ = ["addressees_of", "check_authority", "check_confirmed"]
+__all__ = ["addressees_of", "check_authority", "check_confirmed", "voice_skipped"]
 
 #: The requesters' one order, as the ``core`` value holds them (ADR-0417 §7:3).
 _REQUESTERS: Final[TypeAdapter[tuple[Speaker, ...]]] = TypeAdapter(Requesters)
@@ -190,6 +193,39 @@ def addressees_of(table: KindTable | None, requesters: Sequence[Speaker]) -> tup
         and identity_kind(one) is IdentityKind.PERSON
         and read_row(table, one) is not None
     )
+
+
+def voice_skipped(
+    speaker: Speaker,
+    sureness: Sureness | None,
+    *,
+    requesters: Sequence[Speaker],
+    trusted: Mapping[str, Collection[str]],
+) -> bool:
+    """Whether a voice is skipped, by the rule :func:`check_authority` applies (ADR-0418 §6:3).
+
+    Skipped where its speaker is an entity, is not a requester, stands at ``normal`` and is
+    trusted by every requester: every requester trusts the hub, and a person requester the
+    entities ``trusted`` names for them (§6:4). The same private rule the check reads, with
+    its arguments checked as the check checks them, so the two never drift apart. Read by
+    ADR-0420 §10:4's start test (ADR-0449 §2:2), which nothing in production calls yet.
+
+    Args:
+        speaker: The voice's speaker.
+        sureness: Its sureness, ``None`` for Unknown.
+        requesters: The work's requesters, each once in their one order.
+        trusted: For each person requester, and for no one else, the entities they have
+            marked trusted and not withdrawn, as ``IdentityStore.trusted_by`` reads them.
+
+    Returns:
+        Whether the voice is skipped.
+
+    Raises:
+        ValueError: If ``requesters`` are not requesters, or ``trusted`` does not name each
+            person requester and no one else, or names as trusted what is no entity.
+    """
+    who = _REQUESTERS.validate_python(tuple(requesters))
+    return _skipped(speaker, sureness, who, _trust_marks(who, trusted))
 
 
 def check_confirmed(
