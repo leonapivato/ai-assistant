@@ -1401,6 +1401,42 @@ class SqliteStoryStore:
         ).fetchone()
         return row is not None
 
+    def _note_seen(self, *, table: str = "") -> tuple[str, list[object]]:
+        """The sight's condition over a ``notes`` row by its own score; ``1`` unbound.
+
+        A note carries a score of its own (ADR-0417 §6), which no write to it narrows its
+        story's to (ADR-0433 §2:3), so a held story's note is held only where the sight
+        also sees it by its stamps (ADR-0420 §6:7, §11:2). No store records a note as made
+        by an activation (ADR-0383 §7:4).
+
+        Args:
+            table: The alias the statement gives ``notes``, where it joins.
+        """
+        if self._sight is None:
+            return "1", []
+        prefix = f"{table}." if table else ""
+        return seen_by_score_sql(self._sight, column=f"{prefix}score")
+
+    def _version_seen(self, version: str) -> tuple[str, list[object]]:
+        """The sight's condition on the version ``version`` names, by its record's score.
+
+        A summary version carries a score of its own (ADR-0417 §6), and the summary it
+        wrote is its text, holding none (:class:`~ai_assistant.core.types.StorySummary`),
+        so a held story's version, and the summary it wrote, is held only where the sight
+        sees that version's score by its stamps (ADR-0420 §6:7). A summary with no version
+        row is held by no bound store. ``1`` unbound.
+
+        Args:
+            version: The SQL expression naming the version: a column of the statement.
+        """
+        if self._sight is None:
+            return "1", []
+        stamps, params = seen_by_score_sql(self._sight, column="json_extract(sv.record, '$.score')")
+        return (
+            f"EXISTS (SELECT 1 FROM versions sv WHERE sv.version = {version} AND {stamps})",  # noqa: S608 — module text; values bound
+            params,
+        )
+
     @staticmethod
     def _stored_header(conn: sqlite3.Connection, story_id: str) -> StoryHeader | None:
         """The header of any stored story, whatever this store's sight sees.
@@ -2616,9 +2652,12 @@ class SqliteStoryStore:
                     story_id=story_id,
                     activation=activation,
                 )
+        # ADR-0383 §7:5: a note the sight does not see by its own stamps is not held.
+        seen, seen_params = self._note_seen()
         for note_id in draft.took_in_notes:
             row = conn.execute(
-                "SELECT 1 FROM notes WHERE id = ? AND story_id = ?", (note_id, story_id)
+                f"SELECT 1 FROM notes WHERE id = ? AND story_id = ? AND {seen}",  # noqa: S608 — module text; values bound
+                (note_id, story_id, *seen_params),
             ).fetchone()
             if row is None:
                 return StorySummaryRefusal(
@@ -2875,15 +2914,19 @@ class SqliteStoryStore:
             if header is None:
                 return None
             as_of = self._ticks(conn)
+            # A version or a note the sight does not see by its own stamps is one never
+            # written (ADR-0420 §6:7, ADR-0383 §8:2): the summary is the newest one held.
+            kept, kept_params = self._version_seen("summaries.version")
             summary_row = conn.execute(
-                "SELECT version, written_at, lines, outside FROM summaries "
-                "WHERE story_id = ? ORDER BY version DESC LIMIT 1",
-                (story_id,),
+                "SELECT version, written_at, lines, outside FROM summaries "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND {kept} ORDER BY version DESC LIMIT 1",
+                (story_id, *kept_params),
             ).fetchone()
+            seen, seen_params = self._note_seen()
             note_rows = conn.execute(
-                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — a module constant, no input
-                "WHERE story_id = ? AND pending_since IS NOT NULL ORDER BY id",
-                (story_id,),
+                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND pending_since IS NOT NULL AND {seen} ORDER BY id",
+                (story_id, *seen_params),
             ).fetchall()
             episode_rows = conn.execute(
                 "SELECT member_id FROM members WHERE story_id = ? AND kind = ? "
@@ -2919,11 +2962,13 @@ class SqliteStoryStore:
             header = self._header(conn, story_id)
             if header is None:
                 return None
+            # Applied before the page is cut, so a note not seen is no gap and no count.
+            seen, seen_params = self._note_seen()
             rows = conn.execute(
-                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — a module constant, no input
-                "WHERE story_id = ? AND id > ? "
+                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND id > ? AND {seen} "
                 "ORDER BY id LIMIT ?",
-                (story_id, -1 if cursor is None else cursor, limit + 1),
+                (story_id, -1 if cursor is None else cursor, *seen_params, limit + 1),
             ).fetchall()
         notes = [_decoded(_note_from, row) for row in rows[:limit]]
         more = len(rows) > limit
@@ -2954,10 +2999,11 @@ class SqliteStoryStore:
             header = self._header(conn, story_id)
             if header is None:
                 return None
+            seen, seen_params = self._version_seen("versions.version")
             rows = conn.execute(
-                "SELECT version, written_at, record FROM versions "
-                "WHERE story_id = ? AND version > ? ORDER BY version LIMIT ?",
-                (story_id, -1 if cursor is None else cursor, limit + 1),
+                "SELECT version, written_at, record FROM versions "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND version > ? AND {seen} ORDER BY version LIMIT ?",
+                (story_id, -1 if cursor is None else cursor, *seen_params, limit + 1),
             ).fetchall()
         versions = [_decoded(_version_from, row) for row in rows[:limit]]
         more = len(rows) > limit
@@ -2979,15 +3025,16 @@ class SqliteStoryStore:
         """The kept summary.
 
         Bound, a story this store does not hold has no summary it gives back (ADR-0383
-        §3:2, §8:2).
+        §3:2, §8:2), and nor does a version the sight does not see by its own stamps.
         """
         with self._transaction("read a kept summary", immediate=False) as conn:
             if not self._holds_story(conn, story_id):
                 return None
+            seen, seen_params = self._version_seen("summaries.version")
             row = conn.execute(
-                "SELECT version, written_at, lines, outside FROM summaries "
-                "WHERE version = ? AND story_id = ?",
-                (version, story_id),
+                "SELECT version, written_at, lines, outside FROM summaries "  # noqa: S608 — module text; values bound
+                f"WHERE version = ? AND story_id = ? AND {seen}",
+                (version, story_id, *seen_params),
             ).fetchone()
             if row is None:
                 return None
@@ -3012,10 +3059,11 @@ class SqliteStoryStore:
         return await self._locked(self._export_sync)
 
     def _export_sync(self) -> StoryExport:
-        # One reading for the stories and every part of each. Withholding, the sight
-        # narrows the stories as :meth:`stories` narrows them, and a part is read only
-        # with its story (ADR-0383 §3:2, §7:2); unbound, every story is read,
-        # and a row whose home cannot be read reports a corrupt row, as that list does.
+        # One reading for the stories and every part of each. Bound, the sight narrows
+        # the stories as :meth:`stories` narrows them; a log line and a member entry are
+        # read with their story (ADR-0442 §9:5), and a note, a version and the summary it
+        # wrote also by their own stamps (ADR-0420 §6:7); unbound, every story is read,
+        # and a row whose score cannot be read reports a corrupt row, as that list does.
         where, params = self._seen() or ("1", [])
         with self._transaction("export the story store", immediate=False) as conn:
             rows = conn.execute(
@@ -3026,8 +3074,7 @@ class SqliteStoryStore:
             stories = [self._exported(conn, _decoded(_header_from, row)) for row in rows]
         return _decoded(lambda: StoryExport(stories=tuple(stories)))
 
-    @staticmethod
-    def _exported(conn: sqlite3.Connection, header: StoryHeader) -> ExportedStory:
+    def _exported(self, conn: sqlite3.Connection, header: StoryHeader) -> ExportedStory:
         """One story whole: its rows of each part, in the order each part's read gives them."""
         story_id = header.story_id
         entries = conn.execute(
@@ -3041,19 +3088,23 @@ class SqliteStoryStore:
             "WHERE story_id = ? ORDER BY sequence",
             (story_id,),
         ).fetchall()
+        seen, seen_params = self._note_seen()
         notes = conn.execute(
-            f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — a module constant, no input
-            "WHERE story_id = ? ORDER BY id",
-            (story_id,),
+            f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound
+            f"WHERE story_id = ? AND {seen} ORDER BY id",
+            (story_id, *seen_params),
         ).fetchall()
+        kept, kept_params = self._version_seen("versions.version")
         versions = conn.execute(
-            "SELECT version, written_at, record FROM versions WHERE story_id = ? ORDER BY version",
-            (story_id,),
+            "SELECT version, written_at, record FROM versions "  # noqa: S608 — module text; values bound
+            f"WHERE story_id = ? AND {kept} ORDER BY version",
+            (story_id, *kept_params),
         ).fetchall()
+        wrote, wrote_params = self._version_seen("summaries.version")
         summaries = conn.execute(
-            "SELECT version, written_at, lines, outside FROM summaries "
-            "WHERE story_id = ? ORDER BY version",
-            (story_id,),
+            "SELECT version, written_at, lines, outside FROM summaries "  # noqa: S608 — module text; values bound
+            f"WHERE story_id = ? AND {wrote} ORDER BY version",
+            (story_id, *wrote_params),
         ).fetchall()
         return _decoded(
             lambda: ExportedStory(

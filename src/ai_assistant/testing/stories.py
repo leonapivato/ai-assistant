@@ -590,11 +590,38 @@ class FakeStoryStore:
         return self._sight is not None
 
     def _holds(self, story: _Story) -> bool:
-        """Whether this fake, as bound, holds ``story`` and every part of it (§7:2, §3:2)."""
+        """Whether this fake, as bound, holds ``story`` (§7:2, §3:2).
+
+        By its score's stamps (ADR-0420 §6:7); its log lines and member entries with it
+        (ADR-0442 §9:5), and a note or a version only where :meth:`_sees_note` or
+        :meth:`_sees_version` also holds.
+        """
         if self._sight is None:
             return True
-        # ADR-0420 §6:7: by its score's stamps; its parts with it (ADR-0442 §9:5).
         return self._sight.sees(story.score)
+
+    def _sees_note(self, note: StoryNote) -> bool:
+        """Whether this fake, as bound, sees a held story's note by its own stamps.
+
+        A note carries a score of its own (ADR-0417 §6), seen as every stamped record is
+        (ADR-0420 §6:7, §11:2); no store records a note as made by an activation (ADR-0383
+        §7:4).
+        """
+        return self._sight is None or self._sight.sees(note.score)
+
+    def _sees_version(self, story_id: str, version: int) -> bool:
+        """Whether this fake, as bound, sees a held story's version, and the summary it wrote.
+
+        By the version's own score (ADR-0417 §6, ADR-0420 §6:7); a summary is its version's
+        text and holds none. A summary no version records is held by no bound fake.
+        """
+        if self._sight is None:
+            return True
+        sight = self._sight
+        return any(
+            sid == story_id and one.version == version and sight.sees(one.score)
+            for sid, one in self._state.versions
+        )
 
     def _story(self, state: _State, story_id: str) -> _Story | None:
         """The story ``story_id`` names where this fake, as bound, holds it; else ``None``."""
@@ -1384,12 +1411,28 @@ class FakeStoryStore:
             ):
                 msg = "a summary version read names a version its story's log does not hold"
                 raise ValueError(msg)
-        if refused := _draft_home_refusal(state, story_id, draft) or _not_held(
-            state, story_id, draft
+        if refused := (
+            _draft_home_refusal(state, story_id, draft)
+            or _not_held(state, story_id, draft)
+            or self._unseen_note(state, story_id, draft)
         ):
             return refused
         if _summary_size(draft) > STORY_SUMMARY_CAP_CHARS:
             return StorySummaryRefusal(reason=StorySummaryRefusalReason.OVER_CAP, story_id=story_id)
+        return None
+
+    def _unseen_note(
+        self, state: _State, story_id: str, draft: StorySummaryDraft
+    ) -> StorySummaryRefusal | None:
+        """The first note a draft takes in that this fake, as bound, does not see.
+
+        ADR-0383 §7:5: a note not seen by its own stamps is not held (:meth:`_sees_note`).
+        """
+        for note_id in draft.took_in_notes:
+            if not self._sees_note(state.notes[note_id].note):
+                return StorySummaryRefusal(
+                    reason=StorySummaryRefusalReason.NOT_HELD, story_id=story_id, note=note_id
+                )
         return None
 
     @staticmethod
@@ -1542,10 +1585,18 @@ class FakeStoryStore:
             (
                 held.note
                 for held in state.notes.values()
-                if held.story_id == target and held.pending_since is not None
+                if held.story_id == target
+                and held.pending_since is not None
+                and self._sees_note(held.note)
             ),
             key=lambda note: note.note_id,
         )
+        # A version the sight does not see is one never written: the newest one held.
+        kept = [
+            summary
+            for owner, summary in state.kept.values()
+            if owner == target and self._sees_version(target, summary.version)
+        ]
         episodes = [
             entry.member.id
             for entry in sorted(story.entries.values(), key=lambda entry: entry.position)
@@ -1553,7 +1604,7 @@ class FakeStoryStore:
         ]
         return StorySummaryState(
             story=self._header_of(target, story),
-            summary=state.summaries.get(target),
+            summary=max(kept, key=lambda one: one.version) if kept else None,
             pending_notes=tuple(notes),
             pending_episodes=tuple(episodes),
             as_of=state.tick,
@@ -1577,7 +1628,9 @@ class FakeStoryStore:
             (
                 held.note
                 for held in self._state.notes.values()
-                if held.story_id == target and held.note.note_id > after
+                if held.story_id == target
+                and held.note.note_id > after
+                and self._sees_note(held.note)
             ),
             key=lambda note: note.note_id,
         )
@@ -1605,7 +1658,9 @@ class FakeStoryStore:
         rest = [
             version
             for sid, version in self._state.versions
-            if sid == target and version.version > after
+            if sid == target
+            and version.version > after
+            and self._sees_version(target, version.version)
         ]
         page = rest[:limit]
         return StorySummaryVersionList(
@@ -1620,7 +1675,12 @@ class FakeStoryStore:
         wanted = check_story_version(version)
         kept = self._state.kept.get(wanted)
         story = self._story(self._state, target)
-        if kept is None or kept[0] != target or story is None:
+        if (
+            kept is None
+            or kept[0] != target
+            or story is None
+            or not self._sees_version(target, wanted)
+        ):
             return None
         return kept[1]
 
@@ -1652,7 +1712,11 @@ class FakeStoryStore:
     def _exported(self, state: _State, story_id: str, story: _Story) -> ExportedStory:
         """One story whole: each part in the order its read gives it."""
         kept = sorted(
-            (summary for owner, summary in state.kept.values() if owner == story_id),
+            (
+                summary
+                for owner, summary in state.kept.values()
+                if owner == story_id and self._sees_version(story_id, summary.version)
+            ),
             key=lambda summary: summary.version,
         )
         return ExportedStory(
@@ -1661,10 +1725,18 @@ class FakeStoryStore:
             log=tuple(line for line in state.log if line.story_id == story_id),
             notes=tuple(
                 sorted(
-                    (held.note for held in state.notes.values() if held.story_id == story_id),
+                    (
+                        held.note
+                        for held in state.notes.values()
+                        if held.story_id == story_id and self._sees_note(held.note)
+                    ),
                     key=lambda note: note.note_id,
                 )
             ),
-            versions=tuple(version for owner, version in state.versions if owner == story_id),
+            versions=tuple(
+                version
+                for owner, version in state.versions
+                if owner == story_id and self._sees_version(story_id, version.version)
+            ),
             summaries=tuple(kept),
         )
