@@ -1,6 +1,6 @@
 # 449. For the length of the build, the reads by stamps are cut in three and bound by a work's starting privacy, and a default chat with providers does not recall what default chats wrote
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PI-b, the reads by stamps (ADR-0442 §3:3), and what its change does that ADR-0442
   §14's rows do not name, holding for the length of the build alone, each point until the moment
