@@ -1,7 +1,8 @@
 """The privacies a work holds and ADR-0420 §10:4's start test, as PI-b1 builds them.
 
-ADR-0449 §2:2: values read by nothing, each as ``Viewers`` the engine holds on the work's
-state, and one pure test in ``orchestration/``:
+ADR-0449 §2:2: values PI-b1 built read by nothing, each as ``Viewers`` the engine holds on
+the work's state, and one pure test in ``orchestration/``, of which PI-b2's person block is the
+first reader (ADR-0449 §2:3, ADR-0454 §2:2):
 
 - **present privacy** (ADR-0442 §4:1), ``privacy_of`` the activation's score and of nothing
   beside it, which follows the score;
@@ -14,9 +15,10 @@ state, and one pure test in ``orchestration/``:
 - **the start test** (ADR-0420 §10:4, §9:5; ADR-0414 §15:8), its truth table, the reviewer's
   three shapes, and a grid against the clause read through the check's voices;
 
-and the bound: nothing in ``src`` reads any of them (ADR-0449 §2:2). Every case builds its
-work as the engine's admission builds it (``admit_channel``), save the two that drive the
-engine whole for an approve's work. The cut's mode is no argument of anything here:
+and the bound: nothing in ``src`` reads any of them but the person block's start test, which
+reads the start and the starting privacy and the test of a whole score (ADR-0454 §2:2). Every
+case builds its work as the engine's admission builds it (``admit_channel``), save the two that
+drive the engine whole for an approve's work. The cut's mode is no argument of anything here:
 ``admit_channel`` is handed ``check_decides`` (the work's one reading of the mode), and the
 cases that take it run in both readings to show no value reads it. Where a value is about a
 default chat's starting viewers, the fixture gives the common providers' group a member and
