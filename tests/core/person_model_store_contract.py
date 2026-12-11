@@ -1905,7 +1905,8 @@ class PersonModelStoreContract:
                 assert model is not None, name
                 assert {one.id for one in model.pins} & unseen == set(), name
                 assert model.profile.language is None, name
-                assert ProfileField.LANGUAGE not in {one.field for one in model.profile.parts}
+                held = {one.field for one in model.profile.parts}
+                assert ProfileField.LANGUAGE not in held, name
             else:
                 assert exported == type(exported)(), name
                 assert await store.bound(sight).read(OWNER_PERSON_ID) is None, name
