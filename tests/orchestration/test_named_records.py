@@ -1,0 +1,613 @@
+"""ADR-0444 §6:2's named records and their scores, read through the work's sight.
+
+PO-d1's first read (ADR-0451 §2:2), read by nothing: which stored records a call of each
+declared tool names, ADR-0444 §6's table row by row; and what each supplies, read through
+the stores ``BoundStores`` binds to the work's sight, on the canonical fakes and on the
+SQLite stores alike: a record the sight sees supplies its score; one it does not see, or
+one never written, supplies nothing (ADR-0420 §4:12); a fault reading one is
+``NAMED_UNREAD``, never read as no such record (ADR-0451 §3:2); a held result supplies
+nothing (§4:1); and a running work supplies its stored open episode's score, none where
+its admission write was not made (§4:2).
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from story_support import AT, activation, address, episode
+from task_support import CHAT
+from test_pass_sight import _OWNER, _UNIDENTIFIED, _admitted
+
+from ai_assistant.core.errors import MemoryStoreError, PlanningError, StoryStoreError
+from ai_assistant.core.types import (
+    COMMON_PROVIDERS_GROUP_ID,
+    LOWERS_NOTHING,
+    OWNER_PERSON_ID,
+    ActivationEffect,
+    CallAudience,
+    CallKind,
+    DueNow,
+    LabelKind,
+    LinkAct,
+    LinkActHow,
+    PrivacyVerdict,
+    RecordHome,
+    Score,
+    SightMode,
+    Stamp,
+    StoryActor,
+    StoryNoteAuthor,
+    Sureness,
+    TaskSpawn,
+    TaskWriteAnswer,
+    Viewers,
+    converted_score,
+    privacy_of,
+)
+from ai_assistant.memory.sqlite_store import SqliteMemoryStore
+from ai_assistant.memory.story_store import SqliteStoryStore
+from ai_assistant.models.embeddings import HashingEmbedder
+from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.named_records import (
+    NAMED_LABEL_ARGUMENTS,
+    NAMED_UNREAD,
+    NamedRecord,
+    named_scores,
+    records_named,
+)
+from ai_assistant.orchestration.place_acts import connection_account
+from ai_assistant.orchestration.privacy_check import check_privacy
+from ai_assistant.orchestration.task_scheduler import SPAWN_CAPABILITY
+from ai_assistant.planning.sqlite_store import SqlitePlanStore
+from ai_assistant.testing import (
+    OWNERS_SAY,
+    OWNERS_SCORE,
+    FakeMemoryStore,
+    FakePlanStore,
+    FakeStoryStore,
+    FakeTraceSink,
+)
+from ai_assistant.testing.identities import FakeIdentityStore
+from ai_assistant.testing.memories import memory, said_support
+from ai_assistant.testing.scores import placed_home_stamps
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from ai_assistant.core.protocols import MemoryStore, PlanStore, StoryStore
+    from ai_assistant.core.types import FrozenJson, Sight
+
+_OWNERS: Final = RecordHome.owners()
+
+#: A past work of the owner's, and a running one, by their activations.
+_EARLIER: Final = "a-earlier"
+_RUNNING: Final = "a-running"
+#: A running work whose admission write was never made.
+_UNADMITTED: Final = "a-unadmitted"
+_TASK: Final = "task:own"
+_MEMORY: Final = "fact-trip"
+_NEVER: Final = "story:never"
+
+#: Every tool of ADR-0444 §6's table, with a call of it naming its records by the ids
+#: planning's check maps their labels to, and the records it names.
+_S, _S2, _E, _N, _M, _T, _R = "story:s1", "story:s2", "activation:e1", "7", "m1", "task:t1", "r1"
+_TABLE: Final[tuple[tuple[str, dict[str, FrozenJson], tuple[NamedRecord, ...]], ...]] = (
+    ("start_matter", {"inside": _S}, (NamedRecord(kind=LabelKind.STORY, id=_S),)),
+    ("note_matter", {"matter": _S, "note": "a note"}, (NamedRecord(kind=LabelKind.STORY, id=_S),)),
+    ("read_matter", {"matter": _S}, (NamedRecord(kind=LabelKind.STORY, id=_S),)),
+    ("tidy_matter", {"matter": _S}, (NamedRecord(kind=LabelKind.STORY, id=_S),)),
+    (
+        "add_to_matter",
+        {"matter": _S, "member_episode": _E},
+        (NamedRecord(kind=LabelKind.STORY, id=_S), NamedRecord(kind=LabelKind.EPISODE, id=_E)),
+    ),
+    (
+        "remove_from_matter",
+        {"matter": _S, "member_story": _S2},
+        (NamedRecord(kind=LabelKind.STORY, id=_S), NamedRecord(kind=LabelKind.STORY, id=_S2)),
+    ),
+    (
+        "merge_matters",
+        {"matter": _S, "into": _S2},
+        (NamedRecord(kind=LabelKind.STORY, id=_S), NamedRecord(kind=LabelKind.STORY, id=_S2)),
+    ),
+    (
+        "move_to_matter",
+        {"matter": _S, "to": _S2, "episodes": [_E], "notes": [_N]},
+        (
+            NamedRecord(kind=LabelKind.STORY, id=_S),
+            NamedRecord(kind=LabelKind.STORY, id=_S2),
+            NamedRecord(kind=LabelKind.EPISODE, id=_E),
+            NamedRecord(kind=LabelKind.NOTE, id=_N, story=_S),
+        ),
+    ),
+    (
+        "split_matter",
+        {"matter": _S, "episodes": [_E], "matters": [_S2], "notes": [_N]},
+        (
+            NamedRecord(kind=LabelKind.STORY, id=_S),
+            NamedRecord(kind=LabelKind.EPISODE, id=_E),
+            NamedRecord(kind=LabelKind.STORY, id=_S2),
+            NamedRecord(kind=LabelKind.NOTE, id=_N, story=_S),
+        ),
+    ),
+    (
+        "group_matters",
+        {"matters": [_S, _S2], "notes": ["a first note"]},
+        (NamedRecord(kind=LabelKind.STORY, id=_S), NamedRecord(kind=LabelKind.STORY, id=_S2)),
+    ),
+    ("pin_memory", {"memory": _M}, (NamedRecord(kind=LabelKind.MEMORY, id=_M),)),
+    ("unpin_memory", {"memory": _M}, (NamedRecord(kind=LabelKind.MEMORY, id=_M),)),
+    ("read_episode", {"episode": _E}, (NamedRecord(kind=LabelKind.EPISODE, id=_E),)),
+    ("stop_work", {"work": _E}, (NamedRecord(kind=LabelKind.EPISODE, id=_E),)),
+    (
+        "answer_offer",
+        {"offer": _E, "take": True},
+        (NamedRecord(kind=LabelKind.EPISODE, id=_E),),
+    ),
+    ("cancel_task", {"task": _T}, (NamedRecord(kind=LabelKind.SCHEDULED_TASK, id=_T),)),
+    (
+        "spawn_task",
+        {"after": [_T], "replaces": "task:t2", "places": ["telegram:line"]},
+        (
+            NamedRecord(kind=LabelKind.SCHEDULED_TASK, id=_T),
+            NamedRecord(kind=LabelKind.SCHEDULED_TASK, id="task:t2"),
+        ),
+    ),
+    ("reread_result", {"result": _R}, (NamedRecord(kind=LabelKind.RESULT, id=_R),)),
+)
+
+
+# --- which records a call names (ADR-0444 §6's table) --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("capability", "parameters", "named"), _TABLE, ids=[row[0] for row in _TABLE]
+)
+def test_each_row_of_the_table_names_its_records(
+    capability: str, parameters: dict[str, FrozenJson], named: tuple[NamedRecord, ...]
+) -> None:
+    """ADR-0444 §6's table: each tool's call names the records its label arguments name,
+    a split argument read where its id was written and a note on the story it leaves."""
+    assert records_named(capability, parameters) == named
+
+
+def test_the_tools_that_name_records_are_the_tables() -> None:
+    """Every declared tool whose call names a stored record is a row of the table, and no
+    other: a place (``spawn_task``'s ``places``, ``send_email``'s ``from``) is no stored
+    record, and ``remember_fact`` is no declaration the running hub offers."""
+    assert set(NAMED_LABEL_ARGUMENTS) == {row[0] for row in _TABLE}
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [
+        "send_text",
+        "send_email",
+        "search_web",
+        "read_forecast",
+        "booking_availability",
+        "book_stay",
+        "report_current_time",
+        "search_memories",
+        "search_episodes",
+        "read_origin_history",
+        "search_connections",
+        "list_tasks",
+        "set_profile_field",
+        "remember_fact",
+        "request_approval",
+    ],
+)
+def test_every_other_tool_names_no_record(capability: str) -> None:
+    """ADR-0444 §6's note: their words are text, not labels, or they name no record."""
+    assert records_named(capability, {"memory": _M, "from": "user", "via": "L1"}) == ()
+
+
+def test_an_argument_left_out_names_nothing_and_a_record_named_twice_is_named_once() -> None:
+    named = records_named("move_to_matter", {"matter": _S, "to": _S, "episodes": [_E, _E]})
+    assert named == (
+        NamedRecord(kind=LabelKind.STORY, id=_S),
+        NamedRecord(kind=LabelKind.EPISODE, id=_E),
+    )
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [{"memory": 3}, {"memory": ""}, {"memory": ["m1", None]}],
+    ids=["a number", "a blank", "a list holding no id"],
+)
+def test_an_argument_naming_its_records_by_no_id_cannot_be_read(
+    parameters: dict[str, FrozenJson],
+) -> None:
+    with pytest.raises(ValueError, match="by no id"):
+        records_named("pin_memory", parameters)
+
+
+def test_a_note_is_named_on_the_story_the_call_names_it_on() -> None:
+    with pytest.raises(ValueError, match="no story"):
+        records_named("move_to_matter", {"notes": [_N]})
+    with pytest.raises(ValueError, match="on the story"):
+        NamedRecord(kind=LabelKind.STORY, id=_S, story=_S2)
+
+
+# --- the world: each store, fake or SQLite, built to withhold ------------------------
+
+
+def _effect(name: str) -> ActivationEffect:
+    return ActivationEffect(
+        id=f"effect:{name}",
+        activation_id=f"act-{name}",
+        round=f"round:{name}",
+        capability=SPAWN_CAPABILITY,
+        values_digest="0" * 64,
+        decision_id=f"decision:{name}",
+        claimed_at=AT - timedelta(minutes=5),
+        score=placed_home_stamps(_OWNERS, OWNERS_SCORE),
+    )
+
+
+class _World:
+    """The memory, story and plan stores behind one holder, seeded with the owner's
+    records: a memory, a past and a running work's episodes, a story with a note, and a
+    task."""
+
+    def __init__(self, memory_store: MemoryStore, stories: StoryStore, plans: PlanStore) -> None:
+        self.memory = memory_store
+        self.stories = stories
+        self.plans = plans
+        self.stores = BoundStores(memory=memory_store, stories=stories, plans=plans)
+        self.story = ""
+        self.note = ""
+        self.scores: dict[str, Score] = {}
+
+    async def seed(self) -> None:
+        fact = memory(_MEMORY, "Plan the camping trip.", said_support(when=AT, added_at=AT))
+        for one in (fact, episode(_EARLIER), episode(_RUNNING, open_=True)):
+            await self.memory.add(one)
+            self.scores[one.id] = one.score
+        story_score = placed_home_stamps(_OWNERS, OWNERS_SCORE)
+        made = await self.stories.create(
+            [activation(_EARLIER)], actor=StoryActor.OWNER, score=story_score
+        )
+        assert made.story_id is not None
+        self.story = str(made.story_id)
+        self.scores[self.story] = story_score
+        note_score = converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE)
+        noted = await self.stories.append_note(
+            self.story, "Bring the tent.", author=StoryNoteAuthor.OWNER, score=note_score
+        )
+        assert noted.note is not None
+        self.note = str(noted.note.note_id)
+        self.scores[self.note] = noted.note.score
+        task_score = converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE)
+        written = await self.plans.write_scheduled_task(
+            TaskSpawn(
+                id=_TASK,
+                requesters=(OWNER_PERSON_ID,),
+                setting_connection=None,
+                when=DueNow(),
+                places=(),
+                instruction="check the listings",
+                set_in=CHAT,
+                set_at=AT,
+                score=task_score,
+            ),
+            _effect("spawn"),
+            match=None,
+            replace_any=True,
+            chain_limit=10,
+            pending_limit=50,
+        )
+        assert written.answer is TaskWriteAnswer.WRITTEN, written
+        (task,) = await self.plans.scheduled_tasks([_TASK])
+        self.scores[_TASK] = task.score
+
+
+def _fakes() -> _World:
+    mode = SightMode.WITHHOLD
+    return _World(
+        FakeMemoryStore(now=lambda: AT, sight_mode=mode),
+        FakeStoryStore(now=lambda: AT, sight_mode=mode),
+        FakePlanStore(now=lambda: AT, sight_mode=mode),
+    )
+
+
+def _sqlite() -> _World:
+    mode = SightMode.WITHHOLD
+    return _World(
+        SqliteMemoryStore(
+            path=":memory:",
+            embedder=HashingEmbedder(dimensions=64),
+            traces_sink=FakeTraceSink(),
+            now=lambda: AT,
+            sight_mode=mode,
+        ),
+        SqliteStoryStore(path=":memory:", now=lambda: AT, sight_mode=mode),
+        SqlitePlanStore(path=":memory:", now=lambda: AT, sight_mode=mode),
+    )
+
+
+_BACKENDS: Final = pytest.mark.parametrize("build", [_fakes, _sqlite], ids=["fake", "sqlite"])
+
+
+async def _seeded(build: Any) -> _World:
+    world: _World = build()
+    await world.seed()
+    return world
+
+
+def _sight(*senders: Any) -> Sight:
+    sight = _admitted(*senders).sight
+    assert sight is not None
+    return sight
+
+
+_OWNERS_SIGHT: Final = _OWNER
+_A_STRANGERS_SIGHT: Final = _UNIDENTIFIED
+
+
+def _calls(world: _World) -> dict[str, tuple[str, dict[str, FrozenJson], str]]:
+    """One call per store and kind of record, with the record whose score it supplies."""
+    return {
+        "a memory": ("pin_memory", {"memory": _MEMORY}, _MEMORY),
+        "an episode": ("read_episode", {"episode": address(_EARLIER)}, address(_EARLIER)),
+        "a story": ("read_matter", {"matter": world.story}, world.story),
+        "a note": (
+            "move_to_matter",
+            {"matter": world.story, "notes": [world.note]},
+            world.note,
+        ),
+        "a task": ("cancel_task", {"task": _TASK}, _TASK),
+    }
+
+
+_KINDS: Final = pytest.mark.parametrize(
+    "named", ["a memory", "an episode", "a story", "a note", "a task"]
+)
+
+
+async def _supplied(
+    world: _World, capability: str, parameters: Mapping[str, FrozenJson], sight: Sight
+) -> object:
+    found = await named_scores(capability, parameters, stores=world.stores, sight=sight)
+    if found is NAMED_UNREAD:
+        return found
+    assert isinstance(found, tuple)
+    return {one.record.id: one.score for one in found}
+
+
+# --- what each supplies, per store (ADR-0420 §4:2, §4:12; ADR-0451 §3:2) --------------
+
+
+@_BACKENDS
+@_KINDS
+async def test_a_record_the_sight_sees_supplies_its_score(build: Any, named: str) -> None:
+    world = await _seeded(build)
+    capability, parameters, record = _calls(world)[named]
+
+    supplied = await _supplied(world, capability, parameters, _sight(_OWNERS_SIGHT))
+
+    expected = {record: world.scores[record]}
+    if named == "a note":
+        expected[world.story] = world.scores[world.story]
+    assert supplied == expected
+
+
+@_BACKENDS
+@_KINDS
+async def test_a_record_the_sight_does_not_see_supplies_nothing(build: Any, named: str) -> None:
+    """ADR-0420 §4:12: answered as for no such record, none of its score read."""
+    world = await _seeded(build)
+    capability, parameters, _ = _calls(world)[named]
+
+    supplied = await _supplied(world, capability, parameters, _sight(_A_STRANGERS_SIGHT))
+
+    assert supplied == {}
+
+
+@_BACKENDS
+async def test_a_record_never_written_supplies_nothing(build: Any) -> None:
+    world = await _seeded(build)
+    sight = _sight(_OWNERS_SIGHT)
+    for capability, parameters in (
+        ("pin_memory", {"memory": "m-never"}),
+        ("read_episode", {"episode": address("a-never")}),
+        ("read_matter", {"matter": _NEVER}),
+        ("move_to_matter", {"matter": world.story, "notes": ["999"]}),
+        ("cancel_task", {"task": "task:never"}),
+    ):
+        supplied = await _supplied(world, capability, parameters, sight)
+        assert supplied in ({}, {world.story: world.scores[world.story]}), capability
+
+
+#: Each store's read a named record's score goes through, with the error its backing
+#: failing raises.
+_READS: Final = (
+    ("memory", "get", MemoryStoreError),
+    ("stories", "header", StoryStoreError),
+    ("stories", "notes", StoryStoreError),
+    ("plans", "scheduled_tasks", PlanningError),
+)
+
+
+def _break(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every read a named record's score goes through fail, as its backing failing
+    makes the store raise its own error; the seeded records stay as they were."""
+    for store, member, error in _READS:
+
+        async def down(*_: object, __error: type[Exception] = error, **___: object) -> object:
+            msg = "the backing is down"
+            raise __error(msg)
+
+        monkeypatch.setattr(type(getattr(world, store)), member, down)
+
+
+@_BACKENDS
+@_KINDS
+async def test_a_fault_reading_a_record_is_unread_never_no_such_record(
+    build: Any, named: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-0451 §3:2: the fault is a distinct answer, never read as no such record."""
+    world = await _seeded(build)
+    capability, parameters, _ = _calls(world)[named]
+    _break(world, monkeypatch)
+
+    found = await named_scores(
+        capability, parameters, stores=world.stores, sight=_sight(_OWNERS_SIGHT)
+    )
+
+    assert found is NAMED_UNREAD
+    assert not isinstance(found, tuple)
+
+
+async def test_a_store_not_wired_cannot_read_what_a_call_names() -> None:
+    """A holder with no story or plan store cannot read a story or a task: unread."""
+    memory_only = BoundStores(memory=FakeMemoryStore())
+    sight = _sight(_OWNERS_SIGHT)
+    for capability, parameters in (
+        ("read_matter", {"matter": _S}),
+        ("cancel_task", {"task": _T}),
+    ):
+        found = await named_scores(capability, parameters, stores=memory_only, sight=sight)
+        assert found is NAMED_UNREAD, capability
+
+
+async def test_an_argument_naming_no_id_is_unread() -> None:
+    found = await named_scores(
+        "pin_memory", {"memory": 3}, stores=_fakes().stores, sight=_sight(_OWNERS_SIGHT)
+    )
+    assert found is NAMED_UNREAD
+
+
+async def test_a_call_naming_no_record_reads_no_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = await _seeded(_fakes)
+    _break(world, monkeypatch)
+    found = await named_scores(
+        "search_web", {"query": "weather"}, stores=world.stores, sight=_sight(_OWNERS_SIGHT)
+    )
+    assert found == ()
+
+
+# --- a held result, and a running work (ADR-0451 §4:1, §4:2) -------------------------
+
+
+async def test_a_held_result_supplies_no_score_and_reads_no_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0451 §4:1: a held result is never saved, so it is no stored record."""
+    world = await _seeded(_fakes)
+    _break(world, monkeypatch)
+    found = await named_scores(
+        "reread_result", {"result": _R}, stores=world.stores, sight=_sight(_OWNERS_SIGHT)
+    )
+    assert found == ()
+
+
+@_BACKENDS
+async def test_a_running_work_supplies_its_stored_open_episodes_score(build: Any) -> None:
+    """ADR-0451 §4:2: its episode is written open by its admission, and read as any named
+    record's is, through the work's sight."""
+    world = await _seeded(build)
+    sight = _sight(_OWNERS_SIGHT)
+    for capability, argument in (("stop_work", "work"), ("answer_offer", "offer")):
+        supplied = await _supplied(world, capability, {argument: address(_RUNNING)}, sight)
+        assert supplied == {address(_RUNNING): world.scores[address(_RUNNING)]}, capability
+
+
+@_BACKENDS
+async def test_a_running_work_whose_admission_write_was_not_made_supplies_none(
+    build: Any,
+) -> None:
+    world = await _seeded(build)
+    supplied = await _supplied(
+        world, "stop_work", {"work": address(_UNADMITTED)}, _sight(_OWNERS_SIGHT)
+    )
+    assert supplied == {}
+
+
+@_BACKENDS
+async def test_a_running_works_episode_the_sight_does_not_see_supplies_none(build: Any) -> None:
+    world = await _seeded(build)
+    supplied = await _supplied(
+        world, "stop_work", {"work": address(_RUNNING)}, _sight(_A_STRANGERS_SIGHT)
+    )
+    assert supplied == {}
+
+
+# --- a note on a story merged since it was shown -------------------------------------
+
+
+async def test_a_note_is_read_on_the_story_its_story_was_merged_into() -> None:
+    """A merge moves every note of the absorbed story into the target: the note is read
+    where the move's own check reads it, through the story's merges."""
+    world = await _seeded(_fakes)
+    target = await world.stories.create(
+        [activation(_RUNNING)],
+        actor=StoryActor.OWNER,
+        score=placed_home_stamps(_OWNERS, OWNERS_SCORE),
+    )
+    assert target.story_id is not None
+    merged = await world.stories.merge(world.story, str(target.story_id), actor=StoryActor.OWNER)
+    assert merged.refusal is None, merged
+
+    supplied = await _supplied(
+        world,
+        "move_to_matter",
+        {"matter": world.story, "notes": [world.note]},
+        _sight(_OWNERS_SIGHT),
+    )
+
+    assert isinstance(supplied, dict)
+    assert supplied[world.note] == world.scores[world.note]
+
+
+# --- with providers: the common providers' group has a member, the line's carrier is
+# --- linked (ADR-0451 §12)
+
+
+async def test_a_record_placed_with_providers_supplies_its_score_whole() -> None:
+    """On a fixture whose common providers' group has a member and whose line's carrier
+    is linked, a record written in the line's chat with providers supplies its score with
+    the providers in it, and narrows the privacy a call naming it compares."""
+    identities = FakeIdentityStore()
+    act = LinkAct(how=LinkActHow.COMMAND, by=OWNER_PERSON_ID)
+    search = await identities.create_entity(by=OWNER_PERSON_ID)
+    carrier = await identities.create_entity(by=OWNER_PERSON_ID)
+    assert search.record_id is not None
+    assert carrier.record_id is not None
+    await identities.link(search.record_id, connection_account("account:search"), act=act)
+    await identities.link(carrier.record_id, connection_account("telegram:line"), act=act)
+    await identities.set_group_members(
+        COMMON_PROVIDERS_GROUP_ID, (search.record_id, carrier.record_id), by=OWNER_PERSON_ID
+    )
+    group = await identities.group(COMMON_PROVIDERS_GROUP_ID)
+    assert group is not None
+    with_providers = Viewers.named((OWNER_PERSON_ID, *group.members))
+    world = await _seeded(_fakes)
+    placed = Score.of(
+        Stamp(speaker=OWNER_PERSON_ID, viewers=with_providers, sureness=Sureness.NORMAL)
+    )
+    held = memory("fact-line", "The line's plan.", said_support(when=AT, added_at=AT))
+    await world.memory.add(held.model_copy(update={"score": placed}))
+
+    found = await named_scores(
+        "pin_memory", {"memory": "fact-line"}, stores=world.stores, sight=_sight(_OWNERS_SIGHT)
+    )
+
+    assert isinstance(found, tuple)
+    assert [one.score for one in found] == [placed]
+    assert privacy_of(found[0].score) == with_providers
+    checked = check_privacy(
+        CallKind(capability="pin_memory", name="any"),
+        CallAudience(stated_audience=Viewers.no_one(), provider=None, target_audience=None),
+        Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+        ),
+        named=(one.score for one in found),
+        under_a_ticket=False,
+    )
+    assert checked.privacy == with_providers
+    assert checked.verdict is PrivacyVerdict.COVERED
