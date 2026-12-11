@@ -143,6 +143,33 @@ class TestSqliteStoryStoreContract(StoryStoreContract):
         return remove
 
     @pytest.fixture
+    def remove_parts(self) -> Callable[[StoryStore, Collection[int], Collection[int]], None]:
+        """Remove notes and versions from the file, as the suite's test-only door asks.
+
+        The append-only triggers are dropped for the removal alone and made again by the
+        module's own schema; the store's counter, the log and every pending mark stand.
+        """
+
+        def remove(store: StoryStore, notes: Collection[int], versions: Collection[int]) -> None:
+            assert isinstance(store, SqliteStoryStore)
+            conn = store._conn  # the test-only door the Protocol has none of
+            conn.execute("BEGIN IMMEDIATE")
+            for (name,) in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+            ).fetchall():
+                conn.execute(f'DROP TRIGGER "{name}"')
+            for note_id in notes:
+                conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+            for version in versions:
+                for table in ("versions", "summaries"):
+                    conn.execute(f"DELETE FROM {table} WHERE version = ?", (version,))  # noqa: S608
+            for statement in _SCHEMA:
+                conn.execute(statement)
+            conn.execute("COMMIT")
+
+        return remove
+
+    @pytest.fixture
     def set_story_home(self) -> Callable[[StoryStore, str, RecordHome], None]:
         """Give a stored story another home in the file, as the suite's test-only door asks."""
 

@@ -9247,11 +9247,16 @@ class StoryStore(Protocol):
 
         **What it holds.** A story is held where ``sight`` sees it by its score's stamps,
         decided by :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else
-        (§7:3), and with it every note, summary, version, log line and member entry of it,
-        which carry no stamp of their own for a sight and are held with their story
-        (§3:2; ADR-0442 §9:5). No story is recorded as made by an activation, so a sight
-        sees a story by its stamps alone (§7:4), and a story whose score the store cannot
-        read is held by no sight (§5:3).
+        (§7:3), and with it every log line and member entry of it, which carry no stamp
+        of their own and are held with their story (§3:2; ADR-0442 §9:5). A note and a
+        summary version each carry a score of their own (ADR-0417 §6), so a note, the
+        first note among them, and a version, with the summary it wrote, which is its
+        text and holds none, are held only where the story is held **and** ``sight``
+        sees that note's or version's own score by the same predicate (ADR-0420 §6:7,
+        §11:2): a note's write leaves its story's score as it is (ADR-0433 §2:3). No
+        story, note or version is recorded as made by an activation, so each is seen by
+        its stamps alone (§7:4), and one whose score the store cannot read is held by no
+        sight (§5:3).
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store answers
         every member as this store would if it held only the stories it holds, and a
@@ -9265,8 +9270,14 @@ class StoryStore(Protocol):
           ``limit`` is ``limit`` stories it holds, and a cursor's next page passes over a
           story it does not hold without counting it (§8:1). :meth:`export` carries only
           the stories it holds, each whole (ADR-0385 §6:5).
-        - A page of a story it holds is that story's whole, as unbound: its member count,
-          entries, lines, notes and versions, and the names they carry. That no name it
+        - A page of a story it holds is that story's whole, as unbound, save its notes
+          and versions: its member count, entries and lines, and the names they carry.
+          A note or a version it does not hold is one never written, in
+          :meth:`notes`, :meth:`summary_versions`, :meth:`summary_at`,
+          :meth:`current_summary` (whose summary is the newest one held, and whose
+          pending notes are those held) and :meth:`export`, applied before a page is
+          cut, so it is no gap, no count and no cursor; and :meth:`write_summary`
+          refuses ``not_held`` for a note it takes in that is not held. That no name it
           gives back is of a story it does not hold (§8:3) rests on the refusals this
           store makes of a name across homes (§4:7): a story member, a merge or a move,
           a summary version's flag and summary version read, and a ``decided`` line,
