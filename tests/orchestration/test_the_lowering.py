@@ -98,6 +98,8 @@ _OWNER_WEAK: Final = Stamp(
     speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.WEAK
 )
 _UNKNOWN: Final = Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())
+#: ADR-0445 §13's row 17: the hub's voice, a kept step of every score, skipped.
+_HUBS_VOICE: Final = (HUB_ENTITY_ID, Sureness.NORMAL, VoiceOutcome.SKIPPED, None)
 
 
 def _version(
@@ -409,7 +411,8 @@ async def test_a_persons_work_marked_weak_is_checked_at_weak_and_asks() -> None:
         if verdict is not None:
             assert booked.verdict is verdict, doubt
             assert heard(booked.authority) == [
-                (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW, None)
+                _HUBS_VOICE,
+                (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW, None),
             ]
             continue
         assert (booked.verdict, booked.reason) == (Verdict.NEEDS_YOU, authorizer._NOT_SURE_ENOUGH)
@@ -417,7 +420,8 @@ async def test_a_persons_work_marked_weak_is_checked_at_weak_and_asks() -> None:
         assert booked.authority.verdict is CheckVerdict.ASKS
         assert booked.authority.addressees == (OWNER_PERSON_ID,)
         assert heard(booked.authority) == [
-            (OWNER_PERSON_ID, Sureness.WEAK, VoiceOutcome.SHORT_BY_SURENESS, Sureness.NORMAL)
+            _HUBS_VOICE,
+            (OWNER_PERSON_ID, Sureness.WEAK, VoiceOutcome.SHORT_BY_SURENESS, Sureness.NORMAL),
         ]
 
 

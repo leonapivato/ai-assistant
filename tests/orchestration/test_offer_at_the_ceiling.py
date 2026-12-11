@@ -56,6 +56,7 @@ from test_phases_work_facts import _one_frozen
 from test_said import OWNERS, _block
 
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     SOLE_KIND,
     UNKNOWN,
@@ -641,8 +642,10 @@ async def test_a_call_on_a_tool_not_shown_is_still_checked_once_deciding() -> No
     assert entry.outcome is CallOutcomeKind.REFUSED
     assert entry.check is None
     assert entry.authority is not None
+    # ADR-0445 §13's row 17: the hub's voice, a kept step of every score, skipped.
     assert [(one.speaker, one.outcome) for one in entry.authority.voices] == [
-        (UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER)
+        (HUB_ENTITY_ID, VoiceOutcome.SKIPPED),
+        (UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER),
     ]
 
 

@@ -1,0 +1,450 @@
+"""The hub's stamps: kept steps of every activation's score from admission (lane PT-a).
+
+ADR-0445 §2:2, §6:2, §6:3 (with ADR-0420 §10:3's first limb, §10:6, ADR-0424 §2:1, §2:3 and
+ADR-0438 §7:3): ``HUB_STAMP`` for every declaration the running hub makes, every connection
+that is no chat, the system prompt, the time, every block hub code writes from nothing
+private and ``run_approved`` is in every activation's score from admission, as kept steps a
+re-run keeps; no chat's own stamp is among them, and nothing is shown or offered differently.
+
+What that changes is ADR-0445 §2's note "What PT-a changes" and §13's rows 17 and 18, each
+evaluated here over the starts production makes, every work built twice, once as ``main``
+builds it (no kept step of the hub's) and once as this build does: no derived value moves,
+every check holds one more voice, the hub's, ``skipped``, and no verdict moves, and each write
+scored from the activation's score gains ``entity:hub`` among its holders.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from test_q1_outcomes import (
+    AT,
+    EVENT,
+    KIND,
+    SOMEONE_ELSE,
+    TABLES,
+    WORK_ID,
+    _approved,
+    _hub_chat,
+    _line,
+    _line_message,
+    _spawned,
+    _spawner,
+    _tap,
+    _task_work,
+    _World,
+)
+from test_said import _joined, _version
+
+from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
+    HUB_STAMP,
+    OWNER_PERSON_ID,
+    UNKNOWN,
+    AuthorityCheck,
+    ChannelInput,
+    IdentityKind,
+    InputSender,
+    PeopleSet,
+    Placement,
+    PlacementSetter,
+    Say,
+    Score,
+    Sureness,
+    TextChannelPayload,
+    VoiceCheck,
+    VoiceOutcome,
+    derived_home,
+    derived_level,
+    derived_placement,
+    derived_reach,
+    derived_say,
+    holders_of,
+    identity_kind,
+    privacy_of,
+    with_hubs_stamp,
+)
+from ai_assistant.orchestration import activation_state
+from ai_assistant.orchestration.activation_state import (
+    HUBS_SHOWN,
+    ActivationState,
+    ShownSource,
+    admit_channel,
+)
+from ai_assistant.orchestration.approvals import THE_APPROVALS, tap_said
+from ai_assistant.orchestration.authority_check import check_authority
+from ai_assistant.orchestration.cut import (
+    Block,
+    BlockKind,
+    RunBlocks,
+    TakenCut,
+    handed_understanding,
+)
+from ai_assistant.orchestration.said import NOTHING, UNRULED
+from ai_assistant.orchestration.task_scheduler import SPAWN
+from ai_assistant.orchestration.work_facts import NO_LINK, ReadSender
+from ai_assistant.testing.parties import OWNER_READ
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Iterator
+
+#: Where a write is made in the probe: the owner's, anyone's, and the owner beside another.
+_PLACEMENTS: Final = (
+    Placement(reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED),
+    Placement(),
+    Placement(
+        reach=PeopleSet.named(people=(OWNER_PERSON_ID, SOMEONE_ELSE)),
+        set_by=PlacementSetter.DERIVED,
+    ),
+)
+
+#: The hub's voice as a check holds it from this build (ADR-0445 §13's row 17).
+_HUBS_VOICE: Final = VoiceCheck(
+    speaker=HUB_ENTITY_ID, sureness=Sureness.NORMAL, outcome=VoiceOutcome.SKIPPED
+)
+
+
+@contextlib.contextmanager
+def _as_on_main() -> Iterator[None]:
+    """Build works as ``main`` builds them: no kept step of the hub's in any score."""
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(activation_state, "HUBS_SHOWN", ())
+        yield
+
+
+# --- the starts production makes -------------------------------------------------------------
+
+
+def _owners() -> ActivationState:
+    """The owner's message in their hub chat, from their linked device."""
+    return _hub_chat(OWNER_READ)
+
+
+def _another_persons() -> ActivationState:
+    """A person the hub does not admit, read as unidentified (ADR-0439 §5:2)."""
+    return _hub_chat(ReadSender.of(SOMEONE_ELSE, Sureness.NORMAL))
+
+
+def _unidentified() -> ActivationState:
+    """A sender whose link reads at none: Unknown its one requester."""
+    return _hub_chat(ReadSender.of(None, Sureness.NONE))
+
+
+def _strangers() -> ActivationState:
+    """An unlinked device's message in the owner's hub chat: no link at all."""
+    return _hub_chat(NO_LINK)
+
+
+def _an_entitys() -> ActivationState:
+    """An entity linked to an account, which the hub reads as unidentified."""
+    return _hub_chat(ReadSender(InputSender(speaker="entity:doorbell"), Sureness.NORMAL))
+
+
+def _a_forward_on_the_line() -> ActivationState:
+    """The owner's own words and a forward on the line: the owner beside a stranger."""
+    return _line(
+        _line_message("fwd", 1, Sureness.NORMAL, forward=True),
+        _line_message("see", 2, Sureness.NORMAL, forward=False),
+    )
+
+
+def _an_events() -> ActivationState:
+    """An informational event's work, as the engine admits one: a stranger's at none."""
+    return admit_channel(
+        ChannelInput(target=EVENT, payload=TextChannelPayload(text="the dentist at three")),
+        None,
+        clock=lambda: AT,
+        id_factory=lambda: WORK_ID,
+        said=(Say.a_stranger(), Sureness.NONE),
+        check_decides=True,
+    )
+
+
+def _owners_shown_the_hubs_text() -> ActivationState:
+    """The owner's work shown a value code sets: the hub's stamp already in ``main``'s."""
+    state = _owners()
+    state.ran(
+        RunBlocks(
+            stage="planning",
+            run="round:1",
+            blocks=(Block(kind=BlockKind.TASK, people=PeopleSet.owner(), said=NOTHING),),
+        )
+    )
+    return state
+
+
+def _owners_shown_a_page() -> ActivationState:
+    """The owner's work shown a page anyone wrote: Unknown beside the owner."""
+    state = _owners()
+    state.ran(
+        RunBlocks(
+            stage="planning",
+            run="round:1",
+            blocks=(Block(kind=BlockKind.RESULT, people=PeopleSet.anyone(), said=UNRULED),),
+        )
+    )
+    return state
+
+
+def _taking_anothers_inputs() -> ActivationState:
+    """The owner's work that takes another's inputs in, its lowering with them."""
+    state = _owners()
+    state.take_inputs((_joined(Say.a_stranger(), Sureness.NONE),), merged=())
+    return state
+
+
+_STARTS: Final[dict[str, Callable[[], ActivationState]]] = {
+    "the-owners": _owners,
+    "another-persons": _another_persons,
+    "an-unidentified-senders": _unidentified,
+    "a-strangers": _strangers,
+    "an-entitys": _an_entitys,
+    "a-forward-on-the-line": _a_forward_on_the_line,
+    "an-informational-events": _an_events,
+    "the-owners-shown-the-hubs-text": _owners_shown_the_hubs_text,
+    "the-owners-shown-a-page": _owners_shown_a_page,
+    "taking-anothers-inputs": _taking_anothers_inputs,
+}
+
+
+async def _spawned_works() -> ActivationState:
+    """A list work: a task's occurrence, its task spawned by the owner's work."""
+    world = _World()
+    setting = _owners()
+    task = await _spawned(world, setting, _spawner(setting, authority=OWNER_PERSON_ID))
+    return _task_work(task)
+
+
+async def _a_taps_outcome() -> ActivationState:
+    """An approved tap's work, its tapper the owner at normal, holding its request's ticket."""
+    world = _World()
+    tap = _tap(Sureness.NORMAL)
+    request = await _approved(world, SPAWN, {"instruction": "check back"}, tap)
+    state = admit_channel(
+        ChannelInput(target=THE_APPROVALS, payload=TextChannelPayload(text="approved")),
+        None,
+        clock=lambda: AT,
+        id_factory=lambda: WORK_ID,
+        said=tap_said(request, tap),
+        tap=tap,
+        labels=(request.mark,),
+        check_decides=True,
+    )
+    state.asked_places = ("c-1",)
+    return state
+
+
+async def _an_expirys() -> ActivationState:
+    """An expiry's work: its request's say and level, no tap, Unknown its requester."""
+    world = _World()
+    request = await _approved(world, SPAWN, {"instruction": "check back"}, _tap(Sureness.NORMAL))
+    return admit_channel(
+        ChannelInput(target=THE_APPROVALS, payload=TextChannelPayload(text="expired")),
+        None,
+        clock=lambda: AT,
+        id_factory=lambda: WORK_ID,
+        said=(request.say, request.level),
+        labels=(request.mark,),
+        check_decides=True,
+    )
+
+
+_LATER_STARTS: Final[dict[str, Callable[[], Awaitable[ActivationState]]]] = {
+    "a-spawned-tasks-occurrence": _spawned_works,
+    "a-taps-outcome": _a_taps_outcome,
+    "an-expirys": _an_expirys,
+}
+
+
+# --- what is compared ----------------------------------------------------------------------
+
+
+def _home(score: Score) -> object:
+    """The derived home, or the error a score two persons speak in gives (ADR-0417 §9)."""
+    try:
+        return derived_home(score)
+    except ValueError as error:
+        return type(error)
+
+
+def _derived(score: Score) -> tuple[object, ...]:
+    """The six values ADR-0445 §2's note names, as a score gives them."""
+    return (
+        privacy_of(score),
+        derived_say(score),
+        derived_level(score),
+        derived_reach(score),
+        derived_placement(score),
+        _home(score),
+    )
+
+
+def _checks(state: ActivationState) -> dict[str, AuthorityCheck | type[Exception]]:
+    """ADR-0418 §6's check of a call of the kind under each table, as the authorizer runs it
+    over the work's requesters and its checked score (ADR-0441 §4:1)."""
+    requesters = state.requesters
+    assert requesters is not None
+    trusted = {
+        one: ()
+        for one in requesters
+        if isinstance(one, str) and identity_kind(one) is IdentityKind.PERSON
+    }
+    made: dict[str, AuthorityCheck | type[Exception]] = {}
+    for name, table in TABLES.items():
+        try:
+            made[name] = check_authority(
+                KIND,
+                table,
+                score=state.checked_score(),
+                requesters=requesters,
+                trusted=trusted,
+                fixed_grounds=(),
+            )
+        except ValueError as error:
+            made[name] = type(error)
+    return made
+
+
+def _compared(main: ActivationState, built: ActivationState) -> None:
+    """Every effect ADR-0445 §2's note lists, ``main``'s work against this build's."""
+    before, after = main.activation_score, built.activation_score
+    assert (main.shown_stamps, built.shown_stamps) == ((), HUBS_SHOWN), "the premise"
+    # §6:2: the kept steps are in the score, every stamp once, and nothing else is added.
+    assert after == with_hubs_stamp(before)
+    # The case to test hardest: the hub is never the score's only speaker, so no "the hub
+    # alone" reading of a derivation is reached through the kept step.
+    assert holders_of(before) - {HUB_ENTITY_ID}, "the premise: a stamp of another speaker"
+    assert _derived(after) == _derived(before)
+    assert _derived(built.checked_score()) == _derived(main.checked_score())
+    assert _derived(built.carried_score()) == _derived(main.carried_score())
+    # The fold, the mark and the work's facts take no stamp of the hub's.
+    assert built.said_now() == main.said_now()
+    assert built.mark == main.mark
+    assert built.work_facts == main.work_facts
+    # §13's row 18: each write the activation's score scores gains the hub among its holders
+    # and moves no derived value.
+    for placement in _PLACEMENTS:
+        was, now = main.written_now().at(placement), built.written_now().at(placement)
+        assert _derived(now) == _derived(was), placement
+        assert holders_of(now) == holders_of(was) | {HUB_ENTITY_ID}, placement
+        assert with_hubs_stamp(now) == with_hubs_stamp(was), "an effect record's, unchanged"
+    # §13's row 17: one more voice, the hub's, skipped; no verdict, row, addressee or ground.
+    checked_before, checked_after = _checks(main), _checks(built)
+    assert checked_before.keys() == checked_after.keys()
+    for name, was_checked in checked_before.items():
+        now_checked = checked_after[name]
+        if not isinstance(was_checked, AuthorityCheck):
+            assert now_checked == was_checked, name
+            continue
+        assert isinstance(now_checked, AuthorityCheck), name
+        held = [one for one in was_checked.voices if one.speaker == HUB_ENTITY_ID]
+        assert held in ([], [_HUBS_VOICE]), "the hub's voice, where held, is skipped"
+        extra = [one for one in now_checked.voices if one not in was_checked.voices]
+        assert extra == ([] if held else [_HUBS_VOICE]), name
+        assert now_checked.model_copy(update={"voices": was_checked.voices}) == was_checked
+
+
+# --- the kept steps -------------------------------------------------------------------------
+
+
+def test_one_kept_step_for_each_source_each_the_hubs_stamp() -> None:
+    """§2:2, §6:3: a step for each source, each ``HUB_STAMP``; no chat's own stamp is one."""
+    assert [one.source for one in HUBS_SHOWN] == list(ShownSource)
+    assert {one.stamp for one in HUBS_SHOWN} == {HUB_STAMP}
+    assert set(ShownSource) == {
+        ShownSource.DECLARATIONS,
+        ShownSource.CONNECTIONS,
+        ShownSource.SYSTEM_PROMPT,
+        ShownSource.TIME,
+        ShownSource.HUB_TEXT,
+        ShownSource.RUN_APPROVED,
+    }
+
+
+@pytest.mark.parametrize("start", list(_STARTS), ids=list(_STARTS))
+def test_every_start_holds_the_kept_steps_from_admission(start: str) -> None:
+    """§6:2, ADR-0420 §10:6: from admission, whether or not what they stamp is used."""
+    state = _STARTS[start]()
+    assert state.shown_stamps == HUBS_SHOWN
+    assert HUB_STAMP in state.activation_score.stamps
+    assert HUB_STAMP in state.checked_score().stamps
+    assert HUB_STAMP in state.carried_score().stamps
+
+
+def test_a_re_run_keeps_the_kept_steps() -> None:
+    """§6:2: no run's block is one, so the re-run's discount (ADR-0438 §2:6) reaches none."""
+    state = _owners()
+    page = Block(kind=BlockKind.MEMORY, people=PeopleSet.anyone(), said=UNRULED)
+    handed_understanding(state, 1, (page,))
+    state.understood(_version(1), limit=4)
+    state.take_cut(TakenCut(people=PeopleSet.owner(), links=0, unread=0, first_pass=(page,)))
+    state.rerun_begins()
+    assert state.shown_stamps == HUBS_SHOWN
+    assert HUB_STAMP in state.activation_score.stamps
+    assert UNKNOWN not in holders_of(state.activation_score), "the first pass's page went"
+
+
+def test_the_kept_steps_are_told_apart_from_the_trigger_a_join_and_the_lowering() -> None:
+    """§6:2: the steps the score records are kept apart: the trigger's score, each join's,
+    lane M's lowering (``lowered``) and the hub's (``shown_stamps``)."""
+    state = _taking_anothers_inputs()
+    assert HUB_STAMP not in state.trigger.score.stamps
+    assert all(HUB_STAMP not in one.score.stamps for one in state.joined)
+    assert HUB_STAMP not in state.lowered
+    assert {one.stamp for one in state.shown_stamps} == {HUB_STAMP}
+
+
+# --- what PT-a changes, start by start ------------------------------------------------------
+
+
+@pytest.mark.parametrize("start", list(_STARTS), ids=list(_STARTS))
+def test_no_derived_value_or_verdict_moves(start: str) -> None:
+    """ADR-0445 §2's note, §13's rows 17 and 18, for each start production makes."""
+    with _as_on_main():
+        main = _STARTS[start]()
+    _compared(main, _STARTS[start]())
+
+
+@pytest.mark.parametrize("start", list(_LATER_STARTS), ids=list(_LATER_STARTS))
+async def test_no_derived_value_or_verdict_moves_for_a_task_a_tap_or_an_expiry(start: str) -> None:
+    """The same for the works a task, a tap and an expiry start: the task's spawn, its
+    effect record and its occurrence's trigger are each built as ``main`` builds them."""
+    with _as_on_main():
+        main = await _LATER_STARTS[start]()
+    _compared(main, await _LATER_STARTS[start]())
+
+
+def test_lowering_and_the_kept_steps_together_move_nothing_more() -> None:
+    """Lane M's lowering beside the kept steps: each is its own step, and the hub's moves
+    nothing the lowering left."""
+    from test_the_lowering import _version as _doubted  # noqa: PLC0415
+
+    from ai_assistant.core.types import RequesterDoubt  # noqa: PLC0415
+
+    for doubt in RequesterDoubt:
+        with _as_on_main():
+            main = _owners()
+            main.understood(_doubted(1, doubt), limit=4)
+        built = _owners()
+        built.understood(_doubted(1, doubt), limit=4)
+        _compared(main, built)
+
+
+def test_a_record_already_holding_the_hubs_stamp_holds_it_once() -> None:
+    """A score is a set (ADR-0417 §4:4): an effect record's ``with_hubs_stamp`` over a score
+    the kept step already put the hub in adds nothing."""
+    built = _owners()
+    written = built.written_now().at(_PLACEMENTS[0])
+    assert with_hubs_stamp(written) == written
+    assert [one for one in written.stamps if one == HUB_STAMP] == [HUB_STAMP]
+
+
+def test_a_record_as_read_by_the_hub_stays_a_hold_of_the_hubs() -> None:
+    """A block hub code builds from what it read keeps what ADR-0438 §2:3 gives it
+    (ADR-0445 §2:4): its contribution is untouched by the kept steps."""
+    block = Block(kind=BlockKind.TASK, people=PeopleSet.owner(), said=NOTHING)
+    with _as_on_main():
+        was = block.contribution
+    assert block.contribution == was

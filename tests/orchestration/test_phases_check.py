@@ -175,6 +175,8 @@ def _as_built(entry: RecordedCall) -> CallCheck:
                 ),
             )
             for one in authority.voices
+            # ADR-0445 §13's row 17: the hub's voice, skipped, which no built run was.
+            if one.outcome is not VoiceOutcome.SKIPPED
         ),
     )
 

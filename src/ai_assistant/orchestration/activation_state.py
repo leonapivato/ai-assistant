@@ -25,6 +25,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     ADDS_NO_ONE,
+    HUB_STAMP,
     UNKNOWN,
     ActivationRerun,
     AuthorityKind,
@@ -158,6 +159,55 @@ class SaidCame(StrEnum):
     """An input that joined it."""
     RELAY = "relay"
     """A relay mark: the trigger's, or a joined input's own."""
+
+
+class ShownSource(StrEnum):
+    """What a work is shown at its start whose stamp is a kept step of its score (ADR-0445 §6:2).
+
+    Each the hub's text at ``HUB_STAMP`` (ADR-0445 §2:2): no chat's own stamp is one, PT-b
+    adding those (§2:3). Kept in memory alone, and stored by no record.
+    """
+
+    DECLARATIONS = "declarations"
+    """Every declaration the running hub makes (ADR-0424 §2:1)."""
+    CONNECTIONS = "connections"
+    """Every connection that is no chat: the schedule, the approvals, each account
+    connection and a place of a channel no kind declares (ADR-0424 §2:2, §2:3)."""
+    SYSTEM_PROMPT = "system_prompt"
+    """The system prompt (ADR-0420 §10:3's first limb)."""
+    TIME = "time"
+    """The time (ADR-0420 §10:3's first limb)."""
+    HUB_TEXT = "hub_text"
+    """Every block hub code writes from nothing private (ADR-0420 §10:3's first limb, ADR-0414
+    §3:6); a block it builds from stored records is not one (ADR-0445 §2:4)."""
+    RUN_APPROVED = "run_approved"
+    """``run_approved``, offered on every round with no declaration (ADR-0445 §6:3)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ShownStamp:
+    """One kept step of the activation's score: what a work was shown, and its stamp.
+
+    Attributes:
+        source: What the work was shown.
+        stamp: Its stamp, which the activation's score holds from the moment it was kept.
+    """
+
+    source: ShownSource
+    stamp: Stamp
+
+
+#: ADR-0445 §2:2, §6:2, §6:3: the hub's stamps, one kept step for each source, every
+#: activation's from admission whether or not what it stamps is used (ADR-0420 §10:6). Each
+#: is :data:`~ai_assistant.core.types.HUB_STAMP`, so the score holds it once.
+HUBS_SHOWN: Final[tuple[ShownStamp, ...]] = tuple(
+    ShownStamp(source=one, stamp=HUB_STAMP) for one in ShownSource
+)
+
+
+def _shown_at_admission() -> tuple[ShownStamp, ...]:
+    """The kept steps every activation holds from admission (:data:`HUBS_SHOWN`)."""
+    return HUBS_SHOWN
 
 
 @dataclass(frozen=True, slots=True)
@@ -612,6 +662,13 @@ class ActivationState:
     #: lowering only lowers (§7:2). Added by :meth:`understood`, and by :meth:`take_inputs`
     #: for a work whose inputs it takes in.
     _lowered: tuple[Stamp, ...] = field(default=(), init=False, repr=False)
+    #: ADR-0445 §6:2, ADR-0438 §7:3: the stamps of what the work is shown at its start, each
+    #: a kept step of :attr:`activation_score` from admission (:attr:`shown_stamps`). Set as
+    #: the state is made, which is the work's admission, and never taken out, so a re-run
+    #: keeps them: no run's block is one, and §2:6's discount does not reach them.
+    _shown: tuple[ShownStamp, ...] = field(
+        default_factory=_shown_at_admission, init=False, repr=False
+    )
     #: ADR-0397 §7:4: how many of :attr:`_arrivals` were kept when the work's re-run
     #: began, so a count tells a join or a relay mark of the first pass from one of the
     #: second; ``None`` until it re-runs. Set by :meth:`rerun_begins` alone, once.
@@ -1275,6 +1332,15 @@ class ActivationState:
         included: no run's block is it, so §2:6's discount does not reach it. A work that
         takes another's inputs in takes that work's lowering with them (:meth:`take_inputs`).
 
+        **The stamps of what the work is shown at its start are kept steps of it** (ADR-0445
+        §2:2, §6:2, ADR-0420 §10:6, ADR-0438 §7:3): from admission, the hub's stamp for
+        every declaration, every connection that is no chat, the system prompt, the time,
+        every block hub code writes from nothing private and ``run_approved``
+        (:attr:`shown_stamps`), whether or not what it stamps is used. Held on the
+        activation and never taken out, a re-run's included. ``HUB_STAMP`` names no person,
+        its viewers are anyone, and every score holds a stamp of another speaker, its
+        trigger's, so it moves no derived value (ADR-0445 §2's note).
+
         Taken together as :func:`~ai_assistant.core.types.scores_together` takes two
         scores, every stamp once. Kept in memory alone; no model is shown or sets it.
         """
@@ -1286,7 +1352,17 @@ class ActivationState:
             elif taken.joined is not None:
                 stamps.extend(taken.joined.score.stamps)
         stamps.extend(self._lowered)
+        stamps.extend(one.stamp for one in self._shown)
         return Score(stamps=tuple(stamps))
+
+    @property
+    def shown_stamps(self) -> tuple[ShownStamp, ...]:
+        """The kept steps of what the work was shown at its start (ADR-0445 §6:2).
+
+        One for each source :class:`ShownSource` names, each ``HUB_STAMP``, held from
+        admission; a re-run and a join take none out. Kept in memory alone.
+        """
+        return self._shown
 
     @property
     def lowered(self) -> tuple[Stamp, ...]:

@@ -41,6 +41,7 @@ from understanding_support import recall_stage, understanding_stage
 import ai_assistant.orchestration
 from ai_assistant.core.channel_validation import arrived_message_score
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
     AuthorityKind,
@@ -865,7 +866,9 @@ async def test_a_relayed_pastes_spawn_takes_the_first_card_once_the_authorizer_d
     (verdict,) = spawned.verdicts
     assert verdict.verdict.value == "needs_you"
     assert verdict.authority is not None
+    # ADR-0445 §13's row 17: the hub's voice, a kept step of every score, skipped.
     assert [(one.speaker, one.sureness, one.outcome) for one in verdict.authority.voices] == [
+        (HUB_ENTITY_ID, Sureness.NORMAL, VoiceOutcome.SKIPPED),
         (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW),
         (UNKNOWN, None, VoiceOutcome.SHORT_BY_SPEAKER),
     ]

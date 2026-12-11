@@ -21,6 +21,7 @@ from test_authorizer_say_check_decides import _NOT_SURE_ENOUGH, _Hub, _said
 from voices_support import heard
 
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     OWNER_PERSON_ID,
     UNKNOWN,
     ActivationUnderstanding,
@@ -116,6 +117,11 @@ async def _decided_after(
     return tuple(_said(decided)), tuple(heard(one.authority) for one in decided.verdicts)
 
 
+#: ADR-0445 §13's row 17: the hub's voice, a kept step of every activation's score from
+#: PT-a, skipped in every check.
+_HUBS_VOICE: Final = (HUB_ENTITY_ID, Sureness.NORMAL, VoiceOutcome.SKIPPED, None)
+
+
 async def test_a_request_that_only_looks_up_the_owners_records_asks_nothing() -> None:
     """§15's second row: the digest carries the records' own voices, so the owner stays at
     normal alone, and a booking whose own row's threshold is normal runs with no card."""
@@ -126,7 +132,8 @@ async def test_a_request_that_only_looks_up_the_owners_records_asks_nothing() ->
     said, runs = await _decided_after(state, "lookup", "book")
     assert said == (("c1", Verdict.ALLOWED, None), ("c2", Verdict.ALLOWED, None))
     assert runs[1] == [
-        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW, None)
+        _HUBS_VOICE,
+        (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW, None),
     ]
 
 
@@ -145,10 +152,12 @@ async def test_a_request_a_search_then_an_act_looks_up_and_asks_the_first_card_t
         ("c3", Verdict.NEEDS_YOU, _NOT_SURE_ENOUGH),
     )
     assert runs[0] == [
+        _HUBS_VOICE,
         (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_NO_ROW, None),
         (UNKNOWN, None, VoiceOutcome.ALLOWED_ON_NO_ROW, None),
     ]
     assert runs[1] == [
+        _HUBS_VOICE,
         (OWNER_PERSON_ID, Sureness.NORMAL, VoiceOutcome.ALLOWED_ON_A_SPEAKERS_ROW, None),
         (UNKNOWN, None, VoiceOutcome.SHORT_BY_SPEAKER, None),
     ]
