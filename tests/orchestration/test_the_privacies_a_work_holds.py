@@ -379,17 +379,17 @@ _OWNERS_REQUEST: Final = converted_score(
     [
         (ApprovalRequestState.APPROVED, Sureness.NORMAL),
         (ApprovalRequestState.DENIED, Sureness.WEAK),
-        (ApprovalRequestState.EXPIRED, None),
+        (ApprovalRequestState.APPROVED, None),
     ],
-    ids=["approved", "denied-weak", "expired"],
+    ids=["approved", "denied-weak", "tap-at-none"],
 )
 def test_an_approves_work_starts_at_its_requests_privacy(
     state: ApprovalRequestState, level: Sureness | None
 ) -> None:
     """§6:2's third limb, ADR-0449 §3:1: its request's score's privacy; where the request's
-    mark names a person the built trigger's privacy is the same (ADR-0449 §3's note)."""
-    tap = None if level is None else _tap(level)
-    request = _request(_OWNERS_REQUEST, state, tap)
+    mark names a person the built trigger's privacy is the same (ADR-0449 §3's note). A tap's
+    outcome alone starts a work: an expiry starts none (ADR-0403 §2:1)."""
+    request = _request(_OWNERS_REQUEST, state, _tap(level))
 
     work = _approve_work(request)
 
@@ -397,9 +397,9 @@ def test_an_approves_work_starts_at_its_requests_privacy(
     assert privacy_of(work.trigger.score) == work.starting_privacy
 
 
-@pytest.mark.parametrize("level", [Sureness.NORMAL, None], ids=["tap", "expiry"])
+@pytest.mark.parametrize("state", [ApprovalRequestState.APPROVED, ApprovalRequestState.DENIED])
 def test_an_approves_work_whose_requests_mark_is_no_one_starts_at_no_one(
-    level: Sureness | None,
+    state: ApprovalRequestState,
 ) -> None:
     """ADR-0449 §3's note, its row U9: the one case where the two differ. A request reaches a
     mark of no one only on a fault (ADR-0448 §3:1): its privacy is no one, while the trigger
@@ -410,8 +410,7 @@ def test_an_approves_work_whose_requests_mark_is_no_one_starts_at_no_one(
     faulted = Score.of(
         _stamp(OWNER_PERSON_ID, _OWNER), _stamp(HUB_ENTITY_ID, Viewers.named((HUB_ENTITY_ID,)))
     )
-    state = ApprovalRequestState.EXPIRED if level is None else ApprovalRequestState.APPROVED
-    request = _request(faulted, state, None if level is None else _tap(level))
+    request = _request(faulted, state, _tap(Sureness.NORMAL))
     assert request.mark == PeopleSet.no_one(), "the premise: a fault's mark"
 
     work = _approve_work(request)
