@@ -540,6 +540,34 @@ async def test_the_owners_tables_are_refused_to_a_device_without_the_command_rol
     assert [name for name, _ in engine.calls] == ["add_row", "permission_tables"]
 
 
+def test_the_audience_command_is_in_the_command_row() -> None:
+    """ADR-0444 §4:1: gated as the row commands are, pinned independently of the table."""
+    assert route_of("set_kind_audience") is Route.COMMAND
+    assert route_of("set_kind_audience") is route_of("add_row")
+
+
+async def test_the_audience_command_is_refused_to_a_device_without_the_command_role(
+    tmp_path: Path,
+) -> None:
+    """ADR-0444 §4:1, through a served connection: refused before dispatch as a row command
+    is, the kind's stated audience left as it stood; the command role reaches it."""
+    engine = await _tables_engine()
+    roster = _Roster(devices={"bare": _BARE, "phone": _PHONE})
+    tables = engine.tables
+    assert tables is not None
+    before = await tables.audience_history(_REPLY)
+    async with _client(engine, roster, tmp_path) as client:
+        with acting_for("bare"), pytest.raises(DeviceRefusedError) as refused:
+            await client.set_kind_audience(kind=_REPLY, audience=Viewers.anyone())
+        assert engine.calls == []
+        assert await tables.audience_history(_REPLY) == before
+        with acting_for("phone"):
+            set_to = await client.set_kind_audience(kind=_REPLY, audience=Viewers.anyone())
+    assert refused.value.reason is DeviceRefusal.NOT_ALLOWED
+    assert (set_to.kind, set_to.audience) == (RowChangeKind.CHANGED, Viewers.anyone())
+    assert [name for name, _ in engine.calls] == ["set_kind_audience"]
+
+
 async def test_the_hubs_own_machine_lists_and_changes_whatever_rows_stand(
     tmp_path: Path,
 ) -> None:
