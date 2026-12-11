@@ -43,10 +43,12 @@ for a case their rows do not name. The coordinator ruled each point; the lane wr
 decision checked each ruling against the merged text and the code and stopped on three, and the
 coordinator gave them anew (§13). ADR-0449, ADR-0451 and ADR-0452 did the same for earlier lanes.
 
-**As read**, on `main` at `a70db49e4`; on PI-a's branch (core/the-sight-by-stamps) at `bcad6af4e`
-and PI-b1's (orchestration/the-privacies-a-work-holds) at `f989dffa8`, neither merged, each sitting
-on `e41d442b4`; and on the drafts of ADR-0453 and ADR-0454. Nothing below says that an unmerged
-branch is merged. Each fact is marked *read* (from the text or the code), *evaluated* (by running
+**As read**, on `main` at `a70db49e4`, and at `da774736e` for ADR-0454, merged since; on PI-a's
+branch (core/the-sight-by-stamps) at `bcad6af4e` and PI-b1's
+(orchestration/the-privacies-a-work-holds) at `f989dffa8`, neither merged, each sitting on
+`e41d442b4`; and on ADR-0453's draft (PR #4149), for the files it shares with PI-b3 alone.
+Nothing below says that an unmerged branch is merged. Each fact is marked *read* (from the text or
+the code), *evaluated* (by running
 `core`'s and `orchestration/cut.py`'s pure functions on `main`), or *not driven* (no run through
 the engine or the composition root establishes it).
 
@@ -181,26 +183,28 @@ documents what PI-a's stores already do (each filters a `covers` bound by `Sight
 PI-b3c adds a re-run ground to a mechanism PI-b3b leaves working, and replaces no mechanism, so
 ADR-0420 §12:1's *swaps the mechanism it replaces whole* is kept by PI-b3b alone. ADR-0449 cut
 ADR-0442 §3:3's list the same way, recording only the count and reading the rest by its §2:8;
-this decision records ADR-0449 §2:1's count and §2:8's *three*, and reads §2:5 by §2:5 here.
+this decision records ADR-0449 §2:1's count and §2:8's *three*, and reads §2:5 there by §2:6 here.
 
 **Why the borrowed sight's bound is PI-b3b's.** A `covers` bound in any sight a read goes through
 moves what that read returns; in PI-b3a, without the replacement, it would bound a work's reads by
 the bound and the floor keeping both, against *in the same change*. So PI-b3a makes the
 constructor and passes it no privacy, and PI-b3b passes it one.
 
-**Why each change follows PI-b2.** ADR-0449 §2:6 has "PI-b3 after PI-b2", which §2:5 reads as each
-of the three. PI-b3a also changes `PersonModelStore.bound`'s documented meaning, which PI-b2's triad
-changes first (ADR-0449 §2:4); merging PI-b3a before PI-b2 would take a further record on §2:6 for
-no outcome. PT-b and PO-d2 follow the last of PI-b's changes (ADR-0445 §2:5, ADR-0451 §2:5), so
+**Why each change follows PI-b2.** ADR-0449 §2:6 has "PI-b3 after PI-b2", which §2:6 here reads
+as each of the three. PI-b3a also changes `PersonModelStore.bound`'s documented meaning, which
+PI-b2's triad changes first (ADR-0449 §2:4); merging PI-b3a before PI-b2 would take a further record
+on ADR-0449 §2:6 for no outcome. PT-b and PO-d2 follow the last of PI-b's changes (ADR-0445 §2:5, ADR-0451 §2:5), so
 PI-b3c.
 
 ### 3. The sights PI-b3 makes, and the one `core` member
 
 > **Normative.** PI-b3a adds one constructor to `Sight`, `Sight.of_unminted_work`, taking what
-> `Sight.of_producer` takes and §3:2's two inputs: it makes `Sight.of_producer`'s bounds, and one
-> `covers` bound holding the privacy where one is given and the ask has not answered; its reader is
-> `SightReader.PRODUCER` and it names no activation; and `Sight.of_producer` is unchanged, so a
-> producer's own sight carries no `covers` bound (ADR-0442 §8:2, ADR-0449 §7:1).
+> `Sight.of_producer` takes, the sight the work had where it had one, and §3:2's two inputs: it
+> makes `Sight.of_producer`'s bounds, met with that sight's bounds by requester and by sender and
+> never with a `covers` bound it had, and one `covers` bound holding the privacy where one is given
+> and the ask has not answered; its reader is `SightReader.PRODUCER` and it names no activation;
+> and `Sight.of_producer` is unchanged, so a producer's own sight carries no `covers` bound
+> (ADR-0442 §8:2, ADR-0449 §7:1).
 
 > **Normative.** `Sight.of_work` gains two keyword inputs, the privacy ADR-0449 §4:1 names (none by
 > default) and whether understanding's ask has answered (not by default), and makes one `covers`
@@ -516,8 +520,8 @@ fixture's own cases.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
-| ADR-0449 §2:1, in *three changes, PI-b1, PI-b2 and PI-b3*; §2:8, in *reads as the three changes together* | **Partially superseded** for the length of the build: PI-b is five changes, PI-b3 built as three, and each "PI-b" §2:8 reads reads as the five | §2:1, §2:5 |
-| ADR-0449 §2:5, §2:6, §2:7 and each "PI-b3" and "from PI-b3" of ADR-0449, ADR-0452 and ADR-0454 | Read: as the three changes together, *in the same change* kept whole in PI-b3b, *before PI-b3 merges* as before PI-b3c | §2:5 and its table |
+| ADR-0449 §2:1, in *three changes, PI-b1, PI-b2 and PI-b3*; §2:8, in *reads as the three changes together* | **Partially superseded** for the length of the build: PI-b is five changes, PI-b3 built as three, and each "PI-b" §2:8 reads reads as the five | §2:1, §2:6 |
+| ADR-0449 §2:5, §2:6, §2:7 and each "PI-b3" and "from PI-b3" of ADR-0449, ADR-0452 and ADR-0454 | Read: as the three changes together, *in the same change* kept whole in PI-b3b, *before PI-b3 merges* as before PI-b3c | §2:6 and §2's table |
 | ADR-0420 §7:1, for a block whose reading is missing | **Partially superseded** for the length of the build, beside ADR-0449 §4:2: no ground for such a block | §6:1 |
 | ADR-0282 §3:1, in *present once the windows stage has made it*; §3:3, in *The windows stage writes the window decision*; §3:4, in *The selector runs in the windows stage* | **Partially superseded** for the length of the build, for a re-run on understanding's ask: the episode window is chosen again at the re-run's start, before its recall searches, and that decision replaces the first | §5:1 |
 | ADR-0452 §8:1, in *it is shown records whose privacy covers that value* | **Partially superseded** for the length of the build, for a work a join narrows: not of the person block, the intake window and the episode window's ids read before that join | §5:3 |
@@ -552,14 +556,14 @@ Those take partial supersessions on their status lines and in dated notes (ADR-0
 rows U5 and U6, ADR-0452's §8's note and §9's rows, and ADR-0442's §12 table and §14 bullet are
 unmarked and supply no obligation (ADR-0089 §3:1); they state as fact what §6, §5:3 and §7 make
 false, so they are amended under ADR-0070 §1 in dated notes, changing no decision, and no status
-line takes a qualifier for them (ADR-0082 §2). ADR-0449 §2:5 to §2:7 stay true read by §2:5;
+line takes a qualifier for them (ADR-0082 §2). ADR-0449 §2:5 to §2:7 stay true read by §2:6;
 ADR-0442 §8:2, §12:1 and §14's note on the ask, ADR-0293 §6:4, ADR-0383 §7:9 and ADR-0394 §4:5 stay
 true as §3's, §7's and §5's notes read them; ADR-0338 §7:1 and ADR-0410 §2:3 take their records from
 ADR-0454 for the person block, and nothing more is read once from them here. **What was searched**:
 ADR-0449 and ADR-0452 whole; ADR-0442 whole; ADR-0420 §4, §6, §7, §9, §12, §14, §15 and §19;
 ADR-0282 §3 and §4; ADR-0293 §6; ADR-0338 §7; ADR-0383 §7 and §9; ADR-0394 §4; ADR-0414 §9;
-ADR-0438 §2:6; ADR-0448 §3; and the draft of ADR-0454. A sentence not read may still count PI-b3 as
-one change; §2:5 reads it.
+ADR-0438 §2:6; ADR-0448 §3; and ADR-0454 §3. A sentence not read may still count PI-b3 as
+one change; §2:6 reads it.
 
 ### 12. What this decision leaves to others
 
