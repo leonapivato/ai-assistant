@@ -1339,24 +1339,25 @@ class TaskManager:
 
         A work's write, through the plan store bound to its sight (ADR-0383 §7:5).
 
-        **Made only where that sight, as it stands at the write, sees the home the task
-        lands in** (ADR-0388 §6:2), its person's domain: the store checks the write
-        against the chain and pending limits, the replace and the wait, which are figures
-        of the tasks the bound store holds (§6:1), so a work that does not see that home
-        is not made the write. The sight is read here, at the write, not at the offer.
+        **Made only where that sight, as it stands at the write, sees the task it writes**
+        (ADR-0388 §6:2): the store checks the write against the chain and pending limits,
+        the replace and the wait, which are figures of the tasks the bound store holds
+        (§6:1), so a work whose sight would not hold the task is not made the write. From
+        ADR-0420's PI-a the sight sees the task by its score's stamps (§6:7), in place of
+        the domain of its person, so it is judged once that score is made
+        (:meth:`_spawned`). The sight is read here, at the write, not at the offer.
 
         Raises:
             ClaimStopped: If the store holds a stop record for the spawner.
             PlanningError: If the spawn does not validate or the store fails.
-            _NotOffered: If the work's sight does not see the task's home: nothing is
-                written, and the call is answered as one not offered to the work.
+            _NotOffered: If the work's sight does not see the task: nothing is written,
+                and the call is answered as one not offered to the work.
         """
         sight = self._sight()
-        if not sight.sees(RecordHome.person(spawner.person)):
-            raise _NotOffered
         return await self._spawned(
             self._stores.plans(sight),
             spawner,
+            seen_by=sight,
             # ADR-0395 §4:3: the instruction's say and level are the setting work's as its
             # state holds them when acting runs this call; a ticket's, its tapper's beside
             # them (ADR-0438 §4:1); with the activation's score (§3:1).
@@ -1389,6 +1390,7 @@ class TaskManager:
         match: tuple[str, ...] | None,
         deliberate_repeat: bool,
         first_due_at: datetime | None,
+        seen_by: Sight | None = None,
     ) -> ScheduledTaskWrite:
         """Write a spawn's task through ``plans``: a work's bound store, or the replace's.
 
@@ -1398,25 +1400,40 @@ class TaskManager:
         ``setting`` is the setting work's state, whose mark the task records and is scored
         by (ADR-0394 §3:5, ADR-0393 §4:3); ``None`` for a replace, the owner's own act and
         no work's, whose task is scored for its home's people, and that is its mark too.
+        ``seen_by`` is the writing work's sight, which must see the task by its score
+        (ADR-0388 §6:2, ADR-0420 §6:7); ``None`` for the replace, the owner's own act.
+        Read by its stamps with no maker, as a request's guard is: ADR-0388 §6:2 makes a
+        write the store checks against a limit "only where the writer's sight, as it
+        stands at the write, sees the home the record lands in", which from PI-a is the
+        task by its stamps; a maker would pass every spawn, its writer's own. After
+        ADR-0448 §3:1's fallback such a spawn is refused, not written (ADR-0452 §4:1,
+        §4:2).
+
+        Raises:
+            _NotOffered: If ``seen_by`` does not see the task: nothing is written.
         """
         set_at = self._now()
         home = RecordHome.person(spawner.person)
+        # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the task is
+        # scored for its home's people, the person it is for, and that is its mark too;
+        # once it is, the setting work's mark as acting runs the call is both. ADR-0417
+        # §6's plans row, §9:3: its instruction's say and level at that reach, converted,
+        # so its derived reach and mark are that one people set; a work's, taken together
+        # with the activation's score as it stands at the spawn (ADR-0438 §3:1).
+        score = _spawn_score(
+            said,
+            home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at),
+        )
+        # Refused before an id is minted: a task its writer would not see is never made.
+        if seen_by is not None and not seen_by.sees(score):
+            raise _NotOffered
         spawn = TaskSpawn(
             id=self._new_task_id(),
             # ADR-0418 §5:3, §5:5: the setting work's requesters, or the confirmer's
             # alone for a call run under a ticket (:func:`_ticket_caller`), written once.
             requesters=spawner.requesters,
             setting_connection=spawner.connection,
-            # ADR-0393 §4:4, §5:4, ADR-0394 §3:5: while the mark is not kept, the task is
-            # scored for its home's people, the person it is for, and that is its mark too;
-            # once it is, the setting work's mark as acting runs the call is both. ADR-0417
-            # §6's plans row, §9:3: its instruction's say and level at that reach, converted,
-            # so its derived reach and mark are that one people set; a work's, taken together
-            # with the activation's score as it stands at the spawn (ADR-0438 §3:1).
-            score=_spawn_score(
-                said,
-                home_score(home, at=set_at) if setting is None else setting.score_at(home, set_at),
-            ),
+            score=score,
             when=when,
             places=places,
             instruction=instruction,

@@ -86,11 +86,11 @@ from ai_assistant.testing._home_guard import (
     refuse_home_change,
     refuse_unresolved_names,
 )
-from ai_assistant.testing._sight import count_records, made_by
+from ai_assistant.testing._sight import made_by
 from ai_assistant.testing.cancellation import SuspendableResource
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import (
@@ -388,7 +388,7 @@ class FakeMemoryStore:
         *,
         now: Clock = _utcnow,
         failure: str | None = None,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Create an empty store.
 
@@ -429,12 +429,11 @@ class FakeMemoryStore:
                 failure that closed the inspection window would make the second half
                 unprovable. It is ADR-0007's data-rights snapshot rather than a retrieval,
                 which is the same distinction from the other side.
-            sight_mode: Whether a fake bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here for every binding of this fake.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a fake bound to
+                a sight withholds, whatever it is; the last lane removes it.
         """
         self._records: dict[str, MemoryRecord] = {}
         self._clock = checked_clock(now, owner="FakeMemoryStore")
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         self._failure = failure
         self._resource = SuspendableResource()
@@ -532,11 +531,7 @@ class FakeMemoryStore:
         A shallow copy sharing every piece of this fake's state by reference — the
         records, their keys, the two counters, the walk positions and the modelled
         resource — with the sight set: the meet of the one it was already bound to,
-        where it was (§6:6).
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        where it was (§6:6). It withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this fake is already bound to a sight of another reader or
@@ -544,36 +539,30 @@ class FakeMemoryStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _holds(self, record: MemoryRecord) -> bool:
         """Whether this fake, as bound, holds ``record`` (ADR-0383 §7:2 to §7:4).
 
-        Every record, unbound or bound in the counting mode; otherwise the records its
-        sight sees, by the one predicate (§7:3), its activation's episode included.
+        Every record, unbound; otherwise the records its sight sees by their stamps, by
+        the one predicate (§7:3; ADR-0420 §6:7), its activation's episode included.
         """
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return True
-        return self._sight.sees(record.home, made_by=made_by(record))
-
-    def _counted(self, member: str, records: Iterable[MemoryRecord]) -> None:
-        """Write §11:1's count of one read, where this fake is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_records(self._sight, member, records)
+        return self._sight.sees(record.score, made_by=made_by(record))
 
     def _refuse_unresolved(self, records: Sequence[MemoryRecord]) -> None:
         """Refuse a write adding a name that resolves to no record this fake holds.
 
         ADR-0388 §2:1 to §2:3 and §2:5, judged only where this fake is bound and
         withholds, over the state before the write, as the memory stores judge it. Unbound,
-        or bound in the counting mode, nothing is judged here (§1:2).
+        nothing is judged here (§1:2).
 
         Raises:
             UnresolvedEvidenceError: A record adds a name that does not resolve.
         """
         sight = self._sight
-        if sight is None or self._sight_mode is SightMode.COUNT:
+        if sight is None:
             return
         written = {record.id for record in records}
 
@@ -887,9 +876,7 @@ class FakeMemoryStore:
                 injected clock's reading is not a conforming one.
         """
         async with self._resource.held():
-            record = self._live(record_id)
-        self._counted("get", () if record is None else (record,))
-        return record
+            return self._live(record_id)
 
     def _live(self, record_id: str) -> MemoryRecord | None:
         """The live record this fake holds at ``record_id``, a detached copy; else ``None``.
@@ -931,20 +918,17 @@ class FakeMemoryStore:
             # resource exactly where the persistent store reaches its lock — a fake
             # that queued behind a held resource where the real store would not
             # would certify a consumer the real store never blocks (ADR-0026 §7).
-            self._counted("get_many", ())  # a read that answered, counted (§11:1)
             return {}
         async with self._resource.held():
             self._refuse_read()
             now = self._now_utc()
-            found = {
+            return {
                 record_id: record.model_copy(deep=True)
                 for record_id in wanted
                 if (record := self._records.get(record_id)) is not None
                 and self._is_readable(record, now)
                 and self._holds(record)
             }
-        self._counted("get_many", found.values())
-        return found
 
     async def get_history(self, record_ids: Sequence[str]) -> Mapping[str, Memory]:
         """Return the memories held at ``record_ids``, whatever their status (ADR-0342 §2).
@@ -968,20 +952,17 @@ class FakeMemoryStore:
         if not wanted:
             # No round trip for an empty argument, matching the persistent store
             # and `get_many` (ADR-0026 §7).
-            self._counted("get_history", ())  # a read that answered, counted (§11:1)
             return {}
         async with self._resource.held():
             self._refuse_read()
             now = self._now_utc()
-            found = {
+            return {
                 record_id: record.model_copy(deep=True)
                 for record_id in wanted
                 if isinstance(record := self._records.get(record_id), Memory)
                 and not self._is_expired(record, now)
                 and self._holds(record)
             }
-        self._counted("get_history", found.values())
-        return found
 
     async def search(  # noqa: PLR0913 — one argument per eligibility axis
         self,
@@ -1033,7 +1014,6 @@ class FakeMemoryStore:
         wanted_bands = None if bands is None else frozenset(bands)
         query_terms = {term for term in query.lower().split() if term}
         if limit <= 0 or not query_terms or _selects_nothing(wanted, wanted_bands):
-            self._counted("search", ())  # a read that answered, counted (§11:1)
             return MemorySearchResult(records=())
         async with self._resource.held():
             self._refuse_read()
@@ -1059,9 +1039,7 @@ class FakeMemoryStore:
                         record.model_copy(update={"relevance": hits / len(query_terms)}, deep=True)
                     )
         scored.sort(key=lambda record: record.relevance or 0.0, reverse=True)
-        found = MemorySearchResult(records=tuple(scored[:limit]))
-        self._counted("search", found.records)
-        return found
+        return MemorySearchResult(records=tuple(scored[:limit]))
 
     async def episodes(
         self,
@@ -1108,7 +1086,6 @@ class FakeMemoryStore:
         ]
         records.sort(key=lambda record: (record.occurred_at, record.id), reverse=True)
         page = records[:limit]
-        self._counted("episodes", page)
         return EpisodePage(
             items=tuple(summary_of(record) for record in page),
             next_cursor=encode_cursor(
@@ -1135,11 +1112,8 @@ class FakeMemoryStore:
         async with self._resource.held():
             record = self._live(episode_id)
         if not isinstance(record, EpisodicMemory):
-            self._counted("episode_chunk", ())
             return None
-        chunk = detail_of(record, version=version, offset=offset, max_bytes=max_bytes)
-        self._counted("episode_chunk", (record,))
-        return chunk
+        return detail_of(record, version=version, offset=offset, max_bytes=max_bytes)
 
     async def channel_episodes(
         self,
@@ -1179,7 +1153,7 @@ class FakeMemoryStore:
                 if after is None
                 else [entry for entry in matching if entry[0] > after][:limit]
             )
-            found = ChannelEpisodePage(
+            return ChannelEpisodePage(
                 entries=tuple(
                     ChannelEpisode(
                         number=key, record=record.model_copy(deep=True, update={"relevance": None})
@@ -1189,8 +1163,6 @@ class FakeMemoryStore:
                 ),
                 total=len(matching),
             )
-        self._counted("channel_episodes", (entry.record for entry in found.entries))
-        return found
 
     async def channel_episode_ids(
         self,
@@ -1210,17 +1182,14 @@ class FakeMemoryStore:
         async with self._resource.held():
             self._refuse_read()
             held: list[ChannelEpisodeId] = []
-            given: list[MemoryRecord] = []
             for rid, key in self._keys.items():
                 if after is not None and key <= after:
                     continue
                 record = self._records[rid]
                 if _channel_of(record) == channel and self._holds(record):
                     held.append(ChannelEpisodeId(number=key, episode_id=rid))
-                    given.append(record)
                     if len(held) == limit:
                         break
-        self._counted("channel_episode_ids", given)
         return tuple(held)
 
     async def open_episodes(
@@ -1253,7 +1222,6 @@ class FakeMemoryStore:
                     )
                     if len(found) == limit:
                         break
-        self._counted("open_episodes", (entry.record for entry in found))
         return tuple(found)
 
     async def list_beliefs(
@@ -1307,7 +1275,6 @@ class FakeMemoryStore:
         _check_page_bounds(limit, offset)
         selects_nothing = (wanted_bands is not None and not wanted_bands) or not wanted_kinds
         if limit == 0 or selects_nothing:
-            self._counted("list_beliefs", ())  # a read that answered, counted (§11:1)
             return []
 
         async with self._resource.held():
@@ -1322,7 +1289,6 @@ class FakeMemoryStore:
                 and self._holds(record)
             ]
         page = _newest_revision_first(matched)[offset : offset + limit]
-        self._counted("list_beliefs", page)
         # Cleared, not merely absent: a record re-added after a search carries that
         # query's relevance, and nothing was ranked here (ADR-0073 §2).
         return [record.model_copy(update={"relevance": None}, deep=True) for record in page]
@@ -1381,7 +1347,6 @@ class FakeMemoryStore:
             # was eligible, which is how a walk crosses a dead range instead of
             # stalling on it for good.
             position = _mint_position(walk, examined[-1][0]) if examined else None
-        self._counted("walk_records", eligible)
         return RecordChunk(records=tuple(eligible), position=position)
 
     async def advance_walk(self, walk: str, *, position: WalkPosition) -> None:
@@ -1453,13 +1418,11 @@ class FakeMemoryStore:
         """
         async with self._resource.held():
             now = self._now_utc()
-            found = [
+            return [
                 r.model_copy(deep=True)
                 for r in self._records.values()
                 if not self._is_expired(r, now) and self._holds(r)
             ]
-        self._counted("export", found)
-        return found
 
     async def purge_expired(self) -> int:
         """Physically remove expired records, returning the number removed."""

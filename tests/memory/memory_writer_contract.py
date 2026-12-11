@@ -213,7 +213,9 @@ from ai_assistant.core.types import (
     MemoryWriterName,
     OpenQuestion,
     OpenQuestionKind,
+    PeopleSet,
     Placement,
+    PlacementSetter,
     Provenance,
     QuestionPart,
     RecordHome,
@@ -249,7 +251,7 @@ from ai_assistant.testing.memories import (
     sourced_support,
 )
 from ai_assistant.testing.scores import OWNERS_SAY, message_score, rescored
-from sight_equivalence import OWN_ACTIVATION, SIGHTS
+from sight_equivalence import AN_ENTITY, OWN_ACTIVATION, SIGHTS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -5086,26 +5088,26 @@ class MemoryWriterContract:
         assert bound == reference
 
     @pytest.mark.parametrize("call_name", _BOUND_CALL_NAMES)
-    async def test_a_writer_bound_over_a_counting_store_writes_as_the_unbound_writer(
+    async def test_a_writer_bound_over_a_counting_store_writes_as_over_a_withholding_one(
         self, make_writer: WriterFactory, call_name: str
     ) -> None:
-        """§7:10, §11:1, §11:4: a bound writer has no mode of its own.
+        """ADR-0420 §6:10: a bound writer has no mode of its own, and its store none either.
 
-        Over a store built to count, the writer bound to a sight that sees nothing
-        writes, refuses and asks exactly as the unbound writer over a twin store does:
-        whether reads withhold is the store's, and the refusals of §4 take effect
-        whatever it is.
+        Over a store built to count, the writer bound to a sight writes, refuses and asks
+        exactly as the same writer bound to that sight over a twin store built to
+        withhold, and no ``sight_counted`` event is written.
         """
+        sight = SIGHTS["entitys-work"]
         world = await _sight_world(SightMode.COUNT)
-        twin = await _sight_world(SightMode.COUNT)
+        twin = await _sight_world(SightMode.WITHHOLD)
         call = _bound_call(call_name, await _as_read(world))
 
-        bound = await _written_through(
-            make_writer, world, call, sight=SIGHTS["producer-with-no-facts"]
-        )
-        unbound = await _written_through(make_writer, twin, call, sight=None)
+        with structlog.testing.capture_logs() as events:
+            counting = await _written_through(make_writer, world, call, sight=sight)
+        withholding = await _written_through(make_writer, twin, call, sight=sight)
 
-        assert bound == unbound
+        assert counting == withholding
+        assert not [event for event in events if event["event"] == "sight_counted"]
 
     @pytest.mark.parametrize("mode", list(SightMode))
     @pytest.mark.parametrize("act", list(_OWNERS_ACTS))
@@ -5132,56 +5134,32 @@ class MemoryWriterContract:
         assert bound == reference
         assert not [event for event in events if event["event"] == "sight_counted"]
 
-    async def test_a_writer_bound_to_a_runs_sight_over_a_counting_store_still_counts(
-        self, make_writer: WriterFactory
-    ) -> None:
-        """ADR-0383 §7:10, §11:1 stand for every other reader of a store built to count.
-
-        Over one counting store, the writer bound to the owner's sight from the shared
-        things finds no episode of the owner's domain, as one never written, and counts
-        nothing; bound to a run's sight over the shared things, it reads as unbound, and
-        its store counts the read.
-        """
-        store = await _sight_world(SightMode.COUNT)
-        writer = make_writer(store, FakeMemoryPolicy())
-        withheld = _proposal(_preference("withheld", evidence=(_CITED,)))
-        with (
-            structlog.testing.capture_logs() as events,
-            pytest.raises(UnresolvedEvidenceError),
-        ):
-            await writer.bound(_OWNERS_ACTS["from-the-shared-things"]).ingest(withheld)
-        assert not [event for event in events if event["event"] == "sight_counted"]
-        with structlog.testing.capture_logs() as events:
-            landed = await writer.bound(SIGHTS["run-over-the-shared-things"]).ingest(
-                _proposal(_shared(_preference("counted", evidence=(_SHARED_CITED,))))
-            )
-        assert landed.record_id == "counted"
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert counted
-        assert {event["reader"] for event in counted} == {"run"}
-
     async def test_a_bound_writer_bound_again_reads_by_the_meet_of_the_two_sights(
         self, make_writer: WriterFactory
     ) -> None:
         """§6:6, §7:1: binding a bound writer never widens what it reads.
 
-        Bound to the owner's work, a memory resting on an episode of the owner's lands;
-        bound again to an unidentified sender's work, the same episode is one its store
-        does not hold, and only the work's own episode is read. Two sights that do not
-        meet are refused where the writer is bound, and binding leaves the writer it was
-        bound from as it was.
+        Bound to the entity's work, a memory resting on the episode of the shared things
+        it sees lands; bound again to an event's work with Unknown requesting, the same
+        episode is one its store does not hold, and the owner's, of anyone's, and the
+        work's own are read. Two sights that do not meet are refused where the writer is
+        bound, and binding leaves the writer it was bound from as it was.
         """
         store = await _sight_world()
         writer = make_writer(store, FakeMemoryPolicy())
-        owners = writer.bound(SIGHTS["owners-work"])
-        twice = owners.bound(SIGHTS["unidentified-senders-work"])
+        entitys = writer.bound(SIGHTS["entitys-work"])
+        twice = entitys.bound(SIGHTS["unknowns-work-with-no-sender"])
 
-        landed = await owners.ingest(_proposal(_preference("seen", evidence=(_CITED,))))
+        landed = await entitys.ingest(
+            _proposal(_shared(_preference("seen", _UNRELATED, evidence=(_SHARED_CITED,))))
+        )
         with pytest.raises(UnresolvedEvidenceError):
-            await twice.ingest(_proposal(_preference("unseen", evidence=(_CITED,))))
+            await twice.ingest(
+                _proposal(_shared(_preference("unseen", _UNRELATED, evidence=(_SHARED_CITED,))))
+            )
         own = await twice.ingest(_proposal(_preference("own", evidence=(_OWN_EPISODE,))))
         with pytest.raises(ValueError, match="meet"):
-            owners.bound(SIGHTS["run-over-the-shared-things"])
+            entitys.bound(SIGHTS["run-over-the-shared-things"])
         shared = _shared(_preference("unbound", evidence=(_SHARED_CITED,)))
         unbound = await writer.ingest(_proposal(shared))
 
@@ -5192,16 +5170,16 @@ class MemoryWriterContract:
     ) -> None:
         """§4:8: a refusal naming a record the sight does not see is one never written's.
 
-        Through a writer bound to the owner's domain alone, a support pointing at an
-        episode of the shared things is refused as one the store does not hold, by the
-        same error and the same message as where that episode was never written, and
-        never as a write across homes. A proposal retiring a memory of the shared things
-        is not refused as one: the policy is asked, as for a memory never written, and
-        its write is refused as one to a memory the store does not hold. Bound to the
-        owner's work, which sees both homes, the same retirement is refused across
-        homes before any ruling (§4:7).
+        Through a writer bound to the owner's work, which does not see the entity's alone
+        (ADR-0420 §6:7), a support pointing at an episode of the shared things so scored is
+        refused as one the store does not hold, by the same error and the same message as
+        where that episode was never written, and never as a write across homes. A
+        proposal retiring a memory of the shared things is not refused as one: the policy
+        is asked, as for a memory never written, and its write is refused as one to a
+        memory the store does not hold. Bound to the entity's work, which sees both, the
+        same retirement is refused across homes before any ruling (§4:7).
         """
-        sight = SIGHTS["run-over-the-owners-domain"]
+        sight = SIGHTS["owners-work"]
         world, holding_only = await _sight_world(), await _sight_world()
         await _keep_only_what_it_sees(holding_only, sight)
         theirs = (await _as_read(world))["m-theirs"]
@@ -5223,36 +5201,41 @@ class MemoryWriterContract:
             await make_writer(world, unseen_policy).bound(sight).ingest(retiring)
         seen_policy = FakeMemoryPolicy()
         with pytest.raises(CrossHomeWriteError):
-            await make_writer(world, seen_policy).bound(SIGHTS["owners-work"]).ingest(retiring)
+            await make_writer(world, seen_policy).bound(SIGHTS["entitys-work"]).ingest(retiring)
 
         assert refusals[0] == refusals[1]
         assert len(unseen_policy.calls) > 0
         assert seen_policy.calls == []
 
-    @pytest.mark.parametrize("sight_name", ["work-for-no-one", "run-over-the-shared-things"])
+    @pytest.mark.parametrize(
+        "sight",
+        [SIGHTS["entitys-work"], Sight.of_producer((AN_ENTITY,), ())],
+        ids=["entitys-work", "entitys-producer"],
+    )
     async def test_a_conflict_the_sight_does_not_see_is_not_found(
-        self, make_writer: WriterFactory, sight_name: str
+        self, make_writer: WriterFactory, sight: Sight
     ) -> None:
         """§7:6: the conflict search is a read through the bound store.
 
-        A proposal of the shared things restating what a memory of the owner's says:
-        through a writer whose sight sees the shared things alone the owner's memory is
-        no conflict, so the policy rules on none and the proposal is installed beside it,
-        nothing folded onto, superseded or retired, the owner's memory as it was. The
+        A proposal of the shared things restating what a memory of the owner's alone says:
+        through a writer whose sight does not see the owner's alone (ADR-0420 §6:7) the
+        owner's memory is no conflict, so the policy rules on none and the proposal is
+        installed beside it, nothing folded onto, superseded or retired, the owner's
+        memory as it was. The
         unbound writer finds it, and the fold the ruling names onto it is refused across
         homes (§4:7).
         """
         store = FakeMemoryStore(now=_after_close, sight_mode=SightMode.WITHHOLD)
         await _cite(store)
         await store.add(_shared(_episodic(_SHARED_CITED, "an exchange of the shared things")))
-        ours = await self._stored(store, _preference("m-ours"))
+        ours = await self._stored(store, _owners_alone(_preference("m-ours")))
         restating = _proposal(_shared(_preference("new", evidence=(_SHARED_CITED,))))
 
         unbound_policy = FakeMemoryPolicy(MemoryDecisionKind.REINFORCE)
         with pytest.raises(CrossHomeWriteError):
             await make_writer(store, unbound_policy).ingest(restating)
         bound_policy = FakeMemoryPolicy(MemoryDecisionKind.REINFORCE)
-        result = await make_writer(store, bound_policy).bound(SIGHTS[sight_name]).ingest(restating)
+        result = await make_writer(store, bound_policy).bound(sight).ingest(restating)
 
         assert [[one.id for one in call.conflicts] for call in unbound_policy.calls] == [["m-ours"]]
         assert [list(call.conflicts) for call in bound_policy.calls] == [[]]
@@ -5266,34 +5249,41 @@ class MemoryWriterContract:
         assert written is not None
         assert written.home == RecordHome.shared()
 
-    async def test_a_memory_scored_anyone_in_another_home_is_not_seen_by_a_no_one_bound(
+    async def test_a_memory_scored_anyone_is_seen_and_one_of_the_owners_alone_is_not(
         self, make_writer: WriterFactory
     ) -> None:
-        """ADR-0393 §6:3: a bound writer reads a memory by its home alone, whatever its score.
+        """ADR-0420 §6:7 (ADR-0442 §14's rows A1, A3): a bound writer reads by stamps.
 
-        A memory of the owner's scored anyone is no conflict to a writer bound to a work
-        for no one, which sees the shared things by home: the policy rules on none and the
-        shared proposal is installed beside it, the owner's memory as it was.
+        A memory of the owner's domain is a conflict to a writer bound to the entity's work
+        where it is scored anyone, and none where it is scored the owner's alone: the
+        policy rules on it in the first, on none in the second, and the shared proposal is
+        installed beside it in both, the owner's memory as it was.
         """
-        store = FakeMemoryStore(now=_after_close, sight_mode=SightMode.WITHHOLD)
-        await _cite(store)
-        await store.add(_shared(_episodic(_SHARED_CITED, "an exchange of the shared things")))
-        ours = await self._stored(store, rescored(_preference("m-ours"), placement=Placement()))
-        assert ours.placement.reach.is_anyone
-        restating = _proposal(_shared(_preference("new", evidence=(_SHARED_CITED,))))
-        policy = FakeMemoryPolicy(MemoryDecisionKind.REINFORCE)
-        result = await make_writer(store, policy).bound(SIGHTS["work-for-no-one"]).ingest(restating)
+        scorings: tuple[tuple[Callable[[Memory], Memory], list[str]], ...] = (
+            (_as_scored, ["m-ours"]),
+            (_owners_alone, []),
+        )
+        for scored, conflicts in scorings:
+            store = FakeMemoryStore(now=_after_close, sight_mode=SightMode.WITHHOLD)
+            await _cite(store)
+            await store.add(_shared(_episodic(_SHARED_CITED, "an exchange of the shared things")))
+            ours = await self._stored(store, scored(_preference("m-ours")))
+            restating = _proposal(_shared(_preference("new", evidence=(_SHARED_CITED,))))
+            policy = FakeMemoryPolicy(MemoryDecisionKind.ACCEPT)
+            result = (
+                await make_writer(store, policy).bound(SIGHTS["entitys-work"]).ingest(restating)
+            )
 
-        assert [list(call.conflicts) for call in policy.calls] == [[]]
-        assert (result.decision.kind, result.record_id) == (MemoryDecisionKind.ACCEPT, "new")
-        assert await store.get("m-ours") == ours
+            assert [[one.id for one in call.conflicts] for call in policy.calls] == [conflicts]
+            assert (result.decision.kind, result.record_id) == (MemoryDecisionKind.ACCEPT, "new")
+            assert await store.get("m-ours") == ours
 
     # · a name a bound writer's write adds (ADR-0388 §2)
     # The writer's store, bound to the same sight, judges every name the write leaves:
     # withholding, one resolving to no record it holds that no held record already
     # carries is refused as one never written, with ``UnresolvedEvidenceError``. A name
-    # held of another home is refused across homes; in the counting mode nothing is
-    # judged for the sight (§1:2). No member of this Protocol writes an episode, so
+    # held of another home is refused across homes; a store built to count withholds all
+    # the same (ADR-0420 §6:10). No member of this Protocol writes an episode, so
     # §2:5's takeover lineage is the store suite's case alone.
 
     @pytest.mark.parametrize("name", ["entry", "asking"])
@@ -5302,10 +5292,11 @@ class MemoryWriterContract:
     ) -> None:
         """ADR-0388 §2:1: the refusal of a name the sight does not see is one never written's.
 
-        Through a writer bound to a run over the owner's domain, a track-record entry
-        naming an episode of the shared things, and a proposal whose confirmation was
-        asked in that episode, are refused with the same error, message and ids as where
-        that episode was never written, nothing written; never as a write across homes.
+        Through a writer bound to a run over the owner's domain, which does not see the
+        entity's alone (ADR-0420 §6:7), a track-record entry naming an episode of the
+        shared things so scored, and a proposal whose confirmation was asked in that
+        episode, are refused with the same error, message and ids as where that episode
+        was never written, nothing written; never as a write across homes.
         """
         sight = SIGHTS["run-over-the-owners-domain"]
         world, holding_only = await _sight_world(), await _sight_world()
@@ -5406,7 +5397,7 @@ class MemoryWriterContract:
     async def test_a_bound_writer_refuses_a_name_held_of_another_home_as_today(
         self, make_writer: WriterFactory
     ) -> None:
-        """ADR-0388 §2:3: through the owner's work, which sees both homes, an entry naming
+        """ADR-0388 §2:3: through the entity's work, which sees both homes, an entry naming
         an episode of the shared things is refused across homes, nothing written."""
         store = await _sight_world()
         read = await store.get("m-ours")
@@ -5416,53 +5407,10 @@ class MemoryWriterContract:
         with pytest.raises(CrossHomeWriteError):
             await (
                 make_writer(store, FakeMemoryPolicy())
-                .bound(SIGHTS["owners-work"])
+                .bound(SIGHTS["entitys-work"])
                 .record_use(read, _entry(_SHARED_CITED))
             )
         assert await _snapshot(store) == before
-
-    async def test_a_bound_writer_over_a_counting_store_judges_no_name_it_adds(
-        self, make_writer: WriterFactory
-    ) -> None:
-        """ADR-0388 §1:2: over a store built to count, the writes above answer as unbound.
-
-        Entries naming, and proposals confirmed in, an episode of the shared things the
-        sight does not see and one never written answer through the bound writer exactly
-        as through the unbound writer over a twin store: the shared episode's names are
-        refused across homes, as unbound, and the never-written one's are written.
-        """
-        sight = SIGHTS["run-over-the-owners-domain"]
-        world, twin = await _sight_world(SightMode.COUNT), await _sight_world(SightMode.COUNT)
-        for store in (world, twin):
-            await store.add(_shared(_episodic(_ASKED_SHARED, "a question")))
-
-        async def writes(store: FakeMemoryStore, writer: MemoryWriter) -> list[str]:
-            done: list[str] = []
-            for episode in (_SHARED_CITED, "activation:never-written", _ASKED_SHARED):
-                read = await store.get("m-ours")
-                assert isinstance(read, Memory)
-                support = confirmed_support(
-                    _CITED, asking_activation=episode.removeprefix("activation:")
-                )
-                for call in (
-                    writer.record_use(read, _entry(episode)),
-                    writer.ingest(_proposal(memory(f"new-{episode}", _UNRELATED, support))),
-                ):
-                    try:
-                        await call
-                    except MemoryStoreError as exc:
-                        done.append(f"{type(exc).__name__}: {exc}")
-                    else:
-                        done.append("written")
-            return done
-
-        bound = await writes(world, make_writer(world, FakeMemoryPolicy()).bound(sight))
-        unbound = await writes(twin, make_writer(twin, FakeMemoryPolicy()))
-
-        assert bound == unbound
-        assert bound[2:4] == ["written", "written"]
-        assert [one.split(":")[0] for one in (bound[0], bound[5])] == ["CrossHomeWriteError"] * 2
-        assert await _snapshot(world) == await _snapshot(twin)
 
     # · the track record (§14:4, ADR-0328 §8)
 
@@ -6165,13 +6113,32 @@ _THIRD_CITED = "third-cited-episode"
 _SHARED_CITED = "shared-cited-episode"
 
 
-def _shared[R: EpisodicMemory | Memory](record: R) -> R:
+#: A score whose privacy is an entity's alone, of the shared things: names neither the owner
+#: nor anyone (ADR-0442 §14's row A4), seen by the entity's work (row A3) and by no other.
+_ENTITYS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
+
+
+def _shared[R: (EpisodicMemory, Memory, MemoryRecord)](record: R) -> R:
     """``record`` as a record of the shared things (ADR-0383 §2:1), its score so derived.
 
-    The shared things derive from a score the owner does not speak in (ADR-0417 §9's
-    derivations), so the copy's say is a stranger's at ``none`` (§9's note).
+    Scored the entity's alone (:data:`_ENTITYS`): the shared things derive from a score
+    the owner does not speak in (ADR-0417 §9's derivations), and from ADR-0420's PI-a a
+    sight sees a record by its stamps (§6:7), so the owner's sight does not see it, the
+    entity's work does, and the owner's records, scored anyone, are seen by both.
     """
-    return rescored(record, home=RecordHome.shared())
+    return record.model_copy(update={"score": _ENTITYS})
+
+
+def _owners_alone[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` scored the owner's alone, which the entity's work does not see."""
+    return rescored(record, placement=_OWNERS_PLACEMENT)
+
+
+def _as_scored(record: Memory) -> Memory:
+    """``record`` as it is scored, anyone for a record of the owner's here."""
+    return record
 
 
 def _entry(
@@ -6273,6 +6240,11 @@ def _inadmissible_inference(shape: str) -> Memory:
 #: sight holds it, whatever its home.
 _OWN_EPISODE = f"activation:{OWN_ACTIVATION}"
 
+#: The owner alone, placed by derivation: what :func:`_owners_alone` scores a record at.
+_OWNERS_PLACEMENT: Final = Placement(
+    reach=PeopleSet.owner(), set_by=PlacementSetter.DERIVED, set_at=_WHEN
+)
+
 #: An episode of the shared things a confirmation was asked in (ADR-0388 §2's cases).
 _ASKED_SHARED = "activation:act-asked-shared"
 
@@ -6293,9 +6265,11 @@ def _made_by(record: MemoryRecord) -> str | None:
 async def _sight_world(mode: SightMode = SightMode.WITHHOLD) -> FakeMemoryStore:
     """One history of two homes: an episode and a memory of each, and the work's episode.
 
-    :data:`_CITED` and ``m-ours`` are the owner's, :data:`_SHARED_CITED` and ``m-theirs``
-    the shared things', both memories stating :data:`_CONTENT`; :data:`_OWN_EPISODE` is
-    the owner's, made by the activation whose work's sights :data:`SIGHTS` holds.
+    :data:`_CITED` and ``m-ours`` are the owner's, scored anyone, :data:`_SHARED_CITED` and
+    ``m-theirs`` the shared things', scored the entity's alone (:func:`_shared`), both
+    memories stating :data:`_CONTENT`; :data:`_OWN_EPISODE` is the owner's, made by the
+    activation whose work's sights :data:`SIGHTS` holds. So the owner's work and a run see
+    the owner's alone, the entity's work both, and an anyone bound the owner's alone too.
     """
     store = FakeMemoryStore(now=_after_close, sight_mode=mode)
     await _cite(store)
@@ -6309,7 +6283,7 @@ async def _sight_world(mode: SightMode = SightMode.WITHHOLD) -> FakeMemoryStore:
 async def _keep_only_what_it_sees(store: MemoryStore, sight: Sight) -> None:
     """Delete from ``store`` every record ``sight`` does not see, by the one predicate."""
     for record in await store.export():
-        if not sight.sees(record.home, made_by=_made_by(record)):
+        if not sight.sees(record.score, made_by=_made_by(record)):
             assert await store.delete(record.id) is True
 
 

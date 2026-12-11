@@ -15,11 +15,12 @@ implementation is not, and that gap is named in ADR-0014 §5 rather than hidden.
 **A store bound to a sight** (ADR-0383 §7) is a copy of this one sharing its records, its
 stop records, its revision issuer and its clock by reference, with the sight set; every
 write mutates the shared containers in place, so a write through either is read through
-both. Withholding, it holds a record its sight sees by its home or, for an effect or an
-approval request, as made by its sight's activation (§7:4), and every read and every
-decision a write rests on reads the held records alone; a write's own checks, the stop,
-an identifier or a key already taken and a revision, read every record (§7:11). Counting,
-it answers as unbound, and each read logs the homes of the records it gave back.
+both. It withholds, whatever mode it was built in (ADR-0420 §6:10): it holds a record its
+sight sees by its score's stamps (ADR-0420 §6:7) or, for an effect or an approval request,
+as made by its sight's activation (§7:4), and every read and every decision a write rests
+on reads the held records alone; a write's own checks, the stop, an identifier or a key
+already taken and a revision, read every record (§7:11). A stop record is held by no sight
+(ADR-0383 §3:3).
 """
 
 from __future__ import annotations
@@ -38,13 +39,11 @@ from ai_assistant.core.types import (
     ApprovalWriteAnswer,
     ObservationRecord,
     PlanExport,
-    RecordHome,
     ScheduledTaskWrite,
     SightMode,
     TaskWriteAnswer,
     TicketClaim,
 )
-from ai_assistant.planning._home_columns import count_given, person_home
 from ai_assistant.planning.activation_effects import (
     checked_effect_id,
     confirmed,
@@ -105,7 +104,6 @@ from ai_assistant.planning.observations import (
 )
 from ai_assistant.planning.scheduled_tasks import (
     Schedule,
-    below,
     by_person,
     checked_id,
     checked_instant,
@@ -134,7 +132,7 @@ from ai_assistant.planning.scheduled_tasks import (
 from ai_assistant.planning.stops import revalidated_activation_id
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Sequence
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import (
@@ -169,25 +167,6 @@ class _Revisions:
     last: int = 0
 
 
-def _effects_given(
-    effects: Iterable[ActivationEffect],
-) -> Iterator[tuple[RecordHome | None, str | None]]:
-    """Each effect record as §11:1's count reads it: its home, and its activation (§7:4)."""
-    return ((one.home, one.activation_id) for one in effects)
-
-
-def _tasks_given(tasks: Iterable[ScheduledTask]) -> Iterator[tuple[RecordHome | None, str | None]]:
-    """Each task as §11:1's count reads it: its person's domain, made by no activation."""
-    return ((person_home(one.person), None) for one in tasks)
-
-
-def _requests_given(
-    requests: Iterable[ApprovalRequest],
-) -> Iterator[tuple[RecordHome | None, str | None]]:
-    """Each request as §11:1's count reads it: its person's domain, and who asked (§7:4)."""
-    return ((person_home(one.person), one.activation_id) for one in requests)
-
-
 class InMemoryPlanStore:
     """A non-persistent ``PlanStore`` backed by a set and a dict, for dev and tests.
 
@@ -197,15 +176,20 @@ class InMemoryPlanStore:
     the shared checks every writing member runs first (ADR-0386 §6).
     """
 
-    def __init__(self, *, now: Clock = _utcnow, sight_mode: SightMode = SightMode.COUNT) -> None:
+    def __init__(
+        self,
+        *,
+        now: Clock = _utcnow,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
+    ) -> None:
         """Create an empty store.
 
         Args:
             now: Clock for export timestamps; injectable for deterministic tests.
                 Guarded by :func:`~ai_assistant.core.clock.checked_clock`, so a
                 non-conforming reading is a ``PlanningError`` (ADR-0026).
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10): fixed here, and read from no setting and no running act.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
         """
         # ADR-0297 §1: one stop record per activation, carrying the id alone. A set,
         # because a record has nothing but its identity and `record_stop` is
@@ -224,7 +208,6 @@ class InMemoryPlanStore:
         # it would reissue a stamp a writer may still hold (ADR-0329 §16:9).
         self._issuer = _Revisions()
         self._clock = checked_clock(now, owner="InMemoryPlanStore")
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
 
     def _now(self) -> datetime:
@@ -245,11 +228,8 @@ class InMemoryPlanStore:
         """This store, bound to ``sight`` (ADR-0383 §7:1); the Protocol states the rest.
 
         A shallow copy sharing every container and the issuer by reference, with the
-        sight set: the meet of the one it was already bound to, where it was (§6:6).
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        sight set: the meet of the one it was already bound to, where it was (§6:6). It
+        withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -257,13 +237,10 @@ class InMemoryPlanStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _withholding_sight(self) -> Sight | None:
         """The sight this store withholds by, or ``None`` where it holds every record."""
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
-            return None
         return self._sight
 
     def _held_effects(self) -> dict[str, ActivationEffect]:
@@ -274,7 +251,7 @@ class InMemoryPlanStore:
         return {
             key: one
             for key, one in self._activation_effects.items()
-            if sight.sees(one.home, made_by=one.activation_id)
+            if sight.sees(one.score, made_by=one.activation_id)
         }
 
     def _held_observations(self) -> dict[str, ObservationRecord]:
@@ -282,28 +259,24 @@ class InMemoryPlanStore:
         sight = self._withholding_sight()
         if sight is None:
             return self._observations
-        return {key: one for key, one in self._observations.items() if sight.sees(one.home)}
+        return {key: one for key, one in self._observations.items() if sight.sees(one.score)}
 
     def _held_tasks(self, *, held: bool = True) -> dict[str, ScheduledTask]:
         """The tasks this store, as bound, holds, or with ``held`` false those it does not.
 
-        A task is seen by its person's domain alone: no task is recorded as made by an
-        activation (§3, §7:4).
+        A task is seen by its score's stamps alone, in place of the domain of its person
+        (ADR-0420 §6:7, ADR-0442 §14): no task is recorded as made by an activation (§7:4).
         """
         sight = self._withholding_sight()
         if sight is None:
             return self._tasks if held else {}
-        return {
-            key: one
-            for key, one in self._tasks.items()
-            if sight.sees(person_home(one.person)) is held
-        }
+        return {key: one for key, one in self._tasks.items() if sight.sees(one.score) is held}
 
     def _held_requests(self, *, held: bool = True) -> dict[str, ApprovalRequest]:
         """The requests this store, as bound, holds, or with ``held`` false those it does not.
 
-        A request is seen by its person's domain, or as asked by the sight's activation
-        (§7:4).
+        A request is seen by its score's stamps, in place of the domain of its person
+        (ADR-0420 §6:7, ADR-0442 §14), or as asked by the sight's activation (§7:4).
         """
         sight = self._withholding_sight()
         if sight is None:
@@ -311,13 +284,8 @@ class InMemoryPlanStore:
         return {
             key: one
             for key, one in self._requests.items()
-            if sight.sees(person_home(one.person), made_by=one.activation_id) is held
+            if sight.sees(one.score, made_by=one.activation_id) is held
         }
-
-    def _counted(self, member: str, given: Iterable[tuple[RecordHome | None, str | None]]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_given(self._sight, member=member, given=given)
 
     # --- stop records and activation effect records ------------------------------
 
@@ -417,13 +385,11 @@ class InMemoryPlanStore:
                 of strings, or names an id with no UTF-8 encoding.
         """
         named = set(requested_activations(activation_ids))
-        found = tuple(
+        return tuple(
             held.model_copy(deep=True)
             for held in self._held_effects().values()
             if held.activation_id in named
         )
-        self._counted("activation_effects", _effects_given(found))
-        return found
 
     async def part_effects(self, parts: Sequence[QuestionPart], /) -> tuple[ActivationEffect, ...]:
         """Return the records carrying any of ``parts``, in claim order (ADR-0321 §4:9).
@@ -432,13 +398,11 @@ class InMemoryPlanStore:
             PlanningError: If ``parts`` holds anything but a ``QuestionPart``.
         """
         named = set(requested_parts(parts))
-        found = tuple(
+        return tuple(
             held.model_copy(deep=True)
             for held in self._held_effects().values()
             if held.part is not None and held.part in named
         )
-        self._counted("part_effects", _effects_given(found))
-        return found
 
     async def place_messages(self, place: str, /, *, limit: int) -> tuple[ActivationEffect, ...]:
         """Return the newest messages done into ``place``, in position order (ADR-0420 §6:12).
@@ -451,12 +415,10 @@ class InMemoryPlanStore:
                 is not a positive integer.
         """
         named, most = requested_place_messages(place, limit)
-        found = tuple(
+        return tuple(
             held.model_copy(deep=True)
             for held in newest_messages(self._held_effects().values(), named, most)
         )
-        self._counted("place_messages", _effects_given(found))
-        return found
 
     async def write_observation(
         self, record: ObservationRecord, /, *, expected_revision: int
@@ -499,13 +461,11 @@ class InMemoryPlanStore:
                 id with no UTF-8 encoding.
         """
         held = self._held_observations()
-        found = tuple(
+        return tuple(
             held[one].model_copy(deep=True)
             for one in requested_episodes(episode_ids)
             if one in held
         )
-        self._counted("observations", ((one.home, None) for one in found))
-        return found
 
     async def observer_calls_since(self, since: datetime, /) -> int:
         """Count the model calls the observation records hold at or after ``since``.
@@ -517,9 +477,7 @@ class InMemoryPlanStore:
             PlanningError: If ``since`` is not a timezone-aware instant.
         """
         start = checked_since(since)
-        calls = sum(record.call_count(start) for record in self._observations.values())
-        self._counted("observer_calls_since", ())
-        return calls
+        return sum(record.call_count(start) for record in self._observations.values())
 
     # --- the Task Scheduler's scheduled tasks (ADR-0350 §12:3) -------------
 
@@ -620,9 +578,7 @@ class InMemoryPlanStore:
         """
         named = requested_ids(task_ids, "scheduled tasks")
         held = self._held_tasks()
-        found = tuple(held[one].model_copy(deep=True) for one in named if one in held)
-        self._counted("scheduled_tasks", _tasks_given(found))
-        return found
+        return tuple(held[one].model_copy(deep=True) for one in named if one in held)
 
     async def person_scheduled_tasks(
         self, person: str, states: Sequence[OccurrenceState], /
@@ -634,11 +590,9 @@ class InMemoryPlanStore:
         """
         whose = checked_person(person)
         wanted = requested_states(states)
-        found = tuple(
+        return tuple(
             one.model_copy(deep=True) for one in by_person(self._held_tasks(), whose, wanted)
         )
-        self._counted("person_scheduled_tasks", _tasks_given(found))
-        return found
 
     async def spawned_tasks(self, activation_ids: Sequence[str], /) -> tuple[ScheduledTask, ...]:
         """Return the tasks whose parent is any of the named activations (§12:3).
@@ -647,9 +601,7 @@ class InMemoryPlanStore:
             PlanningError: If ``activation_ids`` is not a sequence of encodable strings.
         """
         named = requested_ids(activation_ids, "spawned tasks")
-        found = tuple(one.model_copy(deep=True) for one in spawned_by(self._held_tasks(), named))
-        self._counted("spawned_tasks", _tasks_given(found))
-        return found
+        return tuple(one.model_copy(deep=True) for one in spawned_by(self._held_tasks(), named))
 
     async def scheduled_lineage(self, activation_id: str, /) -> tuple[ScheduledTask, ...]:
         """Return the lineage of the task pushed to ``activation_id`` (§6:5).
@@ -658,9 +610,7 @@ class InMemoryPlanStore:
             PlanningError: If ``activation_id`` is not an identifier.
         """
         named = checked_id(activation_id, "activation")
-        found = tuple(one.model_copy(deep=True) for one in lineage(self._held_tasks(), named))
-        self._counted("scheduled_lineage", _tasks_given(found))
-        return found
+        return tuple(one.model_copy(deep=True) for one in lineage(self._held_tasks(), named))
 
     async def live_below(self, task_id: str, /) -> bool:
         """Whether anything below a task is pending, pushed or running (§7:8).
@@ -671,10 +621,7 @@ class InMemoryPlanStore:
         named = checked_id(task_id, "scheduled task")
         held = self._held_tasks()
         answer = live_below(held, named)
-        task = held.get(named)
-        self._counted(
-            "live_below", _tasks_given(() if task is None else (task, *below(held, task)))
-        )
+        held.get(named)
         return answer
 
     async def due_occurrences(self, at: datetime, /) -> ScheduledDue:
@@ -683,9 +630,7 @@ class InMemoryPlanStore:
         Raises:
             PlanningError: If ``at`` is not a timezone-aware instant.
         """
-        found = due(self._held_tasks(), checked_instant(at)).model_copy(deep=True)
-        self._counted("due_occurrences", _tasks_given(one.task for one in found.due))
-        return found
+        return due(self._held_tasks(), checked_instant(at)).model_copy(deep=True)
 
     async def mark_occurrence_pushed(
         self, task_id: str, number: int, activation_id: str, /, *, rule: RulePush | None = None
@@ -759,9 +704,7 @@ class InMemoryPlanStore:
         named = requested_ids(activation_ids, "stop records")
         if self._withholding_sight() is not None:
             return ()
-        found = tuple(one for one in named if one in self._stopped)
-        self._counted("stopped_activations", ((None, None) for _ in found))
-        return found
+        return tuple(one for one in named if one in self._stopped)
 
     async def confirm_message_effect(
         self, effect_id: str, /, *, delivered: bool, position: int | None = None
@@ -866,9 +809,7 @@ class InMemoryPlanStore:
         """
         named = requested_request_ids(request_ids)
         held = self._held_requests()
-        found = tuple(held[one].model_copy(deep=True) for one in named if one in held)
-        self._counted("approval_requests", _requests_given(found))
-        return found
+        return tuple(held[one].model_copy(deep=True) for one in named if one in held)
 
     async def person_approval_requests(
         self, person: str, states: Sequence[ApprovalRequestState], /
@@ -880,12 +821,10 @@ class InMemoryPlanStore:
         """
         whose = checked_request_person(person)
         wanted = requested_request_states(states)
-        found = tuple(
+        return tuple(
             one.model_copy(deep=True)
             for one in requests_by_person(self._held_requests(), whose, wanted)
         )
-        self._counted("person_approval_requests", _requests_given(found))
-        return found
 
     async def approval_request_by_token(self, token: str, /) -> ApprovalRequest | None:
         """Return the request one of whose cards carries ``token``, or ``None`` (§4:10).
@@ -894,9 +833,6 @@ class InMemoryPlanStore:
             PlanningError: If ``token`` is blank or has no UTF-8 encoding.
         """
         found = by_token(self._held_requests(), checked_token(token))
-        self._counted(
-            "approval_request_by_token", _requests_given(() if found is None else (found,))
-        )
         return None if found is None else found.model_copy(deep=True)
 
     async def record_approval_card(self, request_id: str, card: ApprovalCard, /) -> ApprovalRequest:
@@ -966,15 +902,11 @@ class InMemoryPlanStore:
         Raises:
             PlanningError: If ``at`` is not a timezone-aware instant.
         """
-        found = approvals_due(self._held_requests(), checked_at(at)).model_copy(deep=True)
-        self._counted("due_approval_outcomes", _requests_given((*found.outcomes, *found.expiring)))
-        return found
+        return approvals_due(self._held_requests(), checked_at(at)).model_copy(deep=True)
 
     async def pushed_approval_outcomes(self) -> tuple[ApprovalRequest, ...]:
         """Return every request whose outcome is marked pushed, in the order written (§3:7)."""
-        found = tuple(one.model_copy(deep=True) for one in pushed_outcomes(self._held_requests()))
-        self._counted("pushed_approval_outcomes", _requests_given(found))
-        return found
+        return tuple(one.model_copy(deep=True) for one in pushed_outcomes(self._held_requests()))
 
     async def mark_approval_outcome_pushed(
         self, request_id: str, activation_id: str, /
@@ -1066,7 +998,7 @@ class InMemoryPlanStore:
                 (ADR-0026 §4).
         """
         observed = self._held_observations()
-        document = PlanExport(
+        return PlanExport(
             exported_at=self._now(),
             # ADR-0297 §1: every stop record. A record names no goal, so only `clear`
             # takes one out.
@@ -1086,17 +1018,6 @@ class InMemoryPlanStore:
                 one.model_copy(deep=True) for one in self._held_requests().values()
             ),
         )
-        self._counted(
-            "export",
-            (
-                *((None, None) for _ in document.stopped_activations),
-                *_effects_given(document.activation_effects),
-                *((one.home, None) for one in document.observations),
-                *_tasks_given(document.scheduled_tasks),
-                *_requests_given(document.approval_requests),
-            ),
-        )
-        return document
 
     async def clear(self) -> int:
         """Delete every record, the Task Scheduler's included, returning the number removed.

@@ -70,7 +70,7 @@ _MACHINE: Final = (
     "as Maren's."
 )
 _LOWERED_TO_NONE: Final = (
-    "- The sender: the message came by {noun} linked to Maren that is marked as not to be "
+    "- The sender: the message came by {noun} linked to {person} that is marked as not to be "
     "relied on, so who or what sent it is unknown. The system counts it as an unknown "
     "sender's, whatever its text says."
 )
@@ -99,14 +99,19 @@ def _no_hub(*texts: str) -> None:
         assert re.findall(r"(?i)\bhub", text) == []
 
 
-async def test_an_unlinked_device_names_the_owner_by_name_alone_in_the_three_roles() -> None:
-    """§6:3, §6:4: whose place, and who wrote an earlier item, by name; nothing else.
+async def test_an_unlinked_device_s_work_is_shown_no_field_of_the_owner_s_profile() -> None:
+    """§6:3, §6:4: whose place it is, by no field of the owner's profile, their name among them.
 
     The owner writes first from their linked computer, then a device no link ties writes
     in the same conversation: its work is no person's (ADR-0368 §9:5), and both models
-    are told whose chat it arrived in and who wrote the earlier message by the owner's
-    name alone, never their address, language, assistant's name or zone, and are told
-    the words are an unknown sender's (§4:2, §5).
+    are told whose chat it arrived in by ADR-0353 §4:1's words, never the owner's name,
+    address, language, assistant's name or zone, and are told the words are an unknown
+    sender's (§4:2, §5). Its sight, an ``anyone`` bound alone, holds no owner's ``Person``
+    (ADR-0442 §9:3) and none of the owner's earlier messages, which only the owner may
+    see, so the name ADR-0375 §6:3 would render is never read: from ADR-0420 §6:10 the
+    fake withholds as the production store, built to withhold, already did on ``main``
+    (``tests/app/test_composition_stranger_in_the_owners_own_chat.py``'s seventh case),
+    where the fake, answering as unbound, gave the name.
     """
     async with Household(people=await _people()) as home:
         mine = await home.device(home.owner, "home-pc")
@@ -117,7 +122,7 @@ async def test_an_unlinked_device_names_the_owner_by_name_alone_in_the_three_rol
     assert work.reads == (None, None)
     heard = _heard(work)
     framing = heard.section("The stimulus").split("\n")[0]
-    assert "a message that arrived in Maren's private chat with the system" in framing
+    assert "a message that arrived in the owner's private chat with the system" in framing
     (words,) = heard.tags("The stimulus")
     assert (words.name, words.get("from"), words.text) == (
         "received",
@@ -126,12 +131,11 @@ async def test_an_unlinked_device_names_the_owner_by_name_alone_in_the_three_rol
     )
     situation = heard.section("The situation").split("\n")
     assert (
-        situation[2] == "- The origin: the system's own chat, Maren's private chat with the system."
+        situation[2]
+        == "- The origin: the system's own chat, the owner's private chat with the system."
     )
     assert situation[3] == _NO_LINK
-    assert [one.get("from") for one in heard.tags("Stimulus origin knowledge", "message")][:1] == [
-        "Maren"
-    ]
+    assert [one.get("from") for one in heard.tags("Stimulus origin knowledge", "message")] == []
 
     briefing = work.briefing
     (told,) = tags(section(briefing, "# The stimulus"))
@@ -142,10 +146,10 @@ async def test_an_unlinked_device_names_the_owner_by_name_alone_in_the_three_rol
     )
     assert _NO_LINK in section(briefing, "## The situation").split("\n")
     written = tags(section(briefing, "## Stimulus origin knowledge"), "message")
-    assert [one.get("from") for one in written] == ["Maren", "the system", "an unknown sender"]
+    assert [one.get("from") for one in written] == ["an unknown sender"]
 
     for text in (heard.content, briefing):
-        for value in ("Captain Fluff", "Esperanto", "Juniper", "Asia/Tokyo", "the owner"):
+        for value in ("Maren", "Captain Fluff", "Esperanto", "Juniper", "Asia/Tokyo"):
             assert value not in text
     _no_hub(heard.content, briefing)
 
@@ -236,6 +240,13 @@ async def test_one_input_from_the_owners_device_and_an_unlinked_one_is_told_apar
 
     The engine hands understanding the messages the pass took in, each with its own
     sender, since the chat's trigger records none.
+
+
+    The work is no person's, so its sight holds no owner's ``Person`` (ADR-0442 §9:3) and
+    the owner's name is never read: the account is named as linked to the owner, by
+    ADR-0353 §4:1's words. From ADR-0420 §6:10 the fake withholds as the production store,
+    built to withhold, already did on ``main``, where the fake, answering as unbound, gave
+    the name.
     """
     async with Household(people=await _people()) as home:
         mine = await home.device(home.owner, "home-pc")
@@ -244,7 +255,7 @@ async def test_one_input_from_the_owners_device_and_an_unlinked_one_is_told_apar
 
     heard = _heard(work)
     assert [(one.name, one.get("from"), one.text) for one in heard.tags("The stimulus")] == [
-        ("said", "a device linked to Maren", "Is the lake warm?"),
+        ("said", "a device linked to the owner", "Is the lake warm?"),
         ("received", "an unknown sender", "And the canoe?"),
     ]
     assert heard.section("The situation").split("\n")[3].startswith("- The senders: ")
@@ -253,12 +264,12 @@ async def test_one_input_from_the_owners_device_and_an_unlinked_one_is_told_apar
     briefing = work.briefing
     told = tags(section(briefing, "# The stimulus"))
     assert [(one.name, one.get("from"), one.text) for one in told] == [
-        ("said", "a device linked to Maren", "Is the lake warm?"),
+        ("said", "a device linked to the owner", "Is the lake warm?"),
         ("received", "an unknown sender", None),
     ]
     items = tags(section(briefing, "## Stimulus origin knowledge"), "message")
     assert [one.get("from") for one in items if one.get("shown_in")] == [
-        "Maren",
+        "the owner",
         "an unknown sender",
     ]
     assert section(briefing, "## The situation").split("\n")[2].startswith("- The senders: ")
@@ -270,6 +281,13 @@ async def test_the_same_words_at_the_same_time_from_two_senders_are_told_apart()
 
     The owner's device and an unlinked one both write "Hello" into one start wait: the
     unknown sender's is never the owner's because its words and time match theirs.
+
+
+    The work is no person's, so its sight holds no owner's ``Person`` (ADR-0442 §9:3) and
+    the owner's name is never read: the account is named as linked to the owner, by
+    ADR-0353 §4:1's words. From ADR-0420 §6:10 the fake withholds as the production store,
+    built to withhold, already did on ``main``, where the fake, answering as unbound, gave
+    the name.
     """
     async with Household(people=await _people()) as home:
         mine = await home.device(home.owner, "home-pc")
@@ -279,12 +297,12 @@ async def test_the_same_words_at_the_same_time_from_two_senders_are_told_apart()
     briefing = work.briefing
     told = tags(section(briefing, "# The stimulus"))
     assert [(one.name, one.get("from")) for one in told] == [
-        ("said", "a device linked to Maren"),
+        ("said", "a device linked to the owner"),
         ("received", "an unknown sender"),
     ]
     items = tags(section(briefing, "## Stimulus origin knowledge"), "message")
     assert [one.get("from") for one in items if one.get("shown_in")] == [
-        "Maren",
+        "the owner",
         "an unknown sender",
     ]
 
@@ -328,7 +346,14 @@ async def test_a_link_lowered_to_unknown_is_stored_as_unknown_and_named_in_the_l
     """ADR-0439 §5:2, §5:4, ADR-0375 §5:4: a link lowered to Unknown stores its sender as
     Unknown, and both models are still told the account is linked to the owner and marked
     as not to be relied on, as before: the line is built from the link as read, live, and
-    from no stored field."""
+    from no stored field.
+
+    The work is no person's, so its sight holds no owner's ``Person`` (ADR-0442 §9:3) and
+    the owner's name is never read: the account is named as linked to the owner, by
+    ADR-0353 §4:1's words. From ADR-0420 §6:10 the fake withholds as the production store,
+    built to withhold, already did on ``main``, where the fake, answering as unbound, gave
+    the name.
+    """
     async with Household(people=await _people()) as home:
         account = (
             await home.device(home.owner, "phone")
@@ -342,7 +367,7 @@ async def test_a_link_lowered_to_unknown_is_stored_as_unknown_and_named_in_the_l
     assert work.senders == (stored,)
     if platform == "line":
         assert work.message_senders == (stored,)
-    line = _LOWERED_TO_NONE.format(noun=noun)
+    line = _LOWERED_TO_NONE.format(noun=noun, person="the owner")
     assert _heard(work).section("The situation").split("\n")[3] == line
     assert line in section(work.briefing, "## The situation").split("\n")
     for text in (work.understood[0], work.briefing):
@@ -353,7 +378,14 @@ async def test_a_link_lowered_to_unknown_is_stored_as_unknown_and_named_in_the_l
 async def test_a_lowered_link_beside_an_unlinked_device_is_told_apart_from_it() -> None:
     """ADR-0439 §5:4, ADR-0375 §2:1, §5:2: two messages in one input, by a device whose
     link is lowered to Unknown and by one no link ties, are both stored as Unknown, and
-    are still two senders to both models, each told by the link it came by, as before."""
+    are still two senders to both models, each told by the link it came by, as before.
+
+    The work is no person's, so its sight holds no owner's ``Person`` (ADR-0442 §9:3) and
+    the owner's name is never read: the account is named as linked to the owner, by
+    ADR-0353 §4:1's words. From ADR-0420 §6:10 the fake withholds as the production store,
+    built to withhold, already did on ``main``, where the fake, answering as unbound, gave
+    the name.
+    """
     async with Household(people=await _people()) as home:
         phone = await home.device(home.owner, "phone")
         stranger = await home.device(None, "tablet")
@@ -362,7 +394,7 @@ async def test_a_lowered_link_beside_an_unlinked_device_is_told_apart_from_it() 
 
     assert work.senders == (InputSender(speaker=UNKNOWN),)
     expected = (
-        "- The senders: some of the messages came by a device linked to Maren that is marked "
+        "- The senders: some of the messages came by a device linked to the owner that is marked "
         "as not to be relied on, so who or what sent them is unknown. The system counts them "
         "as an unknown sender's, whatever their text says. Some of the messages came by a "
         "device the system cannot tie to anyone, so who or what sent them is unknown. The "

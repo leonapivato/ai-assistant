@@ -5628,62 +5628,107 @@ def derived_work_facts(
     )
 
 
-# --- the sight a read is bounded by (ADR-0383 §6, §7:3, §11) ---------------------------
+# --- the sight a read is bounded by (ADR-0383 §6, §7:3, §11; ADR-0420 §6:7 to §6:10) ----
 #
 # A **sight** says what a read through a bound store may give back: a non-empty set of
-# bounds, every one of which has to see a record's home, and, for a work's, that work's
-# activation, whose own records it also holds (§6:1, §7:4). Code makes it from recorded
-# facts alone, through the constructors on :class:`Sight` (§6:10), and no model makes,
-# chooses or changes one. No level, bar or sureness enters it (§6:9), and no value of it
-# sees every record (§6:3). Each store decides what a sight sees by
-# :meth:`Sight.withheld` and by nothing else (§7:3).
+# bounds, every one of which has to see a record, and, for a work's, that work's
+# activation, whose own records it also holds (ADR-0383 §6:1, §7:4). From ADR-0420's
+# PI-a a bound sees a record **by its stamps**, its privacy (:func:`privacy_of`), and no
+# longer by a home (ADR-0420 §6:7, ADR-0442 §3:2); a record with no stamp is held as
+# ADR-0442 §9 places it (:meth:`Sight.holds_conversation`, :meth:`Sight.holds_person`).
+# Code makes a sight from recorded facts alone, through the constructors on
+# :class:`Sight` (ADR-0383 §6:10), and no model makes, chooses or changes one. No level,
+# bar or sureness enters it (§6:9). Each store decides what a sight sees by
+# :meth:`Sight.sees` and the two holdings above, and by nothing else (§7:3).
 
 
 class SightBoundKind(StrEnum):
-    """What one bound of a sight is (ADR-0383 §6:2). Closed, **added to and never renamed**."""
+    """What one bound of a sight is (ADR-0383 §6:2). Closed, **added to and never renamed**.
+
+    From PI-a a sight is made of ``person``, ``entity`` and ``anyone`` bounds, and, from
+    PI-b, a ``covers`` bound (ADR-0420 §6:7, §6:8; ADR-0442 §3:2). ``no_one`` and ``group``
+    are made by no sight, and ``domain`` by ``export_domain``'s alone (ADR-0420 §6:10,
+    ADR-0442 §8:4); the last lane removes the three.
+    """
 
     PERSON = "person"
-    """A person, by their identity's id: their own domain, and for the owner the hub's
-    shared things too (ADR-0369 §6:1)."""
+    """A person, by their identity's id: a record whose privacy is anyone or names that
+    person (ADR-0420 §6:7)."""
     NO_ONE = "no_one"
-    """No one: the hub's shared things (ADR-0369 §10:1)."""
+    """No one. Made by no sight from PI-a (ADR-0420 §6:10); read as an ``anyone`` bound
+    is, so it never sees more than anyone may."""
     ANYONE = "anyone"
-    """Anyone: what anyone may see (ADR-0369 §10:4), which is nothing while no line can
-    open a record."""
+    """Anyone: a record whose privacy is anyone (ADR-0420 §6:7)."""
     GROUP = "group"
-    """A group, by its id: nothing in this milestone (ADR-0369 §1:5)."""
+    """A group, by its id. Made by no sight from PI-a (ADR-0420 §6:10); a privacy names no
+    group (ADR-0417 §3:7), so it is read as an ``anyone`` bound is."""
     DOMAIN = "domain"
-    """One domain: that domain alone."""
+    """One domain: a record whose score derives that home (:func:`derived_home`), a record
+    with no stamp by the home ``main`` holds it by. Made by ``export_domain``'s sight
+    alone, until the last lane (ADR-0442 §8:4)."""
+    ENTITY = "entity"
+    """An entity, by its identity's id: a record whose privacy is anyone or names that
+    entity (ADR-0420 §6:7)."""
+    COVERS = "covers"
+    """A privacy, held as viewers: a record whose privacy covers it (ADR-0420 §6:7,
+    :func:`viewers_cover`). Defined as a kind and made by no sight until PI-b, which builds
+    the work's ``covers`` bound (ADR-0442 §3:2, §3:3). A record with no stamp is never
+    tested against it (ADR-0442 §9:1)."""
+
+
+#: The kinds a bound names an identity's id for.
+_BOUND_NAMES_AN_ID: Final = frozenset(
+    {SightBoundKind.PERSON, SightBoundKind.GROUP, SightBoundKind.ENTITY}
+)
 
 
 class SightBound(BaseModel):
-    """One bound of a sight (ADR-0383 §6:2).
+    """One bound of a sight (ADR-0383 §6:2; ADR-0420 §6:7).
 
-    A bound sees a set of homes, and in this milestone that set is finite and named:
-    :attr:`homes_seen`. A sight sees a home only where every one of its bounds does.
+    A bound sees a record by its stamps (:meth:`sees_privacy`): a ``person`` or an
+    ``entity`` bound a record whose privacy is anyone or names that identity, an
+    ``anyone`` bound one whose privacy is anyone, and a ``covers`` bound one whose privacy
+    covers the viewers it holds. A sight sees a record only where every one of its bounds
+    does.
 
     Attributes:
         kind: Which kind of bound it is.
-        id: The person's or the group's identity id, for a person or a group bound;
-            ``None`` otherwise.
+        id: The person's, the entity's or the group's identity id, for a bound of that
+            kind; ``None`` otherwise.
         domain: The one domain a domain bound sees; ``None`` otherwise.
+        viewers: The privacy a ``covers`` bound holds; ``None`` for every other kind.
 
     Raises:
-        ValueError: If ``id`` or ``domain`` is set for a kind that names none, or missing
-            for the kind that names it.
+        ValueError: If ``id``, ``domain`` or ``viewers`` is set for a kind that holds
+            none, or missing for the kind that holds it, or an entity bound's id names no
+            entity.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     kind: SightBoundKind
     id: NonBlankEncodableText | None = None
     domain: RecordHome | None = None
+    viewers: Viewers | None = None
 
     @model_validator(mode="after")
     def _the_fields_fit_the_kind(self) -> Self:
-        names_whom = self.kind in {SightBoundKind.PERSON, SightBoundKind.GROUP}
+        names_whom = self.kind in _BOUND_NAMES_AN_ID
         names_domain = self.kind is SightBoundKind.DOMAIN
-        if (self.id is not None) != names_whom or (self.domain is not None) != names_domain:
-            msg = "a person or group bound names its id, a domain bound its domain, and no other"
+        holds_viewers = self.kind is SightBoundKind.COVERS
+        if (
+            (self.id is not None) != names_whom
+            or (self.domain is not None) != names_domain
+            or (self.viewers is not None) != holds_viewers
+        ):
+            msg = (
+                "a person, entity or group bound names its id, a domain bound its domain, "
+                "a covers bound its viewers, and no other"
+            )
+            raise ValueError(msg)
+        if self.kind is SightBoundKind.ENTITY and identity_kind(str(self.id)) is not (
+            IdentityKind.ENTITY
+        ):
+            msg = "an entity bound names an entity's identifier"
             raise ValueError(msg)
         return self
 
@@ -5693,31 +5738,43 @@ class SightBound(BaseModel):
         return cls(kind=SightBoundKind.PERSON, id=person_id)
 
     @classmethod
+    def entity(cls, entity_id: str) -> SightBound:
+        """An entity bound, by its identity's id (ADR-0420 §6:7)."""
+        return cls(kind=SightBoundKind.ENTITY, id=entity_id)
+
+    @classmethod
+    def covers(cls, viewers: Viewers) -> SightBound:
+        """A ``covers`` bound, holding ``viewers`` (ADR-0420 §6:7); made by no sight in PI-a."""
+        return cls(kind=SightBoundKind.COVERS, viewers=viewers)
+
+    @classmethod
     def no_one(cls) -> SightBound:
-        """The bound of a work for no one."""
+        """A no-one bound; made by no sight from PI-a (ADR-0420 §6:10)."""
         return cls(kind=SightBoundKind.NO_ONE)
 
     @classmethod
     def anyone(cls) -> SightBound:
-        """The bound of an unidentified sender, or of a work or an episode with no facts."""
+        """The bound of Unknown, the hub, an unidentified sender, or a sight with no facts."""
         return cls(kind=SightBoundKind.ANYONE)
 
     @classmethod
     def group(cls, group_id: str) -> SightBound:
-        """A group bound, by the group's id."""
+        """A group bound, by the group's id; made by no sight from PI-a (ADR-0420 §6:10)."""
         return cls(kind=SightBoundKind.GROUP, id=group_id)
 
     @classmethod
     def one_domain(cls, domain: RecordHome) -> SightBound:
-        """A bound that sees ``domain`` alone."""
+        """A bound that sees ``domain`` alone; ``export_domain``'s alone (ADR-0442 §8:4)."""
         return cls(kind=SightBoundKind.DOMAIN, domain=domain)
 
     @property
     def homes_seen(self) -> frozenset[RecordHome]:
-        """The homes this bound sees, in this milestone (ADR-0383 §6:2).
+        """The homes this bound saw by home, before PI-a (ADR-0383 §6:2).
 
-        A person their own domain, and the owner also the hub's shared things; no one
-        the shared things; anyone and a group nothing; one domain that domain.
+        **Read by nothing from PI-a** (ADR-0420 §6:10), the last lane removing it: a bound
+        sees a record by its stamps (:meth:`sees_privacy`). A person their own domain, and
+        the owner also the hub's shared things; no one the shared things; one domain that
+        domain; every other kind nothing.
         """
         match self.kind:
             case SightBoundKind.PERSON:
@@ -5727,47 +5784,66 @@ class SightBound(BaseModel):
                 return frozenset({own})
             case SightBoundKind.NO_ONE:
                 return frozenset({RecordHome.shared()})
-            case SightBoundKind.ANYONE | SightBoundKind.GROUP:
+            case (
+                SightBoundKind.ANYONE
+                | SightBoundKind.GROUP
+                | SightBoundKind.ENTITY
+                | SightBoundKind.COVERS
+            ):
                 return frozenset()
             case SightBoundKind.DOMAIN:
                 return frozenset() if self.domain is None else frozenset({self.domain})
             case _:  # pragma: no cover — the enumeration is closed
                 assert_never(self.kind)
 
-    @property
-    def sees_nothing(self) -> bool:
-        """Whether this bound sees no home at all, as anyone and a group do (§11:2)."""
-        return not self.homes_seen
+    def sees_privacy(self, privacy: Viewers) -> bool:
+        """Whether this bound sees a record whose privacy is ``privacy`` (ADR-0420 §6:7).
 
-    def sees_score(self, score: PeopleSet) -> bool:
-        """Whether this bound sees a record by its score ``score`` (ADR-0393 §6:1).
-
-        As ADR-0390 §5:4 rules: a person bound where the score is anyone or names that
-        person; a no-one bound and an anyone bound where it is anyone; a group bound
-        where it takes in each of the group's members, which ``core`` reads as the score
-        being anyone or naming the group, since no member of a group is known here, and
-        so never more than the clause allows; and a domain bound never, as it sees by
-        its home alone. Whether a record's kind is seen by its score at all is
-        :func:`seen_by_score`'s, and the owner's sight sees by home alone
-        (:attr:`Sight.sees_by_score`).
+        A ``person`` or an ``entity`` bound where it is anyone or names that identity; an
+        ``anyone`` bound where it is anyone; a ``covers`` bound where it covers the viewers
+        the bound holds (:func:`viewers_cover`). A ``no_one`` and a ``group`` bound, which
+        no sight makes from PI-a, as an ``anyone`` bound: a privacy names no group
+        (ADR-0417 §3:7). A ``domain`` bound sees by a record's derived home alone
+        (:meth:`sees_record`), and never by a privacy.
 
         Args:
-            score: The record's score, its reach.
+            privacy: The record's privacy, :func:`privacy_of` its score.
 
         Returns:
-            Whether this bound sees it by that score.
+            Whether this bound sees it.
         """
         match self.kind:
-            case SightBoundKind.PERSON:
-                return score.is_anyone or self.id in score.people
-            case SightBoundKind.NO_ONE | SightBoundKind.ANYONE:
-                return score.is_anyone
-            case SightBoundKind.GROUP:
-                return score.is_anyone or self.id in score.groups
+            case SightBoundKind.PERSON | SightBoundKind.ENTITY:
+                return privacy.is_anyone or str(self.id) in privacy.names
+            case SightBoundKind.ANYONE | SightBoundKind.NO_ONE | SightBoundKind.GROUP:
+                return privacy.is_anyone
+            case SightBoundKind.COVERS:
+                return self.viewers is not None and viewers_cover(privacy, self.viewers)
             case SightBoundKind.DOMAIN:
                 return False
             case _:  # pragma: no cover — the enumeration is closed
                 assert_never(self.kind)
+
+    def sees_record(self, score: Score, privacy: Viewers | None = None) -> bool:
+        """Whether this bound sees a stamped record whose score is ``score``.
+
+        By its privacy (:meth:`sees_privacy`), save a ``domain`` bound, which sees a record
+        where the home its score derives (:func:`derived_home`) is its domain, and no
+        record whose score derives none (ADR-0442 §8:4).
+
+        Args:
+            score: The record's score.
+            privacy: :func:`privacy_of` ``score``, where the caller already has it.
+
+        Returns:
+            Whether this bound sees it.
+        """
+        if self.kind is SightBoundKind.DOMAIN:
+            try:
+                return derived_home(score) == self.domain
+            except ValueError:
+                return False
+        return self.sees_privacy(privacy_of(score) if privacy is None else privacy)
 
     @property
     def code(self) -> str:
@@ -5779,14 +5855,17 @@ class SightBound(BaseModel):
             return "person_owner" if self.id == OWNER_PERSON_ID else "person_other"
         return self.kind.value
 
-    def order_key(self) -> tuple[str, str, str, str]:
+    def order_key(self) -> tuple[str, str, str, str, str, tuple[str, ...]]:
         """The key a sight's bounds are held in order by."""
         domain = self.domain
+        viewers = self.viewers
         return (
             self.kind.value,
             self.id or "",
             "" if domain is None else domain.kind.value,
             "" if domain is None else domain.id or "",
+            "" if viewers is None else viewers.kind.value,
+            () if viewers is None else viewers.names,
         )
 
 
@@ -5921,10 +6000,11 @@ class SightScoreCount(BaseModel):
 def seen_by_score(kind: type[BaseModel]) -> bool:
     """Whether a bound sees a record of ``kind`` by its score: **the one place that decides it**.
 
-    ADR-0393 §6:2 as ADR-0399 §2:1 narrows it for this milestone: a
-    :class:`TranscriptMessage`, a bound store holding its :class:`Conversation` wherever it
-    holds a message of it by its score (:meth:`Sight.sees_by_its_score`); and no other kind
-    (ADR-0393 §6:3; ADR-0399 §2:2).
+    **Read by nothing from PI-a** (ADR-0420 §6:10), the last lane removing it: every sight
+    sees every stamped record by its stamps (:meth:`Sight.sees`). Before PI-a, ADR-0393
+    §6:2 as ADR-0399 §2:1 narrowed it: a :class:`TranscriptMessage`, a bound store holding
+    its :class:`Conversation` wherever it held a message of it by its score; and no other
+    kind (ADR-0393 §6:3; ADR-0399 §2:2).
     Every other stored record, an episode and a memory among them, is seen by its home
     alone, and keeps its score, which still bounds where it may be sent (ADR-0390 §2:2).
     A deleted message's marker is seen as its message was, by the home and the score its
@@ -5940,26 +6020,22 @@ def seen_by_score(kind: type[BaseModel]) -> bool:
 
 
 class Sight(BaseModel):
-    """What a read through a bound store may give back (ADR-0383 §6).
+    """What a read through a bound store may give back (ADR-0383 §6; ADR-0420 §6:7 to §6:10).
 
     **A non-empty set of bounds** (§6:1, §6:3), held once each and in one order, and,
-    for a work's sight, **that work's activation**: a record is seen where every bound
-    sees its home (:attr:`homes_seen`), or, for a work's, where the store records it as
-    made by that activation (§7:4); and, for a record of a kind :func:`seen_by_score`
-    names, where every bound sees it by its home or by its score (ADR-0393 §6:1,
-    :meth:`withheld`), save for the owner's sight, which sees by home alone. A record
-    with no home, or one the store cannot read, is seen by no sight (§5:3). Nothing in
-    it is a level, a bar or a sureness (§6:9), and no value of it sees every record.
+    for a work's sight, **that work's activation**. A stamped record is seen where every
+    bound sees it by its stamps (:meth:`sees`, :meth:`SightBound.sees_record`), or, for a
+    work's, where the store records it as made by that activation (§7:4); a record whose
+    score the store cannot read is seen by no sight (§5:3). A record with no stamp is held
+    as ADR-0442 §9 places it, by the bounds by requester and by sender alone and never by
+    a ``covers`` bound: a ``Conversation`` by :meth:`holds_conversation` or through a
+    message of it the sight sees, a ``Person`` by :meth:`holds_person`. Nothing in it is a
+    level, a bar or a sureness (§6:9), and no value of it sees every record.
 
     Made by the constructors below, from recorded facts alone (§6:10): :meth:`of_work`,
-    :meth:`of_producer`, :meth:`of_run` and :meth:`of_tidy_up`. A work whose facts were
-    not recorded still has a work's sight, by :meth:`of_work` from none: an anyone bound
-    alone and its activation, so its own records and nothing else (ADR-0388 §5:1,
-    §5:3). And, for an owner's own act, by :meth:`of_owners_act` from the domain the act
-    names or from none (ADR-0385 §3:3, §10:2). ``reader`` records which of them made
-    it, for §11:1's event, and decides nothing a sight sees; it decides one thing of a
-    store bound to it, the mode the store answers in (:meth:`answered_in`, ADR-0385
-    §3:5).
+    :meth:`of_producer`, :meth:`of_run`, :meth:`of_tidy_up` and, for an owner's own act,
+    :meth:`of_owners_act` (ADR-0385 §3:3). ``reader`` records which of them made it and
+    decides nothing a sight sees.
 
     Attributes:
         reader: Who reads by it.
@@ -5990,11 +6066,9 @@ class Sight(BaseModel):
 
     @property
     def homes_seen(self) -> frozenset[RecordHome]:
-        """The homes every bound sees: the homes this sight sees (§6:1).
+        """The homes every bound saw by home, before PI-a (§6:1).
 
-        Finite in this milestone, so a store may express the sight in its own query as
-        "the home is one of these, or the record is the activation's own", which answers
-        as :meth:`withheld` does on every record (§7:3).
+        **Read by nothing from PI-a** (ADR-0420 §6:10), the last lane removing it.
         """
         seen: frozenset[RecordHome] | None = None
         for bound in self.bounds:
@@ -6003,102 +6077,113 @@ class Sight(BaseModel):
 
     @property
     def sees_by_score(self) -> bool:
-        """Whether a bound store may see a record by its score for this sight (ADR-0393 §6:1).
+        """Whether a bound store saw a message by its score for this sight, before PI-a.
 
-        **The one place that decides it.** The owner's sight (:meth:`of_owners_act`)
-        sees by home alone (ADR-0385 §3:3), and a store bound to it neither adds by
-        score nor counts what score would add (ADR-0385 §3:5); every other sight may.
+        **Read by nothing from PI-a** (ADR-0420 §6:10), the last lane removing it: every
+        sight sees every stamped record by its stamps (:meth:`sees`).
         """
         return self.reader is not SightReader.OWNERS_ACT
 
-    def withheld(
-        self,
-        home: RecordHome | None,
-        *,
-        made_by: str | None = None,
-        score: PeopleSet | None = None,
-    ) -> WithheldReason | None:
-        """Why this sight does not see a record, or ``None`` where it sees it (§7:3).
+    def sees(self, score: Score | None, *, made_by: str | None = None) -> bool:
+        """Whether this sight sees a stamped record (ADR-0420 §6:7, ADR-0383 §7:3, §7:4).
 
-        **The one predicate** a store decides by. A record with no home, or one the
-        store cannot read, is withheld from every sight, its own activation's included,
-        whatever its score (§5:3). Otherwise it is seen where the store records it as
-        made by this sight's activation (§7:4), or where **every bound sees it, by its
-        home or by its score** (§6:1; ADR-0393 §6:1, ADR-0390 §5:4): by its home where
-        the home is one the bound sees, and by its score as
-        :meth:`SightBound.sees_score` has it, bound by bound. ``score`` is ``None``
-        where the record is seen by its home alone: its kind is not one
-        :func:`seen_by_score` names, or the store does not add by score
-        (:class:`ScoreSightMode`). The owner's sight sees by home alone, whatever
-        ``score`` is (:attr:`sees_by_score`). It is withheld for a bound that sees
-        nothing where every bound not seeing it is one (anyone, a group), and for
-        another home where any other bound does not see it (§11:2).
+        **The one predicate** a store decides a stamped record by. A record whose score
+        the store cannot read (``None``) is seen by no sight, its own activation's
+        included (§5:3). Otherwise it is seen where the store records it as made by this
+        sight's activation (§7:4), or where **every bound sees it by its stamps**
+        (:meth:`SightBound.sees_record`).
 
         Args:
-            home: The record's home, or ``None`` where it has none or the store cannot
-                read the one it has.
+            score: The record's score, or ``None`` where the store cannot read one.
             made_by: The activation the store records as having made the record, such
                 as an episode's own; ``None`` where it records none.
-            score: The record's score, its reach, where it may be seen by it; ``None``
-                where it is seen by its home alone.
 
         Returns:
-            ``None`` where the sight sees the record, and otherwise why it does not.
+            Whether the sight sees the record.
         """
-        if home is None:
-            return WithheldReason.NO_HOME
+        if score is None:
+            return False
         if made_by is not None and made_by == self.activation:
-            return None
-        by_score = score if self.sees_by_score else None
-        failing = [
-            bound
-            for bound in self.bounds
-            if home not in bound.homes_seen and (by_score is None or not bound.sees_score(by_score))
-        ]
-        if not failing:
-            return None
-        if all(bound.sees_nothing for bound in failing):
-            return WithheldReason.SEES_NOTHING
-        return WithheldReason.OTHER_HOME
+            return True
+        privacy = privacy_of(score)
+        return all(bound.sees_record(score, privacy) for bound in self.bounds)
 
-    def sees(
-        self,
-        home: RecordHome | None,
-        *,
-        made_by: str | None = None,
-        score: PeopleSet | None = None,
-    ) -> bool:
-        """Whether this sight sees a record: :meth:`withheld` gives no reason."""
-        return self.withheld(home, made_by=made_by, score=score) is None
+    @property
+    def _by_whom(self) -> tuple[SightBound, ...]:
+        """Its bounds a record with no stamp is tested against: all but a ``covers`` bound.
 
-    def sees_by_its_score(self, home: RecordHome | None, score: PeopleSet) -> bool:
-        """Whether every bound sees a record of ``home`` by its score ``score`` alone.
+        ADR-0442 §9:1: such a record holds no privacy for a ``covers`` bound to read.
+        """
+        return tuple(one for one in self.bounds if one.kind is not SightBoundKind.COVERS)
 
-        **What holds a conversation with a message of it** (ADR-0393 §6:2): a message
-        every bound sees by its score, whatever its home, its home read (§5:3). Never for
-        the owner's sight (:attr:`sees_by_score`), and never for a sight with a domain
-        bound, which sees by home alone. It only narrows as bounds are added, so binding
-        again never widens what it holds (ADR-0383 §6:6).
+    def holds_conversation(self, home: RecordHome | None) -> bool:
+        """Whether this sight holds a ``Conversation`` of ``home`` by itself (ADR-0442 §9:2).
+
+        Where every bound by requester and by sender is a ``person`` bound for the owner,
+        an owner's act's and a run's one ``person`` bound among them (§9:1), so the owner's
+        sight and the owner's works hold every conversation, an empty one among them; and,
+        for ``export_domain``'s sight, a ``domain`` bound holding one by its stored home
+        (§9:1's last limb, §8:4). A conversation whose stored home the store cannot read is
+        held by none (ADR-0383 §5:3). A sight holds a conversation also where it sees a
+        message of it (:attr:`holds_by_its_messages`), which the store reads. A sight
+        with no bound by requester or by sender holds none: no constructor makes one, and
+        an empty "every" holds nothing back.
 
         Args:
-            home: The record's home, or ``None`` where it has none or the store cannot
-                read it.
-            score: The record's score, its reach.
+            home: The conversation's stored home, or ``None`` where the store cannot read
+                it.
 
         Returns:
-            Whether every bound of this sight sees the record by that score.
+            Whether the sight holds it whatever its messages.
         """
-        return (
-            home is not None
-            and self.sees_by_score
-            and all(bound.sees_score(score) for bound in self.bounds)
+        by_whom = self._by_whom
+        if home is None or not by_whom:
+            return False
+        return all(
+            (one.kind is SightBoundKind.PERSON and one.id == OWNER_PERSON_ID)
+            or (one.kind is SightBoundKind.DOMAIN and one.domain == home)
+            for one in by_whom
+        )
+
+    @property
+    def holds_by_its_messages(self) -> bool:
+        """Whether this sight holds a conversation where it sees a message of it (§9:2).
+
+        Every sight but one holding a ``domain`` bound, ``export_domain``'s, which holds a
+        conversation by its stored home alone, as ``main`` holds it (ADR-0442 §9:1's last
+        limb, §8:4).
+        """
+        return all(one.kind is not SightBoundKind.DOMAIN for one in self.bounds)
+
+    def holds_person(self, person_id: str) -> bool:
+        """Whether this sight holds the ``Person`` ``person_id`` (ADR-0442 §9:3).
+
+        Where every bound by requester and by sender is a ``person`` bound for that person
+        (§9:1), and, for ``export_domain``'s sight, its ``domain`` bound holds one by that
+        person's domain (§9:1's last limb). An ``anyone`` or an ``entity`` bound holds no
+        person. Its profile and the records of it are held with it (§9:4). A sight with
+        no bound by requester or by sender holds no person, as
+        :meth:`holds_conversation` holds no conversation.
+
+        Args:
+            person_id: The person's identifier.
+
+        Returns:
+            Whether the sight holds that person.
+        """
+        by_whom = self._by_whom
+        domain = RecordHome.person(person_id)
+        return bool(by_whom) and all(
+            (one.kind is SightBoundKind.PERSON and one.id == person_id)
+            or (one.kind is SightBoundKind.DOMAIN and one.domain == domain)
+            for one in by_whom
         )
 
     def meet(self, other: Sight) -> Sight:
         """The sight that sees what both see: every bound of both (§6:6).
 
         It never sees more than either, so a work's sight remade as the meet of the one
-        it had and the one its facts now give never widens.
+        it had and the one its requesters and senders now give never widens.
 
         Raises:
             ValueError: If the two are not of one reader and one activation.
@@ -6112,185 +6197,111 @@ class Sight(BaseModel):
             activation=self.activation,
         )
 
-    def answered_in(self, built: SightMode) -> SightMode:
-        """The mode a store built in ``built`` answers this sight in (ADR-0385 §3:5).
-
-        **The one place that decides it.** The owner's sight (:meth:`of_owners_act`) is
-        answered withholding whatever mode the store was built in, from the build that
-        first binds it, and so writes no event of ADR-0383 §11:1: a counting store
-        answers as the unbound one does, which for an owner's act would show every
-        domain (ADR-0385 §3:5, §10:4). Every other sight is answered in the mode the
-        store was built in, as ADR-0383 §7:10 has it.
-
-        Args:
-            built: The mode the store was built in.
-
-        Returns:
-            The mode a store bound to this sight answers in.
-        """
-        return SightMode.WITHHOLD if self.reader is SightReader.OWNERS_ACT else built
-
     @property
     def codes(self) -> tuple[str, ...]:
         """Its bounds' codes, in its order (§11:2)."""
         return tuple(bound.code for bound in self.bounds)
 
-    def count(
-        self,
-        *,
-        store: str,
-        member: str,
-        given: Iterable[tuple[RecordHome | None, str | None]],
-    ) -> SightCount:
-        """Count what a read gave back and what this sight would have withheld (§11:1).
-
-        Args:
-            store: The store's code.
-            member: The read member's name.
-            given: Each record the read gave back, as its home (``None`` where it has
-                none or the store cannot read it) and the activation the store records
-                as having made it.
-
-        Returns:
-            The count, in numbers and codes alone.
-        """
-        reasons = [self.withheld(home, made_by=made_by) for home, made_by in given]
-        return SightCount(
-            store=store,
-            member=member,
-            given=len(reasons),
-            other_home=reasons.count(WithheldReason.OTHER_HOME),
-            no_home=reasons.count(WithheldReason.NO_HOME),
-            sees_nothing=reasons.count(WithheldReason.SEES_NOTHING),
-            reader=self.reader,
-            bounds=self.codes,
-        )
-
     @staticmethod
-    def _of_facts(facts: WorkFacts, senders: Iterable[InputSender]) -> tuple[SightBound, ...]:
-        """The bounds §6:4 and §6:5 give a work's facts and its inputs' senders."""
-        for_whom = facts.for_whom
-        if for_whom.kind is WorkForKind.NO_ONE:
-            bounds = [SightBound.no_one()]
-        elif for_whom.kind is WorkForKind.GROUP:
-            bounds = [SightBound.group(str(for_whom.id))]
-        else:
-            bounds = [SightBound.person(str(for_whom.id))]
-        for sender in senders:
-            # An identified sender's person bound; an anyone bound for any sender who is
-            # not, a link lowered to none included (§6:4, ADR-0369 §10:2).
-            if sender.identified and sender.person is not None:
-                bounds.append(SightBound.person(sender.person))
-            else:
-                bounds.append(SightBound.anyone())
-        authority = facts.authority
-        if authority.kind is AuthorityKind.IN_ADVANCE:
-            bounds.extend(SightBound.person(person) for person in authority.persons)
-        return tuple(bounds)
+    def _of_whom(
+        requesters: Iterable[Speaker], senders: Iterable[InputSender]
+    ) -> tuple[SightBound, ...]:
+        """The bounds by requester and by sender ADR-0420 §6:8 makes.
 
-    @staticmethod
-    def _of_say(say: Say) -> tuple[SightBound, ...]:
-        """The bounds ADR-0397 §4:1 gave a work's say, which ADR-0407 §7:2 takes away.
-
-        A person bound for each person it names, and an anyone bound where it holds a
-        stranger. Read only where a caller hands :meth:`of_work` a say, which none does.
+        One bound per requester, an ``anyone`` bound for Unknown or the hub, a ``person``
+        bound for a person and an ``entity`` bound for any other entity; and one bound per
+        sender, a ``person`` or an ``entity`` bound for a sender identified as that person
+        or entity and an ``anyone`` bound for a sender not identified. A work with no
+        requester recorded is read as Unknown's (ADR-0418 §5:2's last row).
         """
-        bounds = [SightBound.person(person) for person in say.people]
-        if say.stranger:
-            bounds.append(SightBound.anyone())
+        bounds = [_bound_of(one, hub_is_anyone=True) for one in requesters] or [SightBound.anyone()]
+        bounds.extend(_bound_of(one.speaker, hub_is_anyone=False) for one in senders)
         return tuple(bounds)
 
     @classmethod
     def of_work(
         cls,
-        facts: WorkFacts | None,
+        requesters: Iterable[Speaker] | None,
         senders: Iterable[InputSender],
         *,
         activation: str,
         had: Sight | None = None,
-        say: Say | None = None,
     ) -> Sight:
-        """A work's sight, from its recorded facts and its inputs' senders (§6:4 to §6:6).
+        """A work's sight, from its requesters and its inputs' senders (ADR-0420 §6:8).
 
-        A bound for whom it is for (a person, a group or no one); a person bound for each
-        identified sender and an anyone bound where any sender is unidentified; and a
-        person bound for the person whose authority it carries in advance. A work with no
-        sender has the first and the last alone (§6:5). Made again each time its facts
-        are recorded again, as the meet of the sight it ``had`` and the one these give,
-        so it never widens within a work (§6:6).
+        One bound per requester, an ``anyone`` bound for Unknown or the hub; and one bound
+        per sender of every input it holds, its joined inputs among them, a ``person`` or
+        an ``entity`` bound for a sender identified as that person or entity and an
+        ``anyone`` bound for one not identified; met as ADR-0383 §6:6 has them: made again
+        each time its inputs join, as the meet of the sight it ``had`` and the one these
+        give, so it never widens within a work. A work's sight sees a record where every
+        bound does or the activation made it (ADR-0383 §7:4). It takes no bound from whom
+        the work is for (:class:`WorkFor`), from an author in advance apart from the
+        requesters a task records, or from the work's voices (ADR-0407 §7:2).
 
-        **A work's sight takes no bound from its voices** (ADR-0407 §7:2): ``say`` is
-        passed nothing, and stays only until a further ``core`` change removes it (§18).
-        ``None``, as every caller hands it, adds no bound: the sight is then exactly the one
-        §6:4 to §6:6 give. Where a say is handed, it still adds the bounds ADR-0397 §4:1
-        gave it, a person bound for each person it names and an anyone bound where it holds
-        a stranger, each held once.
+        **The ``covers`` bound is not made here** (ADR-0442 §3:2, §3:5): ADR-0420 §6:8's
+        bound of the present privacy, and its leaving out once understanding's ask has
+        answered, are PI-b's, which adds what it needs to read them.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4) is given ``None``: its
-        sight is an anyone bound alone and ``activation``, so it sees its own records
-        and nothing else, and neither ``senders`` nor ``say`` is read (ADR-0388 §5:1,
-        §5:3). Remade once its facts are recorded, the meet keeps the anyone bound, so it
-        never widens (ADR-0388 §5:2).
+        sight is an ``anyone`` bound alone and ``activation``, so it sees its own records
+        and what anyone may see, and ``senders`` is not read (ADR-0388 §5:1, §5:3; ADR-0452
+        §5:1). Remade once its facts are recorded, the meet keeps the ``anyone`` bound, so
+        it never widens (ADR-0388 §5:2, ADR-0452 §5:2).
 
         Args:
-            facts: The work's three facts as they now stand (ADR-0368 §2:4), or ``None``
-                where they were not recorded.
+            requesters: The work's requesters (ADR-0418 §5:1), as it stores them, or
+                ``None`` where its facts were not recorded.
             senders: Every sender of every input it holds, as its inputs record them
                 (:attr:`RecordedChannelTrigger.senders`, :attr:`JoinedInput.senders`), and
-                never only those whose authority it carries. Not read where ``facts`` is
-                ``None``.
+                never only those whose authority it carries. Not read where
+                ``requesters`` is ``None``.
             activation: The work's activation.
-            had: The sight it had, where its facts were recorded before.
-            say: ``None``, as every caller passes it (ADR-0407 §7:2, §18); a say handed
-                adds ADR-0397 §4:1's bounds. Not read where ``facts`` is ``None``.
+            had: The sight it had, where its sight was made before.
 
         Returns:
             The work's sight.
 
         Raises:
             ValueError: If ``had`` is not this work's: another reader or activation.
-            TypeError: If ``say`` is neither a :class:`Say` nor ``None``, a people set
-                among them (ADR-0395 §2:6).
         """
-        given: object = say
-        if given is not None and not isinstance(given, Say):
-            msg = f"a work's sight is made from a say, not {describe_untrusted(given)}"
-            raise TypeError(msg)
-        if facts is None:
+        if requesters is None:
             bounds: tuple[SightBound, ...] = (SightBound.anyone(),)
         else:
-            bounds = cls._of_facts(facts, senders)
-            if say is not None:
-                bounds = (*bounds, *cls._of_say(say))
+            bounds = cls._of_whom(requesters, senders)
         made = cls(reader=SightReader.WORK, bounds=bounds, activation=activation)
         return made if had is None else had.meet(made)
 
     @classmethod
-    def of_producer(cls, facts: WorkFacts | None, senders: Iterable[InputSender]) -> Sight:
-        """A producer's sight, reading for a work that has ended (§6:7).
+    def of_producer(
+        cls, requesters: Iterable[Speaker] | None, senders: Iterable[InputSender]
+    ) -> Sight:
+        """A producer's sight (ADR-0383 §6:7, as ADR-0442 §8:2 reads it with stamps).
 
-        The sight :meth:`of_work` makes from the facts and senders the work's episode
-        records, with no activation, so nothing is its own. Where the episode records no
-        facts, an anyone bound alone, which sees nothing.
+        The bounds by requester and by sender ADR-0420 §6:8 makes from the requesters and
+        senders its episode records, with no activation, so nothing is its own, and no
+        ``covers`` bound; where it records no requesters, an ``anyone`` bound alone.
 
         Args:
-            facts: The facts the episode records as they stand, or ``None`` where it
-                records none.
-            senders: The senders its inputs record.
+            requesters: The requesters its episode records, or ``None`` where it records
+                none.
+            senders: The senders its inputs record. Not read where ``requesters`` is
+                ``None``.
 
         Returns:
             The producer's sight.
         """
-        if facts is None:
+        if requesters is None:
             return cls(reader=SightReader.PRODUCER, bounds=(SightBound.anyone(),))
-        return cls(reader=SightReader.PRODUCER, bounds=cls._of_facts(facts, senders))
+        return cls(reader=SightReader.PRODUCER, bounds=cls._of_whom(requesters, senders))
 
     @classmethod
     def of_run(cls, domain: RecordHome) -> Sight:
-        """An ADR-0384 run's sight: the domain it tends, and that domain's person (§6:8).
+        """An ADR-0384 run's sight: the person of the domain it tends (ADR-0442 §8:3).
 
-        A one-domain bound for the domain, and a person bound for its person: the owner
-        for the hub's shared things (ADR-0384 §3:1, §3:2).
+        Its ``person`` bound alone, for the person of the domain it tends: the owner for
+        the hub's shared things (ADR-0384 §3:1, §3:2). Its one-domain bound is made no more
+        from PI-a.
 
         Args:
             domain: The domain the run tends.
@@ -6306,24 +6317,20 @@ class Sight(BaseModel):
             msg = "a run tends a person's domain or the hub's shared things"
             raise ValueError(msg)
         person = OWNER_PERSON_ID if domain.kind is RecordHomeKind.SHARED else str(domain.id)
-        return cls(
-            reader=SightReader.RUN,
-            bounds=(SightBound.one_domain(domain), SightBound.person(person)),
-        )
+        return cls(reader=SightReader.RUN, bounds=(SightBound.person(person),))
 
     @classmethod
-    def of_tidy_up(cls, work: Sight, story: RecordHome) -> Sight:
-        """The sight of a tidy-up a work asks for (§6:8, ADR-0384 §6:1).
+    def of_tidy_up(cls, work: Sight) -> Sight:
+        """The sight of a tidy-up a work asks for (ADR-0416 §4:5, ADR-0442 §8:1).
 
-        That work's sight with a one-domain bound for the story's domain: it reads as
-        every read of the work does, and of that only records of the story's domain.
+        That work's sight, whole: the tidy-up is that activation's work and reads what the
+        activation may read, and from PI-a adds no one-domain bound for its story's home.
 
         Args:
             work: The work's sight.
-            story: The home of the story it tidies.
 
         Returns:
-            The tidy-up's sight, the work's activation kept.
+            The tidy-up's sight, the work's.
 
         Raises:
             ValueError: If ``work`` is not a work's sight.
@@ -6331,28 +6338,20 @@ class Sight(BaseModel):
         if work.reader is not SightReader.WORK:
             msg = "a tidy-up is asked for by a work, and reads by that work's sight"
             raise ValueError(msg)
-        return cls(
-            reader=SightReader.WORK,
-            bounds=(*work.bounds, SightBound.one_domain(story)),
-            activation=work.activation,
-        )
+        return work
 
     @classmethod
     def of_owners_act(cls, domain: RecordHome | None) -> Sight:
-        """The owner's sight, for an owner's own act (ADR-0385 §3:3, §3:4).
+        """The owner's sight, for an owner's own act (ADR-0420 §6:9; ADR-0442 §8:4).
 
-        **The one constructor for it**, from the domain the act names or from none. From
-        none, a person bound for the owner alone, which sees the owner's domain and the
-        hub's shared things (ADR-0383 §6:1, ADR-0369 §6:1). From a domain
-        :func:`owners_act_may_name` allows, a person bound for the owner and a one-domain
-        bound for that domain, which sees that domain alone. Neither sees a record with
-        no home (ADR-0383 §5:3). Any other domain is refused from the value alone
-        (ADR-0385 §2:2).
+        **The one constructor for it.** From none, one ``person`` bound for the owner, so
+        an owner's own act sees what the owner may see (ADR-0420 §6:9). From a domain
+        :func:`owners_act_may_name` allows, which ``export_domain`` alone names until the
+        last lane, a ``person`` bound for the owner and a one-domain bound for that domain
+        (ADR-0442 §8:4). Any other domain is refused from the value alone (ADR-0385 §2:2).
 
         It carries no activation, so nothing is an act's own (ADR-0383 §7:4), and no
-        level, link, lowering or line enters it (ADR-0383 §6:9). A store bound to it
-        withholds whatever mode it was built in and writes no count event
-        (:meth:`answered_in`, ADR-0385 §3:5).
+        level, link, lowering or line enters it (ADR-0383 §6:9).
 
         Args:
             domain: The domain the act names, or ``None`` where it names none.
@@ -6372,6 +6371,21 @@ class Sight(BaseModel):
         # The value the bound carries is ``core``'s own, never the caller's instance.
         named = RecordHome.shared() if domain.kind is RecordHomeKind.SHARED else RecordHome.owners()
         return cls(reader=SightReader.OWNERS_ACT, bounds=(owner, SightBound.one_domain(named)))
+
+
+def _bound_of(speaker: Speaker, *, hub_is_anyone: bool) -> SightBound:
+    """The bound ADR-0420 §6:8 makes for one requester or one sender.
+
+    A ``person`` bound for a person and an ``entity`` bound for an entity; an ``anyone``
+    bound for Unknown, and, for a requester, for the hub.
+    """
+    if isinstance(speaker, Unknown):
+        return SightBound.anyone()
+    if _is_person(speaker):
+        return SightBound.person(speaker)
+    if hub_is_anyone and speaker == HUB_ENTITY_ID:
+        return SightBound.anyone()
+    return SightBound.entity(speaker)
 
 
 #: The bound a medium's own identifier is read below, where a recorded input carries

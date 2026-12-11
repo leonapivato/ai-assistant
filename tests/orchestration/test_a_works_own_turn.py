@@ -253,16 +253,19 @@ async def test_the_owners_work_writes_into_another_place_as_today(sender: ReadSe
     assert await space.texts(there) == ["the answer"]
 
 
-async def test_in_the_counting_build_every_message_is_written_as_today() -> None:
+async def test_a_store_built_to_count_is_written_as_one_built_to_withhold() -> None:
+    """ADR-0420 §6:10: no store reads its sight mode from PI-a, so one built to count
+    answers the work's writes as one built to withhold: its own place is written, another
+    refused. On ``main`` the counting build wrote both, as an unbound store would."""
     space = _Space(SightMode.COUNT)
     here, there, _ = await space.open()
     with _running(_admitted(UNIDENTIFIED, came_through=here)):
         own = await space.writer().send(here, _reply("mine"))
         other = await space.writer().send(there, _reply("elsewhere"))
     assert own is not None
-    assert other is not None
-    assert (own.outcome, other.outcome) == (SendOutcome.RECORDED, SendOutcome.RECORDED)
-    assert (await space.texts(here), await space.texts(there)) == (["mine"], ["elsewhere"])
+    assert own.outcome is SendOutcome.RECORDED
+    assert other is None
+    assert (await space.texts(here), await space.texts(there)) == (["mine"], [])
 
 
 async def test_a_work_with_several_inputs_writes_into_each_of_their_places() -> None:

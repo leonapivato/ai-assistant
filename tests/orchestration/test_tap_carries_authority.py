@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     Say,
     ScheduledOccurrence,
     ScheduledTask,
+    SightBound,
     Speaker,
     Sureness,
     TextChannelPayload,
@@ -368,7 +369,14 @@ def test_the_tapper_is_no_sender(*, decides: bool) -> None:
     assert untapped.started_facts == WorkFacts(
         for_whom=_FOR_THE_OWNER, authority=_UNIDENTIFIED, level=Sureness.NONE
     )
-    assert tapped.sight == untapped.sight, "its sight is an untapped work's, as built"
+    # ADR-0420 §6:8: a sight takes a bound per requester and per sender. The tapper is no
+    # sender but is the work's requester (ADR-0418 §5:1), so its sight is the owner's
+    # ``person`` bound, as the build's bound for whom it was for gave it; an expiry,
+    # Unknown requesting it, an ``anyone`` bound alone (ADR-0442 §14's row A2).
+    assert tapped.sight is not None
+    assert tapped.sight.bounds == (SightBound.person(OWNER_PERSON_ID),)
+    assert untapped.sight is not None
+    assert untapped.sight.bounds == (SightBound.anyone(),)
     for cut in CutMode:
         for check in SayCheckMode:
             assert not has_a_sender(tapped, cut=cut, say_check=check)

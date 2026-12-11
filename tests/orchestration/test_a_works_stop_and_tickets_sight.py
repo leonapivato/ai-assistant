@@ -121,7 +121,13 @@ def _engine(mode: SightMode) -> Harness:
 
 
 async def _ended(harness: Harness) -> None:
-    await harness.memory.add(episode(_ENDED))
+    """The owner's ended episode, its privacy the owner alone.
+
+    From ADR-0420's PI-a a sight sees by stamps (§6:7): an episode whose privacy is
+    anyone is held by an unidentified sender's work too (ADR-0442 §14's row A1), so the
+    owner's alone is what that work does not see.
+    """
+    await harness.memory.add(episode(_ENDED, placement=OWNERS_SCORE))
 
 
 async def _works_stop(harness: Harness, sender: InputSender, activation_id: str) -> ActivationStop:
@@ -205,28 +211,6 @@ async def test_the_owners_works_stop_answers_as_today_under_stores_that_withhold
     assert (ended, never) == (ActivationStop.ALREADY_ENDED, ActivationStop.NO_SUCH_ACTIVATION)
     assert await _held(harness) == before
     assert _counted(logs) == [], "a store that withholds writes no count"
-
-
-@_EVERY
-async def test_in_the_counting_build_a_works_stop_answers_as_today_and_counts_each_read(
-    sender: InputSender,
-) -> None:
-    """§11:1: each episode read writes its count, the reader a work; nothing is withheld.
-
-    One read each: a work's stop of an activation not running never asks whether it was
-    pushed (ADR-0350 §9:10), so the answer's read is its only one.
-    """
-    harness = _engine(SightMode.COUNT)
-    await _ended(harness)
-    before = await _held(harness)
-
-    with capture_logs() as logs:
-        ended = await _works_stop(harness, sender, _ENDED)
-        never = await _works_stop(harness, sender, _NEVER)
-
-    assert (ended, never) == (ActivationStop.ALREADY_ENDED, ActivationStop.NO_SUCH_ACTIVATION)
-    assert await _held(harness) == before
-    assert _counted(logs) == [("memory", "get", "work")] * 2
 
 
 @pytest.mark.parametrize("mode", [SightMode.WITHHOLD, SightMode.COUNT])
@@ -419,7 +403,7 @@ async def test_the_owners_work_is_shown_its_ticket_as_today(
     sender: InputSender, mode: SightMode
 ) -> None:
     """§5:1, §5:6 as today at every level, read by the work's own sight (ADR-0383 §7:7);
-    in the counting build the read writes its count, the reader a work (§11:1)."""
+    a store built to count withholds all the same and writes no count (ADR-0420 §6:10)."""
     plans = _Kept(mode)
     harness = Harness(plans=plans)
     with work_of(sender) as state:
@@ -430,15 +414,15 @@ async def test_the_owners_work_is_shown_its_ticket_as_today(
 
     assert [one.request.id for one in tickets] == [_REQUEST]
     assert plans.read == [(state.sight, (_REQUEST,))]
-    expected = [("plans", "approval_requests", "work")] if mode is SightMode.COUNT else []
-    assert _counted(logs) == expected
+    assert _counted(logs) == []
 
 
 @pytest.mark.parametrize("mode", [SightMode.WITHHOLD, SightMode.COUNT])
 async def test_a_request_the_works_sight_does_not_see_is_not_shown(mode: SightMode) -> None:
-    """ADR-0383 §8:2: the owner's request, held by an unidentified sender's work, is not
-    given back where the stores withhold, as one never written; in the counting build it
-    is, and counted. Either way no ticket is shown: this work is no person's (§5:1)."""
+    """ADR-0383 §8:2: the owner's request, its privacy the owner alone, held by an
+    unidentified sender's work, is not given back, as one never written, in either build:
+    from PI-a a store built to count withholds all the same (ADR-0420 §6:10). No ticket is
+    shown: this work is no person's (§5:1)."""
     plans = _Kept(mode)
     harness = Harness(plans=plans)
     with work_of(UNIDENTIFIED) as state:
@@ -448,7 +432,5 @@ async def test_a_request_the_works_sight_does_not_see_is_not_shown(mode: SightMo
             tickets = await harness.engine._tickets_held(state)
 
     assert tickets == ()
-    given = (_REQUEST,) if mode is SightMode.COUNT else ()
-    assert plans.read == [(state.sight, given)]
-    expected = [("plans", "approval_requests", "work")] if mode is SightMode.COUNT else []
-    assert _counted(logs) == expected
+    assert plans.read == [(state.sight, ())]
+    assert _counted(logs) == []

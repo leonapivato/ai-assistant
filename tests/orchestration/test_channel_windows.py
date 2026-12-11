@@ -46,11 +46,13 @@ from test_telegram_reader import (
 from ai_assistant.core.errors import ConversationStoreError, MemoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ActivationEffect,
     CallOutcomeKind,
     ChatDevice,
     DeliveryStatus,
     DeviceAccess,
+    EpisodicMemory,
     MessageAuthor,
     NewMessage,
     ProcessingStatus,
@@ -58,6 +60,7 @@ from ai_assistant.core.types import (
     RecordedDelivery,
     RecordedInputMessage,
     RecordHome,
+    SightBound,
     SightMode,
     TelegramIntakeKind,
     ToolOutcome,
@@ -81,10 +84,10 @@ from ai_assistant.testing import (
     FakeToolCallingCompleter,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, rescored
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, MutableMapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from ai_assistant.core.protocols import PlanStore
     from ai_assistant.core.types import (
@@ -258,6 +261,11 @@ async def test_the_owners_work_reads_its_hub_chat_window_as_today(sender: InputS
 # --- the line -------------------------------------------------------------------------------
 
 
+def _owners_alone(record: EpisodicMemory) -> EpisodicMemory:
+    """``record`` placed for the owner alone, its privacy naming the owner and no one else."""
+    return rescored(record, placement=OWNERS_SCORE)
+
+
 async def _line_window(mode: SightMode, sight: Sight) -> tuple[TranscriptWindow, int, str]:
     """The line's window for a message after an exchange that asked by card, read by
     ``sight``; with the card's position and words."""
@@ -270,33 +278,37 @@ async def _line_window(mode: SightMode, sight: Sight) -> tuple[TranscriptWindow,
     words = dict(line.fake.messages)[card.position]
     channel = line.seams.channel
     await _wrote(plans, "act-ask", place_of(channel), 21, "I'll ask you first.")
+    # The owner's alone: from ADR-0420's PI-a a sight sees by stamps (§6:7), and an episode
+    # of anyone is held by an unidentified sender's work too (ADR-0442 §14's row A1).
     await memory.add(
-        _calling_episode(
-            "act-ask",
-            (
-                RecordedInputMessage(
-                    text="Book the table",
-                    sent_at=AT,
-                    position=20,
-                    score=said_score(OWNERS_SAY, LOWERS_NOTHING),
-                ),
-            ),
-            channel=channel,
-            rounds=(("round:1", ("call-1", "call-2")),),
-            entries=(
-                _sent("round:1", "call-1", "I'll ask you first.", went=channel),
-                RecordedCall(
-                    round="round:1",
-                    call_id="call-2",
-                    capability="request_approval",
-                    effect=True,
-                    outcome=CallOutcomeKind.DONE,
-                    delivered=RecordedDelivery(
-                        words=words, went=channel, status=DeliveryStatus.SENT
+        _owners_alone(
+            _calling_episode(
+                "act-ask",
+                (
+                    RecordedInputMessage(
+                        text="Book the table",
+                        sent_at=AT,
+                        position=20,
+                        score=said_score(OWNERS_SAY, LOWERS_NOTHING),
                     ),
-                    recorded_at=AT,
                 ),
-            ),
+                channel=channel,
+                rounds=(("round:1", ("call-1", "call-2")),),
+                entries=(
+                    _sent("round:1", "call-1", "I'll ask you first.", went=channel),
+                    RecordedCall(
+                        round="round:1",
+                        call_id="call-2",
+                        capability="request_approval",
+                        effect=True,
+                        outcome=CallOutcomeKind.DONE,
+                        delivered=RecordedDelivery(
+                            words=words, went=channel, status=DeliveryStatus.SENT
+                        ),
+                        recorded_at=AT,
+                    ),
+                ),
+            )
         )
     )
     line.fake.hold(text(40, "and then?", message_id=990))
@@ -324,39 +336,6 @@ async def test_the_owners_work_reads_its_line_window_as_today(sender: InputSende
     assert dict(window.links) == {20: "act-ask", 21: "act-ask", card: "act-ask"}
     counted, _, _ = await _line_window(SightMode.COUNT, sight_of(sender, at=AT))
     assert window == counted
-
-
-# --- the counting build: as today, and each read counted as a work's (§11:1) ----------------
-
-
-def _counted(logs: Sequence[MutableMapping[str, Any]]) -> Iterator[tuple[object, object, object]]:
-    for one in logs:
-        if one["event"] == "sight_counted":
-            yield one["store"], one["member"], one["reader"]
-
-
-async def test_in_the_counting_build_the_windows_are_as_today_and_each_read_is_counted() -> None:
-    """An unidentified sender's work reads what every work reads today; each read of its
-    window writes its count, as a work's, its withheld records counted."""
-    unidentified = sight_of(UNIDENTIFIED, at=AT)
-    with capture_logs() as logs:
-        chat = await _chat_input(SightMode.COUNT, unidentified)
-        line, _, _ = await _line_window(SightMode.COUNT, unidentified)
-    assert _shown(_window(chat)) == _CHAT_TODAY
-    assert [one.position for one in line.messages][:2] == [20, 21]
-    counted = set(_counted(logs))
-    assert {
-        ("conversations", "transcript", "work"),
-        ("conversations", "taken_in", "work"),
-        ("plans", "activation_effects", "work"),
-        ("plans", "place_messages", "work"),
-        ("memory", "channel_episodes", "work"),
-        ("plans", "person_approval_requests", "work"),
-    } <= counted
-    assert {reader for _, _, reader in counted} == {"work"}
-    withheld = [one for one in logs if one["event"] == "sight_counted" and one["given"]]
-    assert withheld
-    assert all(one["sees_nothing"] == one["given"] for one in withheld)
 
 
 # --- the order: no window read before the work's sight exists (§7:9) ------------------------
@@ -442,13 +421,13 @@ async def test_the_hub_chats_window_is_read_inside_the_admitted_work_by_its_sigh
     # The second window shows the first reply, so it reads the schedule for its writer.
     assert scheduled, "the Task Scheduler's episodes were read for a writer"
     assert all(bound is not None and bound == working for _, _, bound, working in scheduled)
-    windows = [
-        one for one in logs if one["event"] == "sight_counted" and one["store"] == "conversations"
-    ]
-    # The window's reads, and the Connections section's recent conversations, which a
-    # work reads through the same holder (ADR-0387 §4:3).
-    assert {one["member"] for one in windows} == {"transcript", "taken_in", "recent"}
-    assert all(one["reader"] == "work" and one["bounds"] == ["person_owner"] for one in windows)
+    # Each a work's sight, the owner's ``person`` bound alone (ADR-0420 §6:8); no store
+    # writes a count (§6:10).
+    assert all(
+        bound is not None and bound.bounds == (SightBound.person(OWNER_PERSON_ID),)
+        for bound, _ in reads
+    )
+    assert not [one for one in logs if one["event"] == "sight_counted"]
 
 
 async def test_the_lines_window_is_read_inside_the_admitted_work_by_its_sight() -> None:

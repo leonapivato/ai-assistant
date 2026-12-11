@@ -37,7 +37,6 @@ from ai_assistant.core.types import (
     PersonModelAct,
     PersonModelWriteKind,
     ProfileField,
-    SightMode,
 )
 from ai_assistant.memory.person_model_store import SqlitePersonModelStore
 from ai_assistant.orchestration.person_block import (
@@ -104,10 +103,9 @@ async def test_with_the_switch_on_the_store_is_wired_with_the_roots_bounds(
         assert (KEPT_IN_MIND_CHARS, PLANNING_SUGGESTIONS) == (1600, 5)
         store = _store(engine)
         assert store._chars == PROFILE_FIELD_CHARS
-        # ADR-0383 §7:10, §7:2: a binding of it withholds in this build, and the root
-        # hands the block the one holder, over this same store, which binds it per
-        # work (§9:1); the store the root holds is never bound itself.
-        assert store._sight_mode is SightMode.WITHHOLD
+        # ADR-0383 §7:2, ADR-0420 §6:10: a binding of it withholds, and the root hands
+        # the block the one holder, over this same store, which binds it per work
+        # (§9:1); the store the root holds is never bound itself.
         assert store._sight is None
         assert blocks._stores is engine._matters._stores
         assert blocks._stores._people is store

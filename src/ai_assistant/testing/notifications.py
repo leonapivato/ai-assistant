@@ -36,11 +36,11 @@ takes: the hub's stamp, the owner's domain's people its viewers (ADR-0383 §4:3,
 :func:`~ai_assistant.core.types.rule_score`).
 
 **Bound to a sight** (ADR-0383 §7), :class:`FakeNotificationStore` is a copy sharing its
-records, settings, spend ledger and lock by reference, with the sight set: withholding, a
-record is held where its sight sees its home, and every read, every write naming a record
-and the duplicate lookup and cap count an admission is ruled against read the held records
-alone, as the durable store does; counting, it answers as unbound and logs the homes of
-the records each read gave back.
+records, settings, spend ledger and lock by reference, with the sight set; it withholds,
+whatever mode it was built in (ADR-0420 §6:10). A record is held where its sight sees it by
+its score's stamps (ADR-0420 §6:7), and every read, every write naming a record and the
+duplicate lookup and cap count an admission is ruled against read the held records alone,
+as the durable store does.
 """
 
 from __future__ import annotations
@@ -73,7 +73,6 @@ from ai_assistant.core.types import (
     Score,
     SightMode,
     checked_stamps,
-    derived_home,
     describe_untrusted,
     home_score,
     minute_of_day,
@@ -82,7 +81,6 @@ from ai_assistant.core.types import (
     rule_score,
     scores_together,
 )
-from ai_assistant.testing._home_count import count_homes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -116,10 +114,6 @@ _DEFAULT_PAGE_LIMIT = 50
 #: same way — what matters is that both *page* rather than asking for one wide page
 #: and treating its size as a total.
 _RECORD_PAGE = 200
-
-
-#: The store's code in ADR-0383 §11:1's count event, as the durable store writes it.
-_STORE_CODE = "notifications"
 
 
 def _utcnow() -> datetime:
@@ -490,7 +484,7 @@ class FakeNotificationStore:
         retention: timedelta | None = _DEFAULT_RETENTION,
         cap: int = _DEFAULT_CAP,
         new_id: Callable[[], str] | None = None,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Build the store over its injected seams, refusing unusable tuning.
 
@@ -504,8 +498,8 @@ class FakeNotificationStore:
             cap: The most actionable records this store holds.
             new_id: The record-id source; a counter by default, this being an
                 identity rather than a capability.
-            sight_mode: Whether a fake bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here as the durable store fixes it.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): one bound to a
+                sight withholds, whatever it is; the last lane removes it.
 
         Raises:
             ValueError: If ``cap`` is not an exact ``int`` in ``(0, 2**63)``, or
@@ -536,7 +530,6 @@ class FakeNotificationStore:
         #: notification does not refund the unit it spent. See :meth:`_budget`.
         self._standing = _Standing()
         self._lock = asyncio.Lock()
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
 
     @property
@@ -556,9 +549,7 @@ class FakeNotificationStore:
         reference, with the sight set: the meet of the one it was already bound to,
         where it was (§6:6).
 
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        It withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this fake is already bound to a sight of another reader or
@@ -566,14 +557,13 @@ class FakeNotificationStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _holds(self, record: HeldNotification) -> bool:
         """Whether this fake, as bound, holds ``record`` (ADR-0383 §7:2, §7:3)."""
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return True
-        return self._sight.sees(record.home)
+        return self._sight.sees(record.score)
 
     def _held_records(self) -> list[HeldNotification]:
         """The records this fake, as bound, holds, in insertion order."""
@@ -583,16 +573,6 @@ class FakeNotificationStore:
         """The record ``notification_id`` names, where this fake, as bound, holds it."""
         record = self._records.get(notification_id)
         return record if record is not None and self._holds(record) else None
-
-    def _counted(self, member: str, records: Iterable[HeldNotification]) -> None:
-        """Write §11:1's count of one read, where this fake is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_homes(
-                self._sight,
-                store=_STORE_CODE,
-                member=member,
-                homes=(record.home for record in records),
-            )
 
     @property
     def cap(self) -> int:
@@ -645,25 +625,20 @@ class FakeNotificationStore:
             TypeError: If ``score`` or the candidate's is no score.
             ValueError: If the record's score is one
                 :func:`~ai_assistant.core.types.checked_stamps` refuses, or, bound to a
-                sight and withholding, derives a home that sight does not see (ADR-0388
-                §6:2), before the critical section: nothing is ruled or written (ADR-0386
-                §6:2). Counting, it answers as unbound (ADR-0388 §1, ruling A9).
+                sight, is one that sight does not see (ADR-0388 §6:2, ADR-0420 §6:7),
+                before the critical section: nothing is ruled or written (ADR-0386
+                §6:2).
         """
         # ADR-0417 §6, §10:1: the candidate's score with the rule's, judged whole first.
         record_score = checked_stamps(
             scores_together(checked_stamps(candidate.score), checked_stamps(score))
         )
-        # ADR-0388 §6:2: withholding, made only where this store's sight sees the home the
-        # record lands in, the one its score derives (ADR-0417 §9); counting, it answers
-        # as unbound (§1, ruling A9).
-        if (
-            self._sight is not None
-            and self._sight_mode is SightMode.WITHHOLD
-            and not self._sight.sees(derived_home(record_score))
-        ):
+        # ADR-0388 §6:2: bound, made only where this store's sight sees the record, by its
+        # score's stamps (ADR-0420 §6:7).
+        if self._sight is not None and not self._sight.sees(record_score):
             msg = (
-                "an admission whose record lands in a home the store's sight does not see "
-                "is not made (ADR-0388 §6:2)"
+                "an admission whose record the store's sight does not see is not made "
+                "(ADR-0388 §6:2)"
             )
             raise ValueError(msg)
         async with self._lock:
@@ -785,9 +760,7 @@ class FakeNotificationStore:
             (record for record in self._held_records() if record.is_due_at(now)),
             key=lambda record: (record.reconsider_at or now, record.id),
         )
-        page = ordered[offset : offset + limit]
-        self._counted("due", page)
-        return page
+        return ordered[offset : offset + limit]
 
     async def held(
         self, *, limit: int = _DEFAULT_PAGE_LIMIT, offset: int = 0
@@ -806,9 +779,7 @@ class FakeNotificationStore:
         """
         _check_page_bound("limit", limit)
         _check_page_bound("offset", offset)
-        page = self._ordered()[offset : offset + limit]
-        self._counted("held", page)
-        return page
+        return self._ordered()[offset : offset + limit]
 
     async def get(self, notification_id: str) -> HeldNotification | None:
         """One record by id, or ``None``.
@@ -819,9 +790,7 @@ class FakeNotificationStore:
         Returns:
             The record, or ``None`` where the id names nothing.
         """
-        found = self._held_one(notification_id)
-        self._counted("get", () if found is None else (found,))
-        return found
+        return self._held_one(notification_id)
 
     async def dismiss(self, notification_id: str, *, score: Score | None = None) -> bool:
         """End one record's actionability, leaving it readable (§7).
@@ -863,7 +832,6 @@ class FakeNotificationStore:
             The settings.
         """
         # A standing setting, not a record of any domain: alike bound or not (§11:1).
-        self._counted("preferences", ())
         return self._preferences
 
     async def set_preferences(
@@ -946,9 +914,7 @@ class FakeNotificationStore:
         Returns:
             The records, oldest first.
         """
-        exported = self._ordered()
-        self._counted("export", exported)
-        return exported
+        return self._ordered()
 
     async def purge(self) -> int:
         """Sweep the records retention has released (§7, ADR-0215 §4).

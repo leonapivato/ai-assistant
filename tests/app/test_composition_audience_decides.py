@@ -523,8 +523,9 @@ async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_
     sees a message by its score, so the work of a sender the hub cannot identify is shown
     what was said in the chat set to anyone, the owner's words and the reply, scored its
     work's privacy, anyone (ADR-0412 §6:1); and not the owner's memory, seen by its home
-    alone (ADR-0399 §2:2). The counting build shows it nothing of the chat, and counts what sight
-    by score would have added.
+    alone (ADR-0399 §2:2), the owner's alone (ADR-0420 §6:7). From ADR-0420's PI-a no store
+    reads a sight mode (§6:10), so the counting build shows it the same, and no count is
+    written.
 
     Built as the audience switch's build was, its authority half counting by hand. Where the
     authority half decides, such a work keeps the owner's words on every pass and re-runs
@@ -544,8 +545,9 @@ async def test_an_unidentified_sender_in_a_chat_set_to_anyone_is_shown_what_was_
     assert "Reply 1" in everything
     assert "blue tin" not in everything
 
-    assert _SAID not in "".join((*counted_shown, *counted_planned))
-    assert any(one["event"] == "sight_score_counted" for one in logs)
+    assert _SAID in "".join(counted_shown)
+    assert "blue tin" not in "".join((*counted_shown, *counted_planned))
+    assert not any(one["event"] == "sight_score_counted" for one in logs)
 
 
 # --- sends --------------------------------------------------------------------------------------

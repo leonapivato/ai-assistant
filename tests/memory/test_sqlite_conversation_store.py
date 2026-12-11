@@ -42,7 +42,6 @@ from ai_assistant.core.types import (
     DeviceAccess,
     MessageAuthor,
     NewMessage,
-    PeopleSet,
     Placement,
     RecordHome,
     ScoreSightMode,
@@ -54,8 +53,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.memory import conversation_store
 from ai_assistant.memory._episode_format import CONVERSATION_RECORD_FORMAT
-from ai_assistant.memory._home_columns import score_home, stored_home
-from ai_assistant.memory._score_sight import stored_reach
+from ai_assistant.memory._home_columns import score_home, stored_home, stored_score
 from ai_assistant.memory.conversation_store import SqliteConversationStore, _run_to_completion
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.cancellation import (
@@ -2109,50 +2107,41 @@ async def test_the_owners_sight_holds_no_record_with_no_home_in_either_mode(
         store.close()
 
 
-def _score_of(score: object) -> PeopleSet | None:
-    """The reach a message's row's score derives, for :func:`_keep_only` to judge by."""
-    return stored_reach(score)
-
-
-def _added_to_by_score(conn: sqlite3.Connection, sight: Sight) -> set[str]:
-    """The conversations keeping a message every bound sees by its score (ADR-0393 §6:2)."""
-    return {
-        conversation_id
-        for conversation_id, score in conn.execute(
-            "SELECT conversation_id, score FROM messages"
-        ).fetchall()
-        if (found := _score_of(score)) is not None
-        and sight.sees_by_its_score(score_home(score), found)
-    }
-
-
-def _keep_only(store: ConversationStore, sight: Sight, *, by_score: bool = False) -> None:
+def _keep_only(store: ConversationStore, sight: Sight) -> None:
     """Make the file hold only what ``sight`` sees, as though nothing else was written.
 
     The ``KeepOnly`` the shared suite asks of each implementation, in SQL on the store's
-    own connection, each row judged in Python by :meth:`~ai_assistant.core.types.Sight.sees`
-    over the home its columns hold, so the store's own condition is what the obligation
-    tests. A conversation's deletion is judged by the home its own row carries, whether
-    or not its conversation stands (ADR-0389 §3:2). Every device row goes (ADR-0383
+    own connection, each row judged in Python by the one predicate, so the store's own
+    condition is what the obligation tests: a message or marker by
+    :meth:`~ai_assistant.core.types.Sight.sees` over the score its row holds (ADR-0420
+    §6:7); a conversation where the sight holds it by itself over the home its columns
+    hold (:meth:`~ai_assistant.core.types.Sight.holds_conversation`) or, where it holds
+    one so, through a message of it it sees, judged before anything goes (ADR-0442 §9:2);
+    a conversation's deletion by the home its own row carries, whether or not its
+    conversation stands (ADR-0389 §3:2, ADR-0442 §9:5). Every device row goes (ADR-0383
     §3:3), save for the owner's sight, which keeps "my devices" and the device rows of
     each conversation kept (ADR-0389 §2:1). ``sqlite_sequence`` is left as it is, so the
-    stream's head and every issued number stand (ADR-0383 §8:5). With ``by_score``, a
-    message is kept by its home or the score its row holds, and a conversation by its
-    home or a message only its score makes the sight see, each judged before anything
-    goes (ADR-0393 §6:1, §6:2).
+    stream's head and every issued number stand (ADR-0383 §8:5).
     """
     assert isinstance(store, SqliteConversationStore)
     conn = store._conn
-
-    def score(placement: object) -> PeopleSet | None:
-        return _score_of(placement) if by_score else None
-
-    added_to = _added_to_by_score(conn, sight) if by_score else set()
+    held_with = (
+        {
+            conversation_id
+            for conversation_id, score in conn.execute(
+                "SELECT conversation_id, score FROM messages"
+            ).fetchall()
+            if sight.sees(stored_score(score))
+        }
+        if sight.holds_by_its_messages
+        else set()
+    )
     conn.execute("BEGIN IMMEDIATE")
     for conversation_id, kind, ident in conn.execute(
         "SELECT id, home_kind, home_id FROM conversations"
     ).fetchall():
-        if sight.sees(RecordHome(kind=kind, id=ident)) or conversation_id in added_to:
+        home = stored_home(kind, ident)
+        if sight.holds_conversation(home) or (home is not None and conversation_id in held_with):
             continue
         for table in ("messages", "taken_in", "conversation_devices"):
             conn.execute(f"DELETE FROM {table} WHERE conversation_id = ?", (conversation_id,))  # noqa: S608 — a constant
@@ -2164,12 +2153,12 @@ def _keep_only(store: ConversationStore, sight: Sight, *, by_score: bool = False
     for seq, kind, ident in conn.execute(
         "SELECT seq, home_kind, home_id FROM chat_changes WHERE kind = 'conversation_deleted'"
     ).fetchall():
-        if not sight.sees(stored_home(kind, ident)):
+        if not sight.holds_conversation(stored_home(kind, ident)):
             conn.execute("DELETE FROM chat_changes WHERE seq = ?", (seq,))
     for conversation_id, position, stored in conn.execute(
         "SELECT conversation_id, position, score FROM messages"
     ).fetchall():
-        if sight.sees(score_home(stored), score=score(stored)):
+        if sight.sees(stored_score(stored)):
             continue
         key = (conversation_id, position)
         conn.execute("DELETE FROM messages WHERE conversation_id = ? AND position = ?", key)
@@ -2199,12 +2188,23 @@ async def test_a_bound_stores_claim_read_validates_nothing_it_does_not_hold() ->
     """ADR-0383 §8:2: a claimed message the sight does not see is one never written.
 
     Its row is altered outside the store, so validated it would be a fault; bound to a
-    sight that does not see its home, the store answers ``None`` before reading anything
-    of it but its home columns, and unbound it is the fault it always was.
+    sight that does not see it by its stamps, in a conversation it holds, the store answers
+    ``None`` before reading anything of it but its score, and unbound it is the fault it
+    always was.
     """
     store = SqliteConversationStore(path=":memory:", now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     try:
         conversation = (await store.start(score=OWNERS_STAMPS)).id
+        # A message anyone may see, so the unidentified sender's work holds the
+        # conversation (ADR-0442 §9:2), and the owner's, which it does not see.
+        await store.append_message(
+            conversation,
+            NewMessage(
+                author=MessageAuthor.ASSISTANT,
+                text="open",
+                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, Placement()),
+            ),
+        )
         await store.append_message(
             conversation,
             NewMessage(
@@ -2220,7 +2220,8 @@ async def test_a_bound_stores_claim_read_validates_nothing_it_does_not_hold() ->
             ),
         )
         store._conn.execute("UPDATE messages SET author = 'user' WHERE effect_id = 'effect-1'")
-        bound = store.bound(SIGHTS["run-over-the-owners-domain"])
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        assert await bound.get(conversation) is not None
         assert await bound.effect_position(conversation, "effect-1") is None
         with pytest.raises(ConversationStoreError):
             await store.effect_position(conversation, "effect-1")
@@ -2250,58 +2251,6 @@ async def test_a_bound_stores_change_read_decodes_no_device_set_it_does_not_hold
         with pytest.raises(ConversationStoreError):
             await store.changes(after=0)
     finally:
-        store.close()
-
-
-async def test_a_counted_awaiting_list_is_counted_from_its_own_reading(tmp_path: Path) -> None:
-    """ADR-0383 §11:1: the listing and the homes it is counted by are one reading.
-
-    A shared conversation is listed only for an owner's message not taken in. Straight
-    after the listing, another connection on the same file takes that message in; the
-    count still says the listed conversation is withheld for that message's home,
-    because the evidence is read in the listing's own transaction.
-    """
-    path = tmp_path / "conversations.db"
-    store = SqliteConversationStore(
-        path=path, now=_fixed_now, new_id=lambda: "only", sight_mode=SightMode.COUNT
-    )
-    other = sqlite3.connect(path, timeout=0, isolation_level=None, check_same_thread=False)
-    try:
-        await store.set_my_devices([ChatDevice(device_id="phone", access=DeviceAccess.READ_WRITE)])
-        await store.start(score=STRANGERS_STAMPS)
-        await store.append_message(
-            "only",
-            NewMessage(
-                author=MessageAuthor.USER,
-                text="mine",
-                device_id="phone",
-                message_id="m-1",
-                score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
-            ),
-        )
-        listing = store._fetch
-
-        def taken_meanwhile(conn: sqlite3.Connection, what: str, *args: Any) -> list[Any]:
-            found = listing(conn, what, *args)
-            if what == "list conversations awaiting the reader":
-                # A write from another connection, as soon as the page is read: refused
-                # while the reading stands (`timeout=0`), and if a journal mode let it
-                # commit, the reading would still not see it.
-                with contextlib.suppress(sqlite3.OperationalError):
-                    other.execute(
-                        "INSERT INTO taken_in(conversation_id, position, activation_id) "
-                        "VALUES ('only', 1, 'elsewhere')"
-                    )
-            return found
-
-        store._fetch = taken_meanwhile  # type: ignore[method-assign,assignment]
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
-        with structlog.testing.capture_logs() as events:
-            assert await bound.conversations_awaiting() == ["only"]
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert [(one["given"], one["other_home"]) for one in counted] == [(1, 1)]
-    finally:
-        other.close()
         store.close()
 
 
@@ -2347,46 +2296,8 @@ async def test_a_conversation_with_no_home_is_held_by_no_message_scored_anyone()
         store.close()
 
 
-async def test_a_count_cancelled_while_its_snapshot_opens_leaves_no_transaction_open() -> None:
-    """ADR-0060 §1 on the snapshot ADR-0393 §7:2's count reads in.
-
-    The read is cancelled while its worker is opening the snapshot; once the worker has
-    run, the snapshot is closed before the lock is let go, so the next write and the next
-    counted read both land.
-    """
-    store = SqliteConversationStore(
-        path=":memory:", now=_fixed_now, new_id=lambda: "one", sight_mode=SightMode.WITHHOLD
-    )
-    suspension = ThreadSuspension()
-    original = store._snapshot_sync
-    first = threading.Event()
-
-    def opening(statement: str) -> None:
-        original(statement)
-        if statement == "BEGIN" and not first.is_set():
-            first.set()
-            suspension.hold()
-
-    setattr(store, "_snapshot_sync", opening)  # noqa: B010 — the store's own seam, patched
-    try:
-        bound = store.bound(SIGHTS["owners-work"])
-        reading = asyncio.create_task(bound.recent())
-        await suspension.reached()
-        reading.cancel()
-        suspension.release()
-        with pytest.raises(asyncio.CancelledError):
-            await reading
-        assert not store._conn.in_transaction
-        await store.start(score=OWNERS_STAMPS)
-        assert [one.id for one in await bound.recent()] == ["one"]
-    finally:
-        suspension.release()
-        store.close()
-
-
-async def test_a_closed_store_counting_by_score_keeps_its_own_error() -> None:
-    """ADR-0393 §7:2 changes no error: a counted read of a closed store raises the store's
-    own error, the snapshot it could not open closed with nothing to close."""
+async def test_a_closed_bound_store_keeps_its_own_error() -> None:
+    """A read of a closed store bound to a sight raises the store's own error."""
     store = SqliteConversationStore(path=":memory:", now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     bound = store.bound(SIGHTS["producer-with-no-facts"])
     store.close()
@@ -2394,10 +2305,10 @@ async def test_a_closed_store_counting_by_score_keeps_its_own_error() -> None:
         await bound.recent()
 
 
-async def test_a_counted_read_judges_its_arguments_before_any_io() -> None:
-    """ADR-0393 §7:2 changes no argument's check: a store counting by score refuses a bad
-    argument, and answers a read of nothing, before it opens anything, as unbound it
-    does; so on a closed store each is still the ``ValueError`` or the empty answer."""
+async def test_a_bound_read_judges_its_arguments_before_any_io() -> None:
+    """A bound store refuses a bad argument, and answers a read of nothing, before it opens
+    anything, as unbound it does; so on a closed store each is still the ``ValueError`` or
+    the empty answer."""
     store = SqliteConversationStore(path=":memory:", now=_fixed_now, sight_mode=SightMode.WITHHOLD)
     bound = store.bound(SIGHTS["producer-with-no-facts"])
     store.close()

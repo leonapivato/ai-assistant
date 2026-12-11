@@ -2022,33 +2022,29 @@ class ActivationState:
         return self._sight
 
     def _see(self, *, at: str) -> None:
-        """Make the work's sight from its facts as they now stand (ADR-0383 §6:4 to §6:6).
+        """Make the work's sight from its requesters and senders (ADR-0420 §6:8).
 
-        :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`work_facts`,
-        :attr:`held_senders` and the activation, as the meet of the sight it had, so it
-        never widens within the work (§6:6).
+        :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`requesters`,
+        :attr:`held_senders` and the activation, as the meet of the sight it had, so its
+        bounds by requester and by sender never widen within the work (ADR-0383 §6:6). It
+        takes no ``covers`` bound in PI-a (ADR-0442 §3:2): the floor keeping goes on
+        holding reads back as before.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4, a defect already logged
         as ``work_facts_unrecorded``) has a work's sight all the same (ADR-0388 §5:1):
-        ``of_work`` given no facts makes an anyone bound alone and its activation, so it
-        holds its own records, its episode, its effects and the requests it asked
-        (ADR-0383 §7:4), and sees nothing else; its count events (§11:1) carry the
-        reader code ``work``. Made again once its facts are recorded, it is the meet of
-        the two, so it never widens (ADR-0388 §5:2). ``work_sight_degraded`` still says
-        so, with the reason ``facts``: its sight is narrower than any its facts give.
+        ``of_work`` given no requesters makes an anyone bound alone and its activation, so
+        it holds its own records, its episode, its effects and the requests it asked
+        (ADR-0383 §7:4), and what anyone may see (ADR-0420 §6:7; ADR-0452 §5:1). Made again
+        once its facts are recorded, it is the meet of the two, so it never widens (ADR-0388
+        §5:2, ADR-0452 §5:2).
+        ``work_sight_degraded`` still says so, with the reason ``facts``.
 
         **A work whose activation id was not minted** (``activation_capture_degraded``)
         has no work's sight, since nothing can be its own: it reads by
-        :meth:`~ai_assistant.core.types.Sight.of_producer`'s sight, the bounds its facts
-        and senders give, or an anyone bound alone where it has no facts either, with
-        nothing its own (§6:7, §6:3), and its count events carry ``producer``.
-        ``work_sight_degraded`` says so, with the reason ``identifier``, or ``facts``
-        where it has no facts either.
-
-        **No bound from its say** (ADR-0407 §7:2): whatever the check's mode, ``of_work``
-        is handed no say, so the sight holds no person bound for a person in it and no
-        anyone bound for a stranger in it, and nothing in it is made again when the say
-        grows. Its bounds by sender, by whom it is for and by an author in advance stand.
+        :meth:`~ai_assistant.core.types.Sight.of_producer`'s sight, the bounds its
+        requesters and senders give, or an anyone bound alone where it has no facts
+        either, with nothing its own (ADR-0442 §8:2), and ``work_sight_degraded`` says so,
+        with the reason ``identifier``, or ``facts`` where it has no facts either.
 
         Args:
             at: The step it is made at, as ``work_sight_degraded`` names it.
@@ -2057,15 +2053,18 @@ class ActivationState:
         had = self._sight
         if facts is None:
             _log.warning("work_sight_degraded", at=at, reason="facts")
+        # ADR-0418 §5:1: the requesters found once at its start; a state built without
+        # them, as the build stores it, Unknown (``open_processing``).
+        requesters = None if facts is None else (self.requesters or (UNKNOWN,))
         if self.activation_id is not None:
             # ADR-0388 §5:1, §5:3: given no facts, a work's sight of an anyone bound alone.
             self._sight = Sight.of_work(
-                facts, self.held_senders, activation=self.activation_id, had=had
+                requesters, self.held_senders, activation=self.activation_id, had=had
             )
             return
         if facts is not None:
             _log.warning("work_sight_degraded", at=at, reason="identifier")
-        made = Sight.of_producer(facts, () if facts is None else self.held_senders)
+        made = Sight.of_producer(requesters, () if facts is None else self.held_senders)
         if had is None:
             self._sight = made
         elif had.reader is made.reader:

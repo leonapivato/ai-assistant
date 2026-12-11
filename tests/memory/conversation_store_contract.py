@@ -38,7 +38,6 @@ import structlog
 from pydantic import ValidationError
 
 from ai_assistant.core.errors import ConversationStoreError, UnknownConversationError
-from ai_assistant.core.logging import redact_sensitive
 from ai_assistant.core.types import (
     CHAT_DEVICES_MAX,
     CHAT_SNAPSHOT_ENTRIES,
@@ -71,7 +70,6 @@ from ai_assistant.core.types import (
     SendOutcome,
     Sight,
     SightMode,
-    SightReader,
     Stamp,
     Sureness,
     TranscriptMessage,
@@ -91,7 +89,7 @@ from ai_assistant.testing.scores import (
     placed_home_stamps,
     rescored,
 )
-from sight_equivalence import SIGHTS, ReadCall, assert_answers_alike
+from sight_equivalence import AN_ENTITY, SIGHTS, ReadCall, assert_answers_alike
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Coroutine
@@ -339,13 +337,12 @@ class ScriptedIds:
 
 
 class SightStoreFactory(Protocol):
-    """Builds an empty subject whose bindings withhold or count as ``mode`` says.
+    """Builds an empty subject, in ``mode`` and ``score_mode``, which nothing reads.
 
     On the clock and the id source given, and the implementation's own durations, so
     two stores built alike and handed one history hold the same records under the same
-    ids, positions and sequence numbers (ADR-0383 §7:10, §9:3). ``score_mode`` is
-    whether a binding that withholds also sees a message by its score or only counts
-    what it would add (ADR-0393 §7:1).
+    ids, positions and sequence numbers (ADR-0383 §9:3). From ADR-0420's PI-a every
+    binding withholds and sees by stamps whatever the two modes (§6:10).
     """
 
     def __call__(
@@ -363,31 +360,25 @@ class SightStoreFactory(Protocol):
 class KeepOnly(Protocol):
     """Makes ``store`` the same store holding only what ``sight`` sees (ADR-0383 §9:3).
 
-    Each implementation's own: every conversation, and every message or marker, whose
-    home ``sight`` does not see is removed as though never written, with what is kept
-    under it, the bookkeeping about it and the changes naming it; a conversation's
-    deletion is removed where ``sight`` does not see the home the deletion carries,
-    whether or not its conversation stands (ADR-0389 §3:2). Every device row goes
-    (§3:3), so a conversation's start is recorded with no devices, a deletion keeps no
-    reader and no change sets devices, **save for a sight**
+    Each implementation's own: every message or marker ``sight`` does not see by its
+    stamps (ADR-0420 §6:7) is removed as though never written, with the bookkeeping about
+    it and the changes naming it; every conversation ``sight`` does not hold, by itself
+    (:meth:`~ai_assistant.core.types.Sight.holds_conversation`) or, where it holds one so,
+    through a message of it it sees (ADR-0442 §9:2), is removed with what is kept under
+    it, judged before anything is removed; a conversation's deletion is removed where
+    ``sight`` holds no conversation of the home the deletion carries, whether or not its
+    conversation stands (ADR-0389 §3:2, ADR-0442 §9:5). Every device row goes (§3:3), so a
+    conversation's start is recorded with no devices, a deletion keeps no reader and no
+    change sets devices, **save for a sight**
     :meth:`~ai_assistant.core.types.Sight.of_owners_act` **made**, for which "my devices"
     and the device rows of each conversation kept stay as they were (ADR-0389 §2:1).
     Every number the store issued stays as it was (§8:5): the positions, the sequence
-    numbers and the change stream's head. Decided record by record by
-    :meth:`~ai_assistant.core.types.Sight.sees`, the one predicate, and never by the
-    store's own query, so the obligation compares the two.
+    numbers and the change stream's head. Decided record by record by the one predicate,
+    and never by the store's own query, so the obligation compares the two.
     """
 
-    def __call__(self, store: ConversationStore, sight: Sight, *, by_score: bool = False) -> None:
-        """Remove from ``store`` every record ``sight`` does not see, and every device row.
-
-        With ``by_score``, as a binding that sees by score holds (ADR-0393 §6:1, §6:2): a
-        message or marker is kept where :meth:`~ai_assistant.core.types.Sight.sees`
-        given its score sees it, and a conversation where ``sight`` sees its home or it
-        keeps a message :meth:`~ai_assistant.core.types.Sight.sees_by_its_score` holds for,
-        each judged before anything is removed. A conversation's deletion and every
-        device row are judged as without it.
-        """
+    def __call__(self, store: ConversationStore, sight: Sight) -> None:
+        """Remove from ``store`` every record ``sight`` does not hold, and every device row."""
         ...
 
 
@@ -4171,7 +4162,7 @@ class ConversationStoreContract:
 
             assert marked == (1,), _LATE_ARGUMENT
 
-    # --- a store bound to a sight (ADR-0383 §7, §8, §9:3, §11) ---------------------
+    # --- a store bound to a sight (ADR-0383 §7, §8, §9:3; ADR-0420 §6:7, §6:10) ----
 
     @pytest.fixture
     def sight_store_factory(self) -> SightStoreFactory:
@@ -4184,46 +4175,50 @@ class ConversationStoreContract:
         raise NotImplementedError
 
     async def _sight_pair(
-        self, factory: SightStoreFactory, mode: SightMode
+        self, factory: SightStoreFactory, mode: SightMode = SightMode.WITHHOLD
     ) -> tuple[ConversationStore, ConversationStore]:
-        """Two stores in ``mode`` that took one history, record by record."""
+        """Two stores in ``mode`` that took the sight history, record by record."""
         made = []
         for _ in range(2):
             clock = MovableClock()
-            store = factory(mode, now=clock, new_id=ScriptedIds(list(_SIGHT_CONVERSATIONS)))
-            await _sight_history(store, clock)
+            store = factory(mode, now=clock, new_id=ScriptedIds(list(_SCORE_CONVERSATIONS)))
+            await _score_history(store, clock)
             made.append(store)
         return made[0], made[1]
 
-    @pytest.mark.parametrize("sight_name", list(SIGHTS))
+    @pytest.mark.parametrize("sight_name", [*SIGHTS, *_OWNERS_ACTS])
     async def test_a_bound_store_answers_as_the_same_store_holding_only_what_its_sight_sees(
         self, sight_store_factory: SightStoreFactory, keep_only: KeepOnly, sight_name: str
     ) -> None:
         """§9:3's shared obligation, for every read member (§7:2, §8:1, §8:2, §8:5).
 
-        Two stores take one history; from the second every record the sight does not see,
-        and every device row, is removed as though never written, leaving every position,
-        sequence number and the stream's head as they are. The first, bound to the sight
-        and withholding, answers every call in the battery as the second does: the same
-        records in the same order, the same pages and cursors, and "not found" for a
-        conversation or a message it does not hold.
+        Two stores take one history; from the second every message or marker the sight
+        does not see by its stamps, every conversation it does not hold (ADR-0442 §9:2),
+        and every device row a work's, a producer's or a run's sight holds none of, is
+        removed as though never written, leaving every position, sequence number and the
+        stream's head as they are. The first, bound to the sight, answers every call in
+        the battery as the second does: the same records in the same order, the same pages
+        and cursors, and "not found" for a conversation or a message it does not hold.
         """
-        sight = SIGHTS[sight_name]
-        bound_store, holding_only = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        sight = _SIGHTS_AND_OWNERS_ACTS[sight_name]
+        bound_store, holding_only = await self._sight_pair(sight_store_factory)
         keep_only(holding_only, sight)
-        await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
+        await assert_answers_alike(bound_store.bound(sight), holding_only, _score_battery())
 
     async def test_the_sights_withhold_what_they_do_not_see(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
         """The obligation above has something to bite on: each sight's held set.
 
-        The owner's work holds every conversation and message; a run over the owner's
-        domain, the owner's conversations and their owner's messages; a work for no one
-        and a run over the shared things, the shared conversation and its shared
-        messages; an unidentified sender's work and a producer with no facts, nothing.
+        Read off each message's privacy, not off the predicate (ADR-0420 §6:7): the
+        owner's work and the runs hold every conversation, an empty one's place among
+        them, and every message whose privacy is anyone or names the owner; an
+        unidentified sender's work, an event's with Unknown requesting and a producer with
+        no requesters, what anyone may see, and a conversation only through such a message
+        of it (ADR-0442 §9:2), a deleted message's marker by the score it keeps; the
+        entity's work, what anyone may see or names it.
         """
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        store, _ = await self._sight_pair(sight_store_factory)
         everything = await store.export()
         held = {}
         for name, sight in SIGHTS.items():
@@ -4232,26 +4227,55 @@ class ConversationStoreContract:
                 {one.id for one in exported.conversations},
                 {(one.conversation_id, one.position) for one in exported.messages},
             )
-        owners = {one.id for one in everything.conversations if one.home == RecordHome.owners()}
-        shared = {one.id for one in everything.conversations if one.home == RecordHome.shared()}
-        assert owners == {_A}
-        assert shared == {_B}
-        messages = {(one.conversation_id, one.position): one.home for one in everything.messages}
-        assert held["owners-work"] == ({_A, _B}, set(messages))
-        assert held["run-over-the-owners-domain"] == (
-            {_A},
-            {key for key, home in messages.items() if key[0] == _A and home == RecordHome.owners()},
+        privacies = {
+            (one.conversation_id, one.position): privacy_of(one.score)
+            for one in everything.messages
+        }
+        anyones = {key for key, one in privacies.items() if one.is_anyone}
+        owners = anyones | {key for key, one in privacies.items() if OWNER_PERSON_ID in one.names}
+        entitys = anyones | {key for key, one in privacies.items() if AN_ENTITY in one.names}
+        assert anyones == {(_A, 9), (_A, 10), (_B, 5), (_F, 1)}
+        assert set(privacies) - owners == {(_B, 6)}
+        assert entitys - anyones == {(_B, 6)}
+        every = {one.id for one in everything.conversations}
+        assert {_A, _B, _F, _G} <= every
+        for name in ("owners-work", "run-over-the-owners-domain", "run-over-the-shared-things"):
+            assert held[name] == (every, owners), name
+        for name in (
+            "unidentified-senders-work",
+            "unknowns-work-with-no-sender",
+            "producer-with-no-facts",
+        ):
+            assert held[name] == ({_A, _B, _F}, anyones), name
+        assert held["entitys-work"] == ({_A, _B, _F}, entitys)
+        page = await store.bound(SIGHTS["unidentified-senders-work"]).transcript(_F)
+        assert page is not None
+        assert [(type(one), one.position) for one in page.entries] == [
+            (TranscriptMessage, 1),
+            (DeletedMessage, 3),
+        ]
+
+    async def test_an_empty_conversation_takes_its_first_write_through_the_owners_sight(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0442 §9:2 (ADR-0293 §2:1): the owner's sights hold every conversation, an empty
+        one among them, so a conversation just started takes its first write through the
+        owner's act's sight and the owner's work's; any other sight holds it only once it
+        keeps a message that sight sees, and before that refuses a write into it."""
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["empty", "other"])
         )
-        only_shared = (
-            {_B},
-            {key for key, home in messages.items() if key[0] == _B and home == RecordHome.shared()},
-        )
-        assert held["run-over-the-shared-things"] == only_shared
-        assert held["work-for-no-one"] == only_shared
-        assert held["unidentified-senders-work"] == (set(), set())
-        assert held["producer-with-no-facts"] == (set(), set())
-        assert any(home == RecordHome.shared() for key, home in messages.items() if key[0] == _A)
-        assert any(home == RecordHome.owners() for key, home in messages.items() if key[0] == _B)
+        for sight in (_OWNERS_ACTS["from-none"], SIGHTS["owners-work"]):
+            conversation = (await store.start(score=OWNERS_STAMPS)).id
+            bound = store.bound(sight)
+            assert await bound.get(conversation) is not None
+            written = await bound.append_message(conversation, _answered("hello"))
+            assert written.outcome is SendOutcome.RECORDED
+        unidentified = store.bound(SIGHTS["unidentified-senders-work"])
+        with pytest.raises(UnknownConversationError):
+            await unidentified.append_message("empty", _answered("into a place not held"))
+        await store.append_message("other", rescored(_answered("open"), placement=_ANYONE_SCORE))
+        assert await unidentified.get("other") is not None
 
     async def test_a_bound_store_gives_back_no_device_row(
         self, sight_store_factory: SightStoreFactory
@@ -4263,7 +4287,7 @@ class ConversationStoreContract:
         a set of devices and a conversation's start with none; the unbound store answers
         as it did.
         """
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        store, _ = await self._sight_pair(sight_store_factory)
         bound = store.bound(SIGHTS["owners-work"])
         assert await store.my_devices() == (_PHONE, _WATCH)
         assert await bound.my_devices() == ()
@@ -4288,154 +4312,166 @@ class ConversationStoreContract:
     ) -> None:
         """§7:5, §8:2: a write naming a record the sight does not see is refused as unknown.
 
-        A conversation it does not hold is one never started, an append into it
-        included; in one it holds, a message
-        it does not hold is one never written: not deleted, passed over by ``take_in``,
-        and a reply to it is ``NO_SUCH_REPLY`` (§4:8). A conversation keeping a message
-        it does not hold is neither stamped nor dropped. Nothing is written, and the
-        unbound store answers as before; a write to what it holds lands.
+        Through an unidentified sender's work: a conversation it does not hold, one keeping
+        the owner's messages alone, is one never started, an append into it included; in
+        one it holds for a message anyone may see, a message it does not see is one never
+        written: not deleted, passed over by ``take_in``, and a reply to it is
+        ``NO_SUCH_REPLY`` (§4:8). A conversation keeping a message it does not hold is
+        neither stamped nor dropped. Nothing is written, and the unbound store answers as
+        before; a write to what it holds lands.
         """
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        store, _ = await self._sight_pair(sight_store_factory)
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
         before = await store.export()
         changes_before = await store.changes(after=0, limit=1000)
         with pytest.raises(UnknownConversationError):
-            await bound.mark_active(_A)
-        assert await bound.record_turn(_A, episode_id=_EPISODE, occurred_at=_NOW) is None
-        assert await bound.stamp_deleted(_A) is False
-        assert await bound.drop_if_eligible(_A) is False
+            await bound.mark_active(_G)
+        assert await bound.record_turn(_G, episode_id=_EPISODE, occurred_at=_NOW) is None
+        assert await bound.stamp_deleted(_G) is False
+        assert await bound.drop_if_eligible(_G) is False
         with pytest.raises(UnknownConversationError):
-            await bound.delete_message(_A, 1)
+            await bound.delete_message(_G, 1)
         with pytest.raises(UnknownConversationError):
-            await bound.set_conversation_devices(_A, [_PHONE])
+            await bound.set_conversation_devices(_G, [_PHONE])
         with pytest.raises(UnknownConversationError):
-            await bound.take_in(_A, positions=[1], activation_id="a-later")
+            await bound.take_in(_G, positions=[1], activation_id="a-later")
         with pytest.raises(UnknownConversationError):
-            await bound.effect_position(_A, "effect-a2")
+            await bound.effect_position(_G, "effect-g2")
         with pytest.raises(UnknownConversationError):
-            await bound.append_message(_A, _shared_answer("into a place not held"))
-        # In the shared conversation it holds, the owner's message at 2 it does not.
-        assert await bound.delete_message(_B, 2) is False
-        assert await bound.take_in(_B, positions=[2], activation_id="a-later") == ()
+            await bound.append_message(_G, _answered("into a place not held"))
+        # In the owner's conversation it holds, the owner's message at 7 it does not see.
+        assert await bound.delete_message(_A, 7) is False
+        assert await bound.take_in(_A, positions=[7], activation_id="a-later") == ()
         replied = await bound.append_message(
-            _B, _homed(MessageAuthor.USER, RecordHome.shared(), "m-b-reply", replies_to=2)
+            _A, _to_anyone(MessageAuthor.USER, RecordHome.owners(), "m-a-reply", replies_to=7)
         )
         assert replied.outcome is SendOutcome.NO_SUCH_REPLY
-        assert await bound.stamp_deleted(_B) is False
+        assert await bound.stamp_deleted(_A) is False
         assert await store.export() == before
         assert await store.changes(after=0, limit=1000) == changes_before
-        assert await store.taken_in(_B, positions=[2]) == {2: "other"}
         # What it holds, it writes.
-        assert await bound.delete_message(_B, 1) is True
+        assert await bound.take_in(_A, positions=[9], activation_id="a-later") == (9,)
+        assert await bound.delete_message(_A, 10) is True
         written = await bound.append_message(
-            _B, _homed(MessageAuthor.USER, RecordHome.shared(), "m-b-later", replies_to=3)
+            _A, _to_anyone(MessageAuthor.USER, RecordHome.owners(), "m-a-later", replies_to=9)
         )
         assert written.outcome is SendOutcome.RECORDED
-        assert await bound.take_in(_B, positions=[3], activation_id="a-later") == (3,)
 
-    async def test_a_store_bound_in_the_counting_mode_answers_as_unbound_and_counts(
+    async def test_a_store_built_to_count_withholds_all_the_same(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """§7:10, §11:1 to §11:3: counting changes no answer and writes one event a read.
+        """ADR-0420 §6:10: neither ``SightMode`` nor ``ScoreSightMode`` is read from PI-a.
 
-        Every call in the battery answers through a counting binding exactly as the
-        unbound store does, and no write is refused for the sight. A read writes one
-        ``sight_counted`` event of numbers and codes alone: the conversation it presents
-        and each message by the home it would be withheld by, and nothing else.
+        A store built to count by home and by score and bound to a sight answers every call
+        in the battery as one built to withhold and add, and writes no ``sight_counted`` or
+        ``sight_score_counted`` event.
         """
-        store, twin = await self._sight_pair(sight_store_factory, SightMode.COUNT)
-        sight = SIGHTS["run-over-the-shared-things"]
-        await assert_answers_alike(store.bound(sight), twin, _sight_battery())
-        with structlog.testing.capture_logs() as events:
-            page = await store.bound(sight).transcript(_B)
-        assert page is not None
-        homes = [one.home for one in page.entries if isinstance(one, TranscriptMessage)]
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert counted == [
-            {
-                "event": "sight_counted",
-                "log_level": "info",
-                "store": "conversations",
-                "member": "transcript",
-                "given": 1 + len(page.entries),
-                "other_home": homes.count(RecordHome.owners()),
-                "no_home": 0,
-                "sees_nothing": 0,
-                "reader": "run",
-                "bounds": ["domain", "person_owner"],
-            }
-        ]
-        with structlog.testing.capture_logs() as events:
-            assert await store.bound(sight).transcript(_A) is not None
-            assert await store.bound(sight).my_devices() == (_PHONE, _WATCH)
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        whole = await store.transcript(_A)
-        assert whole is not None
-        assert [
-            (one["member"], one["given"], one["other_home"], one["no_home"]) for one in counted
-        ] == [
-            ("transcript", 1 + len(whole.entries), 1 + len(whole.entries), 0),
-            ("my_devices", 2, 0, 2),
-        ]
-        bound = store.bound(sight)
-        with structlog.testing.capture_logs() as events:
-            await bound.mark_active(_A)
-            assert await bound.delete_message(_A, 1) is True
-        assert not [event for event in events if event["event"] == "sight_counted"]
-
-    async def test_a_conversation_awaiting_only_for_messages_not_held_is_counted_withheld(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """§11:1: a conversation is listed as awaiting for its messages not taken in.
-
-        A shared conversation whose only such message is the owner's is listed by a store
-        bound to a run over the shared things and counting, and counted as withheld for
-        that message's home; withholding, the same binding lists nothing.
-        """
-        sight = SIGHTS["run-over-the-shared-things"]
-        for mode, listed in ((SightMode.COUNT, ["only"]), (SightMode.WITHHOLD, [])):
-            store = sight_store_factory(mode, now=MovableClock(), new_id=ScriptedIds(["only"]))
-            await store.set_my_devices([_PHONE])
-            await store.start(score=STRANGERS_STAMPS)
-            await store.append_message(
-                "only", _homed(MessageAuthor.USER, RecordHome.owners(), "m-1")
+        sight = SIGHTS["unidentified-senders-work"]
+        made = []
+        for mode, score_mode in (
+            (SightMode.COUNT, ScoreSightMode.COUNT),
+            (SightMode.WITHHOLD, ScoreSightMode.ADD),
+        ):
+            clock = MovableClock()
+            store = sight_store_factory(
+                mode,
+                now=clock,
+                new_id=ScriptedIds(list(_SCORE_CONVERSATIONS)),
+                score_mode=score_mode,
             )
-            with structlog.testing.capture_logs() as events:
-                assert await store.bound(sight).conversations_awaiting() == listed
-            counted = [event for event in events if event["event"] == "sight_counted"]
-            if mode is SightMode.COUNT:
-                assert [(one["given"], one["other_home"]) for one in counted] == [(1, 1)]
-            else:
-                assert counted == []
+            await _score_history(store, clock)
+            made.append(store)
+        counting, withholding = made
+        with structlog.testing.capture_logs() as events:
+            await assert_answers_alike(
+                counting.bound(sight), withholding.bound(sight), _score_battery()
+            )
+        assert not [
+            event for event in events if event["event"] in {"sight_counted", "sight_score_counted"}
+        ]
 
-    async def test_every_read_member_writes_one_count_event_when_counting(
+    async def test_a_conversation_awaiting_only_for_messages_not_held_is_not_listed(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """§11:1: one event for each read, named by its member, a read of nothing included.
+        """A conversation is listed as awaiting for its messages not taken in, held ones.
 
-        The owner's work withholds nothing of the owner's and the shared things', so
-        only device rows, and a deletion whose conversation is gone, count as withheld,
-        for having no home.
+        A conversation whose only such message is the owner's alone is listed by the
+        owner's work and not by an unidentified sender's, which holds neither it nor the
+        message (ADR-0420 §6:7, ADR-0442 §9:2).
         """
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.COUNT)
-        bound = store.bound(SIGHTS["owners-work"])
-        for call in [*_one_call_per_member(), *_reads_of_nothing()]:
-            with structlog.testing.capture_logs() as events:
-                await call.call(bound)
-            counted = [event for event in events if event["event"] == "sight_counted"]
-            assert [event["member"] for event in counted] == [call.name.split("(")[0]], call.name
-            assert counted[0]["other_home"] == counted[0]["sees_nothing"] == 0, call.name
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["only"])
+        )
+        await store.set_my_devices([_PHONE])
+        await store.start(score=STRANGERS_STAMPS)
+        await store.append_message("only", _homed(MessageAuthor.USER, RecordHome.owners(), "m-1"))
+        assert await store.bound(SIGHTS["owners-work"]).conversations_awaiting() == ["only"]
+        assert await store.bound(SIGHTS["unidentified-senders-work"]).conversations_awaiting() == []
 
     async def test_a_store_bound_twice_is_bound_to_the_meet_of_the_two_sights(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
         """§6:6, §7:1: binding again never widens; two sights that do not meet are refused."""
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        store, _ = await self._sight_pair(sight_store_factory)
         owners = SIGHTS["owners-work"]
-        twice = store.bound(owners).bound(SIGHTS["unidentified-senders-work"])
-        assert (await twice.export()).conversations == ()
+        unidentified = SIGHTS["unidentified-senders-work"]
+        twice = await store.bound(owners).bound(unidentified).export()
+        once = await store.bound(unidentified).export()
+        assert twice == once
+        assert len(once.conversations) < len((await store.bound(owners).export()).conversations)
         with pytest.raises(ValueError, match="meet"):
             store.bound(owners).bound(SIGHTS["run-over-the-shared-things"])
+
+    async def test_binding_again_never_widens_what_a_message_holds(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0383 §6:6 with ADR-0442 §9:2: a store bound twice holds no more than once.
+
+        The owner's conversation holds one message, of the shared things and scored
+        anyone. Bound to each work's sight and again to each other's, the store bound twice
+        gives back no conversation and no message the store bound once does not.
+        """
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["conv-g"])
+        )
+        await store.start(score=OWNERS_STAMPS)
+        open_to_anyone = rescored(_shared_answer("open"), placement=_ANYONE_SCORE)
+        await store.append_message("conv-g", open_to_anyone)
+
+        async def held(bound: ConversationStore) -> set[tuple[str, int]]:
+            page = await bound.transcript("conv-g")
+            exported = await bound.export()
+            return {
+                *(("conversation", 0) for _ in exported.conversations),
+                *(("exported", one.position) for one in exported.messages),
+                *(() if page is None else (("page", one.position) for one in page.entries)),
+            }
+
+        works = ["owners-work", "unidentified-senders-work", "entitys-work"]
+        for first in works:
+            once = store.bound(SIGHTS[first])
+            for second in works:
+                assert await held(once.bound(SIGHTS[second])) <= await held(once), (first, second)
+
+    async def test_a_bound_store_writes_to_what_it_holds_through_its_messages(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0383 §7:5 over what is held through a message: what it holds, it writes.
+
+        Bound to an unidentified sender's work, the conversation held only for its
+        messages anyone may see takes a turn and a message's deletion, and the message of
+        the owner's alone in it is one never written.
+        """
+        store, _ = await self._sight_pair(sight_store_factory)
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        assert await bound.delete_message(_F, 2) is False
+        assert await bound.take_in(_F, positions=[2], activation_id="a-later") == ()
+        assert await bound.stamp_deleted(_F) is False
+        assert await bound.take_in(_F, positions=[1], activation_id="a-later") == (1,)
+        assert await bound.delete_message(_F, 1) is True
+        await bound.mark_active(_F)
+        with pytest.raises(UnknownConversationError):
+            await bound.mark_active(_C)
 
     async def test_a_bound_store_reads_what_the_unbound_store_writes_after_binding(
         self, sight_store_factory: SightStoreFactory
@@ -4452,7 +4488,7 @@ class ConversationStoreContract:
         assert page is not None
         assert [one.position for one in page.entries] == [1]
 
-    # --- a store bound to the owner's sight (ADR-0385 §3:3 to §3:5) ----------------
+    # --- a store bound to the owner's sight (ADR-0420 §6:9; ADR-0442 §8:4, §9) --------
 
     @pytest.mark.parametrize("mode", list(SightMode))
     @pytest.mark.parametrize("act", list(_OWNERS_ACTS))
@@ -4463,33 +4499,31 @@ class ConversationStoreContract:
         act: str,
         mode: SightMode,
     ) -> None:
-        """ADR-0385 §3:5: bound to the owner's sight, a store withholds in either mode.
+        """ADR-0385 §3:5, ADR-0420 §6:10: bound to the owner's sight, a store withholds.
 
-        §9:3's obligation, with the bound store built in ``mode``: it answers every call
-        in the battery as the same store holding only what the owner's sight sees, with
-        "my devices" and the device rows of each conversation it holds (ADR-0389 §2,
-        §7), its devices listings, changes and device changes, pages and snapshots
-        included, in the counting build too, and writes no ``sight_counted`` event
-        (ADR-0383 §11:1).
+        §9:3's obligation, with the bound store built in ``mode``: it answers every call in
+        the battery as the same store holding only what the owner's sight sees, with "my
+        devices" and the device rows of each conversation it holds (ADR-0389 §2, §7), its
+        devices listings, changes and device changes, pages and snapshots included, in the
+        counting build too, and writes no ``sight_counted`` event (ADR-0383 §11:1).
         """
         sight = _OWNERS_ACTS[act]
         bound_store, _ = await self._sight_pair(sight_store_factory, mode)
-        _, holding_only = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        _, holding_only = await self._sight_pair(sight_store_factory)
         keep_only(holding_only, sight)
         with structlog.testing.capture_logs() as events:
-            await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
+            await assert_answers_alike(bound_store.bound(sight), holding_only, _score_battery())
         assert not [event for event in events if event["event"] == "sight_counted"]
 
     @pytest.mark.parametrize("mode", list(SightMode))
     async def test_the_owners_sight_holds_the_domain_it_names_and_from_none_both(
         self, sight_store_factory: SightStoreFactory, mode: SightMode
     ) -> None:
-        """ADR-0385 §3:3, §3:4: from none both homes; from a domain that domain alone.
-
-        From none, every conversation and message; from the owner's domain, the owner's
-        conversations and their owner's messages; from the shared things, the shared
-        conversation and its shared messages.
-        """
+        """ADR-0420 §6:9, ADR-0442 §8:4, §9:1, §9:2: from none, every conversation and what
+        the owner may see; from a domain (``export_domain``'s), the conversations whose
+        stored home is that domain and, in them, of what the owner may see, the messages
+        whose score derives that domain. A message of the entity's alone is held by none
+        (§14's row A4)."""
         store, _ = await self._sight_pair(sight_store_factory, mode)
         everything = await store.export()
         held = {}
@@ -4499,16 +4533,24 @@ class ConversationStoreContract:
                 {one.id for one in exported.conversations},
                 {(one.conversation_id, one.position) for one in exported.messages},
             )
-        messages = {(one.conversation_id, one.position): one.home for one in everything.messages}
-        assert held["from-none"] == ({one.id for one in everything.conversations}, set(messages))
-        assert held["from-the-owners-domain"] == (
-            {_A},
-            {key for key, home in messages.items() if key[0] == _A and home == RecordHome.owners()},
-        )
-        assert held["from-the-shared-things"] == (
-            {_B},
-            {key for key, home in messages.items() if key[0] == _B and home == RecordHome.shared()},
-        )
+        homes = {one.id: one.home for one in everything.conversations}
+        seen = {
+            (one.conversation_id, one.position): one.home
+            for one in everything.messages
+            if privacy_of(one.score).is_anyone or OWNER_PERSON_ID in privacy_of(one.score).names
+        }
+        assert (_B, 6) not in seen
+        assert held["from-none"] == (set(homes), set(seen))
+        for name, domain in (
+            ("from-the-owners-domain", RecordHome.owners()),
+            ("from-the-shared-things", RecordHome.shared()),
+        ):
+            conversations = {one for one, home in homes.items() if home == domain}
+            assert held[name] == (
+                conversations,
+                {key for key, home in seen.items() if key[0] in conversations and home == domain},
+            ), name
+        assert held["from-the-shared-things"][0] == {_B}
 
     @pytest.mark.parametrize("mode", list(SightMode))
     async def test_the_owners_sight_refuses_a_write_naming_a_record_it_does_not_see(
@@ -4543,25 +4585,6 @@ class ConversationStoreContract:
         assert replied.outcome is SendOutcome.NO_SUCH_REPLY
         assert await store.export() == before
 
-    async def test_a_counting_store_bound_to_a_runs_sight_still_counts(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0383 §7:10, §11:1 stand for every other reader of a store built to count.
-
-        Bound to the owner's sight, the store withholds and counts nothing; the same
-        store bound to a run's sight answers as unbound and counts, as before.
-        """
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.COUNT)
-        with structlog.testing.capture_logs() as events:
-            withheld = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).get(_A)
-            counted_read = await store.bound(SIGHTS["run-over-the-shared-things"]).get(_A)
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert withheld is None
-        assert counted_read is not None
-        assert [(event["member"], event["reader"], event["other_home"]) for event in counted] == [
-            ("get", "run", 1)
-        ]
-
     # --- the device rows the owner's sight holds (ADR-0389 §2) ----------------------
 
     @pytest.mark.parametrize("mode", list(SightMode))
@@ -4581,7 +4604,7 @@ class ConversationStoreContract:
         bound = store.bound(sight)
         assert await bound.my_devices() == await store.my_devices() == (_PHONE, _WATCH)
         held = set()
-        for one in [*_SIGHT_CONVERSATIONS, _NEVER]:
+        for one in [*_SCORE_CONVERSATIONS, _NEVER]:
             if await bound.get(one) is None:
                 assert await bound.conversation_devices(one) is None, one
             else:
@@ -4606,7 +4629,7 @@ class ConversationStoreContract:
         assert {one.conversation_id for one in started} == held
         assert all(one.devices for one in started)
         if act == "from-none":
-            assert held == {_A, _B}
+            assert held == {_A, _B, _F, _G}
             assert await bound.device_conversations("laptop") != []
 
     @pytest.mark.parametrize("mode", list(SightMode))
@@ -4692,24 +4715,24 @@ class ConversationStoreContract:
 
     @pytest.mark.parametrize("mode", list(SightMode))
     @pytest.mark.parametrize("sight_name", [*SIGHTS, *_OWNERS_ACTS])
-    async def test_a_deletion_is_held_by_its_home_before_and_after_its_row_is_dropped(
+    async def test_a_deletion_is_held_with_its_conversation_before_and_after_its_row_is_dropped(
         self, sight_store_factory: SightStoreFactory, sight_name: str, mode: SightMode
     ) -> None:
-        """ADR-0389 §3:1, §3:2: a deletion is given back where the sight sees its home.
+        """ADR-0389 §3:1, §3:2, ADR-0442 §9:5: a deletion is held with its conversation.
 
         For every sight, before and after ``drop_if_eligible`` removes a stamped
         conversation's row, and for a reclaim, which records the deletion and drops the
-        row in one step: given back where the sight sees the conversation's home and
-        withheld where it does not, by the one predicate; in the counting build, a
-        sight other than the owner's answers as unbound.
+        row in one step: given back where the sight holds a conversation of the home the
+        deletion carries (ADR-0442 §9:2) and withheld where it does not, in either build
+        (ADR-0420 §6:10). None of these conversations keeps a message, so a sight other
+        than the owner's holds none of their deletions.
         """
         sight = _SIGHTS_AND_OWNERS_ACTS[sight_name]
-        withholds = mode is SightMode.WITHHOLD or sight.reader is SightReader.OWNERS_ACT
         store, clock = await self._deletions(sight_store_factory, mode)
         bound = store.bound(sight)
 
         def seen(names: set[str]) -> set[str]:
-            return {one for one in names if not withholds or sight.sees(_DELETIONS[one])}
+            return {one for one in names if sight.holds_conversation(_DELETIONS[one])}
 
         stamped = {"del-owners", "del-shared"}
         assert await self._deleted(store) == stamped
@@ -4753,345 +4776,8 @@ class ConversationStoreContract:
         assert await told(store, "watch") == set(_DELETIONS)
         assert await told(shared, "watch") == {"del-shared", "rec-shared"}
         assert await told(shared, "laptop") == set()
-        if mode is SightMode.WITHHOLD:
-            for sight in SIGHTS.values():
-                assert await _seen_by(store.bound(sight), "watch") == []
-
-    async def test_a_dropped_deletion_is_counted_by_the_home_it_carries(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0389 §7, ADR-0383 §11:1: a deletion is counted by its own home, never none.
-
-        Counting, a store bound to a run over the shared things gives back every change,
-        and counts each of the owner's deletions as of another home, after the rows are
-        gone; only the change to "my devices" counts as having none.
-        """
-        store, clock = await self._deletions(sight_store_factory, SightMode.COUNT)
-        clock.advance(31 * _DAY)
-        for one in _DELETIONS:
-            assert await store.drop_if_eligible(one) is True, one
-        with structlog.testing.capture_logs() as events:
-            page = await store.bound(SIGHTS["run-over-the-shared-things"]).changes(after=0)
-        assert len(page.changes) == 5
-        counted = [event for event in events if event["event"] == "sight_counted"]
-        assert [(one["given"], one["other_home"], one["no_home"]) for one in counted] == [(5, 2, 1)]
-
-    # --- sight by score (ADR-0393 §6, §7) -------------------------------------------
-
-    async def _score_pair(
-        self, factory: SightStoreFactory, score_mode: ScoreSightMode
-    ) -> tuple[ConversationStore, ConversationStore]:
-        """Two stores withholding by home, in ``score_mode``, that took the score history."""
-        made = []
-        for _ in range(2):
-            clock = MovableClock()
-            store = factory(
-                SightMode.WITHHOLD,
-                now=clock,
-                new_id=ScriptedIds(list(_SCORE_CONVERSATIONS)),
-                score_mode=score_mode,
-            )
-            await _score_history(store, clock)
-            made.append(store)
-        return made[0], made[1]
-
-    @pytest.mark.parametrize("sight_name", [*SIGHTS, *_OWNERS_ACTS])
-    async def test_a_store_adding_by_score_answers_as_the_same_store_holding_only_what_it_sees(
-        self, sight_store_factory: SightStoreFactory, keep_only: KeepOnly, sight_name: str
-    ) -> None:
-        """ADR-0393 §6:1, §6:2 with ADR-0383 §7:2, §9:3: the adding arm of the obligation.
-
-        Two stores take one history holding messages scored anyone in each home, a
-        marker among them, and a conversation of the owner's holding nothing but such
-        messages and one scored for the owner. From the second every record the sight
-        does not see by its home or by its score is removed, a conversation kept where
-        it keeps a message only its score makes the sight see. The first, bound and
-        adding, answers every call in the battery as the second does: the same records
-        in the same order, the same pages, totals and cursors, and "not found" for what
-        it does not hold. The owner's sight sees by home alone (ADR-0385 §3:3).
-        """
-        sight = _SIGHTS_AND_OWNERS_ACTS[sight_name]
-        bound_store, holding_only = await self._score_pair(sight_store_factory, ScoreSightMode.ADD)
-        keep_only(holding_only, sight, by_score=sight.sees_by_score)
-        await assert_answers_alike(bound_store.bound(sight), holding_only, _score_battery())
-
-    async def test_adding_by_score_holds_what_was_said_to_anyone_and_its_conversation(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0393 §6:1, §6:2: the adding arm has something to bite on.
-
-        An unidentified sender's work and a producer with no facts hold every message
-        scored anyone and no other, and each conversation holding one; a work for no one
-        holds the shared things and those; the owner's conversation's message scored for
-        the owner stays withheld from all three. The owner's work and the runs hold as
-        they do by home, and a deleted message's marker is held by the score it keeps.
-        """
-        store, _ = await self._score_pair(sight_store_factory, ScoreSightMode.ADD)
-        held = {}
-        for name, sight in SIGHTS.items():
-            exported = await store.bound(sight).export()
-            held[name] = (
-                {one.id for one in exported.conversations},
-                {(one.conversation_id, one.position) for one in exported.messages},
-            )
-        anyone = {(_A, 9), (_A, 10), (_B, 5), (_F, 1)}
-        assert held["unidentified-senders-work"] == ({_A, _B, _F}, anyone)
-        assert held["producer-with-no-facts"] == ({_A, _B, _F}, anyone)
-        assert held["work-for-no-one"] == (
-            {_A, _B, _F},
-            {(_A, 3), (_A, 8), (_B, 1), (_B, 3), (_B, 4), *anyone},
-        )
-        everything = await store.export()
-        every = {(one.conversation_id, one.position) for one in everything.messages}
-        assert held["owners-work"] == ({one.id for one in everything.conversations}, every)
-        assert (_F, 2) in every
-        page = await store.bound(SIGHTS["unidentified-senders-work"]).transcript(_F)
-        assert page is not None
-        assert [(type(one), one.position) for one in page.entries] == [
-            (TranscriptMessage, 1),
-            (DeletedMessage, 3),
-        ]
-        owners = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).export()
-        assert {one.id for one in owners.conversations} == {_B}
-
-    async def test_binding_again_never_widens_what_adding_by_score_holds(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0383 §6:6 with ADR-0393 §6:2: a store bound twice holds no more than once.
-
-        The owner's conversation holds one message, of the shared things and scored
-        anyone. Bound to each work's sight and again to each other's, adding, the store
-        bound twice gives back no conversation and no message the store bound once does
-        not.
-        """
-        store = sight_store_factory(
-            SightMode.WITHHOLD,
-            now=MovableClock(),
-            new_id=ScriptedIds(["conv-g"]),
-            score_mode=ScoreSightMode.ADD,
-        )
-        await store.start(score=OWNERS_STAMPS)
-        open_to_anyone = rescored(_shared_answer("open"), placement=_ANYONE_SCORE)
-        await store.append_message("conv-g", open_to_anyone)
-
-        async def held(bound: ConversationStore) -> set[tuple[str, int]]:
-            page = await bound.transcript("conv-g")
-            exported = await bound.export()
-            return {
-                *(("conversation", 0) for _ in exported.conversations),
-                *(("exported", one.position) for one in exported.messages),
-                *(() if page is None else (("page", one.position) for one in page.entries)),
-            }
-
-        works = ["owners-work", "unidentified-senders-work", "work-for-no-one"]
-        for first in works:
-            once = store.bound(SIGHTS[first])
-            for second in works:
-                assert await held(once.bound(SIGHTS[second])) <= await held(once), (first, second)
-
-    async def test_a_store_adding_by_score_writes_to_what_it_sees_by_score(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0383 §7:5 over what is held by score: what it holds, it writes; else none.
-
-        Bound to an unidentified sender's work and adding, the conversation held only
-        for its messages scored anyone takes a turn and a message's deletion, and the
-        message scored for the owner in it is one never written.
-        """
-        store, _ = await self._score_pair(sight_store_factory, ScoreSightMode.ADD)
-        bound = store.bound(SIGHTS["unidentified-senders-work"])
-        assert await bound.delete_message(_F, 2) is False
-        assert await bound.take_in(_F, positions=[2], activation_id="a-later") == ()
-        assert await bound.stamp_deleted(_F) is False
-        assert await bound.take_in(_F, positions=[1], activation_id="a-later") == (1,)
-        assert await bound.delete_message(_F, 1) is True
-        await bound.mark_active(_F)
-        with pytest.raises(UnknownConversationError):
-            await bound.mark_active(_C)
-
-    @pytest.mark.parametrize("sight_name", [*SIGHTS, *_OWNERS_ACTS])
-    async def test_a_store_counting_by_score_answers_by_home_alone_as_built(
-        self, sight_store_factory: SightStoreFactory, keep_only: KeepOnly, sight_name: str
-    ) -> None:
-        """ADR-0393 §7:2: counting by score, every answer is the one sight by home gives.
-
-        The same history, the store built to count by score: bound to each sight, every
-        call in the battery answers exactly as the same store holding only what the sight
-        sees by its home, as milestone 22 built it, whatever the scores say.
-        """
-        sight = _SIGHTS_AND_OWNERS_ACTS[sight_name]
-        store, holding_only = await self._score_pair(sight_store_factory, ScoreSightMode.COUNT)
-        keep_only(holding_only, sight)
-        with structlog.testing.capture_logs():
-            await assert_answers_alike(store.bound(sight), holding_only, _score_battery())
-
-    async def test_counting_by_score_writes_one_event_of_codes_and_counts_alone(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0393 §7:2, §7:3: one event for a read adding would have added to.
-
-        The store, the member, the reader's kind and bounds as codes, and how many
-        messages and conversations it would have added; no text, no identifier. Both counts
-        survive the hub's log: the message count goes under ``chat_entries``, a key its
-        redaction does not mask, where ``messages`` would be.
-        """
-        store, _ = await self._score_pair(sight_store_factory, ScoreSightMode.COUNT)
-        sight = SIGHTS["unidentified-senders-work"]
-        bound = store.bound(sight)
-        with structlog.testing.capture_logs() as events:
-            assert await bound.transcript(_F) is None
-            exported = await bound.export()
-        assert (exported.conversations, exported.messages) == ((), ())
-        counted = [event for event in events if event["event"] == "sight_score_counted"]
-        common = {
-            "event": "sight_score_counted",
-            "log_level": "info",
-            "store": "conversations",
-            "reader": "work",
-            "bounds": list(sight.codes),
-        }
-        assert counted == [
-            {**common, "member": "transcript", "chat_entries": 2, "conversations": 1},
-            {**common, "member": "export", "chat_entries": 4, "conversations": 3},
-        ]
-        assert sight.codes == ("anyone", "person_owner")
-        # As the hub's log has it: its redaction masks neither count, and no key is one
-        # the log's own processors write over (``level``, ``timestamp``).
-        for event in counted:
-            assert redact_sensitive(None, "info", dict(event)) == event
-            assert {"level", "timestamp"}.isdisjoint(event)
-
-    async def test_counting_by_score_counts_each_read_member_it_would_add_to(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0393 §7:2: each read member counts, by its own name, at most once a read.
-
-        Bound to an unidentified sender's work, a read writes an event exactly where
-        adding would have given back a message or a conversation it did not; a read of
-        device rows, or one adding would answer alike, writes none.
-        """
-        store, _ = await self._score_pair(sight_store_factory, ScoreSightMode.COUNT)
-        bound = store.bound(SIGHTS["unidentified-senders-work"])
-        adds = {
-            "get(_F)": (0, 1),
-            "recent": (0, 3),
-            "export": (4, 3),
-            "effect_position(_A)": (0, 1),
-            "transcript(_F)": (2, 1),
-            "conversation_devices(_B)": (0, 1),
-            "untaken_messages(_F)": (1, 0),
-            "conversations_awaiting": (0, 2),
-            "taken_in(_B)": (1, 0),
-        }
-        calls: list[tuple[str, Callable[[ConversationStore], Any]]] = [
-            ("get(_F)", _on("get", _F)),
-            ("get(_C)", _on("get", _C)),
-            ("recent", _on("recent")),
-            ("stamped_conversation_ids", _on("stamped_conversation_ids")),
-            ("export", _on("export")),
-            ("effect_position(_A)", _on("effect_position", _A, "effect-a2")),
-            ("transcript(_F)", _on("transcript", _F)),
-            ("conversation_devices(_B)", _on("conversation_devices", _B)),
-            ("untaken_messages(_F)", _on("untaken_messages", _F)),
-            ("conversations_awaiting", _on("conversations_awaiting")),
-            ("taken_in(_B)", _on("taken_in", _B, positions=list(range(1, 10)))),
-            ("taken_in(_A)", _on("taken_in", _A, positions=list(range(1, 11)))),
-            ("my_devices", _on("my_devices")),
-            ("device_changes", _on("device_changes", "phone", after=0)),
-            ("device_conversations", _on("device_conversations", "phone")),
-        ]
-        for name, call in calls:
-            with (
-                structlog.testing.capture_logs() as events,
-                contextlib.suppress(UnknownConversationError),
-            ):
-                await call(bound)
-            counted = [
-                (event["member"], event["chat_entries"], event["conversations"])
-                for event in events
-                if event["event"] == "sight_score_counted"
-            ]
-            member = name.split("(")[0]
-            expected = [(member, *adds[name])] if name in adds else []
-            assert counted == expected, name
-        with structlog.testing.capture_logs() as events:
-            page = await bound.changes(after=0, limit=1000)
-        changed = [event for event in events if event["event"] == "sight_score_counted"]
-        assert [(one["member"], one["conversations"]) for one in changed] == [("changes", 3)]
-        assert changed[0]["chat_entries"] > 0
-        assert page.changes == ()
-
-    @pytest.mark.parametrize("member", ["recent", "export", "conversations_awaiting"])
-    async def test_counting_by_score_reads_both_answers_in_one_state_of_the_store(
-        self, sight_store_factory: SightStoreFactory, member: str
-    ) -> None:
-        """ADR-0393 §7:2: what is counted is what score adds, never a write landing between.
-
-        A read through a binding of the owner's work, which sees by home all a write here
-        carries, races a write queued behind it. Both of its readings are of one state of
-        the store, before the write or after it, so the conversation and message the write
-        adds are never counted as added by score.
-        """
-        store = sight_store_factory(
-            SightMode.WITHHOLD,
-            now=MovableClock(),
-            new_id=ScriptedIds(["late"]),
-            score_mode=ScoreSightMode.COUNT,
-        )
-        bound = store.bound(SIGHTS["owners-work"])
-
-        async def written() -> None:
-            await store.start(score=OWNERS_STAMPS)
-            await store.append_message("late", _said("late", message_id="m-late"))
-
-        with structlog.testing.capture_logs() as events:
-            await asyncio.gather(getattr(bound, member)(), written())
-        assert not [one for one in events if one["event"] == "sight_score_counted"]
-
-    @pytest.mark.parametrize(
-        "sight_name",
-        ["owners-work", "run-over-the-shared-things", "run-over-the-owners-domain", *_OWNERS_ACTS],
-    )
-    async def test_counting_by_score_counts_nothing_a_sight_would_not_be_added(
-        self, sight_store_factory: SightStoreFactory, sight_name: str
-    ) -> None:
-        """ADR-0393 §7:2, §7:3, ADR-0385 §3:5: no event where adding would add nothing.
-
-        The owner's work sees every home this milestone writes, a run sees by its
-        domain's home alone, and the owner's sight by home alone: none writes an event,
-        whatever it reads, and no write writes one.
-        """
-        store, _ = await self._score_pair(sight_store_factory, ScoreSightMode.COUNT)
-        bound = store.bound(_SIGHTS_AND_OWNERS_ACTS[sight_name])
-        with structlog.testing.capture_logs() as events:
-            for call in _score_battery():
-                with contextlib.suppress(UnknownConversationError):
-                    await call.call(bound)
-            with contextlib.suppress(UnknownConversationError):
-                await bound.mark_active(_F)
-        assert not [event for event in events if event["event"] == "sight_score_counted"]
-
-    async def test_a_store_counting_by_home_answers_as_unbound_whatever_its_score_mode(
-        self, sight_store_factory: SightStoreFactory
-    ) -> None:
-        """ADR-0393 §7:1: the score's mode acts only where the store withholds by home.
-
-        Built to count by home, a binding answers as unbound in either score mode and
-        writes no score event.
-        """
-        for score_mode in ScoreSightMode:
-            clock = MovableClock()
-            store = sight_store_factory(
-                SightMode.COUNT,
-                now=clock,
-                new_id=ScriptedIds(list(_SCORE_CONVERSATIONS)),
-                score_mode=score_mode,
-            )
-            await _score_history(store, clock)
-            sight = SIGHTS["unidentified-senders-work"]
-            with structlog.testing.capture_logs() as events:
-                assert await store.bound(sight).export() == await store.export()
-            assert not [one for one in events if one["event"] == "sight_score_counted"]
+        for sight in SIGHTS.values():
+            assert await _seen_by(store.bound(sight), "watch") == []
 
 
 # --- the history and the battery of ADR-0383 §9:3's obligation ---------------------
@@ -5115,7 +4801,13 @@ _DELETIONS: Final[dict[str, RecordHome]] = {
 _SIGHTS_AND_OWNERS_ACTS: Final[dict[str, Sight]] = {**SIGHTS, **_OWNERS_ACTS}
 
 #: The effect records the history's assistant messages are claimed under, and one never.
-_SIGHT_EFFECTS: tuple[str, ...] = ("effect-a2", "effect-a3", "effect-b4", "effect-never")
+_SIGHT_EFFECTS: tuple[str, ...] = (
+    "effect-a2",
+    "effect-a3",
+    "effect-b4",
+    "effect-g2",
+    "effect-never",
+)
 
 
 def _shared_answer(text: str, *, effect_id: str | None = None) -> NewMessage:
@@ -5180,27 +4872,40 @@ async def _sight_history(store: ConversationStore, clock: MovableClock) -> None:
     await store.mark_active(_B)
 
 
-#: The conversations the score history starts: the sight history's, then one more.
-_F = "conv-f"
-_SCORE_CONVERSATIONS: tuple[str, ...] = (*_SIGHT_CONVERSATIONS, _F)
+#: The conversations the score history starts: the sight history's, then two more.
+_F, _G = "conv-f", "conv-g"
+_SCORE_CONVERSATIONS: tuple[str, ...] = (*_SIGHT_CONVERSATIONS, _F, _G)
+
+#: A score of an entity's voice, its viewers that entity alone: a message holding it has a
+#: privacy naming neither the owner nor anyone (ADR-0442 §14's row A4).
+_AN_ENTITYS: Final = Score.of(
+    Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
+)
 
 #: A score of anyone: what a message said in a place set to anyone carries (ADR-0393 §5:1).
 _ANYONE_SCORE: Final = Placement()
 
 
-def _to_anyone(author: MessageAuthor, home: RecordHome, message_id: str) -> NewMessage:
+def _to_anyone(
+    author: MessageAuthor, home: RecordHome, message_id: str, *, replies_to: int | None = None
+) -> NewMessage:
     """A message of ``author`` in ``home``, scored anyone: a user's from the phone."""
-    return rescored(_homed(author, home, message_id), placement=_ANYONE_SCORE)
+    return rescored(
+        _homed(author, home, message_id, replies_to=replies_to), placement=_ANYONE_SCORE
+    )
 
 
 async def _score_history(store: ConversationStore, clock: MovableClock) -> None:
-    """The sight history, then messages scored anyone in each home (ADR-0393 §6).
+    """The sight history, then messages of every privacy a sight reads (ADR-0420 §6:7).
 
-    ``conv-a``, the owner's, gains the owner's message and the shared things' answer,
-    each scored anyone, at 9 and 10; ``conv-b``, the shared things', the owner's message
-    scored anyone at 5, taken in; and ``conv-f``, the owner's, a message scored anyone at
-    1, one scored for the owner at 2, and one scored anyone at 3, deleted, so its marker
-    keeps that score.
+    Every message of the sight history is the owner's alone to see. ``conv-a``, the
+    owner's, gains the owner's message and the shared things' answer, each scored anyone,
+    at 9 and 10; ``conv-b``, the shared things', the owner's message scored anyone at 5,
+    taken in, and an entity's alone at 6; ``conv-f``, the owner's, a message scored anyone
+    at 1, one scored for the owner at 2, and one scored anyone at 3, deleted, so its marker
+    keeps that score; and ``conv-g``, the owner's, the owner's message alone at 1 and an
+    answer claimed under ``effect-g2`` at 2, so a sight that sees no message of it holds
+    it only if it holds every conversation (ADR-0442 §9:2).
     """
     await _sight_history(store, clock)
     owners, shared = RecordHome.owners(), RecordHome.shared()
@@ -5215,6 +4920,20 @@ async def _score_history(store: ConversationStore, clock: MovableClock) -> None:
     await store.append_message(_F, _homed(MessageAuthor.USER, owners, "f-2"))
     await store.append_message(_F, _to_anyone(MessageAuthor.USER, owners, "f-3"))
     assert await store.delete_message(_F, 3) is True
+    await store.append_message(
+        _B,
+        NewMessage(
+            author=MessageAuthor.USER,
+            text="Only the provider's.",
+            device_id="phone",
+            message_id="b-6",
+            score=_AN_ENTITYS,
+        ),
+    )
+    clock.advance(_MINUTE)
+    assert (await store.start(score=placed_home_stamps(owners, _OWNERS_PLACED))).id == _G
+    await store.append_message(_G, _homed(MessageAuthor.USER, owners, "g-1"))
+    await store.append_message(_G, _answered("two", effect_id="effect-g2"))
 
 
 def _score_battery() -> list[ReadCall[ConversationStore]]:
@@ -5277,40 +4996,3 @@ def _sight_battery(
             _named("device_conversations", device, limit=1, offset=1),
         ]
     return calls
-
-
-def _one_call_per_member() -> list[ReadCall[ConversationStore]]:
-    """One call of each read member, on records the history holds."""
-    return [
-        _named("get", _A),
-        _named("recent"),
-        _named("stamped_conversation_ids"),
-        _named("export"),
-        _named("effect_position", _A, "effect-a2"),
-        _named("transcript", _A),
-        _named("changes", after=0),
-        _named("my_devices"),
-        _named("conversation_devices", _B),
-        _named("untaken_messages", _A),
-        _named("conversations_awaiting"),
-        _named("taken_in", _A, positions=[1, 4]),
-        _named("device_changes", "phone", after=0),
-        _named("device_conversations", "phone"),
-    ]
-
-
-def _reads_of_nothing() -> list[ReadCall[ConversationStore]]:
-    """Reads a store answers without reaching a record, each still counted (§11:1)."""
-    return [
-        _named("get", _NEVER),
-        _named("recent", limit=0),
-        _named("stamped_conversation_ids", limit=0),
-        _named("transcript", _NEVER),
-        _named("changes", after=0, limit=0),
-        _named("conversation_devices", _NEVER),
-        _named("untaken_messages", _A, limit=0),
-        _named("conversations_awaiting", limit=0),
-        _named("taken_in", _A, positions=[]),
-        _named("device_changes", "phone", after=0, limit=0),
-        _named("device_conversations", "phone", limit=0),
-    ]

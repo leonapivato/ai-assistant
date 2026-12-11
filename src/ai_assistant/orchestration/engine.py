@@ -4996,7 +4996,8 @@ class Engine:
         score (ADR-0417 §9), so an episode on the place may derive the shared things
         where the build kept it in the owner's domain. It reads and forgets through the
         memory store bound to the owner's sight from none, which sees both homes, so it
-        forgets each episode on the place whichever home it derives.
+        forgets each episode on the place whichever home it derives; from PI-a, each that
+        sight holds by its stamps, leaving the others (ADR-0452 §3:2).
         """
         memory = self._stores.memory(self._owners_sight(None))
         try:
