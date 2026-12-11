@@ -23,7 +23,8 @@
   `covers` bound of ADR-0420 §6:8 holds (§4:1). So it takes the architecture review.
 - **Partially supersedes**, each for the length of the build: ADR-0442 (§3:1, in *three changes,
   PI-a, PI-b and PI-c*; §5:1, in *from the present privacy as it stands*) and ADR-0420 (§6:8, in
-  *its present privacy*, for the `covers` bound; §9:4, in *covers the present privacy*); and
+  *its present privacy*, for the `covers` bound; §9:4, in *covers the present privacy*; §7:1, in
+  *whose privacy does not cover the cut's privacy*, for a block a bound store's records make); and
   **amends** ADR-0442's unmarked text in §3's note, §12's table and note, §14's row B3 and one of
   its Consequences, and the header records ADR-0442 wrote on ADR-0383 and ADR-0412 (§11). It amends
   nothing else.
@@ -202,8 +203,11 @@ nothing ADR-0442 §1:3 bars.
 > narrowed, and makes the sight, that bound with it, at the work's start, at each join and at
 > each re-run's start, leaving the bound out from the moment understanding's ask answers.
 
-> **Normative.** ADR-0420 §7:1's privacy ground is read over the blocks no bound store returns, and
-> a block a bound store returned is not tested again by it.
+> **Normative.** For the length of the build, ADR-0420 §7:1's privacy ground is not given for a
+> block rendered from records a store bound to the work's sight returned (a story's view, a matter's
+> standing, a task listing, a ticket or a line window's message among them) while that block's
+> contribution to the activation's score is ADR-0438 §2:3's conversion, and is given as §7:1 has it
+> for every other block, the blocks no bound store returns among them.
 
 **What §4:1 changes, and why it stays within ADR-0420 §6:3.** ADR-0442 §5:1 has the bound made
 "from the present privacy as it stands", and ADR-0420 §6:8 has `Sight.of_work` take "its present
@@ -231,19 +235,27 @@ name a read's present privacy say "only" (ADR-0414 §8:3; ADR-0420 §6:3; ADR-04
 Rows B1 and B2 of ADR-0442 §14 stand: a default chat's starting privacy names the providers, so a
 record whose privacy is the owner alone covers neither it nor any present privacy within it.
 
-**§4:2 is a reading of ADR-0420 §7:1, not a change.** §7:1 gives the ground where the first pass
+**§4:2 is a partial supersession of ADR-0420 §7:1.** §7:1 gives the ground where the first pass
 was put in front of "a block, not the work's own input, whose privacy does not cover the cut's
-privacy". Its note says why the ground exists: "Every run is bounded by §6:3 and by ADR-0412 §3:2,
-which stands, so the privacy ground has nothing to do where the start withheld everything narrower
-[...]: it reaches only a block that came to the first pass unbounded." Read through that note (ADR-0089
-§3:1), §7:1's blocks are those no bound of §6:3 held, the blocks no bound store returns. A story's
-view, a matter's standing or a task listing is built from records a bound store returned, each
-covering the bound; its block's converted privacy, the owner alone in a default chat with
-providers, is the build's conversion and not a record that came unbounded. ADR-0442 §12's note,
+privacy". A story's view, a matter's standing, a task listing, a ticket or a line window's message is
+built from records a bound store returned, each covering §4:1's bound; but its block's privacy is its
+contribution, ADR-0438 §2:3's conversion with entities left out, the owner alone in a default chat
+with providers (*evaluated*), so §7:1 as written would re-run every default-chat work with providers
+shown any of them, every line work shown its window among them. §7's note says the ground "reaches
+only a block that came to the first pass unbounded", but a note does not set how far a marked clause
+reaches (ADR-0089 §3:2), so §4:2 states the exception in its own clause, and §11 records §7:1
+superseded in part. It ends for a source with ADR-0438 §2:4: from then such a block contributes its
+records' scores, which cover the bound, and the ground would not fire on it. ADR-0442 §12's note,
 that "every block a read of §6:3 hands it covers it", is false of such a converted view; §11 amends
-it. A ticket is read through the plan store bound to the work's sight (`Engine._tickets_held`), so
-it is under the `covers` bound and not among §4:2's blocks; a fact a reader minted (`memory`, a
-`SemanticMemory`) is anyone's and covers every privacy.
+it. A ticket is read through the plan store bound to the work's sight (`Engine._tickets_held`); a fact
+a reader minted (`memory`, a `SemanticMemory`) is anyone's and covers every privacy.
+
+**ADR-0414 §9:2 is not superseded.** It has the re-run trigger "on an earlier CUB that would ...
+narrow its privacy". Under ADR-0414 §3:6, "A value computed from stored records carries those
+records' stamps": in that decision's terms a view built from covering records narrows nothing, and
+its narrowing in the build is ADR-0438 §2:3's conversion standing in for §3:6 until ADR-0438 §2:4's
+lane. ADR-0414 binds what the running hub does once its build is deployed (ADR-0414 §1:2), and
+nothing is deployed before the last lane (ADR-0417 §9:5), by which §4:2 has ended.
 
 ### 5. The keeping that stays
 
@@ -421,7 +433,7 @@ row there lists it. Every row is PI-b3's save U9, which is PI-b1's and moves not
 | Point | Ends |
 | --- | --- |
 | §2 | When PI-b3 merges |
-| §3 to §7 | At the latest the last lane |
+| §3 to §7 | At the latest the last lane; §4:2, for a block's source, with ADR-0438 §2:4 for that source |
 | §8:1 and rows U1, U8 | When the test §8:4 names passes; §8's list says, for each source known today, which merged clause ends it and where none does |
 | Row U2 | Within one work, not with §8:4's test, which tests a later work: with §4:1, under which a story a work wrote after being shown a block narrower than its cut does not cover the cut's privacy, or with a decision that a work holds a story it made (§12) |
 | §8:2, §8:3, §8:5 | When the test §8:4 names passes |
@@ -449,7 +461,8 @@ row there lists it. Every row is PI-b3's save U9, which is PI-b1's and moves not
 | ADR-0442 §3:3, §3:6, §9:1, §9:4, §10:2, §10:3; ADR-0444 §2:8; ADR-0445 §2:3, §2:5 | Read: "PI-b" as its three changes; "from PI-b" by the change that builds the clause | §2 |
 | ADR-0420 §6:2; ADR-0414 §5:9 | Applied: an approve's work's starting privacy, its request's | §3 |
 | ADR-0420 §6:3; ADR-0442 §5:2, §6:1; ADR-0412 §3:2, §3:3 | Applied: §4:1's bound returns no record §6:3 does not | §4:1 |
-| ADR-0420 §7:1 and its note | Read through its note: the ground's blocks are those no bound store returns | §4:2 |
+| ADR-0420 §7:1, in *whose privacy does not cover the cut's privacy* | **Partially superseded** for the length of the build: no ground for a block rendered from records a bound store returned while its contribution is ADR-0438 §2:3's conversion | §4:2 |
+| ADR-0414 §9:2, §3:6, §1:2 | Read: a view built from covering records narrows nothing in ADR-0414's terms; not superseded | §4's note |
 | ADR-0412 §3:2, §4:2's last limb; ADR-0394 §2:4; ADR-0420 §7's note; ADR-0442 §6's note | Applied: the built keeping and its fetch floor stay over what no bound store returns | §5 |
 | ADR-0442 §12:2 | Applied: `Keeping.said` and the remaining keeping keep `CutMode` with its one value | §5:2 |
 | ADR-0398 §4:6; ADR-0409 §2:5 | Stand: the voices' keeping | §5:2 |
@@ -462,7 +475,8 @@ row there lists it. Every row is PI-b3's save U9, which is PI-b1's and moves not
 **Why these records, and no others.** A reader holding ADR-0442 §3:1 alone would brief PI-b as one
 change; one holding ADR-0442 §5:1 or ADR-0420 §6:8 alone would make the `covers` bound from a
 narrowed present privacy, and one holding ADR-0420 §9:4 alone would show a profile part by it,
-which §4:1 does not; one holding the record ADR-0442 wrote on ADR-0383 alone would read the same.
+which §4:1 does not; one holding ADR-0420 §7:1 alone would re-run a work shown a converted view of
+covering records, which §4:2 does not; one holding the record ADR-0442 wrote on ADR-0383 alone would read the same.
 Those take records (ADR-0082 §1). The record ADR-0442 wrote on ADR-0412 says that a work becomes
 more private through the ask or a join; a fetched view a bound store returns (`read_matter`'s view
 or standing, `list_tasks`'s listing) contributes a conversion with entities left out (ADR-0438
@@ -531,9 +545,13 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**:
 - Given on 2026-12-11 after a second pre-review: §8:4 naming a record for every source and kind,
   and §8:5; ADR-0420 §9:4 recorded beside §6:8; §8:1's people set narrower than anyone; and U2's
   ending within one work.
+- The ground's reach (§4:2) stands as first given; after the architecture review this lane states
+  it as an exception in its own clause with its ending and records ADR-0420 §7:1 superseded in part,
+  where the draft had read it through §7's note.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and the
-notes; §4:2 as a reading of ADR-0420 §7:1 through its note; the "Why PI-b3 after PI-b2" and
+notes; §4:2's form as a partial supersession of ADR-0420 §7:1 and the reading of ADR-0414 §9:2; the
+"Why PI-b3 after PI-b2" and
 contract-surface notes; §8's list of sources; §9's rows and their marks; §10's endings; and §11's
 account of what was read and why these decisions take records, the amendment of ADR-0442's record
 on ADR-0412 among them.
