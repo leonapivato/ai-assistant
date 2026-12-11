@@ -1,6 +1,6 @@
 # 450. For the length of the build, outcomes of the hub's stamps that ADR-0445's rows do not list
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PT-a, the hub's stamps (ADR-0445 §2:2; draft PR #4134), and what its change does
   that ADR-0445 §2's note and §13's rows 17 and 18 do not name, holding for the length of the build
