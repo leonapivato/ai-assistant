@@ -401,7 +401,9 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
     What ADR-0418 §6's check decided of it, ``AuthorityCheck`` (§6:16), is a ``CallKind``,
     two identifiers, closed values, speakers' and persons' ids and a row's id, and a
     ``VoiceCheck`` for each voice: a speaker's id, levels, a closed value and a row's id:
-    no carrier.
+    no carrier. What ADR-0420 §4's privacy check decided of it, ``PrivacyCheck`` (§4:7), is
+    a ``CallKind``, viewers and a closed verdict, and a ``CallAudience``: viewers, an
+    entity's id and two closed words: persons', entities' and groups' ids, no carrier.
     The episode look-ups' results (ADR-0358 §7-§10), on ``CallOutcome``, are planning's
     own shapes: ``EpisodesFound``, a page of ``EpisodeShown``, each an ``EpisodicMemory``
     judged above and the ``MatterShown`` it belongs to, a story's id, a version, its
@@ -731,6 +733,10 @@ def test_the_phases_model_supply_is_enumerated_so_a_new_type_must_be_judged() ->
         "AuthorityCheck",
         "CallKind",
         "VoiceCheck",
+        # ADR-0420 §4:7: what the privacy check decided of a call, judged in the docstring
+        # above.
+        "CallAudience",
+        "PrivacyCheck",
         # ADR-0358 §7-§10: the episode look-ups' results, judged in the docstring above.
         "EpisodeProjection",
         "EpisodeRead",
