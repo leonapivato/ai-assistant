@@ -798,6 +798,7 @@ class FakeStoryStore:
                 story_id == flag.story
                 and version.version == flag.version
                 and flag.flag in version.flags
+                and self._sees_version(story_id, version.version)
                 for story_id, version in state.versions
             ) and self._flag_seen(state, flag)
         if not held:
@@ -907,14 +908,32 @@ class FakeStoryStore:
         self._carry(state, note_ids, target)
         return 2 * len(note_ids)
 
-    @staticmethod
-    def _named_notes(state: _State, story_id: str, named: Sequence[int]) -> list[int]:
-        """The notes named that ``story_id`` holds, whoever wrote them (ADR-0303 §6:2)."""
+    def _named_notes(self, state: _State, story_id: str, named: Sequence[int]) -> list[int]:
+        """The notes named that ``story_id`` holds, whoever wrote them (ADR-0303 §6:2).
+
+        Bound, a note this fake does not see by its own stamps is one it does not hold
+        (ADR-0383 §7:5, §8:2), as the durable store answers it.
+        """
         return sorted(
             note_id
             for note_id in set(named)
-            if (held := state.notes.get(note_id)) is not None and held.story_id == story_id
+            if (held := state.notes.get(note_id)) is not None
+            and held.story_id == story_id
+            and self._sees_note(held.note)
         )
+
+    def _unheld_notes_refusal(self, state: _State, absorbed: str) -> StoryRefusal | None:
+        """``unknown_story`` naming ``absorbed`` where it carries a note this fake does not see.
+
+        A merge carries every note of the absorbed story, so it would change one the
+        bound fake does not give back (ADR-0383 §7:5, §8:2), as the durable store refuses it.
+        """
+        if any(
+            held.story_id == absorbed and not self._sees_note(held.note)
+            for held in state.notes.values()
+        ):
+            return StoryRefusal(reason=StoryRefusalReason.UNKNOWN_STORY, story_id=absorbed)
+        return None
 
     def _mint(self, state: _State, stamp: _Stamp, score: Score) -> str:
         suffix = self._new_id()
@@ -1074,6 +1093,7 @@ class FakeStoryStore:
         # A merge moves every member and note of the absorbed story into the target.
         if refused := (
             self._story_refusal(self._state, absorbed)
+            or self._unheld_notes_refusal(self._state, absorbed)
             or self._story_refusal(self._state, target)
             or self._beside_refusal(self._state, absorbed, [target])
             or self._merge_home_refusal(self._state, absorbed, target)
@@ -1407,7 +1427,10 @@ class FakeStoryStore:
                     reason=StorySummaryRefusalReason.UNKNOWN_STORY, story_id=read.story
                 )
             if not any(
-                sid == read.story and v.version == read.version for sid, v in state.versions
+                sid == read.story
+                and v.version == read.version
+                and self._sees_version(sid, v.version)
+                for sid, v in state.versions
             ):
                 msg = "a summary version read names a version its story's log does not hold"
                 raise ValueError(msg)

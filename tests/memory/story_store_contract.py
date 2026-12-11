@@ -4044,6 +4044,76 @@ class StoryStoreContract:
             second.version,
         ]
 
+    async def test_a_write_naming_a_note_or_version_not_held_is_as_for_one_never_written(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0383 §7:5, §8:2, through an unidentified sender's work (row A1).
+
+        A story anyone may see carries a note anyone may see and one the owner's alone, and
+        a version the owner's alone raising a flag. A split or a move naming the owner's
+        note answers as one naming a note never written; a merge carrying it is refused
+        ``unknown_story`` naming the absorbed story, as a merge of a story never written
+        is; the flag is ``unknown_flag``, as one never raised; a summary write naming the
+        version as read raises as one naming a version never written. Nothing is written.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        story = await scored(store, _ANYONES, act("a1"), act("a2"))
+        other = await scored(store, _ANYONES, act("a3"))
+        theirs = await store.append_note(
+            story, "The owner's.", author=_PLANNING, written_during="a1", score=_OWNERS_NARROW
+        )
+        assert theirs.note is not None
+        flag = StoryFlag(kind=StoryFlagKind.TWO_MATTERS)
+        read = await store.current_summary(story)
+        assert read is not None
+        version = await written(
+            store,
+            story,
+            draft(line("Line."), score=_OWNERS_NARROW, flags=(flag,)),
+            as_of=read.as_of,
+        )
+        assert privacy_of(version.score) == Viewers.named((OWNER_PERSON_ID,))
+        never = theirs.note.note_id + 1000
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        before = await everything(store)
+        # A planning split or move naming a note not held is refused ``note_not_held``;
+        # any other actor's passes such a note over, so its move carries nothing.
+        for named in (theirs.note.note_id, never):
+            split = await bound.split(
+                story, [act("a2")], actor=StoryActor.PLANNING, score=_ANYONES, notes=[named]
+            )
+            refused(split, StoryRefusalReason.NOTE_NOT_HELD)
+            for actor in (StoryActor.PLANNING, _OWNER):
+                moved = await bound.move(story, other, [], actor=actor, notes=[named])
+                reason = (
+                    StoryRefusalReason.NOTE_NOT_HELD
+                    if actor is StoryActor.PLANNING
+                    else StoryRefusalReason.NO_NOTES
+                )
+                refused(moved, reason)
+        merged = await bound.merge(story, other, actor=_OWNER)
+        refused(merged, StoryRefusalReason.UNKNOWN_STORY)
+        assert merged.refusal is not None
+        assert merged.refusal.story_id == story
+        unwritten = await bound.merge("story:never", other, actor=_OWNER)
+        assert unwritten.refusal is not None
+        assert unwritten.refusal.reason is merged.refusal.reason
+        left = await bound.leave_flag(
+            StoryFlagName(story=story, version=version.version, flag=flag), actor=_PASS
+        )
+        refused(left, StoryRefusalReason.UNKNOWN_FLAG)
+        with pytest.raises(ValueError, match="does not hold"):
+            await bound.write_summary(
+                other,
+                draft(
+                    line("Line."),
+                    score=_ANYONES,
+                    read_pages=(StorySummaryVersionName(story=story, version=version.version),),
+                ),
+                as_of=await store.position(),
+            )
+        assert await everything(store) == before
+
     @pytest.fixture
     def remove_parts(self) -> Callable[[StoryStore, Collection[int], Collection[int]], None]:
         """Override in a subclass: remove notes and versions from a store the factory built.
@@ -4166,7 +4236,6 @@ class StoryStoreContract:
             await bound.create([sub(owners)], actor=_OWNER, score=_ANYONES),
             await bound.unlink(owners, [act("a1")], actor=_OWNER),
             await bound.merge(owners, shared, actor=_OWNER),
-            await bound.merge(shared, owners, actor=_OWNER),
             await bound.split(
                 owners,
                 [act("a1")],
@@ -4179,6 +4248,13 @@ class StoryStoreContract:
             refused(outcome, StoryRefusalReason.UNKNOWN_STORY)
             assert outcome.refusal is not None
             assert outcome.refusal.story_id == owners
+        # The shared story carries a note this sight does not see by its own stamps, so a
+        # merge absorbing it is refused as one of a story never written, naming it, before
+        # its target is read (ADR-0383 §7:5, §8:2).
+        absorbing = await bound.merge(shared, owners, actor=_OWNER)
+        refused(absorbing, StoryRefusalReason.UNKNOWN_STORY)
+        assert absorbing.refusal is not None
+        assert absorbing.refusal.story_id == shared
         note = await bound.append_note(
             owners,
             "Note.",
