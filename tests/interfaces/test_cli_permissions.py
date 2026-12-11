@@ -244,3 +244,108 @@ def test_a_speaker_that_is_no_identifier_is_a_usage_error_before_anything_is_sen
     assert result.exit_code == 2
     assert "SPEAKER" in result.output
     assert opened == []
+
+
+# --- a kind's stated audience (ADR-0420 §3:9, ADR-0444 §4) -------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "audience", "said"),
+    [
+        ("me,person:guest", Viewers.named([OWNER_PERSON_ID, _GUEST]), "you, person:guest"),
+        ("anyone", Viewers.anyone(), "anyone"),
+        ("providers", Viewers.named(["group:common-providers"]), "the common providers"),
+        ("group:household", Viewers.named(["group:household"]), "group:household"),
+    ],
+    ids=["people", "anyone", "providers", "group"],
+)
+def test_audience_sets_a_kinds_stated_audience_as_named(
+    monkeypatch: pytest.MonkeyPatch,
+    output: StringIO,
+    typed: str,
+    audience: Viewers,
+    said: str,
+) -> None:
+    """ADR-0444 §4:1, §4:3: ``set_kind_audience`` alone, one write, a group as named."""
+    engine, tables = _engine()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("audience", "send_text", "reply", "--viewers", typed) == 0
+
+    table = asyncio.run(tables.table(_REPLY))
+    assert table is not None
+    assert table.audience == audience
+    assert engine.calls == [("set_kind_audience", {"kind": _REPLY, "audience": audience})]
+    assert _lines(output) == [f"Set: its calls may put something in front of {said}"]
+
+
+def test_audience_no_one_is_the_starting_value_and_already_so(
+    monkeypatch: pytest.MonkeyPatch, output: StringIO
+) -> None:
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("audience", "send_text", "reply", "--viewers", "no-one") == 0
+
+    assert engine.calls == [("set_kind_audience", {"kind": _REPLY, "audience": Viewers.no_one()})]
+    assert _lines(output) == ["Already so. Nothing was changed."]
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        (("send_email", "any", "--viewers", "me"), "no tool this hub declares has that kind"),
+        (
+            ("send_text", "reply", "--viewers", "me,person:nobody"),
+            "the hub knows no person by an identifier the audience names",
+        ),
+    ],
+    ids=["unknown_kind", "unknown_viewer"],
+)
+def test_an_audience_refusal_is_said_and_exits_as_an_error(
+    monkeypatch: pytest.MonkeyPatch, output: StringIO, args: tuple[str, ...], said: str
+) -> None:
+    engine, tables = _engine()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("audience", *args) == 1
+
+    (line,) = _lines(output)
+    assert line.startswith("Refused: ")
+    assert said in line
+    assert line.endswith("Nothing was changed.")
+    table = asyncio.run(tables.table(_REPLY))
+    assert table is not None
+    assert table.audience == Viewers.no_one()
+
+
+def test_an_audience_on_a_kind_the_hub_holds_no_table_for_is_refused(
+    monkeypatch: pytest.MonkeyPatch, output: StringIO
+) -> None:
+    engine, _ = _engine()
+    engine.tables = FakePermissionTableStore()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("audience", "send_text", "reply", "--viewers", "anyone") == 1
+
+    (line,) = _lines(output)
+    assert "the hub holds no table for that kind yet" in line
+
+
+@pytest.mark.parametrize("typed", ["", " , ", "no-one,me", "anyone,me", "alice"])
+def test_an_audience_that_names_nothing_or_mixes_its_words_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch, typed: str
+) -> None:
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("audience", "send_text", "reply", "--viewers", typed) == 2
+    assert engine.calls == []
+
+
+def test_audience_takes_viewers_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _ = _engine()
+    _wire(monkeypatch, engine)
+
+    assert _invoke("audience", "send_text", "reply") == 2
+    assert engine.calls == []
