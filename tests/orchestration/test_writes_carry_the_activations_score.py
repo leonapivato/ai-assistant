@@ -921,11 +921,12 @@ async def test_a_reply_at_none_holds_no_stamp_of_an_episode_its_sight_does_not_h
     owner's earlier episode, whose privacy is the owner alone, is one its sight does not
     hold: from ADR-0420's PI-a an ``anyone`` bound alone (ADR-0442 §14's row A1 holds only
     a record of anyone), as a memory store built to withhold, as production's is, never
-    gave it on ``main`` either (ADR-0420 §6:10). So its reply holds its input's own stamp
-    alone, Unknown at the owner's viewers, and none of that episode's: its say, level and
-    home are the build's, a stranger, none, the shared things. (On ``main`` the fake,
-    answering as unbound, showed it the episode, and the reply held its owner stamps as
-    Unknown at their viewers and the hub's stamp it carried.)"""
+    gave it on ``main`` either (ADR-0420 §6:10). So its reply holds its input's own stamp,
+    Unknown at the owner's viewers, and the hub's stamp its activation's score keeps from
+    the start (ADR-0445 §2:2's kept step, ``HUBS_SHOWN``), and none of that episode's: its say,
+    level and home are the build's, a stranger, none, the shared things. (On ``main`` the
+    fake, answering as unbound, showed it the episode, and the reply held its owner stamps
+    as Unknown at their viewers and the hub's stamp it carried.)"""
     completer = FakeToolCallingCompleter.scripted(
         says("Hi."), RoundResponse(), says("Hi."), RoundResponse()
     )
@@ -953,7 +954,7 @@ async def test_a_reply_at_none_holds_no_stamp_of_an_episode_its_sight_does_not_h
 
     assert reply.author is MessageAuthor.ASSISTANT
     # The input's own: Unknown for the owner.
-    assert reply.score == Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE))
+    assert reply.score == Score.of(Stamp(speaker=UNKNOWN, viewers=_OWNER_ALONE), HUB_STAMP)
     assert (derived_say(reply.score), derived_level(reply.score)) == (STRANGERS, Sureness.NONE)
     assert reply.home == RecordHome.shared()
 
