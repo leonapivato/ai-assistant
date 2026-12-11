@@ -57,6 +57,25 @@ calls are sorted before any audience is read is ADR-0418 §4:8's sorting's: a ca
 ``reply`` or ``to_self`` reaches the check whatever its target's audience (ADR-0444 §5:1),
 and this look-up answers such a target's audience as for any place, unidentified where it
 cannot be read.
+
+**Two reads of a place's audience beside the look-up, built by lane PO-d1 and read by
+nothing** (ADR-0451 §2:2), which PO-d2's swap is to read:
+
+- **The sorting's read** (:func:`sorting_audience`; ADR-0451 §6:1, §6:2; ADR-0420 §3:6,
+  §2:2; ADR-0444 §5:3): a read of its own of the place's settings, its kind's declared
+  audience where they set none, each group it names resolved to its present members,
+  adding no carrier, answering the persons that audience names. It does not read
+  :func:`place_target_audience`, which folds a place carried from outside with no carrier
+  into unidentified: such a place is sorted by its audience so read, and is no fault.
+  Where reading the settings or a group's members fails, it answers
+  :data:`SORTING_UNREAD`, which the swap makes a broken call (ADR-0423 §3:2; ADR-0451 §6's
+  note, row V10).
+- **A card's surfaces** (:func:`card_surfaces`; ADR-0444 §8:1): the panel's audience is
+  the approvals place's, with no carrier, and the line's chat's is the line's audience with
+  its carrier, unidentified while no entity is linked to the line's connection, each read
+  as :func:`place_target_audience` reads a place's audience as a target, unidentified
+  where it cannot be read (ADR-0444 §5:2, §5:3; ADR-0420 §4:9: a card is a send onto each
+  surface).
 """
 
 from __future__ import annotations
@@ -74,11 +93,18 @@ from ai_assistant.core.types import (
     Account,
     CallAudience,
     IdentityKind,
+    PeopleSet,
     PlaceCarrierKind,
     Viewers,
+    derived_people,
     identity_kind,
 )
-from ai_assistant.orchestration.channel_kinds import FORECAST_ACCOUNT_KIND, SEARCH_ACCOUNT_KIND
+from ai_assistant.orchestration.approvals import THE_APPROVALS
+from ai_assistant.orchestration.channel_kinds import (
+    FORECAST_ACCOUNT_KIND,
+    SEARCH_ACCOUNT_KIND,
+    place_of,
+)
 from ai_assistant.orchestration.message_tools import (
     BCC_ARGUMENT,
     CC_ARGUMENT,
@@ -101,11 +127,16 @@ if TYPE_CHECKING:
 __all__ = [
     "AUDIENCE_UNREAD",
     "PROVIDER_ACCOUNT_KINDS",
+    "SORTING_UNREAD",
     "AudienceUnread",
     "CallReach",
+    "CardSurfaces",
+    "SortingUnread",
     "call_audience",
+    "card_surfaces",
     "place_target_audience",
     "reach_of",
+    "sorting_audience",
 ]
 
 _log = structlog.get_logger(__name__)
@@ -126,6 +157,24 @@ class AudienceUnread(Enum):
 
 #: The one value of :class:`AudienceUnread`.
 AUDIENCE_UNREAD: Final = AudienceUnread.UNREAD
+
+
+class SortingUnread(Enum):
+    """The sorting's read of a place's audience failed (ADR-0451 §6's note, row V10).
+
+    Reading the place's settings, or the members of a group its audience names, failed.
+    It is no audience, so it is never read as one: the swap makes a text that is no reply
+    and into no requester's own place, sorted by it, a broken call (ADR-0423 §3:2).
+    """
+
+    UNREAD = "unread"
+
+
+#: The one value of :class:`SortingUnread`.
+SORTING_UNREAD: Final = SortingUnread.UNREAD
+
+#: The approvals panel's place, a card's first surface (ADR-0444 §8:1, ADR-0361 §3:1).
+_APPROVALS: Final = place_of(THE_APPROVALS)
 
 #: A target's audience that is unidentified (ADR-0420 §3:5), as ``CallAudience`` holds it.
 _UNIDENTIFIED: Final = "unidentified"
@@ -335,6 +384,87 @@ async def place_target_audience(
     if carrier.kind is PlaceCarrierKind.UNIDENTIFIED:
         return _UNIDENTIFIED
     return _with(resolved, carrier.named)
+
+
+async def sorting_audience(
+    places: PlaceSettingsStore | None, identities: IdentityStore | None, place: str
+) -> PeopleSet | SortingUnread:
+    """A place's audience as ADR-0420 §3:6's sorting reads it (ADR-0451 §6:1, §6:2).
+
+    A read of its own: the place's record's audience where one is set, else its kind's
+    declared one; every group it names resolved to its present members (ADR-0420 §2:2), a
+    group the identity store holds none of having none; and **no carrier added**, so a
+    place carried from outside with no entity linked to its connection is read so and is
+    no fault (ADR-0444 §5:3). It answers the persons that audience names, an entity it
+    names being no one (ADR-0420 §3:6): anyone where it is anyone. A store of place
+    settings not wired reads as a place with no record, as the hub reads it at intake.
+
+    Args:
+        places: The store of place settings, or ``None`` where none is wired.
+        identities: The identity store, or ``None`` where none is wired.
+        place: The place, by its place string.
+
+    Returns:
+        The persons its audience names, naming no group; or :data:`SORTING_UNREAD` where
+        reading its settings or a group's members fails, or a group is named with no
+        identity store wired, an unread group never being read as having none.
+    """
+    try:
+        settings = None if places is None else await places.settings(place)
+    except PlaceSettingsStoreError, ValueError:
+        _log.warning("sorting_audience_unread", stage="authorizing", reason="settings_failed")
+        return SORTING_UNREAD
+    if settings is not None and settings.audience is not None:
+        audience = settings.audience
+    else:
+        audience = declared_audience(place)
+    resolved = await _members(identities, audience, stage="authorizing")
+    if resolved is None:
+        return SORTING_UNREAD
+    return derived_people(resolved)
+
+
+@dataclass(frozen=True, slots=True)
+class CardSurfaces:
+    """The audience of each surface a card would be shown on (ADR-0444 §8:1).
+
+    Each is a place's audience as a target: viewers naming no group, or
+    ``"unidentified"`` (ADR-0420 §3:5).
+
+    Attributes:
+        panel: The approvals panel's: the approvals place's audience, with no carrier.
+        line: The line's chat's: the line's audience with its carrier, unidentified while
+            no entity is linked to the line's connection; ``None`` where no line's chat is
+            named.
+    """
+
+    panel: _Target
+    line: _Target | None
+
+
+async def card_surfaces(
+    places: PlaceSettingsStore | None, identities: IdentityStore | None, *, line: str | None
+) -> CardSurfaces:
+    """The audiences of a card's surfaces (ADR-0444 §8:1, ADR-0420 §4:9).
+
+    Each read by :func:`place_target_audience`, as a card is a send onto each surface it
+    would be shown on: the approvals place, which the hub carries itself, so with no
+    carrier; and the line's chat with its carrier, unidentified while no entity is linked
+    to its connection (ADR-0444 §5:3). A surface whose audience cannot be read, its
+    settings, its carrier's link or a group's members failing, is unidentified (§5:2).
+
+    Args:
+        places: The store of place settings, or ``None`` where none is wired.
+        identities: The identity store, or ``None`` where none is wired.
+        line: The line's chat a card is posted into, by its place string; ``None`` where
+            there is none.
+
+    Returns:
+        Each surface's audience.
+    """
+    panel = await place_target_audience(places, identities, _APPROVALS)
+    shown = None if line is None else await place_target_audience(places, identities, line)
+    return CardSurfaces(panel=panel, line=shown)
 
 
 async def _provider(
