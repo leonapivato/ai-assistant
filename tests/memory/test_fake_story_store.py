@@ -52,6 +52,20 @@ class TestFakeStoryStoreContract(StoryStoreContract):
         return remove
 
     @pytest.fixture
+    def remove_parts(self) -> Callable[[StoryStore, Collection[int], Collection[int]], None]:
+        """Remove notes and versions from the fake's state, as the suite's test-only door asks."""
+
+        def remove(store: StoryStore, notes: Collection[int], versions: Collection[int]) -> None:
+            assert isinstance(store, FakeStoryStore)
+            gone_notes, gone_versions = set(notes), set(versions)
+            state = store._state  # the test-only door the Protocol has none of
+            state.notes = {key: one for key, one in state.notes.items() if key not in gone_notes}
+            state.kept = {key: one for key, one in state.kept.items() if key not in gone_versions}
+            state.versions = [one for one in state.versions if one[1].version not in gone_versions]
+
+        return remove
+
+    @pytest.fixture
     def set_story_home(self) -> Callable[[StoryStore, str, RecordHome], None]:
         """Give a stored story another home, through the fake's own test-only method."""
 

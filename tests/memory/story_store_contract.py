@@ -379,6 +379,22 @@ def line(text: str) -> StorySummaryLine:
     return StorySummaryLine(text=text)
 
 
+async def _unseen_parts(store: StoryStore, sight: Sight) -> tuple[list[int], list[int]]:
+    """The notes, by id, and the versions, by number, of ``store`` that ``sight`` does not see.
+
+    Each by its own score (ADR-0420 §6:7), read off the unbound export.
+    """
+    exported = (await store.export()).stories
+    notes = [note.note_id for one in exported for note in one.notes if not sight.sees(note.score)]
+    versions = [
+        version.version
+        for one in exported
+        for version in one.versions
+        if not sight.sees(version.score)
+    ]
+    return notes, versions
+
+
 def draft(*lines: StorySummaryLine, outside: bool = False, **rest: Any) -> StorySummaryDraft:
     """A draft of ``lines``, unmarked unless ``outside``, and whatever else it records.
 
@@ -3940,17 +3956,118 @@ class StoryStoreContract:
         """
         raise NotImplementedError
 
+    async def test_a_held_storys_notes_and_versions_are_held_by_their_own_stamps(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0420 §6:7, §11:2; ADR-0417 §6: a note and a version each by its own score.
+
+        A story anyone may see carries a note anyone may see, one the owner's alone, one
+        the entity's alone (ADR-0442 §14's row A4) and one no one may see (ADR-0448 §3:1),
+        and two versions: anyone's, then one the owner's note narrowed to the owner. Each
+        of rows A1 to A4's sights holds the story, and of its notes, its versions, its
+        current summary and its kept summaries only those whose own stamps it sees; one it
+        does not see is one never written, in every read and the export, with no gap and no
+        cursor past it; a summary write taking in a note it does not hold is refused
+        ``not_held``. The unbound store holds them all.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        story = await scored(store, _ANYONES, act("a1"))
+        no_ones = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.no_one()))
+        ids: dict[str, int] = {}
+        for name, score in (
+            ("anyone", _ANYONES),
+            ("owner", _OWNERS_NARROW),
+            ("entity", _ENTITYS),
+            ("no-one", no_ones),
+        ):
+            noted = await store.append_note(
+                story, f"The {name}'s.", author=_PLANNING, written_during="a1", score=score
+            )
+            assert noted.note is not None, noted
+            ids[name] = noted.note.note_id
+        read = await store.current_summary(story)
+        assert read is not None
+        first = await written(
+            store,
+            story,
+            draft(line("Anyone's."), score=_ANYONES, took_in_notes=(ids["anyone"],)),
+            as_of=read.as_of,
+        )
+        read = await store.current_summary(story)
+        assert read is not None
+        second = await written(
+            store,
+            story,
+            draft(line("The owner's."), score=_OWNERS_NARROW, took_in_notes=(ids["owner"],)),
+            as_of=read.as_of,
+        )
+        assert privacy_of(first.score).is_anyone
+        assert privacy_of(second.score) == Viewers.named((OWNER_PERSON_ID,))
+        rows = {
+            "unidentified-senders-work": ({"anyone"}, [first.version]),
+            "unknowns-work-with-no-sender": ({"anyone"}, [first.version]),
+            "entitys-work": ({"anyone", "entity"}, [first.version]),
+            "owners-work": ({"anyone", "owner"}, [first.version, second.version]),
+        }
+        for name, (seen, versions) in rows.items():
+            bound = store.bound(SIGHTS[name])
+            held = {ids[one] for one in seen}
+            assert {one.note_id for one in await notes_of(bound, story)} == held, name
+            page = await bound.notes(story, limit=1)
+            assert page is not None
+            assert [one.note_id for one in page.notes] == [ids["anyone"]], name
+            assert (page.next_cursor is None) == (len(held) == 1), name
+            assert [one.version for one in await versions_of(bound, story)] == versions, name
+            state = await bound.current_summary(story)
+            assert state is not None
+            assert state.summary is not None
+            assert state.summary.version == versions[-1], name
+            pending = {one.note_id for one in state.pending_notes}
+            assert pending == held - {ids["anyone"], ids["owner"]}, name
+            for version in (first.version, second.version):
+                kept = await bound.summary_at(story, version)
+                assert (kept is not None) == (version in versions), name
+            (exported,) = (await bound.export()).stories
+            assert {one.note_id for one in exported.notes} == held, name
+            assert [one.version for one in exported.versions] == versions, name
+            assert [one.version for one in exported.summaries] == versions, name
+        unseen = store.bound(SIGHTS["unidentified-senders-work"])
+        refused = await unseen.write_summary(
+            story,
+            draft(line("Again."), score=_ANYONES, took_in_notes=(ids["entity"],)),
+            as_of=await store.position(),
+        )
+        summary_refused(refused, StorySummaryRefusalReason.NOT_HELD)
+        assert {one.note_id for one in await notes_of(store, story)} == set(ids.values())
+        assert [one.version for one in await versions_of(store, story)] == [
+            first.version,
+            second.version,
+        ]
+
+    @pytest.fixture
+    def remove_parts(self) -> Callable[[StoryStore, Collection[int], Collection[int]], None]:
+        """Override in a subclass: remove notes and versions from a store the factory built.
+
+        **A test-only door**, which the Protocol has none of: the notes named by id, and
+        the versions named by number with the summary each wrote, go, and nothing else
+        moves, a note's pending mark and the store's one sequence included, so the store
+        left is the same store holding only the rest (§9:3).
+        """
+        raise NotImplementedError
+
     @pytest.mark.parametrize("sight_name", list(SIGHTS))
     async def test_a_bound_store_answers_as_the_same_store_holding_only_what_its_sight_sees(
         self,
         sight_store_factory: Callable[[SightMode], StoryStore],
         remove_stories: Callable[[StoryStore, Collection[str]], None],
+        remove_parts: Callable[[StoryStore, Collection[int], Collection[int]], None],
         sight_name: str,
     ) -> None:
         """§9:3's shared obligation, for every read member (§7:2, §8:1, §8:2, §8:5).
 
         Two stores take one history; from the second every story the sight does not see
-        by its stamps is removed whole, which leaves every number the rest carry as it is.
+        by its stamps is removed whole, and of the rest every note and version it does not
+        see by its own (ADR-0420 §6:7), which leaves every number the rest carry as it is.
         The first, bound to the sight, answers every call in the battery as the second
         does: the same headers, pages walked to their end, notes, versions, kept
         summaries, lists and reverse look-ups, the position, and "not found" for a story
@@ -3968,6 +4085,7 @@ class StoryStoreContract:
             if not sight.sees(header.score)
         ]
         remove_stories(holding_only, unheld)
+        remove_parts(holding_only, *await _unseen_parts(holding_only, sight))
         await assert_answers_alike(bound_store.bound(sight), holding_only, battery)
 
     async def test_the_sights_hold_the_stories_six_says(
@@ -4276,6 +4394,7 @@ class StoryStoreContract:
         self,
         sight_store_factory: Callable[[SightMode], StoryStore],
         remove_stories: Callable[[StoryStore, Collection[str]], None],
+        remove_parts: Callable[[StoryStore, Collection[int], Collection[int]], None],
         act_name: str,
         mode: SightMode,
     ) -> None:
@@ -4297,6 +4416,7 @@ class StoryStoreContract:
             if not sight.sees(header.score)
         ]
         remove_stories(holding_only, unheld)
+        remove_parts(holding_only, *await _unseen_parts(holding_only, sight))
         with structlog.testing.capture_logs() as events:
             await assert_answers_alike(bound_store.bound(sight), holding_only, battery)
         assert not [event for event in events if event["event"] == "sight_counted"]
