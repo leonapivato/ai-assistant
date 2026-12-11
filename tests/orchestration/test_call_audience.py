@@ -22,6 +22,7 @@ from ai_assistant.core.types import (
     Account,
     CallAudience,
     CallKind,
+    FrozenJson,
     KindTable,
     LinkAct,
     LinkActHow,
@@ -33,6 +34,7 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.orchestration.call_audience import (
     AUDIENCE_UNREAD,
+    PROVIDER_ACCOUNT_KINDS,
     CallReach,
     call_audience,
     place_target_audience,
@@ -102,36 +104,119 @@ async def _audience(
 
 # --- what each declared tool reaches (ADR-0420 §3's note) ----------------------------
 
-_PROVIDERS: Final = {"search_web": _SEARCH_ACCOUNT, "read_forecast": None}
+#: Each account kind's registered connection, as the caller supplies them: the search's,
+#: and none for the forecast.
+_CONNECTIONS: Final = {"search": _SEARCH_ACCOUNT}
 
 
 def test_a_text_sends_into_its_place_and_reaches_no_provider() -> None:
     """§3:4, §3:7: a ``send_text`` call's target is its place; it adds no provider."""
-    reach = reach_of("send_text", {}, place=_LINE, thing=None, providers=_PROVIDERS)
+    reach = reach_of("send_text", {}, place=_LINE, thing=None, connections=_CONNECTIONS)
     assert reach == CallReach(place=_LINE)
 
 
 def test_an_email_reaches_its_account_and_its_recipients() -> None:
     """§3:3, ADR-0429 §6:2: the email account it acts through, and every recipient named in
-    ``to``, ``cc`` and ``bcc``, each as named; a blank one names no one."""
+    ``to``, ``cc`` and ``bcc``, each as named; an empty list names no one."""
     reach = reach_of(
         "send_email",
-        {"to": _ADDRESS, "cc": [_OTHER_ADDRESS, " "], "bcc": [], "subject": "hello"},
+        {"to": _ADDRESS, "cc": [_OTHER_ADDRESS], "bcc": [], "subject": "hello"},
         place=None,
         thing=_MAIL_ACCOUNT,
-        providers=_PROVIDERS,
+        connections=_CONNECTIONS,
     )
     assert reach == CallReach(
         provider=True, through=_MAIL_ACCOUNT, addresses=(_ADDRESS, _OTHER_ADDRESS)
     )
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("", id="blank"),
+        pytest.param(" ", id="whitespace"),
+        pytest.param(5, id="a-number"),
+        pytest.param({"a": _ADDRESS}, id="a-mapping"),
+        pytest.param([_ADDRESS, ""], id="a-blank-item"),
+        pytest.param([_ADDRESS, 7], id="a-number-item"),
+        pytest.param(True, id="a-flag"),
+    ],
+)
+async def test_a_recipient_the_look_up_cannot_read_makes_the_target_unidentified(
+    value: FrozenJson,
+) -> None:
+    """§3:5: a recipient value that is not a non-blank text is no address the look-up can
+    read, so the email's target is unidentified, never no one."""
+    identities = FakeIdentityStore()
+    await _person(identities, _ADDRESS)
+    reach = reach_of(
+        "send_email",
+        {"to": value},
+        place=None,
+        thing=_MAIL_ACCOUNT,
+        connections=_CONNECTIONS,
+    )
+
+    found = await _audience(reach, identities=identities)
+
+    assert reach.unreadable
+    assert isinstance(found, CallAudience)
+    assert found.target_audience == "unidentified"
+
+
+async def test_an_email_naming_no_recipient_at_all_names_no_one() -> None:
+    """ADR-0429 §6:2 read as written: an email naming no recipient, in no argument or in
+    empty lists, names no one."""
+    cases: tuple[dict[str, FrozenJson], ...] = ({}, {"to": [], "cc": None})
+    for values in cases:
+        reach = reach_of(
+            "send_email", values, place=None, thing=_MAIL_ACCOUNT, connections=_CONNECTIONS
+        )
+        found = await _audience(reach, identities=FakeIdentityStore())
+        assert isinstance(found, CallAudience)
+        assert found.target_audience == _NO_ONE
+
+
 def test_a_search_or_a_forecast_reaches_its_registered_account() -> None:
     """§3:3: the account connection registered for its account kind, or none registered."""
-    search = reach_of("search_web", {"query": "x"}, place=None, thing=None, providers=_PROVIDERS)
-    forecast = reach_of("read_forecast", {}, place=None, thing=None, providers=_PROVIDERS)
+    search = reach_of(
+        "search_web", {"query": "x"}, place=None, thing=None, connections=_CONNECTIONS
+    )
+    forecast = reach_of("read_forecast", {}, place=None, thing=None, connections=_CONNECTIONS)
     assert search == CallReach(provider=True, through=_SEARCH_ACCOUNT)
     assert forecast == CallReach(provider=True, through=None)
+
+
+@pytest.mark.parametrize(
+    "connections",
+    [
+        pytest.param({}, id="empty"),
+        pytest.param({"email": _MAIL_ACCOUNT}, id="another-kind-alone"),
+        pytest.param({"forecast": "account:poc-forecast"}, id="partial"),
+    ],
+)
+async def test_a_search_reaches_a_provider_whatever_the_caller_supplies(
+    connections: dict[str, str],
+) -> None:
+    """§3:3, ADR-0444 §15's row 1: the search and the forecast always reach a provider, by
+    the module's fixed table, so a caller's mapping that leaves one out can only leave it
+    unresolved: short wherever the privacy is not anyone, never covered by default."""
+    reach = reach_of("search_web", {"query": "x"}, place=None, thing=None, connections=connections)
+    found = await _audience(reach, identities=FakeIdentityStore())
+    assert isinstance(found, CallAudience)
+    owners = Score.of(Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER, sureness=Sureness.NORMAL))
+
+    checked = check_privacy(_SEARCH, found, owners, named=(), under_a_ticket=False)
+
+    assert reach.provider
+    assert found.provider == "unresolved"
+    assert checked.verdict is PrivacyVerdict.SHORT
+
+
+def test_the_fixed_table_pairs_each_provider_tool_with_its_account_kind() -> None:
+    """§3:3: ``search_web`` and ``read_forecast`` reach the connection registered for their
+    account kinds, as ``PhasePath`` pairs them; no other tool is in the table."""
+    assert dict(PROVIDER_ACCOUNT_KINDS) == {"search_web": "search", "read_forecast": "forecast"}
 
 
 @pytest.mark.parametrize(
@@ -148,14 +233,14 @@ def test_a_search_or_a_forecast_reaches_its_registered_account() -> None:
 def test_every_other_tool_reaches_neither(capability: str) -> None:
     """§3's note: every other kind adds no provider and no target; ``book_stay`` reaches
     no system outside the deployment."""
-    assert reach_of(capability, {}, place=None, thing=None, providers=_PROVIDERS) == CallReach()
+    assert reach_of(capability, {}, place=None, thing=None, connections=_CONNECTIONS) == CallReach()
 
 
 def test_a_text_naming_no_place_has_no_audience_to_look_up() -> None:
     """ADR-0423 §3:2: a text whose target cannot be read is broken by its sorting before
     any check, so the look-up refuses one rather than read it as sending to no target."""
     with pytest.raises(ValueError, match="broken"):
-        reach_of("send_text", {}, place=None, thing=None, providers=_PROVIDERS)
+        reach_of("send_text", {}, place=None, thing=None, connections=_CONNECTIONS)
 
 
 def test_a_reach_section_3_does_not_give_is_refused() -> None:
@@ -164,6 +249,16 @@ def test_a_reach_section_3_does_not_give_is_refused() -> None:
         CallReach(through=_SEARCH_ACCOUNT)
     with pytest.raises(ValueError, match="one target"):
         CallReach(place=_LINE, addresses=(_ADDRESS,))
+    with pytest.raises(ValueError, match="unreadable"):
+        CallReach(place=_LINE, unreadable=True)
+
+
+async def test_a_failed_look_up_cannot_be_checked_as_an_audience() -> None:
+    """The coordinator's ruling of 2026-12-11: ``AUDIENCE_UNREAD`` is no audience, and the
+    check refuses it, so no caller can check, and run, a call on it."""
+    owners = Score.of(Stamp(speaker=OWNER_PERSON_ID, viewers=_OWNER, sureness=Sureness.NORMAL))
+    with pytest.raises(TypeError):
+        check_privacy(_SEARCH, AUDIENCE_UNREAD, owners, named=(), under_a_ticket=False)  # type: ignore[arg-type]  # the refusal under test
 
 
 # --- the stated audience (ADR-0420 §3:1, §2:2; ADR-0444 §4:3, §6:3) ------------------

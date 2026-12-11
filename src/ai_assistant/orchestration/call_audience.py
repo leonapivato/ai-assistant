@@ -5,12 +5,15 @@ audience (ADR-0420 §3:8, §4:1), looked up here and kept apart from the pure ch
 it reads the store of place settings and the identity store (ADR-0444 §2:4). **Built by
 lane PO-c and called by nothing**: PO-d's authorizer is its first caller (ADR-0444 §2:7).
 
-**What a call reaches** (:class:`CallReach`, :func:`reach_of`; ADR-0420 §3's note). The
-code naming, for each declared tool, the connection outside the hub its values travel to
-and the target it sends to: ``search_web`` and ``read_forecast`` the account connection
-registered for their account kind, ``send_email`` the email account it acts through and its
-recipients' addresses, ``send_text`` the place it sends into and no provider (§3:7); every
-other tool none of either, so its call's audience is its stated audience alone (§3:2).
+**What a call reaches** (:class:`CallReach`, :func:`reach_of`; ADR-0420 §3's note). This
+module names, for each declared tool, the connection outside the hub its values travel to
+and the target it sends to, in fixed code that no caller's argument can leave out:
+``search_web`` and ``read_forecast`` each reach the account connection registered for their
+account kind (:data:`PROVIDER_ACCOUNT_KINDS`), the caller supplying only which connection
+is registered for each kind, and a kind with none supplied leaving the provider
+**unresolved**; ``send_email`` reaches the email account it acts through and sends to its
+recipients' addresses; ``send_text`` sends into its place and adds no provider (§3:7); every
+other tool reaches neither, so its call's audience is its stated audience alone (§3:2).
 
 **The stated audience** (§3:1; ADR-0444 §4:3, §6:3) is the kind's table's, as the table
 store holds it when the call is checked, which the caller reads and hands in, every group
@@ -37,22 +40,30 @@ used here (ADR-0444 §5's note).
 **An email's target** (ADR-0429 §6:1, §6:2) is the persons its recipients' addresses name
 where a standing link ties each address, of the account kind ``email`` exactly as the call
 names it, to a person, and **unidentified** where any is not: an address linked to no one
-or to an entity, written otherwise than as linked, or read with no identity store wired.
+or to an entity, written otherwise than as linked, or read with no identity store wired;
+and a recipient value that is not a non-blank text, a number, a mapping or a blank among
+them, is one the look-up cannot read, so unidentified too (§3:5). An email naming no
+recipient at all names no one (ADR-0429 §6:2 read as written).
 
 **What is not decided here.** Where a read this look-up needs fails outside ADR-0444
 §5:2's limbs, the members of a group the stated audience names, the link of a provider's
 connection or the link of an email address, no clause says what the call's audience is,
-so the look-up answers :data:`AUDIENCE_UNREAD` and decides no verdict: what the caller
-does with it is the caller's. Which ``send_text`` calls are sorted before any audience is
-read is ADR-0418 §4:8's sorting's: a call sorted ``reply`` or ``to_self`` reaches the check
-whatever its target's audience (ADR-0444 §5:1), and this look-up answers such a target's
-audience as for any place, unidentified where it cannot be read.
+so the look-up answers :data:`AUDIENCE_UNREAD` and decides no verdict, folding no fault
+into unresolved, unidentified or anyone (the coordinator's ruling of 2026-12-11). It is no
+``CallAudience`` and cannot be checked as one: **a caller must not run the call on it**,
+and what a caller does instead is decided by no merged decision yet (ADR-0444 §17:1 bars
+reading §5:2 for it), a decision the coordinator owes before PO-d. Which ``send_text``
+calls are sorted before any audience is read is ADR-0418 §4:8's sorting's: a call sorted
+``reply`` or ``to_self`` reaches the check whatever its target's audience (ADR-0444 §5:1),
+and this look-up answers such a target's audience as for any place, unidentified where it
+cannot be read.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal
 
 import structlog
@@ -67,6 +78,7 @@ from ai_assistant.core.types import (
     Viewers,
     identity_kind,
 )
+from ai_assistant.orchestration.channel_kinds import FORECAST_ACCOUNT_KIND, SEARCH_ACCOUNT_KIND
 from ai_assistant.orchestration.message_tools import (
     BCC_ARGUMENT,
     CC_ARGUMENT,
@@ -88,6 +100,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AUDIENCE_UNREAD",
+    "PROVIDER_ACCOUNT_KINDS",
     "AudienceUnread",
     "CallReach",
     "call_audience",
@@ -103,7 +116,9 @@ class AudienceUnread(Enum):
 
     A read the look-up needs failed outside ADR-0444 §5:2's limbs: the members of a group
     the kind's stated audience names, the link of the provider's connection, or the link of
-    an email address. No verdict is decided of it here.
+    an email address. No verdict is decided of it here. It is no ``CallAudience``, so
+    ``check_privacy`` refuses it, and a caller must not run the call on it: what the caller
+    does instead awaits a decision no merged text makes yet.
     """
 
     UNREAD = "unread"
@@ -124,6 +139,13 @@ _ADDRESS_KIND: Final = "email"
 #: The arguments naming an email's recipients, as the built check of a send reads them.
 _RECIPIENTS: Final = (TO_ARGUMENT, CC_ARGUMENT, BCC_ARGUMENT)
 
+#: Each declared tool whose values travel to the account connection registered for an
+#: account kind, with that kind (ADR-0420 §3:3): the search and the forecast. Fixed here,
+#: as ``PhasePath`` pairs them, so a caller's mapping cannot leave a provider out.
+PROVIDER_ACCOUNT_KINDS: Final[Mapping[str, str]] = MappingProxyType(
+    {"search_web": SEARCH_ACCOUNT_KIND, "read_forecast": FORECAST_ACCOUNT_KIND}
+)
+
 type _Target = Viewers | Literal["unidentified"]
 type _Provider = str | Literal["unresolved"] | None
 
@@ -142,16 +164,19 @@ class CallReach:
             place.
         addresses: The addresses it sends to, exactly as it names them, for a call whose
             target is addresses.
+        unreadable: Whether it names a recipient the look-up cannot read, which makes its
+            target unidentified (§3:5); only beside addresses.
 
     Raises:
-        ValueError: If it names a connection without a provider, or both a place and
-            addresses.
+        ValueError: If it names a connection without a provider, both a place and
+            addresses, or an unreadable recipient without addresses.
     """
 
     provider: bool = False
     through: str | None = None
     place: str | None = None
     addresses: tuple[str, ...] | None = None
+    unreadable: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a reach §3 does not give a call."""
@@ -161,17 +186,32 @@ class CallReach:
         if self.place is not None and self.addresses is not None:
             msg = "a call sends to one target: a place or addresses (ADR-0420 §3:4)"
             raise ValueError(msg)
+        if self.unreadable and self.addresses is None:
+            msg = "an unreadable recipient is an email's, beside its addresses (ADR-0429 §6:2)"
+            raise ValueError(msg)
 
 
-def _recipients(values: Mapping[str, FrozenJson]) -> tuple[str, ...]:
-    """The addresses an email names, in ``to``, ``cc`` and ``bcc``, each as named."""
+def _recipients(values: Mapping[str, FrozenJson]) -> tuple[tuple[str, ...], bool]:
+    """An email's addresses, each as named, and whether it names a recipient it cannot read.
+
+    Read from ``to``, ``cc`` and ``bcc``. An argument left out, or ``None``, names no
+    recipient; a text, or each item of a list,
+    that is a non-blank text is an address; anything else, a blank, a number or a mapping
+    among them, is a recipient the look-up cannot read.
+    """
     named: list[str] = []
+    unreadable = False
     for argument in _RECIPIENTS:
         value = values.get(argument)
-        listed = [value] if isinstance(value, str) else value
-        if isinstance(listed, list | tuple):
-            named.extend(one for one in listed if isinstance(one, str) and one.strip())
-    return tuple(named)
+        if value is None:
+            continue
+        listed = value if isinstance(value, list | tuple) else (value,)
+        for one in listed:
+            if isinstance(one, str) and one.strip():
+                named.append(one)
+            else:
+                unreadable = True
+    return tuple(named), unreadable
 
 
 def reach_of(
@@ -180,15 +220,16 @@ def reach_of(
     *,
     place: str | None,
     thing: str | None,
-    providers: Mapping[str, str | None],
+    connections: Mapping[str, str],
 ) -> CallReach:
     """What a call of ``capability`` reaches, by its declared tool (ADR-0420 §3's note).
 
     ``send_text`` sends into its place and adds no provider (§3:7); ``send_email`` reaches
     the email account it acts through, its provider (§3:3), and sends to its recipients'
-    addresses (ADR-0429 §6:2); a capability ``providers`` names reaches the account
-    connection registered for its account kind, as ``search_web`` and ``read_forecast``
-    do (§3:3); every other reaches neither.
+    addresses (ADR-0429 §6:2); ``search_web`` and ``read_forecast`` reach the account
+    connection registered for their account kind (:data:`PROVIDER_ACCOUNT_KINDS`, §3:3),
+    their provider unresolved where ``connections`` supplies none for it; every other
+    reaches neither.
 
     Args:
         capability: The call's capability.
@@ -196,8 +237,8 @@ def reach_of(
         place: For a ``send_text`` call, the place it goes into; ``None`` otherwise.
         thing: For a ``send_email`` call, the account connection it acts through
             (``call_thing``); ``None`` otherwise.
-        providers: Each capability reached over an account connection, with the
-            connection registered for its account kind, or ``None`` where none is.
+        connections: The connection registered for each account kind, by kind, as
+            ``AccountConnection.place`` spells it; a kind left out has none registered.
 
     Returns:
         What it reaches.
@@ -213,9 +254,11 @@ def reach_of(
             raise ValueError(msg)
         return CallReach(place=place)
     if capability == EMAIL_CAPABILITY:
-        return CallReach(provider=True, through=thing, addresses=_recipients(values))
-    if capability in providers:
-        return CallReach(provider=True, through=providers[capability])
+        addresses, unreadable = _recipients(values)
+        return CallReach(provider=True, through=thing, addresses=addresses, unreadable=unreadable)
+    kind = PROVIDER_ACCOUNT_KINDS.get(capability)
+    if kind is not None:
+        return CallReach(provider=True, through=connections.get(kind))
     return CallReach()
 
 
@@ -344,6 +387,8 @@ async def _target(
 ) -> _Target | AudienceUnread | None:
     """A call's target's audience, or ``None`` where it sends to no target (§3:4)."""
     if reach.addresses is not None:
+        if reach.unreadable:
+            return _UNIDENTIFIED
         return await _addressees(identities, reach.addresses)
     if reach.place is not None:
         return await place_target_audience(places, identities, reach.place)
@@ -371,7 +416,8 @@ async def call_audience(
         identities: The identity store, or ``None`` where none is wired.
 
     Returns:
-        The call's audience, or :data:`AUDIENCE_UNREAD`.
+        The call's audience, or :data:`AUDIENCE_UNREAD`, which is no audience: a caller
+        must not run the call on it.
     """
     stated = await _members(identities, table.audience, stage="authorizing")
     if stated is None:
