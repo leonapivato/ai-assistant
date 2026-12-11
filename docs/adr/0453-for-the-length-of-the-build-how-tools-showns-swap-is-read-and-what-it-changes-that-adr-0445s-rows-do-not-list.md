@@ -24,7 +24,9 @@
 - **Partially supersedes**, for the length of the build, ADR-0445 (§2:3, in *as a kept step where
   §10:4's test holds for it*, §4:1, and §6:2's second limb, each for a chat whose own stamp passes
   the test only because the start holds its speaker by a requester's live stamp: §3; and §6:2's
-  first limb, in *at admission*, for a chat: §4); and **amends** ADR-0445's unmarked Consequence
+  first limb, in *at admission*, for a chat: §4) and ADR-0441 (§4:4, in *handed to no check but
+  `check_authority`*, for a requester's live stamp read as part of the start by ADR-0420 §10:4's
+  test: §3:3); and **amends** ADR-0445's unmarked Consequence
   *What changes for a person is little, and it is listed in §13* and its §13's row 7, in *runs
   where made* (§9), and ADR-0452's unmarked §7, where it says the engine offers spawn only to a
   person's work (§11). It amends nothing else.
@@ -46,7 +48,9 @@ ADR-0452 did the same for earlier lanes.
 draft PR #4143), first at `e03b23e14` and then at `f989dffa8`, rebased on `e41d442b4` with
 `start_check.py` and `ActivationState.start_score` unchanged; on PI-a's (core/the-sight-by-stamps,
 draft PR #4115) at `bcad6af4e`; and on PO-d1's (orchestration/the-swaps-reads, draft PR #4147) at
-`edbe57c05`. None of the three is merged, and nothing below says that any is. *Read* means read in
+`edbe57c05`, which merged into `main` as `a70db49e4` while this decision was in review. PI-b1 and
+PI-a are not merged, and nothing below says that either is; nothing below rests on PO-d1. *Read*
+means read in
 the text or the code; *evaluated* means run by this lane on `main`'s `core` and `orchestration/`
 functions and on PI-b1's branch text of its test, loaded beside `main`'s private skip rule; *not
 driven* means no run through the engine or the composition root establishes it.
@@ -69,7 +73,7 @@ driven* means no run through the engine or the composition root establishes it.
   them (ADR-0441 §4:2), so a requester found from a trigger's sender is held there whether or not
   the trigger's score holds a stamp of theirs; a task's firing and an approve's work hold no such
   read, and their start is their trigger's score. That the start holds those live stamps is the
-  coordinator's ruling on PR #4143, which no merged decision records. Its `trusted` must name each
+  coordinator's ruling on PR #4143, which no merged decision recorded before §3:3. Its `trusted` must name each
   person requester and no one else, or it raises. *Read.*
 - **Who the start holds.** ADR-0445 §6:1 has the start hold "the starting stamps ADR-0420 §6:2
   gives and the work's requesters"; a stored stamp holds no `strong` and no `confirmed` (`Sureness`'s
@@ -172,10 +176,29 @@ reference is to that decision; PT-b builds nothing of ADR-0420 §11.
 > **Normative.** §3:1 ends with a decision, made at the last lane at the latest, on what a
 > requester's live stamp is in the finished design; this decision does not choose it.
 
-**What it rests on.** §3:1's condition is defined over the start PI-b1 builds, which holds the
-requesters' live stamps by the coordinator's ruling on PR #4143 (the Context); ADR-0445 §6:1 says
-only "the work's requesters". If PI-b1's start were to hold no live stamp, §3:1 would reach no
-chat, the test failing there by itself.
+> **Normative.** For the length of the build, and until the decision §3:2 names, a requester's live
+> stamp may also be read, as part of the start, by ADR-0420 §10:4's test of a tool's or a
+> connection's stamp; it is still stored nowhere, carried into no write, and changes neither the
+> activation's score, nor any stored score, nor any write's carried score (ADR-0441 §4:4).
+
+**What it rests on, and §3:3.** §3:1's condition is defined over the start PI-b1 builds, which
+holds the requesters' live stamps by the coordinator's ruling on PR #4143 (the Context); ADR-0445
+§6:1 says only "the work's requesters". ADR-0441 §4:4 reads: "A live stamp's viewers are anyone,
+and it is stored nowhere, carried into no write, handed to no check but `check_authority`, and
+changes neither the activation's score, nor any stored score, nor any write's carried score." The
+start test is a check a live stamp is then handed to, so §3:3 records that reading of the start,
+and §11 the partial supersession of §4:4 in *handed to no check but `check_authority`*.
+
+**How §4:4's last limb is kept.** A live stamp enters no score of itself: the test reads it and
+keeps nothing. What the test passes can be kept, a chat's own stamp as a kept step (ADR-0445 §2:3),
+so the limb holds only where no stamp passes the test by a live stamp alone and is then kept. For a
+chat, §3:1 is exactly that rule: every chat's stamp is at `normal`, and a stored stamp holds no
+sureness above `normal`, so where the trigger's score holds a stamp of the chat's speaker, at `weak`
+or `normal`, the chat's stamp passes on that stamp alone, whatever live stamp stands beside it; a
+chat's stamp passes by a live stamp alone only where the trigger's score holds no stamp of its
+speaker, which §3:1 does not keep (*evaluated*, §3's note). For a tool and a connection that is no chat, the stamp is `HUB_STAMP`,
+whose voice is skipped. So no live stamp moves a score through ADR-0420 §10:4's test. §3:3 does not
+reach ADR-0420 §9:5's test of a profile part (§12).
 
 **Why it is a supersession, not a reading.** ADR-0445 §6:1 puts the work's requesters in the start,
 so in shape A the speaker is held there, the test holds, and ADR-0445 §4:1 has the chat "shown ...
@@ -478,7 +501,7 @@ that row.
 | Point | Ends |
 | --- | --- |
 | §2 | When PT-b merges |
-| §3:1, row R1 | With the decision §3:2 names, at the latest at the last lane |
+| §3:1, §3:3, row R1 | With the decision §3:2 names, at the latest at the last lane |
 | §4, §5, §6:1 | At the latest the last lane |
 | §6:2 | When PT-b merges |
 | §7 | At the latest the last lane, or earlier with a decision that rules what a work is shown of a chat it may send into, or that admits a second person's chats as send targets (ADR-0445 §12's row on §3 and §4) |
@@ -486,8 +509,8 @@ that row.
 
 ### 11. Relationship to earlier decisions
 
-> **Normative.** This numbered draft records its partial supersessions on ADR-0445's status line
-> and in a dated header note there, and its amendments in dated header notes on ADR-0445 and
+> **Normative.** This numbered draft records its partial supersessions on the status lines of
+> ADR-0441 and ADR-0445 and in a dated header note on each, and its amendments in dated header notes on ADR-0445 and
 > ADR-0452 alone, atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified
 > bodies; the changes take effect on this ADR's ratification.
 
@@ -495,6 +518,7 @@ that row.
 | --- | --- | --- |
 | ADR-0445 §4:1 | **Partially superseded** for the length of the build, for a chat whose own stamp passes the test only because the start holds its speaker by a requester's live stamp and the trigger's score holds no stamp of that speaker: it is shown by the entry | §3:1 |
 | ADR-0445 §2:3, in *as a kept step where §10:4's test holds for it*, and §6:2's second limb | **Partially superseded** for the same case: the stamp is not kept, and the chat enters by the entry's `HUB_STAMP` | §3:1 |
+| ADR-0441 §4:4, in *handed to no check but `check_authority`* | **Partially superseded** for the length of the build, until §3:2's decision: a requester's live stamp is also read, as part of the start, by ADR-0420 §10:4's test; its other limbs stand, the last kept by §3:1 | §3:3 |
 | ADR-0445 §6:2's first limb, in *at admission* | **Partially superseded** for the length of the build, for a chat: its stamp is kept at the first of planning's rounds that lists it | §4:1 |
 | ADR-0445's Consequence *What changes for a person is little, and it is listed in §13* | **Amended**: rows R1 to R4 and R6 to R10 are not in §13 | §8, §9 |
 | ADR-0445 §13's row 7, in *runs where made* | **Amended**: a call such a work's ceiling withheld for its row is refused at the check, as on `main` | §9's note on R8 |
@@ -526,7 +550,10 @@ supersedes, and unmarked text is no such clause; and on a line led by `Partially
 which reads `Accepted`, takes no qualifier. §5 and §7 read ADR-0445 §7 and §9:2 and change neither;
 ADR-0445 §15's items on the judge's words and a takeover's stamps are settled by this decision's own
 clauses, a stacked addition, and take no record. ADR-0445 §4's note, whose premise #4150 records,
-takes none here: no rule of this decision makes it false.
+takes none here: no rule of this decision makes it false. ADR-0441 §4:4 is marked, and a reader
+holding it alone would hand a live stamp to no test of what a model is shown, which §3:3 does, so it
+takes a partial supersession; its line leads with `Partially superseded by`, which §3:3's pair
+joins.
 
 ### 12. What this decision leaves to others
 
@@ -552,6 +579,16 @@ takes none here: no rule of this decision makes it false.
     `test_phases_approval_outcome.py`; the helpers ADR-0451 §12 names are rewired by whichever of
     PT-b and PO-d2 merges second.
   - **A comment made false.** `Engine._scheduling`'s "spawn is offered only to a person's work".
+- **PI-b1's lane**: its pull request cites §3:3 for the live stamps `ActivationState.start_score`
+  holds, and its test's documentation names it beside the coordinator's ruling on PR #4143.
+- **The coordinator**: whether, and how, a requester's live stamp may be read by ADR-0420 §9:5's
+  test of a profile part, which §3:3 does not reach. In a person's work whose trigger's score holds
+  the owner at `normal` and whose live read of the owner's link is `weak`, the link having fallen
+  between arrival and take-in (ADR-0439 §8:2), a part stamped at `weak` passes the test by the live
+  stamp alone and fails without it, and a part shown enters the activation's score (ADR-0438
+  §2:3), its `derived_level` going from `normal` to `weak` (*evaluated* on PI-b1's test and `core`;
+  whether a part is ever stamped at `weak` in production is not established). ADR-0441 §4:4's last
+  limb would then not hold there.
   - **An item's `where`.** For a conversation that is none of the work's own places,
     `_Request._where` and `_Request._built_entry` read it through the store bound to the work's
     sight before giving a label or an entry (§7:2, §7:3); today they read none. A work's own place,
@@ -605,6 +642,14 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
   the test.
 - Corrected by this lane on the architecture review's round, applying the clauses §7:3 rests on:
   §7:3 reaches only a conversation that is none of the work's own places.
+- Given after the architecture review's round, which found ADR-0441 §4:4 unreconciled: §3:3, the
+  coordinator's ruling on PR #4143 that the start holds the requesters by their live stamps
+  (ADR-0445 §6:1), recorded here because no merged decision held it, with ADR-0441 §4:4 superseded
+  in part. Two readings were considered and not taken: reading §4:4's "no check" as the checks of
+  a call alone, which leaves that unqualified text false; and building the start without live
+  stamps, which reads ADR-0445 §6:1's "the work's requesters" out of the start for a requester no
+  stamp of the trigger holds. The ruling also reached ADR-0420 §9:5's test of a profile part; this
+  lane stopped on that limb (§12), and §3:3 does not reach it.
 - Accepted from the lane's report: §6:1's precision, an empty set per person requester; and the
   survey's objection to §5:1.
 
@@ -639,6 +684,11 @@ marks; the notes on rows R3, R8 and R9, and §7's on R10; §10's endings; and §
   note would be false, for a voice the start holds only by a read of a link.
 - **Testing against the trigger's score alone (for §3).** It would read two starts where ADR-0445
   §6:1 has one, and hide a chat at its own stamp from every requester the trigger does not stamp.
+- **Reading ADR-0441 §4:4's "no check" as the checks of a call (for §3:3).** It would leave that
+  unqualified text false of the start test.
+- **A start with no live stamps (for §3:3).** It reads ADR-0445 §6:1's "the work's requesters" out
+  of the start for a requester no stamp of the trigger holds, and reverses the coordinator's ruling
+  on PR #4143.
 - **Listing a work's chats at admission (for §4).** It keeps ADR-0445 §6:2's first limb as written,
   at the price of a listing nothing shows before planning's first round.
 - **Reading §4:1 as ADR-0445 §6:2's second limb, with no record (for §4).** PT-a keeps what planning
