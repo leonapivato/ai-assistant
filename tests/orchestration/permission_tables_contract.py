@@ -1,5 +1,10 @@
 """Shared obligations of the owner's permission tables on ``AssistantEngine`` (ADR-0418 §9).
 
+``set_kind_audience`` (ADR-0420 §3:9, ADR-0444 §4) is bound here too: ``unknown_kind``,
+then ``unknown_viewer`` for a person the identity store does not hold, each before the
+store is called, then the store's ``RowChange`` with the owner as ``by``, a group kept as
+named.
+
 Every implementation answers ``permission_tables``, ``add_row``, ``set_row_threshold``,
 ``remove_row`` and ``set_default_rows`` from the same table store, against the same
 declared tools and the same identity store, refusing first with ``unknown_kind`` and then
@@ -58,6 +63,10 @@ GUEST: Final = "person:guest"
 REPLY: Final = CallKind(capability="send_text", name="reply")
 TO_CONTACT: Final = CallKind(capability="send_text", name="to_contact")
 UNDECLARED: Final = CallKind(capability="send_email", name=SOLE_KIND)
+
+#: Persons no identity store the suite builds holds, and a group none holds.
+NOBODY: Final = "person:nobody"
+UNHELD_GROUP: Final = "group:no-such-group"
 
 #: The starting tables the suite writes into the store: anyone, and normal.
 STARTING: Final = (
@@ -409,4 +418,171 @@ class PermissionTablesContract:
             await subject.engine.add_row(
                 kind="send_text/reply",  # type: ignore[arg-type]  # the refusal is the subject
                 speaker=OWNER_PERSON_ID,
+            )
+
+    # --- a kind's stated audience (ADR-0420 §3:9, ADR-0444 §4) -----------------------
+
+    async def test_a_kinds_audience_is_set_by_the_owner_and_answered(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        """§4:2: the store's change, ``by`` the owner's identity, the audience as left."""
+        subject = permission_tables_subject
+        await _started(subject)
+        audience = Viewers.named([OWNER_PERSON_ID, GUEST])
+
+        change = await subject.engine.set_kind_audience(kind=REPLY, audience=audience)
+
+        assert (change.kind, change.refusal, change.audience) == (
+            RowChangeKind.CHANGED,
+            None,
+            audience,
+        )
+        assert (change.made, change.removed) == ((), ())
+        table = await subject.tables.table(REPLY)
+        assert table is not None
+        assert table.audience == audience
+        latest = (await subject.tables.audience_history(REPLY))[-1]
+        assert (latest.audience, latest.made_by) == (audience, OWNER_PERSON_ID)
+
+    async def test_an_audience_already_stated_is_unchanged(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        subject = permission_tables_subject
+        await _started(subject)
+        before = await subject.tables.audience_history(REPLY)
+
+        change = await subject.engine.set_kind_audience(kind=REPLY, audience=Viewers.no_one())
+
+        assert (change.kind, change.audience) == (RowChangeKind.UNCHANGED, None)
+        assert await subject.tables.audience_history(REPLY) == before
+
+    async def test_anyone_may_be_a_kinds_audience(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        subject = permission_tables_subject
+        await _started(subject)
+
+        change = await subject.engine.set_kind_audience(kind=REPLY, audience=Viewers.anyone())
+
+        assert (change.kind, change.audience) == (RowChangeKind.CHANGED, Viewers.anyone())
+
+    async def test_a_kind_no_declaration_names_is_refused_before_an_unknown_viewer(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        """§4:2: ``unknown_kind`` first, even where a person named is not held."""
+        subject = permission_tables_subject
+        await subject.tables.write_starting_tables(
+            [
+                StartingTable(
+                    kind=UNDECLARED,
+                    default_threshold=Sureness.WEAK,
+                    unknown_may=True,
+                    audience=Viewers.no_one(),
+                )
+            ]
+        )
+        before = await subject.tables.audience_history(UNDECLARED)
+        subject.tables.fail_next()  # a store call would raise the store's error instead
+
+        change = await subject.engine.set_kind_audience(
+            kind=UNDECLARED, audience=Viewers.named([NOBODY])
+        )
+
+        assert (change.kind, change.refusal) == (RowChangeKind.REFUSED, RowRefusal.UNKNOWN_KIND)
+        subject.tables.fail_next()  # spend it here, so the read below is honest
+        with pytest.raises(PermissionTableStoreError):
+            await subject.tables.tables()
+        assert await subject.tables.audience_history(UNDECLARED) == before
+
+    async def test_a_person_the_identity_store_does_not_hold_is_an_unknown_viewer(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        """§3:3, §4:2, ADR-0429 §5:3: refused before the store is called, nothing written."""
+        subject = permission_tables_subject
+        await _started(subject)
+        before = await subject.tables.audience_history(REPLY)
+        subject.tables.fail_next()
+
+        change = await subject.engine.set_kind_audience(
+            kind=REPLY, audience=Viewers.named([OWNER_PERSON_ID, GUEST, NOBODY])
+        )
+
+        assert (change.kind, change.refusal) == (
+            RowChangeKind.REFUSED,
+            RowRefusal.UNKNOWN_VIEWER,
+        )
+        subject.tables.fail_next()
+        with pytest.raises(PermissionTableStoreError):
+            await subject.tables.tables()
+        assert await subject.tables.audience_history(REPLY) == before
+
+    async def test_a_group_is_kept_as_named_and_never_refused(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        """§4:3: stored as named, resolved by the code that reads it; ``unknown_viewer``
+        reads persons alone, so a group, held or not, and an entity are not refused."""
+        subject = permission_tables_subject
+        await _started(subject)
+        audience = Viewers.named(
+            [COMMON_PROVIDERS_GROUP_ID, UNHELD_GROUP, "entity:no-such-entity", GUEST]
+        )
+
+        change = await subject.engine.set_kind_audience(kind=TO_CONTACT, audience=audience)
+
+        assert (change.kind, change.audience) == (RowChangeKind.CHANGED, audience)
+        table = await subject.tables.table(TO_CONTACT)
+        assert table is not None
+        assert table.audience.groups == (COMMON_PROVIDERS_GROUP_ID, UNHELD_GROUP)
+
+    async def test_a_declared_kind_the_store_does_not_hold_is_the_stores_refusal_on_audience(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        subject = permission_tables_subject
+
+        change = await subject.engine.set_kind_audience(kind=REPLY, audience=Viewers.anyone())
+
+        assert (change.kind, change.refusal) == (RowChangeKind.REFUSED, RowRefusal.KIND_NOT_HELD)
+
+    async def test_setting_an_audience_changes_no_row_and_no_row_commands_answer(
+        self, permission_tables_subject: PermissionTablesSubject
+    ) -> None:
+        """No outcome moves (ADR-0444 §2:7): the rows stand as they were, and a row
+        command's answer after it carries no audience."""
+        subject = permission_tables_subject
+        await _started(subject)
+        rows = await subject.tables.history(REPLY)
+
+        await subject.engine.set_kind_audience(kind=REPLY, audience=Viewers.named([GUEST]))
+
+        assert await subject.tables.history(REPLY) == rows
+        added = await subject.engine.add_row(kind=REPLY, speaker=GUEST)
+        assert (added.kind, added.audience, len(added.made)) == (RowChangeKind.CHANGED, None, 1)
+
+    async def test_a_storeless_hub_raises_the_stores_error_on_audience(
+        self, permission_tables_storeless: AssistantEngine
+    ) -> None:
+        with pytest.raises(PermissionTableStoreError):
+            await permission_tables_storeless.set_kind_audience(
+                kind=REPLY, audience=Viewers.no_one()
+            )
+
+    @pytest.mark.parametrize(
+        "audience",
+        [
+            "anyone",
+            Viewers.model_construct(kind="anyone", names=()),
+            Viewers.model_construct(kind=Viewers.anyone().kind, names=(GUEST,)),
+        ],
+        ids=["text", "kind-not-enum", "anyone-naming"],
+    )
+    async def test_an_audience_that_is_not_viewers_a_write_may_store_is_refused(
+        self, permission_tables_subject: PermissionTablesSubject, audience: object
+    ) -> None:
+        subject = permission_tables_subject
+        subject.tables.fail_next()
+
+        with pytest.raises(ValueError, match="audience"):
+            await subject.engine.set_kind_audience(
+                kind=REPLY,
+                audience=audience,  # type: ignore[arg-type]  # the refusal is the subject
             )
