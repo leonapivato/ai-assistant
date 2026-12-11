@@ -604,8 +604,8 @@ class FakeStoryStore:
         """Whether this fake, as bound, sees a held story's note by its own stamps.
 
         A note carries a score of its own (ADR-0417 §6), seen as every stamped record is
-        (ADR-0420 §6:7, §11:2); no store records a note as made by an activation (ADR-0383
-        §7:4).
+        (ADR-0452 §2:1; ADR-0420 §6:7, §11:2); no store records a note as made by an
+        activation (ADR-0383 §7:4).
         """
         return self._sight is None or self._sight.sees(note.score)
 
@@ -613,7 +613,8 @@ class FakeStoryStore:
         """Whether this fake, as bound, sees a held story's version, and the summary it wrote.
 
         By the version's own score (ADR-0417 §6, ADR-0420 §6:7); a summary is its version's
-        text and holds none. A summary no version records is held by no bound fake.
+        text and holds none. A summary no version records is held by no bound fake
+        (ADR-0452 §2:1).
         """
         if self._sight is None:
             return True
@@ -912,7 +913,7 @@ class FakeStoryStore:
         """The notes named that ``story_id`` holds, whoever wrote them (ADR-0303 §6:2).
 
         Bound, a note this fake does not see by its own stamps is one it does not hold
-        (ADR-0383 §7:5, §8:2), as the durable store answers it.
+        (ADR-0452 §2:4), as the durable store answers it.
         """
         return sorted(
             note_id
@@ -926,7 +927,7 @@ class FakeStoryStore:
         """``unknown_story`` naming ``absorbed`` where it carries a note this fake does not see.
 
         A merge carries every note of the absorbed story, so it would change one the
-        bound fake does not give back (ADR-0383 §7:5, §8:2), as the durable store refuses it.
+        bound fake does not give back (ADR-0452 §2:4), as the durable store refuses it.
         """
         if any(
             held.story_id == absorbed and not self._sees_note(held.note)
@@ -1449,7 +1450,7 @@ class FakeStoryStore:
     ) -> StorySummaryRefusal | None:
         """The first note a draft takes in that this fake, as bound, does not see.
 
-        ADR-0383 §7:5: a note not seen by its own stamps is not held (:meth:`_sees_note`).
+        ADR-0452 §2:3: a note not seen by its own stamps is not held (:meth:`_sees_note`).
         """
         for note_id in draft.took_in_notes:
             if not self._sees_note(state.notes[note_id].note):

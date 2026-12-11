@@ -1406,7 +1406,8 @@ class TaskManager:
         write the store checks against a limit "only where the writer's sight, as it
         stands at the write, sees the home the record lands in", which from PI-a is the
         task by its stamps; a maker would pass every spawn, its writer's own. After
-        ADR-0448 §3:1's fallback such a spawn is refused, not written.
+        ADR-0448 §3:1's fallback such a spawn is refused, not written (ADR-0452 §4:1,
+        §4:2).
 
         Raises:
             _NotOffered: If ``seen_by`` does not see the task: nothing is written.

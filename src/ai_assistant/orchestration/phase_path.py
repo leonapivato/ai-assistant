@@ -1968,9 +1968,9 @@ class StoryReads:
         latest = [] if standing is None else _latest(standing, self._episodes)
         newer = [episode_address(activation) for activation in state.pending_episodes]
         fetched = await admitted_episodes(memory, dict.fromkeys([*newer, *latest]), audience)
-        # ADR-0420 §6:6: no count of a record left out. A story's member entries are held
-        # with it (ADR-0442 §9:5), so the changes count only the pending episodes the
-        # memory store bound to the same sight gives back.
+        # ADR-0420 §6:6, ADR-0452 §6:2: no count of a record left out. A story's member
+        # entries are held with it (ADR-0442 §9:5, ADR-0452 §6:1), so the changes count
+        # only the pending episodes the memory store bound to the same sight gives back.
         held_newer = len(await memory.get_many(newer)) if newer else 0
         pending = sorted(
             (record for address in newer if (record := fetched.get(address)) is not None),

@@ -6245,9 +6245,9 @@ class Sight(BaseModel):
 
         **A work whose facts were not recorded** (ADR-0368 §2:4) is given ``None``: its
         sight is an ``anyone`` bound alone and ``activation``, so it sees its own records
-        and what anyone may see, and ``senders`` is not read (ADR-0388 §5:1, §5:3). Remade
-        once its facts are recorded, the meet keeps the ``anyone`` bound, so it never
-        widens (ADR-0388 §5:2).
+        and what anyone may see, and ``senders`` is not read (ADR-0388 §5:1, §5:3; ADR-0452
+        §5:1). Remade once its facts are recorded, the meet keeps the ``anyone`` bound, so
+        it never widens (ADR-0388 §5:2, ADR-0452 §5:2).
 
         Args:
             requesters: The work's requesters (ADR-0418 §5:1), as it stores them, or

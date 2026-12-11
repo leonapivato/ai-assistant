@@ -2125,7 +2125,8 @@ class SqliteConversationStore:
             if row is None or self._keeps_unheld(conn, conversation_id):
                 # Bound and withholding, a conversation it does not hold is one never
                 # started, and one keeping a message it does not hold is not deleted,
-                # since that would delete a record it does not give back (ADR-0383 §7:5).
+                # since that would delete a record it does not give back (ADR-0383 §7:5;
+                # ADR-0452 §3:2 for the owner's delete).
                 return False
             conn.execute(
                 "UPDATE conversations SET deleted_at = ? WHERE id = ?",

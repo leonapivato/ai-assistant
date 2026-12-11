@@ -1407,7 +1407,7 @@ class SqliteStoryStore:
         A note carries a score of its own (ADR-0417 §6), which no write to it narrows its
         story's to (ADR-0433 §2:3), so a held story's note is held only where the sight
         also sees it by its stamps (ADR-0420 §6:7, §11:2). No store records a note as made
-        by an activation (ADR-0383 §7:4).
+        by an activation (ADR-0383 §7:4). ADR-0452 §2:1, §2:2.
 
         Args:
             table: The alias the statement gives ``notes``, where it joins.
@@ -1424,7 +1424,7 @@ class SqliteStoryStore:
         wrote is its text, holding none (:class:`~ai_assistant.core.types.StorySummary`),
         so a held story's version, and the summary it wrote, is held only where the sight
         sees that version's score by its stamps (ADR-0420 §6:7). A summary with no version
-        row is held by no bound store. ``1`` unbound.
+        row is held by no bound store (ADR-0452 §2:1). ``1`` unbound.
 
         Args:
             version: The SQL expression naming the version: a column of the statement.
@@ -1687,7 +1687,7 @@ class SqliteStoryStore:
             held = False
         else:
             # A flag in a version the sight does not see by its own stamps is one never
-            # raised (ADR-0383 §8:2).
+            # raised (ADR-0452 §2:5; ADR-0383 §8:2).
             seen, params = self._version_seen("versions.version")
             row = conn.execute(
                 "SELECT version, written_at, record FROM versions WHERE version = ? "  # noqa: S608 — module text; values bound
@@ -1909,7 +1909,7 @@ class SqliteStoryStore:
 
         Whoever wrote them; a name it does not hold is passed over. Bound, a note the sight
         does not see by its own stamps is one it does not hold, so a split or a move naming
-        it answers as for a note never written (ADR-0383 §7:5, §8:2).
+        it answers as for a note never written (ADR-0452 §2:4; ADR-0383 §7:5, §8:2).
         """
         seen, params = self._note_seen()
         return sorted(
@@ -1927,7 +1927,8 @@ class SqliteStoryStore:
 
         A merge carries every note of the absorbed story (ADR-0300 §3:12), so it would
         change a note the bound store does not give back: refused as a write to a story it
-        does not hold (ADR-0383 §7:5, §8:2), ``unknown_story`` naming the absorbed story,
+        does not hold (ADR-0452 §2:4; ADR-0383 §7:5, §8:2), ``unknown_story`` naming the
+        absorbed story,
         in the place and the words a merge of an absorbed story never written is refused
         in. ``None`` unbound, or where every note is held.
         """
@@ -2632,7 +2633,7 @@ class SqliteStoryStore:
                     reason=StorySummaryRefusalReason.UNKNOWN_STORY, story_id=read.story
                 )
             # A version the sight does not see by its own stamps is one never written
-            # (ADR-0383 §8:2), named as such.
+            # (ADR-0452 §2:5; ADR-0383 §8:2), named as such.
             seen, params = self._version_seen("versions.version")
             if (
                 conn.execute(
@@ -2684,7 +2685,8 @@ class SqliteStoryStore:
                     story_id=story_id,
                     activation=activation,
                 )
-        # ADR-0383 §7:5: a note the sight does not see by its own stamps is not held.
+        # ADR-0452 §2:3, ADR-0383 §7:5: a note the sight does not see by its own stamps
+        # is not held.
         seen, seen_params = self._note_seen()
         for note_id in draft.took_in_notes:
             row = conn.execute(
@@ -2947,7 +2949,7 @@ class SqliteStoryStore:
                 return None
             as_of = self._ticks(conn)
             # A version or a note the sight does not see by its own stamps is one never
-            # written (ADR-0420 §6:7, ADR-0383 §8:2): the summary is the newest one held.
+            # written (ADR-0452 §2:1, §2:2): the summary is the newest one held.
             kept, kept_params = self._version_seen("summaries.version")
             summary_row = conn.execute(
                 "SELECT version, written_at, lines, outside FROM summaries "  # noqa: S608 — module text; values bound
@@ -2994,7 +2996,8 @@ class SqliteStoryStore:
             header = self._header(conn, story_id)
             if header is None:
                 return None
-            # Applied before the page is cut, so a note not seen is no gap and no count.
+            # Applied before the page is cut, so a note not seen is no gap and no count
+            # (ADR-0452 §2:2).
             seen, seen_params = self._note_seen()
             rows = conn.execute(
                 f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound

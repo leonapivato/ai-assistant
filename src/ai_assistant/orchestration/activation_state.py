@@ -2034,8 +2034,9 @@ class ActivationState:
         as ``work_facts_unrecorded``) has a work's sight all the same (ADR-0388 §5:1):
         ``of_work`` given no requesters makes an anyone bound alone and its activation, so
         it holds its own records, its episode, its effects and the requests it asked
-        (ADR-0383 §7:4), and what anyone may see (ADR-0420 §6:7). Made again once its
-        facts are recorded, it is the meet of the two, so it never widens (ADR-0388 §5:2).
+        (ADR-0383 §7:4), and what anyone may see (ADR-0420 §6:7; ADR-0452 §5:1). Made again
+        once its facts are recorded, it is the meet of the two, so it never widens (ADR-0388
+        §5:2, ADR-0452 §5:2).
         ``work_sight_degraded`` still says so, with the reason ``facts``.
 
         **A work whose activation id was not minted** (``activation_capture_degraded``)

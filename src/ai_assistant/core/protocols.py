@@ -9252,10 +9252,12 @@ class StoryStore(Protocol):
         summary version each carry a score of their own (ADR-0417 §6), so a note, the
         first note among them, and a version, with the summary it wrote, which is its
         text and holds none, are held only where the story is held **and** ``sight``
-        sees that note's or version's own score by the same predicate (ADR-0420 §6:7,
-        §11:2): a note's write leaves its story's score as it is (ADR-0433 §2:3). No
-        story, note or version is recorded as made by an activation, so each is seen by
-        its stamps alone (§7:4), and one whose score the store cannot read is held by no
+        sees that note's or version's own score by the same predicate, read with no
+        maker (ADR-0452 §2:1; ADR-0420 §6:7, §11:2): a note's write leaves its story's
+        score as it is (ADR-0433 §2:3). A story's current summary is the newest version
+        it holds, and its pending notes are those it holds (ADR-0452 §2:1). No story,
+        note or version is recorded as made by an activation, so each is seen by its
+        stamps alone (§7:4), and one whose score the store cannot read is held by no
         sight (§5:3).
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store answers
@@ -9276,20 +9278,23 @@ class StoryStore(Protocol):
           :meth:`notes`, :meth:`summary_versions`, :meth:`summary_at`,
           :meth:`current_summary` (whose summary is the newest one held, and whose
           pending notes are those held) and :meth:`export`, applied before a page is
-          cut, so it is no gap, no count and no cursor; and :meth:`write_summary`
-          refuses ``not_held`` for a note it takes in that is not held. A split or a
-          move naming a note not held answers as one naming a note never written; a
-          merge whose absorbed story carries one is refused ``unknown_story`` naming the
-          absorbed story, as a merge of a story never written is; a flag in a version
-          not held is ``unknown_flag``; and a summary write naming such a version as
-          read raises as one naming a version never written (§7:5, §8:2).
+          cut, so it is no gap, no count and no cursor (ADR-0452 §2:2); and
+          :meth:`write_summary` refuses ``not_held`` for a note it takes in that is not
+          held (§2:3). A split or a move naming a note not held answers as one naming a
+          note never written; a merge whose absorbed story carries one is refused
+          ``unknown_story`` naming the absorbed story, as a merge of a story never
+          written is (§2:4); a flag in a version not held is ``unknown_flag``, and a
+          summary write naming such a version as read raises as one naming a version
+          never written (§2:5; ADR-0383 §7:5, §8:2).
         - **§8:3's guarantee is not claimed.** The refusals of a name across homes
           (§4:7), a story member, a merge or a move, a summary version's flag and
           summary version read, and a ``decided`` line, each refused ``another_home``,
           still stand; but under stamps two records of one home need not be seen by one
-          sight, so a held story's member entries, the stories its log lines and lineage
-          name, and its pending episodes can name a record the sight does not hold
-          (#4145). The content of such a record is never given back by this store.
+          sight, so a story it holds is given whole in what is held with it (ADR-0452
+          §6:1): its member entries (a view's member rows and member count, and its
+          current summary's pending episodes), its log lines and its header's
+          ``merged_into`` may name or count an episode, a note or a story the same sight
+          does not hold (#4145). No text of such a record is given by such a name.
         - :meth:`create`, :meth:`link`, :meth:`unlink`, :meth:`merge`, :meth:`split` and
           :meth:`move` refuse ``unknown_story`` for a story they name, written to or as a
           member, that it does not hold, in that refusal's place in the fixed check
