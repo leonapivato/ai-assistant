@@ -517,6 +517,12 @@ PROMOTED: Final[frozenset[str]] = frozenset(
         "RefusalGround",
         "VoiceCheck",
         "VoiceOutcome",
+        # ADR-0420 §4:4, §4:7 (PO-c, ADR-0444 §2:4): a recorded call's ``privacy``, on
+        # every episode answer's processing record, carries the privacy check's outcome
+        # with the call's audience and its closed verdict.
+        "CallAudience",
+        "PrivacyCheck",
+        "PrivacyVerdict",
     }
 )
 
