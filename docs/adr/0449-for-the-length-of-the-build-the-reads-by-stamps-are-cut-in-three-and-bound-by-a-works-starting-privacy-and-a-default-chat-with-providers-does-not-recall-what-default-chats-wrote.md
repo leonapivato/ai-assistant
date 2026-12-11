@@ -1,6 +1,6 @@
 # 449. For the length of the build, the reads by stamps are cut in three and bound by a work's starting privacy, and a default chat with providers does not recall what default chats wrote
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0452 (§8:1, in *is not shown*, for the length of the build, for a work from a join of an input the build converted at a people set: from that join such a record is shown where the bound made from the narrowed value finds it)
 - Date: 2026-12-11
 - Scope: lane PI-b, the reads by stamps (ADR-0442 §3:3), and what its change does that ADR-0442
   §14's rows do not name, holding for the length of the build alone, each point until the moment
@@ -28,6 +28,8 @@
   **amends** ADR-0442's unmarked text in §3's note, §12's table and note, §14's row B3 and one of
   its Consequences, and the header records ADR-0442 wrote on ADR-0383 and ADR-0412 (§11). It amends
   nothing else.
+- Partially superseded: 2026-12-11 by [ADR-0452](0452-for-the-length-of-the-build-the-sights-outcomes-beyond-the-rows-a-storys-notes-held-by-their-own-stamps-and-a-converted-join.md) — for the length of the build alone, from PI-b3's merge. §8:1, in *is not shown*, for a work in a default chat with providers that takes in a joined input the build converted at a people set, which names no entity, its own approval's tap outcome among them: from that join its cut's privacy, from which §4:1 makes its `covers` bound, is that narrower value, the owner alone, so a record an earlier default-chat work wrote at the owner alone is shown where that bound finds it, as on `main` (ADR-0452 §8:1). Every other limb of §8:1, and every other clause, stands. This replacement takes effect on ratification of ADR-0452. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Amended: 2026-12-11 by [ADR-0452](0452-for-the-length-of-the-build-the-sights-outcomes-beyond-the-rows-a-storys-notes-held-by-their-own-stamps-and-a-converted-join.md) — unmarked text ADR-0452 §8:1 makes false, for the length of the build. The Consequence *a default-chat work never reads the owner's sensitive-chat records, whatever converted block it saw*: from PI-b3 a default-chat work with providers that takes in a joined input the build converted at a people set, its own approval's yes among them, reads records of the owner alone from that join, as on `main`, and so do an approve's work and a task's firing whose starting privacy is such a conversion (ADR-0452 §8). The Consequence on what a person would see, *a default chat that does not recall what default chats wrote*, does not hold after such a join. Row U1's *Not shown* does not hold for such a work from such a join, and row U3's *Where it names the owner alone, a sensitive chat* holds of a default chat after such a join as well. §11's note *ADR-0442 §2's note and its Consequences on what a default chat reads stay true under §4:1* does not hold, ADR-0452 amending them. No marked clause changes by this note: an amendment under ADR-0070 §1, recorded in this note alone, the status line carrying the partial supersession (ADR-0082 §1, §2). It takes effect on ratification of ADR-0452.
 
 ## Context
 
