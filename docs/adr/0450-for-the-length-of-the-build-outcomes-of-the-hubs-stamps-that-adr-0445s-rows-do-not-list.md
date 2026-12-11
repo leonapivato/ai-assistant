@@ -90,8 +90,11 @@ visible to anyone its stamps exclude or turns a refusal into an ask.
 > later write (ADR-0433 §2:2), by a member story added to it, by a merge into it, or through a story
 > it holds, to viewers that leave its starter out, its privacy is the meet of its privacy and those
 > viewers, where `main`, for a header whose one speaker is its starter, keeps the starter (ADR-0417
-> §4:3); every story the narrowing is passed on to takes that privacy in turn. That outcome is
-> accepted: it narrows who may see each story and never widens it.
+> §4:3). Every story the narrowing is passed on to is handed that privacy and narrowed to it under
+> its own speakers (ADR-0433 §2:1): one whose header holds two speakers or more, or Unknown, takes
+> the meet, where `main`, handing it the starter's, keeps the starter; one whose header holds one
+> speaker that is not Unknown, a story the owner's command created among them, keeps that speaker,
+> as on `main`. That outcome is accepted: it narrows who may see each story and never widens it.
 
 **Why it follows.** Every story a work starts takes in the activation's score (ADR-0438 §3:1), so
 from PT-a its header holds `HUB_STAMP` beside its starter's stamps, and `narrowed_to` keeps no lone
@@ -105,8 +108,10 @@ result is that meet.
 **How far it spreads.** `_narrow` passes the narrowed privacy to each story holding the narrowed one
 (ADR-0433 §2:2); adding a member story narrows the naming story to the named one's privacy; a merge
 narrows its target to the absorbed story's. So once one story's privacy differs, every holder,
-later namer and merge target receives other viewers, whatever its own header holds: a holder whose
-header holds the owner beside Unknown, or beside the hub, goes from the owner on `main` to no one.
+later namer and merge target is handed other viewers, and each narrows under its own speakers: a
+receiver whose header holds the owner beside Unknown, or beside the hub, goes from the owner on
+`main` to no one; a receiver whose header holds the owner alone, as a story the owner's command
+created does (`command_score`), keeps the owner on both builds, and hands that privacy on in turn.
 
 **Evaluated.** Through the real story store, by PT-a's
 `test_a_story_narrowed_later_to_viewers_leaving_the_owner_out_keeps_no_one` (`main`'s header:
@@ -115,8 +120,10 @@ privacy the owner; PT-a's: no one). And, by this lane, from `core` on `main`: `n
 alone and of an entity alone, narrowed to no one, to an entity, to another person, to the owner and
 to anyone, where `narrowed_to` differs only where the score's one speaker is not Unknown and
 `narrowed_to_the_meet` never differs; and a story of the owner alone narrowed at `rule_score` of no
-one, then its holders: on `main` the owner, from PT-a no one. In every case that differs, PT-a's
-privacy names a subset of what `main`'s names; nothing widens.
+one, then stories it is passed on to: a receiver of the owner beside Unknown or beside the hub
+reaches the owner on `main` and no one from PT-a, and a receiver of the owner alone reaches the
+owner on both. In every case that differs, PT-a's privacy names a subset of what `main`'s names;
+nothing widens.
 
 **Where it is reached.** It needs a story whose header holds the owner alone on `main`, and a
 narrowing that leaves the owner out. A command's own record cannot hand a story such viewers
@@ -199,7 +206,7 @@ stamps exclude, and no row turns a refusal into an ask.
 | Case | `main` | PT-a | Mark | Reached | Rests on | Read or evaluated |
 | --- | --- | --- | --- | --- | --- | --- |
 | A stored story whose header holds the owner alone on `main`, narrowed later to viewers that leave the owner out | Its privacy names the owner | Its reach is no one | Only narrows | By §2's routes, a list not exhaustive; none driven | §2; ADR-0417 §4:3; ADR-0433 §2:1, §2:2; ADR-0438 §3:1 | Evaluated through the real story store and in `core`; the routes as §2's table says |
-| Every story such a narrowing is passed on to: each story holding it, a story naming it as a member, a merge's target, whatever its own header holds | Its privacy names the owner, as the narrowed story's does | Its reach is no one | Only narrows | Wherever the first row is | §2; ADR-0433 §2:2 | Evaluated in `core` (holders of the owner beside Unknown and beside the hub); the store's walk read |
+| Every story such a narrowing is passed on to, each narrowed under its own speakers: each story holding it, a story naming it as a member, a merge's target | Its privacy names the owner, the handed privacy naming the owner | A receiver whose header holds two speakers or more, or Unknown: its reach is no one. One whose header holds the owner alone, a story the owner's command created among them: the owner, as on `main` | Only narrows | Wherever the first row is | §2; ADR-0433 §2:1, §2:2; ADR-0417 §4:3 | Evaluated in `core` (receivers of the owner alone, the owner beside Unknown and beside the hub); the store's walk read |
 | A later work shown such a story | Where its cut is in force, shown it; its mark unmoved by it | Kept back by its cut; or, fetched, shown it, its mark no one, its sends to the owner asked or refused where `main` passed them, and its own links narrowing further stories | Only narrows what is shown and what a call may do; a pass may become an ask | Wherever the first row is | §2; ADR-0412 §3:2 | Read |
 | `_unknown_alone`, a round of a work whose only requester is Unknown, its asking activation unread and a text its place list allows refused, its check holding the hub's voice | Told "nothing allows it for whom this work acts for" | Told "where the request was asked could not be read, so this message is not sent" | Cannot occur in production; test-only | No production work: ADR-0402, ADR-0403 | §3; ADR-0418 §6:3, §6:4 | Evaluated by the pre-review of PT-a; read here |
 | `assistant episode <id>`, each check that records voices | The start's voices | One more line, the hub's voice, skipped; the JSON's score and checks hold the hub | Something a person is shown moves; nothing derived moves | Every such check, every record a work wrote | §4; ADR-0445 §13's row 17 | Read |
@@ -215,7 +222,7 @@ stamps exclude, and no row turns a refusal into an ask.
 | Clause | How this decision reads it | Where |
 | --- | --- | --- |
 | ADR-0445 §2:2's *and nothing is shown or offered differently* | Partially superseded: once a story reaches no one, a later work's cut keeps it back where `main` shows it, or a fetch shows it with the work's mark moved. Read with §2's note, "shown" is what a work is shown and offered, so §4's lines for a person do not make it false; §3's case occurs in no production work | §2, §5 |
-| ADR-0445 §2:6's *PT-a adds values that move no outcome* | Partially superseded: a later-narrowed story's privacy moves, and every story it is passed on to | §2 |
+| ADR-0445 §2:6's *PT-a adds values that move no outcome* | Partially superseded: a later-narrowed story's privacy moves, and so does that of each story it is passed on to whose header holds two speakers or more, or Unknown | §2 |
 | ADR-0445 §2's note *What PT-a changes*, its *That is the whole of it ... what a model is shown*; §13's row 17's mark *Test-only (a record's content)*; row 18's *no derived value moves* | Amended: unmarked text (ADR-0089 §3:1) that §2 and §4 make false or incomplete; §5's rows stand beside them | §5 |
 | ADR-0445 §2:2's other limbs, §2:3 to §2:5, §6, §12 and every other row of §13 | Stand | — |
 | ADR-0417 §4:3; ADR-0433 §2:1, §2:2; ADR-0436 §2 | Applied, unchanged: `narrowed_to` and `narrowed_to_the_meet` as merged | §2 |
@@ -263,7 +270,7 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
   reaches, with ADR-0382 §4:4 read as superseded where its status line says, and ADR-0445 §2:2's
   supersession resting on §2's later work instead; §2's reach stated as a condition with a list of
   routes not exhaustive, the owner's forward and the batched input among them, each with how it was
-  established and whether PI-a closes it; §2's spread to every story the narrowing is passed on to;
+  established and whether PI-a closes it; §2's spread to the stories the narrowing is passed on to;
   §5's row for a later work shown such a story; §4 and §7 narrowed to a check that records voices
   and to a record a work writes; and the `start_matter` header stated plainly.
 
@@ -277,8 +284,8 @@ account of the records.
 
 - PT-a's reviewers read every outcome of its change in merged text: ADR-0445 §13's rows and §5's.
 - A story whose header holds the hub's stamp may lose its starter from its privacy after a later
-  narrowing that leaves the starter out, and every story the narrowing is passed on to with it. It
-  narrows only.
+  narrowing that leaves the starter out, and so may each story the narrowing is passed on to,
+  save one whose header holds the owner alone, which keeps the owner. It narrows only.
 - A later owner's work where such a story is in reach: where its cut is in force the cut keeps the
   story back; a fetch of it is kept back by no cut, so that work's mark becomes no one, its sends to
   the owner are asked or refused where `main` passed them, and its own links narrow further stories.
