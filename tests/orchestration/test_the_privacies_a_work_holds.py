@@ -177,7 +177,7 @@ def _line_message(text: str = "book it", position: int = 1) -> RecordedInputMess
 
 
 def _line_work(*viewers: Viewers, decides: bool = True) -> ActivationState:
-    """A line input of one message per ``viewers``, as ``Engine._line_turn``'s admission."""
+    """A line input of one message per ``viewers``, as ``Engine._line_read_in``'s admission."""
     return admit_channel(
         ChannelInput(target=_LINE, payload=TextChannelPayload(text="book it")),
         WholeTextReply(),
@@ -191,7 +191,7 @@ def _line_work(*viewers: Viewers, decides: bool = True) -> ActivationState:
 
 def _hub_chat(*scores: Score, decides: bool = True) -> ActivationState:
     """A hub chat input of one message per score, each as the transcript write stamped it,
-    as the chat's reader's input is admitted (``Engine._chat_turn``'s admission)."""
+    as the chat's reader's input is admitted (``Engine._read_in``'s admission)."""
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="book it")),
         WholeTextReply(),
