@@ -23,9 +23,10 @@
   `covers` bound of ADR-0420 §6:8 holds (§4:1). So it takes the architecture review.
 - **Partially supersedes**, each for the length of the build: ADR-0442 (§3:1, in *three changes,
   PI-a, PI-b and PI-c*; §5:1, in *from the present privacy as it stands*) and ADR-0420 (§6:8, in
-  *its present privacy*, for the `covers` bound); and **amends** ADR-0442's unmarked text in §3's
-  note, §12's table and note, §14's row B3 and one of its Consequences, and the header record
-  ADR-0442 wrote on ADR-0383 (§11). It amends nothing else.
+  *its present privacy*, for the `covers` bound; §9:4, in *covers the present privacy*); and
+  **amends** ADR-0442's unmarked text in §3's note, §12's table and note, §14's row B3 and one of
+  its Consequences, and the header records ADR-0442 wrote on ADR-0383 and ADR-0412 (§11). It amends
+  nothing else.
 
 ## Context
 
@@ -86,7 +87,8 @@ providers** is a default chat whose starting viewers resolve to the common provi
 beside the owner: the group has members, or the line's carrier is linked. A block **no bound store
 returns** is one rendered from no record a store bound to the work's sight returned: another work's
 in-progress entry or an offer's view (`BlockKind` `work`), a call's result as the tool returned it
-(`result`) and a digest's findings (`evidence`). A bare section reference, such as §5:1, is to this
+(`result`) and a digest's findings (`evidence`); the list of kinds decides, the words before it
+describing them. A bare section reference, such as §5:1, is to this
 decision.
 
 ## Decision
@@ -97,7 +99,7 @@ starting privacy met with each join's, never from a present privacy a shown bloc
 keep, on every run, the built keeping, its fetch floor included, over what no bound store returns;
 leave the ask as built; add the `covers` bound where a live work borrows a producer's sight; leave
 `owner_records` to PT-b; and record that a default chat with providers is not shown what
-default-chat works wrote, from every place the build scores at a people set naming no entity, with
+default-chat works wrote, from every place the build scores at a people set narrower than anyone, with
 the test that will show it ended. We will also say when each point ends and what each changes
 against `main`.
 
@@ -219,14 +221,21 @@ starting privacy is no one and the trigger names the confirmer; the ceiling ther
 the difference would admit. Because the bound is not made from the present privacy, §11 records
 ADR-0442 §5:1 and ADR-0420 §6:8 superseded in that phrase: ADR-0442 §5's note, that a bound made
 before a narrowing "returns fewer records", speaks of when the bound is made, not of what from.
+ADR-0420 §9:4 shows a profile part whose score "covers the present privacy"; a part is read through
+the work's sight, whose bound §4:1 makes, so a part whose privacy is the owner alone is not shown to
+a default-chat work whose present privacy a story's view has narrowed to the owner, as B1 has it,
+and §11 records §9:4 superseded in that phrase for the bound alone. The other marked clauses that
+name a read's present privacy say "only" (ADR-0414 §8:3; ADR-0420 §6:3; ADR-0442 §6:1, §6:2), which
+§4:1's bound meets, or are not of a read (ADR-0420 §2:3, §4:11, §6:5; ADR-0442 §4:1; ADR-0444 §5:4,
+§6:1).
 Rows B1 and B2 of ADR-0442 §14 stand: a default chat's starting privacy names the providers, so a
 record whose privacy is the owner alone covers neither it nor any present privacy within it.
 
 **§4:2 is a reading of ADR-0420 §7:1, not a change.** §7:1 gives the ground where the first pass
 was put in front of "a block, not the work's own input, whose privacy does not cover the cut's
 privacy". Its note says why the ground exists: "Every run is bounded by §6:3 and by ADR-0412 §3:2,
-which stands, so the privacy ground has nothing to do where the start withheld everything narrower:
-it reaches only a block that came to the first pass unbounded." Read through that note (ADR-0089
+which stands, so the privacy ground has nothing to do where the start withheld everything narrower
+[...]: it reaches only a block that came to the first pass unbounded." Read through that note (ADR-0089
 §3:1), §7:1's blocks are those no bound of §6:3 held, the blocks no bound store returns. A story's
 view, a matter's standing or a task listing is built from records a bound store returned, each
 covering the bound; its block's converted privacy, the owner alone in a default chat with
@@ -240,8 +249,8 @@ it is under the `covers` bound and not among §4:2's blocks; a fact a reader min
 
 > **Normative.** On every run of a work, its first pass included, PI-b3 keeps back each block no
 > bound store returns exactly as the built floor keeping keeps it back, by the built test on people
-> sets against the floor before the cut and the cut after it, with its exemptions as built and its
-> fetch floor for a work with no sender (`fetch_kept_back`) as built.
+> sets against the floor before the cut and the cut after it, with its exemptions as built (ADR-0394
+> §2:4) and its fetch floor for a work with no sender (`fetch_kept_back`) as built.
 
 > **Normative.** PI-b3 removes the floor keeping's people limb and fetch floor over the blocks a
 > bound store returns, and keeps the voices' ground's keeping (`Keeping.said`) under whatever name
@@ -311,7 +320,7 @@ bounded as a work.
 
 > **Normative.** From PI-b3, in a default chat with providers, a record an earlier default-chat
 > work wrote is not shown where any place it took its score from scored or converted it at a people
-> set that names no entity, and PI-b3 shows it only as ADR-0420 §6:3 and §4:1's bound find it.
+> set narrower than anyone, and PI-b3 shows it only as ADR-0420 §6:3 and §4:1's bound find it.
 
 > **Normative.** The coordinator briefs no lane of this build to end, for §8:1's records, a scoring
 > or a conversion the list below names ahead of the lanes the merged decisions already name for
@@ -321,9 +330,16 @@ bounded as a work.
 > providers' group has a member and whose line's carrier is linked, each marked as holding until
 > the test §8:4 names passes, and the lane that makes that test pass turns them.
 
-> **Normative.** §8:1's outcome has ended when, on such a fixture, a default chat is returned what
-> an earlier default-chat work wrote: its episode, a story it started and one it later wrote into,
-> a task it spawned, a ticketed profile change or pin, and the hub's own lines in the line window.
+> **Normative.** §8:1's outcome has ended when, on such a fixture, a later default-chat work is
+> returned each of these records an earlier default-chat work wrote, that earlier work having been
+> shown a story's view, another work's entry or a line window's message before it wrote them: its
+> episode, with its runs; its reply in the hub chat, as the hub chat's window reads it from the
+> conversation store; the hub's own lines in the line window; a story it started, a note it wrote on
+> it, and a story it later linked its episode into or merged; the summary a tidy-up it asked for
+> wrote for a story; a task it spawned; a ticketed profile change or pin; and a story or a task set on a yes.
+
+> **Normative.** §8:4's test names one record for each source in §8's list and each kind of record
+> in row U1, and a source added to that list later adds a record to the test.
 
 **What the outcome is, and why.** Every place the build scores or converts a record at a people set
 leaves entities out: a people set names persons alone (`derived_reach`). In a default chat with
@@ -337,16 +353,21 @@ work a story it started cannot be noted, since no store records a story as made 
 
 **The sources known today. This list is not exhaustive.** Each source is named with the clause that
 governs it and, where a merged clause ends it, which clause and when. Every one of them is ADR-0417
-§9's conversion, which the last lane removes (ADR-0417 §9:6); no merged clause says, for any of
-them but the first, what the record carries in its place.
+§9's conversion, which the last lane removes (ADR-0417 §9:6). Removing a function does not by itself
+say what a record carries: for the second source ADR-0438 §2:4 says it (the score the source's
+reader read), for the third to sixth ADR-0417 §6's rows say it, built whole as ADR-0434 §1:2, ADR-0438
+§5:1 and ADR-0433 §1:2 have it, and for the last ADR-0417 §6's `RecordedChannelTrigger` row gives an
+input no person sent the stamp its connection gives. Whether that stamp's viewers, the approvals
+connection's among them, name a default chat's providers is not shown by any merged clause, and
+§12's duty on a source no merged clause ends covers it.
 
 | Source | Where it scores at a people set | Governing clause | Merged ending |
 | --- | --- | --- | --- |
 | A §3 write's build score: an effect, a reply, an approval request, a task spawned, a story started or noted, a ticketed profile change or pin | At the work's mark (`ActivationState.score_at`, `score_for`) | ADR-0438 §3:2 and its §9's rows | ADR-0438 §3:4: for a store, once nothing reads a derived say, level, home or placement of its records, and at the latest the last lane; from then §3:1 takes the activation's score alone. For a confirmed send's records, ADR-0444 §11:1 and §11:2, from PO-e: the sent score alone |
 | A shown block's contribution to the activation's score, carried by every write it scores | A `ShortView`, an `InProgressEntry`, a `Ticket`, a `BuiltFrom`, `Findings`, a `RawResult`, a line window's message (`score_of_block`) | ADR-0438 §2:3 | ADR-0438 §2:4: for a source, once a lane gives its shape the score its reader read, and at the latest the last lane |
-| An episode's own write | At the mark at each write (`_scored`) | ADR-0438 §7:1; ADR-0434; ADR-0435 | ADR-0434 §1:2: until a consumer lane builds ADR-0417 §4:13 whole for the episode, and at the latest the last lane. No merged clause says that build stops converting the mark |
+| An episode's own write | At the mark at each write (`_scored`) | ADR-0438 §7:1; ADR-0434; ADR-0435; ADR-0412 §6:1 | ADR-0434 §1:2: until a consumer lane builds ADR-0417 §4:13 whole for the episode, and at the latest the last lane. No merged clause says that build stops converting the mark |
 | An episode's runs | At what each run was shown (`run_score`) | ADR-0438 §5:1 | ADR-0438 §5:1: until the lane that builds ADR-0417 §4:13 whole for the episode, and at the latest the last lane |
-| A later write to a stored story, a link, a merge, a move, a split | At the mark (`rule_score` at `StoryCalls` and `StoryLinksStage`), narrowing the story and every story holding it | ADR-0438 §7:1; ADR-0433 §2, §3 | ADR-0433 §1:2: for a store, until a consumer lane builds ADR-0417 §6's row whole for it, and at the latest the last lane |
+| A later write to a stored story, a link, a merge, a move, a split | At the mark (`rule_score` at `StoryCalls` and `StoryLinksStage`), narrowing the story and every story holding it | ADR-0438 §7:1; ADR-0433 §2, §3 | ADR-0433 §1:2: for a store, until a consumer lane builds ADR-0417 §6's row whole for it, and at the latest the last lane; ADR-0438 §7:1's limb at the latest the last lane (ADR-0438 §1:2) |
 | A tidy-up's summary | At what its run read (`_checked` in `orchestration/story_tidy_up.py`) | ADR-0438 §6:1 | ADR-0438 §1:2: at the latest the last lane. No merged clause says what it carries from then |
 | A trigger that records no message: an approval's outcome, an event | At its labels, an approval's outcome at its request's mark (`_arrived_score`) | ADR-0417 §6's `RecordedChannelTrigger` row as the build reads it | None but ADR-0417 §9:6's removal of the conversion at the last lane. No merged clause says what such a trigger carries from then |
 
@@ -375,7 +396,7 @@ row there lists it. Every row is PI-b3's save U9, which is PI-b1's and moves not
 | U1 | A default-chat work with providers, and a record an earlier default-chat work wrote: its episode (recall, an episode look-up, the line window's person messages), its reply in the hub chat, its effects, a story or note it started, a story it later wrote into, a task it spawned, a ticketed profile change or pin | Shown | Not shown | Only narrows what is shown | §8; ADR-0438 §2:3, §3:2, §5:1, §6:1, §7:1; ADR-0420 §6:3 | No | Evaluated on `core`; the engine's scoring sites read |
 | U2 | Within one such work, a later note on a story it started, and the listing of a task it spawned | Written; listed | Refused as naming nothing shown; not listed. Its episode, effects and requests stay its own (ADR-0383 §7:4) | Only narrows what is shown | §8; ADR-0448 §2's reason | No | Read; the store's test evaluated |
 | U8 | The hub's own lines in the owner's default line chat with providers, read from their effect records (`PlanStore.place_messages`) | Shown | Not shown: each effect carries the build's score at the mark at the claim | Only narrows what is shown | §8; ADR-0438 §9's effect rows; ADR-0420 §6:12 | No: row C1's condition is unmet there | Evaluated on `core` |
-| U3 | A work shown a converted block before a join, and a record whose privacy is the owner alone, from that join | Shown where the cut, entities left out, is the owner alone | Not shown: §4:1's bound is not made from the narrowed present privacy | Only narrows what is shown, as row B1; never a widening | §4:1; ADR-0412 §3:2, §3:3 | B1 | Read |
+| U3 | A work shown a converted block before a join, and a record whose privacy is the owner alone, from that join | Shown where the cut, entities left out, is the owner alone | Where the cut's privacy names more than the owner, a default chat with providers: not shown, §4:1's bound not being made from the narrowed present privacy. Where it names the owner alone, a sensitive chat: shown, as on `main` | Only narrows what is shown, as row B1; never a widening | §4:1; ADR-0412 §3:2, §3:3 | B1 | Read |
 | U4 | A default-chat work with providers whose first pass is shown another running work's entry | Shown to both passes | The work re-runs once and its second pass is not shown it | Only narrows what is shown | §4:2; ADR-0420 §7 | B3 lists the case, not that it reaches every entry in such a chat | Evaluated on `core` |
 | U5 | In the owner's own chats, another work's entry narrower by persons (privacy no one) | Shown to the first pass, kept back from the second: the floor is the owner, so the first pass keeps nothing | Shown to the first pass; the work re-runs and its second pass is not shown it | A re-run where `main` had none; nothing newly shown | §5:1, §4:2; ADR-0420 §7:1, §7:3 | No: B3's `main` column holds for an entry narrower by entities alone | Read; `admitted_to_understanding` not traced |
 | U5b | The same entry where the work's floor is wider than the owner, at either pass; and a fetched block of a work with no sender below its floor | Kept back by the floor keeping, or by its fetch floor | Kept back as built | Cannot occur as a change | §5:1; ADR-0412 §3:2, §4:2 | No | Read |
@@ -401,8 +422,9 @@ row there lists it. Every row is PI-b3's save U9, which is PI-b1's and moves not
 | --- | --- |
 | §2 | When PI-b3 merges |
 | §3 to §7 | At the latest the last lane |
-| §8:1 and rows U1, U2, U8 | When the test §8:4 names passes; §8's list says, for each source known today, which merged clause ends it and where none does |
-| §8:2, §8:3 | When the test §8:4 names passes |
+| §8:1 and rows U1, U8 | When the test §8:4 names passes; §8's list says, for each source known today, which merged clause ends it and where none does |
+| Row U2 | Within one work, not with §8:4's test, which tests a later work: with §4:1, under which a story a work wrote after being shown a block narrower than its cut does not cover the cut's privacy, or with a decision that a work holds a story it made (§12) |
+| §8:2, §8:3, §8:5 | When the test §8:4 names passes |
 | Row U3 | With §4:1 |
 | Row U4 | With ADR-0438 §2:4 for `InProgressEntry`, and at the latest the last lane |
 | Row U5 | Never by a lane of the build: it is ADR-0420 §7's own outcome against `main` |
@@ -414,20 +436,21 @@ row there lists it. Every row is PI-b3's save U9, which is PI-b1's and moves not
 
 > **Normative.** This numbered draft records its partial supersessions on the status lines of
 > ADR-0442 and ADR-0420 and in a dated header note on each, and its amendments in dated header notes
-> on ADR-0442 and ADR-0383 alone, atomically with this ADR under ADR-0070 and ADR-0082, preserving
+> on ADR-0442, ADR-0383 and ADR-0412 alone, atomically with this ADR under ADR-0070 and ADR-0082, preserving
 > their ratified bodies; the changes take effect on this ADR's ratification.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
 | ADR-0442 §3:1, in *three changes, PI-a, PI-b and PI-c* | **Partially superseded** for the length of the build: PI is five changes | §2 |
-| ADR-0442 §5:1, in *from the present privacy as it stands*, with its note's account of what the bound is made from; ADR-0420 §6:8, in *its present privacy*, for the `covers` bound | **Partially superseded** for the length of the build: the bound is made from the starting privacy met with each join's | §4:1 |
+| ADR-0442 §5:1, in *from the present privacy as it stands*, with its note's account of what the bound is made from; ADR-0420 §6:8, in *its present privacy*, for the `covers` bound; ADR-0420 §9:4, in *covers the present privacy* | **Partially superseded** for the length of the build: the bound, and what a profile part's score covers to be shown, is the starting privacy met with each join's | §4:1 |
 | ADR-0442 §3's note, *PI-b the floor keeping for the `covers` bound*; §12's table, its first two rows' *PI-b replaces: removed*; §12's note, *every block a read of §6:3 hands it covers it*; §14's row B3's `main` column; the Consequence *A work no longer becomes more private by a fetch* | **Amended** (unmarked text made or shown false) | §4, §5, §9 |
 | ADR-0383's header record from ADR-0442, on §6:6, in *made anew from the present privacy as it stands* | **Amended**: the bound is made anew from the starting privacy met with each join's; §6:6 stays superseded in part as that record says | §4:1 |
+| ADR-0412's header record from ADR-0442, on §4:1, in *a work becomes more private through understanding's ask or an input that joins it* | **Amended**: a fetched block also narrows a work's score, a converted view a bound store returns and a block no bound store returns among them; §4:1's *only by what one of the work's own models chose to read* stands, a fetch being such a read | §5 |
 | ADR-0442 §3:3, §3:6, §9:1, §9:4, §10:2, §10:3; ADR-0444 §2:8; ADR-0445 §2:3, §2:5 | Read: "PI-b" as its three changes; "from PI-b" by the change that builds the clause | §2 |
 | ADR-0420 §6:2; ADR-0414 §5:9 | Applied: an approve's work's starting privacy, its request's | §3 |
 | ADR-0420 §6:3; ADR-0442 §5:2, §6:1; ADR-0412 §3:2, §3:3 | Applied: §4:1's bound returns no record §6:3 does not | §4:1 |
 | ADR-0420 §7:1 and its note | Read through its note: the ground's blocks are those no bound store returns | §4:2 |
-| ADR-0412 §3:2, §4:2's last limb; ADR-0420 §7's note; ADR-0442 §6's note | Applied: the built keeping and its fetch floor stay over what no bound store returns | §5 |
+| ADR-0412 §3:2, §4:2's last limb; ADR-0394 §2:4; ADR-0420 §7's note; ADR-0442 §6's note | Applied: the built keeping and its fetch floor stay over what no bound store returns | §5 |
 | ADR-0442 §12:2 | Applied: `Keeping.said` and the remaining keeping keep `CutMode` with its one value | §5:2 |
 | ADR-0398 §4:6; ADR-0409 §2:5 | Stand: the voices' keeping | §5:2 |
 | ADR-0420 §6:5; ADR-0412 §4:2, §4:4; ADR-0418 §5:4; ADR-0442 §14's note on the ask | Applied: the ask as built | §6 |
@@ -438,13 +461,21 @@ row there lists it. Every row is PI-b3's save U9, which is PI-b1's and moves not
 
 **Why these records, and no others.** A reader holding ADR-0442 §3:1 alone would brief PI-b as one
 change; one holding ADR-0442 §5:1 or ADR-0420 §6:8 alone would make the `covers` bound from a
-narrowed present privacy, which §4:1 does not; one holding the record ADR-0442 wrote on ADR-0383
-alone would read the same. Those take records (ADR-0082 §1). ADR-0442's §12's table and §3's note
+narrowed present privacy, and one holding ADR-0420 §9:4 alone would show a profile part by it,
+which §4:1 does not; one holding the record ADR-0442 wrote on ADR-0383 alone would read the same.
+Those take records (ADR-0082 §1). The record ADR-0442 wrote on ADR-0412 says that a work becomes
+more private through the ask or a join; a fetched view a bound store returns (`read_matter`'s view
+or standing, `list_tasks`'s listing) contributes a conversion with entities left out (ADR-0438
+§2:3), and a fetched block no bound store returns, which ADR-0394 §2:4 does not keep back for being
+below the cut, contributes its own people, and each narrows the work's score; ADR-0412 §4:1's
+remaining *only by what one of the work's own models chose to read* stays true, a fetch being such
+a read, so that record is amended, not superseded. ADR-0442's §12's table and §3's note
 would have a reader remove the keeping over every block, showing a pass what `main` keeps from it,
 against ADR-0412 §3:2 and §4:2; its §12's note would have the ground read over every block a read
 brought; B3's `main` column says "shown to both passes" of an entry `main` keeps from one; and its
-Consequence that a work no longer becomes more private by a fetch is false of a fetched converted
-block, whose contribution enters the activation's score. Those are unmarked, so under ADR-0089
+Consequence that a work no longer becomes more private by a fetch is false of a fetched block, a
+converted view a bound store returns or a block no bound store returns, whose contribution enters
+the activation's score. Those are unmarked, so under ADR-0089
 §3:1 they bind nothing, and the record amends them under ADR-0070 §1 as text a fact makes false; the
 status line carries the partial supersessions alone and the amendments sit in the dated notes
 (ADR-0082 §2). ADR-0412, ADR-0433, ADR-0434, ADR-0438, ADR-0444 and ADR-0448 stay true as merged and
@@ -497,11 +528,15 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**:
   - §6, first given with no sender limb and then with the requesters read as stored; the lane found
     that ADR-0412 §4:2's last limb stands, and the pre-review that stored requesters answer where
     `main` does not after an unidentified sender's input joins. The ask is now as built.
+- Given on 2026-12-11 after a second pre-review: §8:4 naming a record for every source and kind,
+  and §8:5; ADR-0420 §9:4 recorded beside §6:8; §8:1's people set narrower than anyone; and U2's
+  ending within one work.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and the
 notes; §4:2 as a reading of ADR-0420 §7:1 through its note; the "Why PI-b3 after PI-b2" and
 contract-surface notes; §8's list of sources; §9's rows and their marks; §10's endings; and §11's
-account of what was read and why these decisions take records.
+account of what was read and why these decisions take records, the amendment of ADR-0442's record
+on ADR-0412 among them.
 
 ## Consequences
 
