@@ -435,7 +435,8 @@ class ApprovalCalls:
         ``None`` otherwise, and the call is answered as where it is not offered. Read with
         no maker: every request a work writes is its own activation's (ADR-0383 §7:4), so
         a maker would pass every one, and a stranger's work, which does not see the owner's
-        requests, would write a duplicate of one the owner's already waits on.
+        requests, would write a duplicate of one the owner's already waits on (ADR-0452
+        §4:1, §4:2).
         """
         sight = work_sight()
         if not sight.sees(request.score):
