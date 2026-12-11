@@ -21,9 +21,12 @@
   and replaces where a write names a field whose part its sight does not hold, which PI-b2
   documents with its conformance suite and canonical fake (§1:4), so it takes the architecture
   review.
-- **Partially supersedes**, each for the length of the build and for a profile field alone:
-  ADR-0383 (§7:5, in *is refused as a write to one the store does not hold*) and ADR-0452 (§3:1,
-  in *changes nothing*) (§9). It amends nothing.
+- **Partially supersedes**, each for the length of the build: for a profile field alone, ADR-0383
+  (§7:5, in *is refused as a write to one the store does not hold*) and ADR-0452 (§3:1, in
+  *changes nothing*); and, from PI-b3's merge, for a re-run on understanding's ask alone, ADR-0338
+  (§7:1, in *once per activation*) and ADR-0410 (§2:3, in *An item is chosen once: a person
+  block's as the block is assembled* and *every run of the work reads that choice, a second
+  pass's ... included*) (§9). It amends nothing.
 
 ## Context
 
@@ -84,7 +87,8 @@ give back. A bare section reference, such as §5:1, is to this decision.
 
 We will have PI-b2 read each part of a profile through the work's sight as it stands and test it
 at the start by every stamp, at every reader of the chosen profile, until understanding's ask
-answers; render a part the test leaves out as withheld and one the sight does not hold as never
+answers, and from PI-b3 read the block once more when the ask has answered; render a part the
+test leaves out as withheld and one the sight does not hold as never
 written; decide a write over a part the sight does not hold as a write over a field holding no
 value; and let the keeping as built read the profile PI-b2 leaves, recording the two widenings
 that follow. We will also say when each point ends and what each changes against `main`.
@@ -192,6 +196,16 @@ person-model store "withholds, whatever mode it was built in" (`bound`, *read*).
 > to the activation's score, and so to its mark, the profile that run is shown, no more and no
 > less (ADR-0438 §2:2, §2:3).
 
+> **Normative.** From PI-b3, once understanding's ask has answered for a work, the person block's
+> reads, its profile, its slot's memories and its suggestions, are made once more, at the start of
+> the work's re-run, through the sight that re-run carries, and are chosen by the same voices
+> `ChosenBy` holds, fixed on the work's state (ADR-0410 §2:2), with §2:2's test not applied; every
+> later run and planning round of the re-run reads that block, less what ADR-0338 §7:10 drops.
+
+> **Normative.** At PI-b2 §3:4 asks nothing of the code: the sight carries no `covers` bound, the
+> block assembled once holds every part its sight holds, and §3:2's lifting of the verdict shows
+> the second pass what its sight admits. §3:4's re-read is PI-b3's to build.
+
 **The readers, verified in the code (*read*).** Each holds the work's `ActivationState` at the call,
 so each can hand §2:2 its start: `PersonBlocks.assemble` and its assembly, called by
 `Engine._person_block`; `place_named`, called by the engine's understanding and by `PhasePath`'s
@@ -216,9 +230,30 @@ sight then admits is shown as any record is". The built ask answers only in a pe
 sender whose starting privacy is anyone or names another person (`ask_answers`, ADR-0449 §6:1),
 and there `main` shows the whole block after it answers, the keeping's bound being no one; so
 after the ask a work is shown what `main` shows it. ADR-0338 §7:1 has "The same block reaches
-every planning round", and ADR-0410 §2:3 has an item "chosen once": §3:2 keeps both, holding the
-test's verdict on the one block, as the keeping is held beside it, and lifting the verdict as the
-keeping's bound is lifted.
+every planning round", and ADR-0410 §2:3 has an item "chosen once": until PI-b3, §3:2 keeps both,
+holding the test's verdict on the one block, as the keeping is held beside it, and lifting the
+verdict as the keeping's bound is lifted; from PI-b3, §3:4 reads the block once more.
+
+**Why §3:4, from PI-b3.** From PI-b3 the block is assembled through a sight that carries the
+`covers` bound (ADR-0449 §4:1), so a part, a pinned or marked memory or a suggestion that bound
+leaves out never enters it: in an owner's work in a place at anyone, every record whose privacy is
+not anyone. ADR-0420 §6:8 leaves that bound out once the ask has answered, so the second pass's
+sight admits them, and ADR-0420 §6:5 has the second pass "read within the ceiling and the work's
+bounds by sender ..., with no bound from its present privacy". A block assembled once, before
+understanding (ADR-0338 §7:1; `Engine._person_block`, `person_block_assembled`, *read*), would show
+the second pass only what the first pass's sight held, so lifting §2:2's verdict would not suffice.
+§3:4 reads the block once more at the re-run's start, through the sight the re-run carries, which
+holds no `covers` bound. The choice is ADR-0410 §2:2's by the voices already fixed on the state,
+so an item the voices left out at the assembly is left out again where its say and level are the
+same; what is new is what the lifted bound now admits. §2:2's test is not applied, as §3:2 has it.
+**What "the same block" then means**: within the first pass and within the re-run, every run and
+planning round reads one block, less what ADR-0338 §7:10 drops and with ADR-0360's news beside it;
+across the re-run on the ask, the re-run's block is the one §3:4 reads. §3:3 holds of each: every
+run contributes the profile it is shown. §9 records ADR-0338 §7:1's *once per activation* and
+ADR-0410 §2:3's *chosen once ... as the block is assembled* superseded in part, for a re-run on
+the ask from PI-b3's merge; ADR-0360 had already relaxed §7:1's *The same block reaches every
+planning round* for the news a later round is told. ADR-0410 §2:3's *neither a later join nor a
+story link adds an item back* stands: the ask is neither.
 
 **Why both limbs lift.** ADR-0420 §9:5 names one way in for a part the test leaves out, "a read a
 model makes", for the test whole, viewers and voice alike, and the ask is such a read. The voices
@@ -515,7 +550,7 @@ the Task Scheduler's push computes a rule's later occurrences in the person's zo
 | Point | Ends |
 | --- | --- |
 | §2:1, in *as it stands* | With PI-b3's `covers` bound (ADR-0449 §4:1); the rest at the latest the last lane |
-| §2:2 to §2:5, §3, §4 | At the latest the last lane |
+| §2:2 to §2:5, §3, §4 | At the latest the last lane; §3:4 binds from PI-b3's merge |
 | §5 | At the latest the last lane; ADR-0452 §3:3's ruling before any deploy reaches §5:4's outcome |
 | §6 and rows W3, W5 | §6's reading ends with PI-b3's replacement of the floor keeping over the person block (ADR-0449 §2:5). The outcome does not end: from PI-b3 a block shown with the parts each work's sight holds and §9:5 admits is ADR-0420 §9:4 to §9:6's own, and in W3 it stays; in W5 the part at privacy no one stays unheld, its siblings shown |
 | Rows W3p, W5p | With PI-b3's `covers` bound on the memory store bound to the work's sight |
@@ -529,7 +564,7 @@ the Task Scheduler's push computes a rule's later occurrences in the person's zo
 ### 9. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its partial supersessions on the status lines of
-> ADR-0383 and ADR-0452 and in a dated header note on each, atomically with this ADR under
+> ADR-0338, ADR-0383, ADR-0410 and ADR-0452 and in a dated header note on each, atomically with this ADR under
 > ADR-0070 and ADR-0082, preserving their ratified bodies; the changes take effect on this ADR's
 > ratification.
 
@@ -543,6 +578,10 @@ the Task Scheduler's push computes a rule's later occurrences in the person's zo
 | ADR-0443 §4:2 | Applied: an accepted suggestion's change and part take its score | §5:2 |
 | ADR-0438 §2:2, §2:3; ADR-0412 §4:5 | Applied: the block contributes what each run is shown; the voices' keeping after the ask | §3:3, §3's note |
 | ADR-0452 §11 | Followed: a decision owed before the last lane is briefed, as for its §4:6 | §10 |
+| ADR-0338 §7:1, in *once per activation* | **Partially superseded** for the length of the build, from PI-b3's merge, for a re-run on understanding's ask alone: the block's reads are made once more at the re-run's start, through the sight it carries | §3:4 |
+| ADR-0410 §2:3, in *An item is chosen once: a person block's as the block is assembled* and *every run of the work reads that choice, a second pass's ... included* | **Partially superseded** for the length of the build, from PI-b3's merge, for a re-run on understanding's ask alone: the re-read block is chosen again, by the same voices fixed on the state; *neither a later join nor a story link adds an item back* stands | §3:4 |
+| ADR-0338 §7:2, §7:3, §7:10; ADR-0360's record on ADR-0338 §7:1; ADR-0410 §2:2, §2:4, §2:5 | Read: each stands of the re-read block, the news, the drop of a forgotten memory and the cut deciding each item as built | §3:4 |
+| ADR-0420 §6:5, §6:8 | Applied: the second pass after the ask reads within the ceiling and the bounds by sender | §3:4 |
 | ADR-0449 §2:3, §2:4, §2:5, §2:8, §4's note, §1:3; ADR-0442 §9:3, §9:4, §10:1, §10:3 | Applied: the parts read through the sight as it stands; the triad; the record for `bound` | §1, §2 |
 | ADR-0420 §9:5, §10:4, §12:1; ADR-0442 §11:1; ADR-0410 §2:8 | Applied: the start test by every stamp, beside `ChosenBy`, whatever the mode | §2 |
 | ADR-0420 §6:4, §6:5 and §9's note; ADR-0338 §7:1; ADR-0410 §2:3, §2:6 | Applied: the test lifted at the ask, on one block; the withheld rendering | §3, §4 |
@@ -555,6 +594,9 @@ the Task Scheduler's push computes a rule's later occurrences in the person's zo
   give back, which §5:1 writes.
 - A reader holding ADR-0452 alone would expect the owner's set of such a field to change nothing,
   which §5:1 has replace the part.
+- A reader holding ADR-0338 alone would assemble the block once per activation, and one holding
+  ADR-0410 alone would have the second pass read the assembly's choice, so from PI-b3 neither
+  would show the second pass after the ask what its sight admits, which §3:4 does.
 
 Each is a marked clause made false in a case, so each takes a partial supersession on its status
 line and in a dated note. ADR-0452's §3 lists are unmarked and "not exhaustive", and §5:4 adds to
@@ -605,7 +647,9 @@ starting privacy. No other sentence was found false.
     the `Person` where no production no-person's sight does; the conformance suite writes parts
     with scores no command makes; `voice_skipped` raises where the marks are an empty mapping and a
     person requester stands; `PersonBlocks` built with no holder builds its own.
-- **PI-b3's change**: the floor keeping over the person block, with §6; that a field of row B1's
+- **PI-b3's change**: §3:4's re-read of the block at the start of a re-run on understanding's ask,
+  through the sight the re-run carries, chosen by the voices fixed on the state and with §2:2's
+  test not applied, scored by §3:3; the floor keeping over the person block, with §6; that a field of row B1's
   kind renders as not set from then (§4's note); and row W10 at the spawn.
 - **The last lane**: the conversions that end row W14 (ADR-0449 §8's list).
 - **The owner**: ADR-0420 §19's first question, the default viewers of a command's write, and its
@@ -632,6 +676,9 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
     bound at PI-b2 as the keeping as built, with the pin cases recorded.
 - Given with this lane's reading: §2:4's narrowest answer on a fault reading trust; §2:5's wording.
 - Given on the lane's report: row W10 as a row, with #4151.
+- Given after the architecture review's round, which found that from PI-b3 a block assembled once
+  through a sight with the `covers` bound cannot show the second pass after the ask what its sight
+  admits: §3:4 and §3:5, with ADR-0338 §7:1 and ADR-0410 §2:3 recorded superseded in part.
 - Given after a pre-review of this decision's draft: §6:2 stated by its condition, a task's firing
   and an approve's work among its works, with W3p and W5p; §3:3; §10's duty on what follows §5;
   §5's second route, the ticketed clear and an accepted suggestion's score; and the readings of
@@ -673,6 +720,11 @@ is owed and in which form.
 - **Refusing, keeping beside, deciding over every row, or answering `written` and changing nothing
   (for §5).** §5's note: a `core` enum's meaning and a trace; a stored shape; a leak through `old`;
   the writer's own write lost.
+- **One assembly kept from PI-b3, the second pass after the ask shown what the first pass's sight
+  held (for §3:4).** It keeps ADR-0338 §7:1 whole, but it needs ADR-0420 §6:5 and its §9's note
+  recorded superseded in part for the person block, and it narrows what an owner's work in a place
+  at anyone or naming another person is shown after the ask, its name, zone and pins among it,
+  against `main`, with no lane of the build ending it.
 - **The keeping reading the profile before PI-b2's filters (for §6).** Buildable for W3 alone,
   barred for W5 by ADR-0383 §8:4 and §7:2, and code PI-b3 removes.
 - **§9:5's viewers limb applied to pins too (for §6).** It only narrows, but it is a rule beyond
