@@ -304,6 +304,7 @@ if TYPE_CHECKING:
         FrozenJson,
         FrozenJsonMapping,
         KindTable,
+        PrivacyCheck,
         Sight,
         Speaker,
         ToolDefinition,
@@ -608,13 +609,15 @@ class _Checked:
     ``unrun`` is why the check did not run, where it did not: each is ``None`` then.
     ``addressees`` are whom a request asking about the call is raised to (§6:8, ADR-0441
     §7:1): the check's own where it asks, and otherwise the person requesters for whom
-    the kind's table gives a row.
+    the kind's table gives a row. ``privacy`` is the slot for what ADR-0420 §4's privacy
+    check decided of the call, which nothing sets until the swap (ADR-0451 §2:2).
     """
 
     authority: AuthorityCheck | None = None
     bare: AuthorityCheck | None = None
     unrun: str | None = None
     addressees: tuple[str, ...] = ()
+    privacy: PrivacyCheck | None = None
 
 
 def _a_reply(kind: CallKind | None) -> bool:
@@ -1050,6 +1053,8 @@ class CallVerdict:
         authority: What ADR-0418 §6's check decided of it (§6:16), which decides first
             (ADR-0367 §4:5); ``None`` where it never reached the check, or the check did
             not run.
+        privacy: What ADR-0420 §4's privacy check decided of it (§4:4); ``None`` by
+            default, and set by nothing until the swap (ADR-0451 §2:2).
     """
 
     call_id: str
@@ -1059,6 +1064,7 @@ class CallVerdict:
     effect_id: str | None = None
     tool_check: bool = False
     authority: AuthorityCheck | None = None
+    privacy: PrivacyCheck | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1119,6 +1125,8 @@ class MessageVerdict:
         tool_check: For a ``text`` call not allowed, whether it is a broken call, whose
             target could not be sorted (ADR-0423 §3:2): it comes back not done, as a call
             its tool's own checks stop (ADR-0364 §6:2), rather than refused.
+        privacy: What ADR-0420 §4's privacy check decided of it (§4:4, §4:8); ``None`` by
+            default, and set by nothing until the swap (ADR-0451 §2:2).
     """
 
     place: str | None
@@ -1130,6 +1138,7 @@ class MessageVerdict:
     needs_you: bool = False
     held: bool = False
     tool_check: bool = False
+    privacy: PrivacyCheck | None = None
 
 
 @dataclass(frozen=True, slots=True)
