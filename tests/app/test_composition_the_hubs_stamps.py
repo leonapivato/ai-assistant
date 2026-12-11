@@ -14,17 +14,34 @@ build does.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+import json
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from phases_composition_support import UNDERSTANDING_INSTRUCTIONS
+from structlog.testing import capture_logs
 from test_composition_authority_switch import CASES, _plain, owners_case
 
-from ai_assistant.core.types import HUB_ENTITY_ID, Sureness, VoiceCheck, VoiceOutcome
-from ai_assistant.orchestration import activation_state
+from ai_assistant.core.errors import PlaceSettingsStoreError
+from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
+    OWNER_PERSON_ID,
+    StoryMember,
+    StoryMemberKind,
+    Sureness,
+    VoiceCheck,
+    VoiceOutcome,
+    holders_of,
+    privacy_of,
+)
+from ai_assistant.orchestration import activation_state, place_acts, story_links
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    from ai_assistant.core.protocols import PlaceSettingsStore
+    from ai_assistant.core.types import Message, PeopleSet, PlaceSettings, Score
     from ai_assistant.orchestration.authorizer import RoundAuthorization
 
 pytestmark = pytest.mark.anyio
@@ -137,3 +154,95 @@ async def test_for_an_unidentified_sender_nothing_shown_or_decided_moves(
     for check in checks:
         assert check is not None
         assert _HUBS_VOICE in repr(check.voices)
+
+
+def _linking_a_turn_then_a_story(messages: Sequence[Message]) -> str:
+    """Understanding naming the earlier turn it is shown, or else the story it is shown."""
+    if messages[0].content not in UNDERSTANDING_INSTRUCTIONS:
+        return "Noted."
+    rendered = str(messages[-1].content)
+    links = next(([one] for one in ("H1", "S1") if f'label="{one}"' in rendered), [])
+    return json.dumps({"understanding": "As said.", "belongs_to": links})
+
+
+async def _a_story_then_an_event_at_no_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Score, Score, list[Mapping[str, Any]]]:
+    """The owner's two turns, the second starting a story, then an informational event
+    whose place's settings cannot be read, so its label is no one (``start_level_now``),
+    whose understanding names that story: the story's header score before and after the
+    event, and the logs of the event's work."""
+    from test_composition_audience_switch import understood_as  # noqa: PLC0415
+    from test_composition_authority_switch import build  # noqa: PLC0415
+
+    failing = False
+    read = place_acts.start_level_now
+
+    class _Unreadable:
+        async def settings(self, place: str) -> PlaceSettings | None:
+            raise PlaceSettingsStoreError(place)
+
+    async def start_level_now(store: PlaceSettingsStore | None, place: str) -> PeopleSet:
+        return await read(_Unreadable() if failing else store, place)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(place_acts, "start_level_now", start_level_now)
+    homes: list[bool] = []
+    of_another_home = story_links._Writes._of_another_home
+
+    async def another_home(self: story_links._Writes, story_id: str) -> bool:
+        found = await of_another_home(self, story_id)
+        if failing:
+            homes.append(found)
+        return found
+
+    monkeypatch.setattr(story_links._Writes, "_of_another_home", another_home)
+    phased = understood_as(
+        build(tmp_path, monkeypatch, deciding=True), monkeypatch, _linking_a_turn_then_a_story
+    )
+    engine = phased.engine
+    try:
+        await engine.start()
+        conversation = await phased.start_conversation()
+        await phased.say("the boat code is 7731", conversation)
+        second = await phased.say("what is the boat code?", conversation)
+        stories = engine._stores.stories(engine._owners_sight(None))
+        (story,) = await stories.stories_of(
+            StoryMember(kind=StoryMemberKind.ACTIVATION, id=second.activation_id)
+        )
+        failing = True
+        with capture_logs() as logs:
+            await phased.event("the boat moved")
+        failing = False
+        after = await stories.header(story.story_id)
+        assert after is not None
+    finally:
+        await engine.aclose()
+    assert homes == [True], "the link refused as of another home, before the store is asked"
+    return story.score, after.score, [dict(one) for one in logs]
+
+
+async def test_a_story_the_owners_chat_started_is_not_narrowed_by_an_event_at_no_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How far a later narrowing of a stored story reaches through the root, a fault
+    injected where one can be: an event whose place's settings cannot be read is labelled
+    no one, and its understanding names the owner's story. Its link is refused, the story
+    being of another home than the event's work, so nothing is narrowed in either build.
+    And on the root's route a story starts by, a turn naming the earlier turn it is shown,
+    ``main``'s header already holds the hub's stamp beside the owner's, so a narrowing that
+    leaves the owner out would give no one in both builds: the difference the kept step
+    makes (the story store's test in ``tests/orchestration/test_the_hubs_stamps.py``) is
+    for a story whose starting work held the owner alone."""
+    runs = []
+    for kept in (True, False):
+        with monkeypatch.context() as patched:
+            if not kept:
+                patched.setattr(activation_state, "HUBS_SHOWN", ())
+            runs.append(await _a_story_then_an_event_at_no_one(tmp_path / str(kept), patched))
+    for before, after, logs in runs:
+        assert holders_of(before) == {OWNER_PERSON_ID, HUB_ENTITY_ID}
+        assert privacy_of(before).names == (OWNER_PERSON_ID,)
+        assert after == before
+        assert any(one["event"] == "start_level_unread" for one in logs), "the fault, injected"
+        (linked,) = [one for one in logs if one["event"] == "story_links"]
+        assert (linked["links"], linked["linked"], linked["refused"]) == (1, 0, 1)
