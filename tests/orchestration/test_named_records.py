@@ -571,10 +571,14 @@ _READS: Final = (
 )
 
 
-def _break(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every read a named record's score goes through fail, as its backing failing
+def _break(
+    world: _World,
+    monkeypatch: pytest.MonkeyPatch,
+    reads: tuple[tuple[str, str, type[Exception]], ...] = _READS,
+) -> None:
+    """Make each read of ``reads`` fail, every one by default, as its backing failing
     makes the store raise its own error; the seeded records stay as they were."""
-    for store, member, error in _READS:
+    for store, member, error in reads:
 
         async def down(*_: object, __error: type[Exception] = error, **___: object) -> object:
             msg = "the backing is down"
@@ -599,6 +603,65 @@ async def test_a_fault_reading_a_record_is_unread_never_no_such_record(
 
     assert found is NAMED_UNREAD
     assert not isinstance(found, tuple)
+
+
+@_BACKENDS
+async def test_a_note_page_that_cannot_be_read_is_unread(
+    build: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The story's header reads, its notes do not: the note's narrower score is never
+    dropped as if the note were not there (ADR-0451 §3:2)."""
+    world = await _seeded(build)
+    _break(world, monkeypatch, (("stories", "notes", StoryStoreError),))
+
+    found = await named_scores(
+        "move_to_matter",
+        {"matter": world.story, "notes": [world.note]},
+        stores=world.stores,
+        sight=_sight(_OWNERS_SIGHT),
+    )
+
+    assert found is NAMED_UNREAD
+
+
+@_BACKENDS
+async def test_a_later_note_page_that_cannot_be_read_is_unread(
+    build: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first page of the story's notes reads and does not hold the note named; the
+    next page fails: unread, never the first page's answer of no such note."""
+    world = await _seeded(build)
+    later = await world.stories.append_note(
+        world.story,
+        "Bring the stove.",
+        author=StoryNoteAuthor.OWNER,
+        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, OWNERS_SCORE),
+    )
+    assert later.note is not None
+    held = type(world.stories)
+    read = held.notes
+    pages: list[object] = []
+
+    async def first_page_then_down(self: Any, story_id: str, **kwargs: Any) -> Any:
+        if pages:
+            msg = "the backing is down"
+            raise StoryStoreError(msg)
+        page = await read(self, story_id, **kwargs)
+        pages.append(page)
+        assert page is not None
+        return page.model_copy(update={"notes": page.notes[:1], "next_cursor": 1})
+
+    monkeypatch.setattr(held, "notes", first_page_then_down)
+
+    found = await named_scores(
+        "move_to_matter",
+        {"matter": world.story, "notes": [str(later.note.note_id)]},
+        stores=world.stores,
+        sight=_sight(_OWNERS_SIGHT),
+    )
+
+    assert len(pages) == 1
+    assert found is NAMED_UNREAD
 
 
 async def test_a_store_not_wired_cannot_read_what_a_call_names() -> None:
