@@ -201,8 +201,16 @@ def reach_of(
 
     Returns:
         What it reaches.
+
+    Raises:
+        ValueError: If a ``send_text`` call names no place: its target cannot be read, so
+            its sorting breaks it before any check (ADR-0423 §3:2), and it has no audience
+            to look up.
     """
     if capability == TEXT_CAPABILITY:
+        if place is None:
+            msg = "a send_text call naming no place is broken before any check (ADR-0423 §3:2)"
+            raise ValueError(msg)
         return CallReach(place=place)
     if capability == EMAIL_CAPABILITY:
         return CallReach(provider=True, through=thing, addresses=_recipients(values))

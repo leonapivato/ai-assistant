@@ -151,6 +151,13 @@ def test_every_other_tool_reaches_neither(capability: str) -> None:
     assert reach_of(capability, {}, place=None, thing=None, providers=_PROVIDERS) == CallReach()
 
 
+def test_a_text_naming_no_place_has_no_audience_to_look_up() -> None:
+    """ADR-0423 §3:2: a text whose target cannot be read is broken by its sorting before
+    any check, so the look-up refuses one rather than read it as sending to no target."""
+    with pytest.raises(ValueError, match="broken"):
+        reach_of("send_text", {}, place=None, thing=None, providers=_PROVIDERS)
+
+
 def test_a_reach_section_3_does_not_give_is_refused() -> None:
     """A connection only for a provider; one target, a place or addresses."""
     with pytest.raises(ValueError, match="provider"):
