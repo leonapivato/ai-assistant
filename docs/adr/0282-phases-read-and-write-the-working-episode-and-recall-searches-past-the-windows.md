@@ -1,6 +1,6 @@
 # 282. Phases read and write the working episode, and recall searches past the windows
 
-- Status: Partially superseded by ADR-0300 (§2:5's *only those*, for recall's story lookups alone; §2:4's *no other record* and §5:1's single fetch, for the candidate stories alone) and ADR-0308 (§2:2's *any stage may read it*, for the held results alone; §4:2's *at most `RECALL_ITEM_LIMIT` records in all*, for the second run alone; §4:3's *and nothing else*, in the addition alone)
+- Status: Partially superseded by ADR-0300 (§2:5's *only those*, for recall's story lookups alone; §2:4's *no other record* and §5:1's single fetch, for the candidate stories alone) and ADR-0308 (§2:2's *any stage may read it*, for the held results alone; §4:2's *at most `RECALL_ITEM_LIMIT` records in all*, for the second run alone; §4:3's *and nothing else*, in the addition alone) and ADR-0455 (§3:1's *present once the windows stage has made it*, §3:3's *The windows stage writes the window decision* and §3:4's *The selector runs in the windows stage*, for a re-run on understanding's ask, for the length of the build: the episode window is chosen again at the re-run's start)
 - Date: 2026-09-29
 - Scope: [M39](https://github.com/leonapivato/ai-assistant/milestone/6), [#2607](https://github.com/leonapivato/ai-assistant/issues/2607).
 - Dependency: ADR-0281 and ADR-0280, both implemented at `d974519b`; ADR-0276.
@@ -27,6 +27,7 @@
   Every other clause stands. These scoped replacements take effect on ratification of
   ADR-0308. This reciprocal header record accompanies the numbered draft under ADR-0070
   and ADR-0082; prior supersessions and the ratified body below are preserved.
+- Partially superseded: 2026-12-11 by [ADR-0455](0455-for-the-length-of-the-build-the-reads-by-stamps-swap-is-cut-in-three-and-reads-what-adr-0449-leaves-open.md) — for the length of the build alone, from the merge of PI-b3b (the reads by stamps' swap), and for a re-run on understanding's ask alone. §3:1, in *present once the windows stage has made it*; §3:3, in *The windows stage writes the window decision*; §3:4, in *The selector runs in the windows stage*: once the ask has answered, at the re-run's start and before its recall searches, the episode window is chosen again through the sight the re-run carries, by the selector as the windows stage runs it, and that decision replaces the first pass's for the re-run and every later stage (ADR-0455 §5:1). §3:2's row is unchanged, and so is every other clause. This replacement takes effect on ratification of ADR-0455. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
