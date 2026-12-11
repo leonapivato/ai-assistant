@@ -642,7 +642,8 @@ def _unknown_alone(check: AuthorityCheck | None) -> bool:
 
     A voice the check skipped is no other: it was never checked (ADR-0418 §6:3). Every check
     holds the hub's, skipped, its stamp being a kept step of every activation's score
-    (ADR-0445 §2's note, §13's row 17), and it is no requester's.
+    (ADR-0445 §2's note, §13's row 17), and it is no requester's. No production work has
+    Unknown its only requester, so the reading is reached by none (ADR-0450 §3:1).
     """
     return check is not None and all(
         isinstance(one.speaker, Unknown)

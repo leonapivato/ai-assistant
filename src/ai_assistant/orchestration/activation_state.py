@@ -1339,7 +1339,8 @@ class ActivationState:
         (:attr:`shown_stamps`), whether or not what it stamps is used. Held on the
         activation and never taken out, a re-run's included. ``HUB_STAMP`` names no person,
         its viewers are anyone, and every score holds a stamp of another speaker, its
-        trigger's, so it moves no derived value (ADR-0445 §2's note).
+        trigger's, so it moves no derived value of the score (ADR-0445 §2's note); a story
+        it starts may narrow otherwise later (ADR-0450 §2:1).
 
         Taken together as :func:`~ai_assistant.core.types.scores_together` takes two
         scores, every stamp once. Kept in memory alone; no model is shown or sets it.

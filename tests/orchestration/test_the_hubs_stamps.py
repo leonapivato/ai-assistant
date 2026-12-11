@@ -4,13 +4,16 @@ ADR-0445 §2:2, §6:2, §6:3 (with ADR-0420 §10:3's first limb, §10:6, ADR-042
 ADR-0438 §7:3): ``HUB_STAMP`` for every declaration the running hub makes, every connection
 that is no chat, the system prompt, the time, every block hub code writes from nothing
 private and ``run_approved`` is in every activation's score from admission, as kept steps a
-re-run keeps; no chat's own stamp is among them, and nothing is shown or offered differently.
+re-run keeps; no chat's own stamp is among them.
 
 What that changes is ADR-0445 §2's note "What PT-a changes" and §13's rows 17 and 18, each
-evaluated here over the starts production makes, every work built twice, once as ``main``
-builds it (no kept step of the hub's) and once as this build does: no derived value moves,
-every check holds one more voice, the hub's, ``skipped``, and no verdict moves, and each write
-scored from the activation's score gains ``entity:hub`` among its holders.
+evaluated here over the starts production makes, and an expiry's work built directly, every
+work built twice, once as ``main`` builds it (no kept step of the hub's) and once as this
+build does: no derived value moves, every check holds one more voice, the hub's, ``skipped``,
+and no verdict moves, and each write scored from the activation's score gains ``entity:hub``
+among its holders. What moves beyond them is ADR-0450's (§5's rows): a stored story narrowed
+later (§2:1), pinned here through the real story store, and ``_unknown_alone``'s reading of a
+skipped voice, which no production work reaches (§3:1), pinned here as a test of the function.
 """
 
 from __future__ import annotations
@@ -238,7 +241,8 @@ async def _a_taps_outcome() -> ActivationState:
 
 
 async def _an_expirys() -> ActivationState:
-    """An expiry's work: its request's say and level, no tap, Unknown its requester."""
+    """An expiry's work, built directly: its request's say and level, no tap, Unknown its
+    requester. No production start: an expiry starts no work (ADR-0403 §2:1, ADR-0450 §3)."""
     world = _World()
     request = await _approved(world, SPAWN, {"instruction": "check back"}, _tap(Sureness.NORMAL))
     return admit_channel(
@@ -482,10 +486,12 @@ def test_under_productions_arguments_the_hub_stays_skipped() -> None:
 _NO_ONE: Final = Placement(reach=PeopleSet.no_one(), set_by=PlacementSetter.DERIVED)
 
 
-async def _narrowed(score: Score) -> Score:
-    """A story started with ``score`` in the real story store, then linked by a work whose
-    changing write reaches no one (``story_links._Writes``' score, ``rule_score`` of the
-    work's mark): the story's header score after the store narrows it."""
+async def _narrowed(score: Score, *receivers: Score) -> tuple[Score, ...]:
+    """A story started with ``score`` in the real story store, each of ``receivers`` a story
+    holding it as a member, then the story linked by a work whose changing write reaches no
+    one (``story_links._Writes``' score, ``rule_score`` of the work's mark): the story's
+    header score after the store narrows it, then each receiver's, the narrowing passed on
+    to it (ADR-0433 §2:2)."""
     from ai_assistant.core.types import (  # noqa: PLC0415
         StoryActor,
         StoryMember,
@@ -503,6 +509,16 @@ async def _narrowed(score: Score) -> Score:
             trigger="act-1",
         )
         assert made.story_id is not None
+        holding = []
+        for at, receiver in enumerate(receivers):
+            held = await store.create(
+                [StoryMember(kind=StoryMemberKind.STORY, id=made.story_id)],
+                score=receiver,
+                actor=StoryActor.UNDERSTANDING,
+                trigger=f"act-r{at}",
+            )
+            assert held.story_id is not None
+            holding.append(held.story_id)
         linked = await store.link(
             made.story_id,
             [StoryMember(kind=StoryMemberKind.ACTIVATION, id="act-2")],
@@ -511,21 +527,25 @@ async def _narrowed(score: Score) -> Score:
             score=rule_score(_NO_ONE),
         )
         assert linked.refusal is None
-        header = await store.header(made.story_id)
-        assert header is not None
-        return header.score
+        scores = []
+        for story_id in (made.story_id, *holding):
+            header = await store.header(story_id)
+            assert header is not None
+            scores.append(header.score)
+        return tuple(scores)
     finally:
         store.close()
 
 
 async def test_a_story_narrowed_later_to_viewers_leaving_the_owner_out_keeps_no_one() -> None:
-    """What moves beyond a record's holders: a story the owner's work started, whose header
-    held the owner alone on ``main``, holds the hub beside them from this build. A later
-    narrowing to viewers that leave the owner out keeps a record's only speaker among its
-    viewers (ADR-0417 §4:3), so on ``main`` it keeps the owner; with two speakers it is the
-    exact meet, and the story reaches no one. Narrower, never wider, failing closed: an
-    outcome of this build accepted by the coordinator's ruling, which a decision of its own
-    is to record. Reached only where a work's mark leaves the owner out, a fault path."""
+    """ADR-0450 §2:1: a story the owner's work started, whose header held the owner alone on
+    ``main``, holds the hub beside them from this build. A later narrowing to viewers that
+    leave the owner out keeps a record's one speaker that is not Unknown among its viewers
+    (ADR-0417 §4:3), so on ``main`` it keeps the owner; with two speakers it is the meet, and
+    the story reaches no one. Each story it is passed on to narrows under its own speakers:
+    one whose header holds the owner beside the hub reaches no one where ``main``, handed the
+    owner, keeps the owner; one whose header holds the owner alone, as a story the owner's
+    command created does, keeps the owner in both builds. Narrower, never wider."""
     with _as_on_main():
         was = _owners().written_now().at(_PLACEMENTS[0])
     now = _owners().written_now().at(_PLACEMENTS[0])
@@ -533,20 +553,27 @@ async def test_a_story_narrowed_later_to_viewers_leaving_the_owner_out_keeps_no_
     assert holders_of(now) == {OWNER_PERSON_ID, HUB_ENTITY_ID}
     assert privacy_of(was) == privacy_of(now), "the same when written"
     assert derived_reach(was) == derived_reach(now) == PeopleSet.owner()
-    on_main = await _narrowed(was)
-    built = await _narrowed(now)
-    assert privacy_of(on_main).names == (OWNER_PERSON_ID,)
-    assert derived_reach(on_main) == PeopleSet.owner()
-    assert privacy_of(built).names == ()
-    assert derived_reach(built) == PeopleSet.no_one()
+    # The receivers: one of the owner alone, and one of the owner beside the hub.
+    on_main = await _narrowed(was, was, now)
+    built = await _narrowed(now, was, now)
+    assert [derived_reach(one) for one in on_main] == [PeopleSet.owner()] * 3
+    assert [privacy_of(one).names for one in on_main] == [(OWNER_PERSON_ID,)] * 3
+    assert [derived_reach(one) for one in built] == [
+        PeopleSet.no_one(),
+        PeopleSet.owner(),
+        PeopleSet.no_one(),
+    ]
+    assert privacy_of(built[0]).names == ()
+    assert privacy_of(built[1]).names == (OWNER_PERSON_ID,)
 
 
 # --- what reads a check's voices ------------------------------------------------------------
 
 
 def _an_expiry_at_none() -> ActivationState:
-    """An expiry's work whose request was raised at none: its trigger holds Unknown alone,
-    Unknown its one requester, so the check runs for Unknown's voice."""
+    """An expiry's work whose request was raised at none, built directly: its trigger holds
+    Unknown alone, Unknown its one requester, so the check runs for Unknown's voice. No
+    production work has Unknown its only requester (ADR-0450 §3:1)."""
     return admit_channel(
         ChannelInput(target=THE_APPROVALS, payload=TextChannelPayload(text="expired")),
         None,
@@ -559,10 +586,11 @@ def _an_expiry_at_none() -> ActivationState:
 
 
 async def test_an_approvals_work_with_its_asking_unread_still_says_so() -> None:
-    """ADR-0382 §4:4's reason is a work no person requested, a check of Unknown's voice and
-    no other (``_unknown_alone``): the hub's voice, skipped in every check from this build,
-    is no other, so the reason ``main`` gives is given. Read without the skipped voice, it
-    would say "nothing allows it" in place of where the request was asked."""
+    """A test of the function, of a reading no production work reaches (ADR-0450 §3:1):
+    ADR-0382 §4:4's reason is a work no person requested, a check of Unknown's voice and no
+    other (``_unknown_alone``); the hub's voice, skipped in every check from this build, is
+    no other, so the reason is given. Read without the skipped voice, it would say "nothing
+    allows it" in place of where the request was asked."""
     from dataclasses import replace  # noqa: PLC0415
 
     from test_authorizer_check import _LINE, _approvals_texts, _Hub, _tables  # noqa: PLC0415
