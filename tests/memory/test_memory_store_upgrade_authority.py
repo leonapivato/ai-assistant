@@ -44,8 +44,9 @@ pytestmark = pytest.mark.integration
 _BEFORE: Final = 36
 #: The label the file is at once opened: §6:16's step takes it to 37, ADR-0418 §8:2's
 #: step, by the label alone too, on to 38, and ADR-0417 §6:2's channel items' scores, which
-#: carry no record this file holds, on to 39 (ADR-0326 §4:5's chain).
-_AFTER: Final = 39
+#: carry no record this file holds, on to 39, and ADR-0420 §4:7's step, by the label alone,
+#: on to 40 (ADR-0326 §4:5's chain).
+_AFTER: Final = 40
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _BASE_FILE: Final = _LEGACY / "memory-before-authority.db"
@@ -171,9 +172,12 @@ def test_a_file_past_this_builds_label_is_refused(base_file: Path) -> None:
 
 
 def _with_no_authority(record: dict[str, Any]) -> dict[str, Any]:
-    """``record`` as the base exported it, each call's entry given ``authority`` unset."""
+    """``record`` as the base exported it, each call's entry given ``authority`` unset, and
+    ``privacy`` too, ADR-0420 §4:7's later field, which no entry this file holds carries."""
     processing = record.get("processing_record")
     if not isinstance(processing, dict):
         return record
-    entries = [{**entry, "authority": None} for entry in processing["call_records"]]
+    entries = [
+        {**entry, "authority": None, "privacy": None} for entry in processing["call_records"]
+    ]
     return {**record, "processing_record": {**processing, "call_records": entries}}

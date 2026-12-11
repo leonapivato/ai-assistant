@@ -42,8 +42,9 @@ pytestmark = pytest.mark.integration
 #: the drift worth failing on.
 _BEFORE: Final = 37
 #: The label the file is at once opened: §8:2's step takes it to 38, and ADR-0417 §6:2's
-#: channel items' scores, which carry no record this file holds, on to 39.
-_AFTER: Final = 39
+#: channel items' scores, which carry no record this file holds, on to 39, and ADR-0420
+#: §4:7's step, by the label alone, on to 40.
+_AFTER: Final = 40
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _BASE_FILE: Final = _LEGACY / "memory-before-lowering.db"
@@ -148,7 +149,7 @@ def test_a_base_record_validates_unchanged() -> None:
 
 
 def test_the_base_file_reopens_as_it_is(base_file: Path) -> None:
-    """The step is taken once: a second open at 39 rewrites nothing."""
+    """The step is taken once: a second open at the head's label rewrites nothing."""
     _store(base_file).close()
     upgraded = _rows(base_file)
 
