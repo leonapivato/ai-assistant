@@ -27,6 +27,7 @@
   (§7:1, in *once per activation*) and ADR-0410 (§2:3, in *An item is chosen once: a person
   block's as the block is assembled* and *every run of the work reads that choice, a second
   pass's ... included*) (§9). It amends nothing.
+- Amended: 2026-12-11 by [ADR-0453](0453-for-the-length-of-the-build-how-tools-showns-swap-is-read-and-what-it-changes-that-adr-0445s-rows-do-not-list.md) — §7's lead, that each row is a case where what a model is shown changes as PI-b2 lands, and the Consequence *PI-b2's reviewers read every outcome of its change in merged text: ADR-0442 §14's rows, ADR-0449 §9's, and §7's here*, leave out one outcome: for the length of the build, a part of the profile that passes ADR-0420 §9:5's test only because the work's start holds its speaker by a requester's live stamp, at all or at the sureness that lets it pass, is not put in front of the work at the start and is shown only by a read a model makes, in every reader §3:1 names (ADR-0453 §3:4, its row R11). §2:2's *only where* stands, a further condition making it false nowhere. The amended text was unmarked and supplied no obligation (ADR-0089 §3:1), so no decision here changes: an amendment under ADR-0070 §1 (ADR-0082 §1). It takes effect on ratification of ADR-0453. The ratified body below is preserved.
 
 ## Context
 
