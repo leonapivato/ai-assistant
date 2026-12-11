@@ -3200,7 +3200,17 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     commands' answers cross as they did; it is set only by ``set_audience``, which no
 #:     frame reaches before PO-b's ``set_kind_audience``. ``KindAudience`` and
 #:     ``PermissionTableStore.audience_history`` are carried by no frame (ADR-0444 §3:4).
-PROTOCOL_VERSION: Final[int] = 170
+#: 171: ADR-0124 §9:2 advances the version, as ADR-0420 §12:5 has each lane of its build
+#:     do, once, in PO-b's change (ADR-0420 §3:9, as ADR-0444 §2:3, §3:4 and §4:1 cut it),
+#:     on two limbs. The method-set limb: ``AssistantEngine`` gains ``set_kind_audience``,
+#:     taking a ``CallKind`` and a ``Viewers`` and answering a ``RowChange``, which a hub
+#:     at 170 does not serve. And the type limb: that answer may carry
+#:     ``RowChange.audience``, set where the change set the kind's stated audience, and a
+#:     ``RowRefusal`` of ``unknown_viewer``, a member a peer at 170 refuses, so a frame
+#:     carrying either is invalid for the older peer. The row commands' answers cross as
+#:     they did. ``KindAudience`` and ``PermissionTableStore.audience_history`` are still
+#:     carried by no frame (ADR-0444 §3:4).
+PROTOCOL_VERSION: Final[int] = 171
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

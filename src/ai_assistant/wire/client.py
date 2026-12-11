@@ -926,7 +926,9 @@ class HubClient:
     # scheme, and a threshold that is not ``weak``, ``normal`` or ``confirmed`` are refused
     # here before the socket is opened, as the engine refuses them (ADR-0085 §9). Each sits
     # in the route table's command row, so a device without the command role is refused by
-    # the hub before dispatch (§9:4).
+    # the hub before dispatch (§9:4). ``set_kind_audience`` is relayed the same way
+    # (ADR-0444 §4:1), its ``unknown_viewer`` the hub's too, an audience that is not viewers
+    # a write may store refused here.
 
     async def permission_tables(self) -> tuple[KindTable, ...]:
         """Every held kind's table, with its standing rows (ADR-0418 §9:2).
@@ -990,6 +992,16 @@ class HubClient:
             if default_threshold is None
             else _row_threshold(default_threshold, name="default_threshold"),
             unknown_may=may,
+        )
+
+    async def set_kind_audience(self, *, kind: CallKind, audience: Viewers) -> RowChange:
+        """Set ``kind``'s stated audience, by the owner's act (ADR-0420 §3:9, ADR-0444 §4).
+
+        Raises:
+            ValueError: If an argument is malformed, refused here before anything is sent.
+        """
+        return await self._call(  # type: ignore[no-any-return]
+            "set_kind_audience", kind=_row_kind(kind), audience=_kind_audience(audience)
         )
 
     # --- the person model, for the panels (ADR-0338 §8:1-§8:3) -------------
@@ -2616,6 +2628,27 @@ def _command_viewers(viewers: object) -> Viewers:
         )
         raise ValueError(msg)
     return Viewers(kind=viewers.kind, names=viewers.names)
+
+
+def _kind_audience(audience: object) -> Viewers:
+    """A kind's stated audience, refused here as the engine refuses it (ADR-0444 §4:2).
+
+    The engine's and the canonical fake's check
+    (:func:`~ai_assistant.orchestration.permission_tables.audience_argument`), over ``core``
+    alone: viewers a write may store, judged by their stored fields (ADR-0417 §10:2), so
+    none of the three is more permissive (ADR-0085 §9). Whether each person is held is the
+    hub's.
+
+    Raises:
+        ValueError: If they are not viewers a write may store, before anything is sent.
+    """
+    if not isinstance(audience, Viewers) or not stamp_may_be_stored(audience):
+        msg = (
+            "a kind's audience is anyone, or the persons, entities and groups it names "
+            f"(ADR-0417 §10:2), got {describe_untrusted(audience)}"
+        )
+        raise ValueError(msg)
+    return Viewers(kind=audience.kind, names=audience.names)
 
 
 #: A row's threshold, as a row command takes it (ADR-0418 §2:6).

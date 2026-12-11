@@ -12036,6 +12036,11 @@ class AssistantEngine(Protocol):
     # checked after it is recorded. A store that cannot be read or written raises
     # :class:`~ai_assistant.core.errors.PermissionTableStoreError`, and so does a hub with
     # no table store, for every member.
+    #
+    # **A sixth, :meth:`set_kind_audience`**, sets a kind's stated audience (ADR-0420 §3:9,
+    # ADR-0444 §4), gated and made as the row commands are: in the command row, by the
+    # owner's act, ``by`` the owner's identity. It refuses first with ``unknown_kind`` and
+    # then ``unknown_viewer`` (ADR-0444 §3:3, §4:2).
 
     async def permission_tables(self) -> tuple[KindTable, ...]:
         """List every held kind's table, with its standing rows (ADR-0418 §9:2).
@@ -12136,6 +12141,45 @@ class AssistantEngine(Protocol):
         Raises:
             ValueError: If an argument is malformed. Refused locally.
             PermissionTableStoreError: If the store cannot be read or written.
+        """
+        ...
+
+    async def set_kind_audience(self, *, kind: CallKind, audience: Viewers) -> RowChange:
+        """Set ``kind``'s stated audience, by the owner's act (ADR-0420 §3:9, ADR-0444 §4).
+
+        Refuses first with ``unknown_kind`` where no declaration the running hub makes
+        names the kind, then with ``unknown_viewer`` where the identity store holds no
+        identity for a person ``audience`` names (ADR-0429 §5:3), each before the store is
+        called, writing nothing; otherwise it calls
+        :meth:`PermissionTableStore.set_audience` with ``by`` the owner's identity and
+        answers its change (§4:2). The owner's identity is held by every identity store
+        from its creation (ADR-0366 §2:5), so naming the owner is never refused.
+
+        **A group is kept as named** (§4:3): stored as named and resolved to its present
+        members by the code that reads it, so this member resolves none and refuses none;
+        nor does it read whether an entity is held. ``unknown_viewer`` reads the persons
+        alone (§3:3, §4:2).
+
+        **Nothing reads a kind's stated audience before the privacy check does** (ADR-0444
+        §2:7): a change here moves no call's outcome until then.
+
+        Args:
+            kind: The kind, by its capability and name.
+            audience: Its stated audience: anyone, or the persons, entities and groups it
+                names, no one included; viewers a write may store (ADR-0417 §10:2).
+
+        Returns:
+            What it did: ``refused`` with ``unknown_kind`` or ``unknown_viewer`` first,
+            then as the store answers: ``changed`` with ``audience`` as the change left it
+            and no row, ``unchanged`` where the kind's stated audience already is
+            ``audience``, or ``refused`` with ``kind_not_held``.
+
+        Raises:
+            ValueError: If ``kind`` is not a kind, or ``audience`` is not viewers a write
+                may store. Refused locally.
+            PermissionTableStoreError: If the store cannot be read or written, or none is
+                wired.
+            IdentityStoreError: If the identity store cannot be read; nothing is written.
         """
         ...
 

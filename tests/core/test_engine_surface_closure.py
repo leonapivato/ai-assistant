@@ -1016,8 +1016,12 @@ def test_the_surface_carries_the_methods_the_adrs_fixed() -> None:
     **ADR-0429 §3:4 adds one**, ``create_person``, the owner's command that makes a person
     with no access — so the count rises to eighty-eight. ADR-0177 §1:1's enumeration does
     not gain it: only the command line calls it.
+
+    **ADR-0444 §4:1 adds one**, ``set_kind_audience``, the owner's command that sets a
+    kind's stated audience (ADR-0420 §3:9) — so the count rises to eighty-nine. ADR-0177
+    §1:1's enumeration does not gain it: only the command line calls it.
     """
-    assert len(_method_names()) == 88
+    assert len(_method_names()) == 89
     assert "converse_spoken" not in _method_names()
     for retired in (
         "converse",
@@ -2262,6 +2266,10 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     ADR-0444 §2:2, §3:4): a listed ``KindTable`` carries its stated audience, which a peer
     at 169 refuses as extra. **The method set does not move and stays at 88.**
 
+    **171 is ADR-0420 §3:9's change PO-b, on both limbs** (ADR-0420 §12:5, ADR-0444 §2:3,
+    §3:4): ``set_kind_audience`` joins the method set, which **rises to 89**, and its answer
+    may carry ``RowChange.audience`` and ``unknown_viewer``, which a peer at 170 refuses.
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2270,9 +2278,9 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    # PO-a (ADR-0444 §3:4): a listed kind's table's stated audience moves the protocol
-    # version to 170.
-    assert (len(_method_names()), PROTOCOL_VERSION) == (88, 170), (
+    # PO-b (ADR-0444 §2:3, §3:4): set_kind_audience joins the method set and its answer
+    # moves the protocol version to 171.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (89, 171), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

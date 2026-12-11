@@ -131,6 +131,12 @@ class Route(StrEnum):
 #: ADR-0415 §6:8): this row alone admits a call, and the hub's own machine, which holds
 #: every role (ADR-0298 §3:2), reaches each whatever rows stand.
 #:
+#: ADR-0444 §4:1 places ``set_kind_audience``, the owner's command that sets a kind's
+#: stated audience (ADR-0420 §3:9), beside the row commands in the command-or-query row,
+#: gated by the device's command role as they are (ADR-0418 §9:4), so a request from a
+#: device without it is refused before dispatch. ADR-0422 replaces this gate in its own
+#: build (ADR-0420's header).
+#:
 #: ADR-0385 §7:2 places ``export_domain``, the owner's export of one domain, in the
 #: command-or-query row, as §10:1 records against ADR-0298 §5:1's table, so a request from
 #: a device without the command role is refused before dispatch.
@@ -205,6 +211,7 @@ ROWS: Final[Mapping[Route, frozenset[str]]] = {
             "set_notification_preferences",
             "set_default_rows",
             "set_group_members",
+            "set_kind_audience",
             "set_place_audience",
             "set_profile_field",
             "set_row_threshold",

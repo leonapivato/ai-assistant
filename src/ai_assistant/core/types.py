@@ -33161,7 +33161,11 @@ class RowChangeKind(StrEnum):
 
 
 class RowRefusal(StrEnum):
-    """Why a write to a kind's rows was refused (ADR-0418 §3:9). Closed, never renamed."""
+    """Why a write to a kind's rows or stated audience was refused (ADR-0418 §3:9).
+
+    Closed, never renamed. ADR-0444 §3:3 adds the seventh member, ``unknown_viewer``, in the
+    addition alone (ADR-0444 §16).
+    """
 
     KIND_NOT_HELD = "kind_not_held"
     """The store holds no table for the kind: its starting table was never written."""
@@ -33174,10 +33178,13 @@ class RowRefusal(StrEnum):
     """The default row asked for is above ``weak`` while Unknown may (§2:9)."""
     UNKNOWN_KIND = "unknown_kind"
     """No declaration the running hub makes names the kind: the row commands' alone (§9:3),
-    never the store's."""
+    and ``AssistantEngine.set_kind_audience``'s (ADR-0420 §3:9), never the store's."""
     UNKNOWN_SPEAKER = "unknown_speaker"
     """The identity store holds no identity for the speaker: the row commands' alone
     (§9:3), never the store's."""
+    UNKNOWN_VIEWER = "unknown_viewer"
+    """The identity store holds no identity for a person a viewers value names: answered by
+    ``AssistantEngine.set_kind_audience`` alone, never by the store (ADR-0444 §3:3)."""
 
 
 class RowChange(BaseModel):
