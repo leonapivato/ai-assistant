@@ -31,21 +31,18 @@ is a ``ValueError`` before anything is read, as the durable store refuses it.
 
 **It can be bound to a sight** (ADR-0383 §7:1), as the store is:
 :meth:`FakeConversationStore.bound` returns a copy sharing every piece of this fake's
-state, with the sight set. Built to withhold, the copy holds a conversation whose home
-the sight sees and, within it, each message or marker whose own home it sees, applied
-before anything is ordered, sliced or counted, and a conversation it does not hold is,
-for every member naming it, one never started. Bound to the owner's sight it holds "my
-devices" and the device rows of each conversation it holds (ADR-0389 §2:1), and bound
-to any other it gives back no device row (ADR-0383 §3:3, ADR-0389 §4:1),
+state, with the sight set. The copy holds a conversation and, within it, each message or
+marker, as below, applied before anything is ordered, sliced or counted, and a
+conversation it does not hold is, for every member naming it, one never started. Bound to
+the owner's sight it holds "my devices" and the device rows of each conversation it holds
+(ADR-0389 §2:1), and bound to any other it gives back no device row (ADR-0383 §3:3, ADR-0389 §4:1),
 :meth:`FakeConversationStore._holds_device_rows` deciding which. A conversation's
 deletion keeps its conversation's home beside it, as the durable store keeps it on the
-deletion's row, and is held by that home alone (ADR-0389 §3:1, §3:2). Built to count,
-the default, it answers as unbound and logs ``sight_counted`` for each read. Withholding,
-it sees a message by its score as the store does (ADR-0393 §6, §7): built to add, a
-message, or a marker by the score kept beside it, is held by its home or its score, and a
-conversation also with a message every bound sees by its score; built to count, the
-default, it answers by home alone and logs ``sight_score_counted`` where reading again
-adding would have added.
+deletion's row, and is held with its conversation (ADR-0389 §3:1, §3:2; ADR-0442 §9:5).
+It withholds, whatever mode it was built in (ADR-0420 §6:10), and sees as the store does:
+a message, or a marker by the score kept beside it, by its stamps (ADR-0420 §6:7), and a
+conversation as ADR-0442 §9:2 places it, by itself where the sight holds every
+conversation, or with a message of it the sight sees.
 
 It holds ADR-0293's chat space as the store does: each conversation's transcript,
 "my devices" and each conversation's devices, the change stream as one list of
@@ -127,31 +124,17 @@ from ai_assistant.core.types import (
     home_may_be_written,
     narrowed_to_the_meet,
     privacy_of,
-    seen_by_score,
     stored_record_judged,
-)
-from ai_assistant.testing._home_count import count_homes
-from ai_assistant.testing._score_count import (
-    Held,
-    count_additions,
-    of_changes,
-    of_conversations,
-    of_export,
-    of_messages,
-    of_page,
-    of_positions,
 )
 from ai_assistant.testing.cancellation import SuspendableResource
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+    from collections.abc import AsyncIterator, Callable, Mapping
 
     from ai_assistant.core.clock import Clock
-    from ai_assistant.core.types import ChatChange, NewMessage, PeopleSet, Sight
+    from ai_assistant.core.types import ChatChange, NewMessage, Sight
     from ai_assistant.testing.cancellation import LoopSuspension, ResourceLog
 
-#: The store's code in ADR-0383 §11:1's event, as the conversation store writes it.
-_STORE_CODE: Final = "conversations"
 
 #: One past the largest value a paging argument accepts — the signed 64-bit
 #: ceiling a SQLite bind parameter tops out at (ADR-0073 §2). Duplicated from the
@@ -477,8 +460,8 @@ class FakeConversationStore:
         retention: timedelta | None = _DEFAULT_EPISODE_RETENTION,
         tombstone_grace: timedelta = _DEFAULT_TOMBSTONE_GRACE,
         purge_batch: int = _DEFAULT_PURGE_BATCH,
-        sight_mode: SightMode = SightMode.COUNT,
-        score_mode: ScoreSightMode = ScoreSightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
+        score_mode: ScoreSightMode = ScoreSightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Create an empty store.
 
@@ -498,11 +481,10 @@ class FakeConversationStore:
                 stamp (ADR-0074 §8).
             purge_batch: The batch size :meth:`stamped_conversation_ids` uses by
                 default.
-            sight_mode: Whether a copy bound to a sight withholds or only counts
-                (ADR-0383 §7:10).
-            score_mode: Whether a copy bound to a sight and withholding also sees a
-                message by its score or only counts what that would add (ADR-0393
-                §7:1), apart from ``sight_mode``.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a copy bound to a
+                sight withholds, whatever it is; the last lane removes it.
+            score_mode: Read by nothing from ADR-0420's PI-a (§6:10): a copy bound to a
+                sight sees every record by its stamps; the last lane removes it.
 
         Raises:
             ValueError: If ``tombstone_grace`` is not strictly positive, if
@@ -544,9 +526,9 @@ class FakeConversationStore:
         #: across homes (ADR-0383 §4:7).
         self._marker_homes: dict[str, dict[int, RecordHome]] = {}
         #: Per conversation, the score each deleted message's marker keeps, by position,
-        #: as the durable store keeps it on the marker's row: what a copy that sees by
-        #: score sees the marker by (ADR-0393 §6:2).
-        self._marker_scores: dict[str, dict[int, PeopleSet]] = {}
+        #: as the durable store keeps it on the marker's row: what a copy bound to a sight
+        #: sees the marker by (ADR-0420 §6:7).
+        self._marker_scores: dict[str, dict[int, Score]] = {}
         #: Per conversation, (device, message id) to position: what recognises a
         #: repeated send, deleted message or not (§4:2, §4:3).
         self._sent: dict[str, dict[tuple[str, str], int]] = {}
@@ -579,10 +561,6 @@ class FakeConversationStore:
         self._taken: dict[str, dict[int, str]] = {}
         self._start_lock = asyncio.Lock()
         self._resource = SuspendableResource()
-        self._sight_mode = sight_mode
-        self._score_mode = score_mode
-        #: Whether this is a copy reading inside :meth:`_counted_read`'s hold.
-        self._snapshotted = False
         self._sight: Sight | None = None
 
     def suspend_next_operation(self) -> LoopSuspension:
@@ -619,9 +597,7 @@ class FakeConversationStore:
         modelled resource, with the sight set: the meet of the one it was already bound
         to, where it was (§6:6).
 
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        It withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this fake is already bound to a sight of another reader or
@@ -629,24 +605,27 @@ class FakeConversationStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _withholding(self) -> Sight | None:
-        """The sight this fake withholds by, where it is bound and withholds."""
-        return None if self._sight_mode is SightMode.COUNT else self._sight
+        """The sight this fake withholds by, where it is bound."""
+        return self._sight
 
     def _holds(self, home: RecordHome | None) -> bool:
-        """Whether this fake, as bound, holds a record of ``home``."""
+        """Whether this fake, as bound, holds a conversation of ``home`` by itself.
+
+        ADR-0442 §9:2 (:meth:`~ai_assistant.core.types.Sight.holds_conversation`), as the
+        store decides it; a conversation's deletion is held so too (§9:5).
+        """
         sight = self._withholding()
-        return sight is None or sight.sees(home)
+        return sight is None or sight.holds_conversation(home)
 
     def _holds_device_rows(self) -> bool:
         """Whether this fake, as bound, holds device rows: the one place that decides it.
 
-        Unbound or counting, every one; bound to the owner's sight, "my devices" and the
-        device rows of each conversation it holds (ADR-0389 §2:1); bound to any other
-        sight and withholding, none (ADR-0383 §3:3, ADR-0389 §4:1).
+        Unbound, every one; bound to the owner's sight, "my devices" and the device rows
+        of each conversation it holds (ADR-0389 §2:1); bound to any other sight, none
+        (ADR-0383 §3:3, ADR-0389 §4:1; ADR-0442 §9:5).
         """
         sight = self._withholding()
         return sight is None or sight.reader is SightReader.OWNERS_ACT
@@ -658,123 +637,47 @@ class FakeConversationStore:
             return None
         return conversation if self._holds_conversation(conversation) else None
 
-    # --- sight by score (ADR-0393 §6, §7) --------------------------------------
+    # --- sight by stamps (ADR-0420 §6:7; ADR-0442 §9:2) ------------------------
 
     def _adding(self) -> Sight | None:
-        """The sight this fake sees messages by their score through, as the store decides it."""
+        """The sight a conversation is held through a message of, as the store decides it."""
         sight = self._withholding()
-        if (
-            sight is None
-            or self._score_mode is not ScoreSightMode.ADD
-            or not sight.sees_by_score
-            or not seen_by_score(TranscriptMessage)
-        ):
+        if sight is None or not sight.holds_by_its_messages:
             return None
         return sight
 
-    def _score_counting(self) -> Sight | None:
-        """The sight this fake counts what sight by score would add for, as the store does."""
-        sight = self._withholding()
-        if (
-            sight is None
-            or self._snapshotted
-            or self._score_mode is not ScoreSightMode.COUNT
-            or not sight.sees_by_score
-            or not seen_by_score(TranscriptMessage)
-        ):
-            return None
-        return sight
-
-    def _message_score(self, conversation_id: str, position: int) -> PeopleSet | None:
+    def _message_score(self, conversation_id: str, position: int) -> Score | None:
         """The score of the message, or the marker, at ``position``; ``None`` where none is."""
         held = self._messages.get(conversation_id, {}).get(position)
         if isinstance(held, TranscriptMessage):
-            return held.placement.reach
+            return held.score
         return self._marker_scores.get(conversation_id, {}).get(position)
 
     def _holds_conversation(self, conversation: Conversation) -> bool:
-        """Whether this fake, as bound, holds ``conversation``: by its home, or with a message.
+        """Whether this fake, as bound, holds ``conversation``: by itself, or with a message.
 
-        Where it adds by score, a conversation keeping a message every bound sees by its
-        score is held with it (ADR-0393 §6:2,
-        :meth:`~ai_assistant.core.types.Sight.sees_by_its_score`).
+        ADR-0442 §9:2: a conversation keeping a message the sight sees by its stamps is
+        held with it, where the sight holds one so (:meth:`_adding`).
         """
         if self._holds(conversation.home):
             return True
         sight = self._adding()
         if sight is None:
             return False
-        for position in self._messages.get(conversation.id, {}):
-            score = self._message_score(conversation.id, position)
-            if score is not None and sight.sees_by_its_score(
-                self._message_home(conversation.id, position), score
-            ):
-                return True
-        return False
-
-    def _in_snapshot(self, score_mode: ScoreSightMode) -> FakeConversationStore:
-        """This fake as bound, reading while :meth:`_counted_read` holds the resource.
-
-        Built in ``score_mode``, on a resource of its own nothing else enters, since the
-        caller already holds this fake's; it counts nothing by score.
-        """
-        view = copy.copy(self)
-        view._score_mode = score_mode
-        view._resource = SuspendableResource()
-        view._snapshotted = True
-        return view
-
-    async def _counted_read[T](
-        self,
-        member: str,
-        read: Callable[[FakeConversationStore], Awaitable[T]],
-        held: Callable[[T], Held],
-    ) -> T:
-        """Answer a read member, counting what sight by score would add to it, as the store does.
-
-        Counting by score, both readings are made inside one hold of the modelled
-        resource, so no write lands between them (ADR-0393 §7:2): once as built, the
-        answer, and once adding, the two compared by kind.
-        """
-        sight = self._score_counting()
-        if sight is None:
-            return await read(self)
-        failed: ConversationStoreError | None = None
-        async with self._resource.held():
-            try:
-                answer = await read(self._in_snapshot(ScoreSightMode.COUNT))
-                given = held(answer)
-            except ConversationStoreError as exc:
-                failed, given = exc, frozenset()
-            try:
-                adding = held(await read(self._in_snapshot(ScoreSightMode.ADD)))
-            except ConversationStoreError:
-                adding = frozenset()
-        count_additions(sight, store=_STORE_CODE, member=member, added=adding - given)
-        if failed is not None:
-            raise failed
-        return answer
-
-    def _message_home(self, conversation_id: str, position: int) -> RecordHome | None:
-        """The home of the message, or the marker, at ``position``; ``None`` where none is."""
-        held = self._messages.get(conversation_id, {}).get(position)
-        if isinstance(held, TranscriptMessage):
-            return held.home
-        return self._marker_homes.get(conversation_id, {}).get(position)
+        return any(
+            sight.sees(self._message_score(conversation.id, position))
+            for position in self._messages.get(conversation.id, {})
+        )
 
     def _holds_message(self, conversation_id: str, position: int) -> bool:
         """Whether this fake, as bound, holds the message or marker at ``position``.
 
-        By its home, and, where it adds by score, by its score (ADR-0393 §6:1); its
-        conversation's being held is the caller's.
+        By its stamps (ADR-0420 §6:7); its conversation's being held is the caller's.
         """
         sight = self._withholding()
         if sight is None:
             return True
-        home = self._message_home(conversation_id, position)
-        if self._adding() is None:
-            return sight.sees(home)
-        return sight.sees(home, score=self._message_score(conversation_id, position))
+        return sight.sees(self._message_score(conversation_id, position))
 
     def _keeps_unheld(self, conversation_id: str) -> bool:
         """Whether the conversation keeps a message or marker this fake, as bound, does not hold."""
@@ -782,40 +685,6 @@ class FakeConversationStore:
             not self._holds_message(conversation_id, position)
             for position in self._messages.get(conversation_id, {})
         )
-
-    def _counted(self, member: str, given: Iterable[RecordHome | None]) -> None:
-        """Write §11:1's count of one read, where this fake is bound and only counts."""
-        if self._sight is None or self._sight_mode is not SightMode.COUNT:
-            return
-        count_homes(self._sight, store=_STORE_CODE, member=member, homes=given)
-
-    def _deciding(
-        self, conversation: RecordHome | None, message: RecordHome | None
-    ) -> RecordHome | None:
-        """The home a message in ``conversation`` is withheld by, as the store counts it."""
-        if self._sight is None or self._sight.sees(conversation):
-            return message
-        return conversation
-
-    def _change_home(self, change: ChatChange) -> RecordHome | None:
-        """The home a change is withheld by: none for a set of devices (§3:3).
-
-        A conversation's deletion, the home kept beside it, never its conversation's
-        (ADR-0389 §3:2).
-        """
-        if isinstance(change, DevicesChangedChange):
-            return None
-        if isinstance(change, ConversationDeletedChange):
-            return self._deleted_homes.get(change.seq)
-        held = self._conversations.get(change.conversation_id or "")
-        conversation = None if held is None else held.home
-        if isinstance(change, MessageAddedChange):
-            return self._deciding(conversation, change.message.home)
-        if isinstance(change, MessageDeletedChange):
-            return self._deciding(
-                conversation, self._message_home(change.conversation_id, change.marker.position)
-            )
-        return conversation
 
     def _holds_change(self, change: ChatChange) -> bool:
         """Whether this fake, as bound, gives back ``change`` (ADR-0383 §3:3, §5:3).
@@ -1138,18 +1007,12 @@ class FakeConversationStore:
         store answers this from under its connection lock, so it is one of the lock
         sites ADR-0060's clause binds (#492).
         """
-        return await self._counted_read(
-            "get",
-            lambda store: store._get(conversation_id),
-            lambda found: of_conversations([found]),
-        )
+        return await self._get(conversation_id)
 
     async def _get(self, conversation_id: str) -> Conversation | None:
         """:meth:`get`'s reading, inside the modelled resource."""
         async with self._resource.held():
-            conversation = self._standing_held(conversation_id)
-            self._counted("get", () if conversation is None else [conversation.home])
-        return conversation
+            return self._standing_held(conversation_id)
 
     async def mark_active(
         self, conversation_id: str, *, score: Score | None = None
@@ -1233,13 +1096,8 @@ class FakeConversationStore:
         batch = self._purge_batch if limit is None else limit
         _check_page_bound("limit", batch)
         if batch == 0:
-            self._counted("stamped_conversation_ids", ())
             return []
-        return await self._counted_read(
-            "stamped_conversation_ids",
-            lambda store: store._stamped_conversation_ids(batch, after_id),
-            of_conversations,
-        )
+        return await self._stamped_conversation_ids(batch, after_id)
 
     async def _stamped_conversation_ids(self, batch: int, after_id: str | None) -> list[str]:
         """:meth:`stamped_conversation_ids`' reading, inside the modelled resource."""
@@ -1254,7 +1112,6 @@ class FakeConversationStore:
             )
         if after_id is not None:
             stamped = [one for one in stamped if one.id > after_id]
-        self._counted("stamped_conversation_ids", (one.home for one in stamped[:batch]))
         return [one.id for one in stamped[:batch]]
 
     async def recent(self, *, limit: int = 50, offset: int = 0) -> list[Conversation]:
@@ -1266,11 +1123,8 @@ class FakeConversationStore:
         _check_page_bound("limit", limit)
         _check_page_bound("offset", offset)
         if limit == 0:
-            self._counted("recent", ())
             return []
-        return await self._counted_read(
-            "recent", lambda store: store._recent(limit, offset), of_conversations
-        )
+        return await self._recent(limit, offset)
 
     async def _recent(self, limit: int, offset: int) -> list[Conversation]:
         """:meth:`recent`'s reading, inside the modelled resource."""
@@ -1280,9 +1134,7 @@ class FakeConversationStore:
                 for one in self._conversations.values()
                 if one.deleted_at is None and self._holds_conversation(one)
             ]
-        page = _by_last_activity(live)[offset : offset + limit]
-        self._counted("recent", (one.home for one in page))
-        return page
+        return _by_last_activity(live)[offset : offset + limit]
 
     async def stamp_deleted(self, conversation_id: str) -> bool:
         """Stamp the conversation deleted, returning whether this call did it."""
@@ -1350,7 +1202,7 @@ class FakeConversationStore:
         a conversation's channel still holds an episode, and the user-facing export
         is composed in `orchestration` (ADR-0074 §9).
         """
-        return await self._counted_read("export", lambda store: store._export(), of_export)
+        return await self._export()
 
     async def _export(self) -> ConversationExport:
         """:meth:`export`'s reading, inside the modelled resource."""
@@ -1368,16 +1220,6 @@ class FakeConversationStore:
                 for message in self._exported(one.id)
                 if self._holds_message(message.conversation_id, message.position)
             ]
-            self._counted(
-                "export",
-                [
-                    *(one.home for one in live),
-                    *(
-                        self._deciding(self._conversations[one.conversation_id].home, one.home)
-                        for one in messages
-                    ),
-                ],
-            )
             return ConversationExport(
                 exported_at=self._now(),
                 conversations=tuple(live),
@@ -1478,7 +1320,7 @@ class FakeConversationStore:
             marker = DeletedMessage(conversation_id=conversation_id, position=position)
             held[position] = marker
             self._marker_homes[conversation_id][position] = standing.home
-            self._marker_scores[conversation_id][position] = standing.placement.reach
+            self._marker_scores[conversation_id][position] = standing.score
             self._changes[:] = [
                 one
                 for one in self._changes
@@ -1501,36 +1343,15 @@ class FakeConversationStore:
         """
         effect = _checked_effect_id(effect_id)
 
-        def held(found: int | None) -> Held:
-            claimed = () if found is None else (found,)
-            return of_conversations([conversation_id]) | of_positions(conversation_id, claimed)
-
-        return await self._counted_read(
-            "effect_position", lambda store: store._effect_position(conversation_id, effect), held
-        )
+        return await self._effect_position(conversation_id, effect)
 
     async def _effect_position(self, conversation_id: str, effect: str) -> int | None:
         """:meth:`effect_position`'s reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
-            conversation = self._live(conversation_id)
+            self._live(conversation_id)  # raises where it names no standing one
             position = self._claimed[conversation_id].get(effect)
             if position is not None and not self._holds_message(conversation_id, position):
                 position = None  # bound and withholding, a message never written
-            self._counted(
-                "effect_position",
-                [
-                    conversation.home,
-                    *(
-                        ()
-                        if position is None
-                        else [
-                            self._deciding(
-                                conversation.home, self._message_home(conversation_id, position)
-                            )
-                        ]
-                    ),
-                ],
-            )
             return position
 
     async def transcript(
@@ -1548,9 +1369,7 @@ class FakeConversationStore:
         if before is not None:
             _check_position("before", before)
         _check_page_bound("limit", limit)
-        return await self._counted_read(
-            "transcript", lambda store: store._transcript(conversation_id, before, limit), of_page
-        )
+        return await self._transcript(conversation_id, before, limit)
 
     async def _transcript(
         self, conversation_id: str, before: int | None, limit: int
@@ -1559,7 +1378,6 @@ class FakeConversationStore:
         async with self._resource.held():  # a locked read on the durable store (#492)
             conversation = self._standing_held(conversation_id)
             if conversation is None:
-                self._counted("transcript", ())
                 return None
             held = self._messages[conversation_id]
             positions = [
@@ -1568,16 +1386,6 @@ class FakeConversationStore:
                 if (before is None or one < before) and self._holds_message(conversation_id, one)
             ]
             chosen = positions[-limit:] if limit else []
-            self._counted(
-                "transcript",
-                [
-                    conversation.home,
-                    *(
-                        self._deciding(conversation.home, self._message_home(conversation_id, one))
-                        for one in chosen
-                    ),
-                ],
-            )
             return TranscriptPage(
                 conversation_id=conversation_id,
                 entries=tuple(held[one] for one in chosen),
@@ -1600,9 +1408,7 @@ class FakeConversationStore:
         _check_page_bound("after", after)
         _check_page_bound("limit", limit)
         named = _checked_conversation_ids(conversation_ids)
-        return await self._counted_read(
-            "changes", lambda store: store._changes_page(after, named, limit), of_changes
-        )
+        return await self._changes_page(after, named, limit)
 
     async def _changes_page(
         self, after: int, named: tuple[str, ...] | None, limit: int
@@ -1610,7 +1416,6 @@ class FakeConversationStore:
         """:meth:`changes`' reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             if limit == 0:
-                self._counted("changes", ())
                 return ChatChanges(next_after=after)
             wanted = None if named is None else set(named)
             page: list[ChatChange] = []
@@ -1622,7 +1427,6 @@ class FakeConversationStore:
                 page.append(one)
                 if len(page) == limit:
                     break
-            self._counted("changes", (self._change_home(one) for one in page))
             # Where the page is not full, the cursor is the stream's head: a store-wide
             # figure that counts writes, alike bound or not (ADR-0383 §8:5).
             next_after = page[-1].seq if len(page) == limit else self._shared.seq
@@ -1635,7 +1439,6 @@ class FakeConversationStore:
         async with self._resource.held():  # a locked read on the durable store (#492)
             if not self._holds_device_rows():
                 return ()  # given back by no copy bound to such a sight (ADR-0383 §3:3)
-            self._counted("my_devices", (None for _ in self._shared.my_devices))
             return self._shared.my_devices
 
     async def set_my_devices(self, devices: Sequence[ChatDevice]) -> bool:
@@ -1658,28 +1461,17 @@ class FakeConversationStore:
 
     async def conversation_devices(self, conversation_id: str) -> tuple[ChatDevice, ...] | None:
         """Return a conversation's devices, or ``None`` if absent or stamped (§3:3)."""
-
-        def held(devices: tuple[ChatDevice, ...] | None) -> Held:
-            return frozenset() if devices is None else of_conversations([conversation_id])
-
-        return await self._counted_read(
-            "conversation_devices",
-            lambda store: store._conversation_devices(conversation_id),
-            held,
-        )
+        return await self._conversation_devices(conversation_id)
 
     async def _conversation_devices(self, conversation_id: str) -> tuple[ChatDevice, ...] | None:
         """:meth:`conversation_devices`' reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             conversation = self._standing_held(conversation_id)
             if conversation is None:
-                self._counted("conversation_devices", ())
                 return None
             if not self._holds_device_rows():
                 return ()  # given back by no copy bound to such a sight (§3:3)
-            devices = self._devices[conversation_id]
-            self._counted("conversation_devices", [conversation.home, *(None for _ in devices)])
-            return devices
+            return self._devices[conversation_id]
 
     async def set_conversation_devices(
         self, conversation_id: str, devices: Sequence[ChatDevice]
@@ -1742,11 +1534,7 @@ class FakeConversationStore:
             ValueError: If ``limit`` is outside ``[0, 2**63)``.
         """
         _check_page_bound("limit", limit)
-        return await self._counted_read(
-            "untaken_messages",
-            lambda store: store._untaken_messages(conversation_id, limit),
-            of_messages,
-        )
+        return await self._untaken_messages(conversation_id, limit)
 
     async def _untaken_messages(
         self, conversation_id: str, limit: int
@@ -1754,24 +1542,15 @@ class FakeConversationStore:
         """:meth:`untaken_messages`' reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             if limit == 0:
-                self._counted("untaken_messages", ())
                 return ()
             conversation = self._standing_held(conversation_id)
             if conversation is None:
-                self._counted("untaken_messages", ())
                 return ()
             found = [
                 one
                 for one in self._untaken(conversation_id)
                 if self._holds_message(conversation_id, one.position)
             ]
-            self._counted(
-                "untaken_messages",
-                [
-                    conversation.home,
-                    *(self._deciding(conversation.home, one.home) for one in found[:limit]),
-                ],
-            )
             return tuple(found[:limit])
 
     async def conversations_awaiting(
@@ -1784,13 +1563,8 @@ class FakeConversationStore:
         """
         _check_page_bound("limit", limit)
         if limit == 0:
-            self._counted("conversations_awaiting", ())
             return []
-        return await self._counted_read(
-            "conversations_awaiting",
-            lambda store: store._conversations_awaiting(limit, after_id),
-            of_conversations,
-        )
+        return await self._conversations_awaiting(limit, after_id)
 
     async def _conversations_awaiting(self, limit: int, after_id: str | None) -> list[str]:
         """:meth:`conversations_awaiting`' reading, inside the modelled resource."""
@@ -1810,23 +1584,7 @@ class FakeConversationStore:
             )
         if after_id is not None:
             awaiting = [one for one in awaiting if one.id > after_id]
-        self._counted(
-            "conversations_awaiting", (self._awaiting_home(one) for one in awaiting[:limit])
-        )
         return [one.id for one in awaiting[:limit]]
-
-    def _awaiting_home(self, conversation: Conversation) -> RecordHome | None:
-        """The home a conversation listed as awaiting is withheld by, as the store counts it.
-
-        Its own where the sight does not see it, else the first message not taken in
-        where the sight sees none of them.
-        """
-        if self._sight is None or not self._sight.sees(conversation.home):
-            return conversation.home
-        homes = [one.home for one in self._untaken(conversation.id)]
-        if not homes or any(self._sight.sees(home) for home in homes):
-            return conversation.home
-        return homes[0]
 
     async def taken_in(
         self, conversation_id: str, *, positions: Sequence[int]
@@ -1838,40 +1596,22 @@ class FakeConversationStore:
         """
         named = _checked_positions(positions)
         if not named:
-            self._counted("taken_in", ())
             return {}
 
-        def held(taken: Mapping[int, str]) -> Held:
-            return of_positions(conversation_id, taken)
-
-        return await self._counted_read(
-            "taken_in", lambda store: store._taken_in(conversation_id, named), held
-        )
+        return await self._taken_in(conversation_id, named)
 
     async def _taken_in(self, conversation_id: str, named: tuple[int, ...]) -> dict[int, str]:
         """:meth:`taken_in`'s reading, inside the modelled resource."""
         async with self._resource.held():  # a locked read on the durable store (#492)
             conversation = self._standing_held(conversation_id)
             if conversation is None:
-                self._counted("taken_in", ())
                 return {}
             taken = self._taken[conversation_id]
-            found = {
+            return {
                 one: taken[one]
                 for one in named
                 if one in taken and self._holds_message(conversation_id, one)
             }
-            self._counted(
-                "taken_in",
-                [
-                    conversation.home,
-                    *(
-                        self._deciding(conversation.home, self._message_home(conversation_id, one))
-                        for one in found
-                    ),
-                ],
-            )
-            return found
 
     # --- the chat space: one device's view (ADR-0296 §3, §4) ------------------
 
@@ -1895,7 +1635,6 @@ class FakeConversationStore:
         _check_page_bound("limit", limit)
         async with self._resource.held():  # a locked read on the durable store (#492)
             if limit == 0:
-                self._counted("device_changes", ())
                 return DeviceChanges(next_after=after)
             if not self._holds_device_rows():
                 # Holding no device row, a withholding copy reaches no device with any
@@ -1913,11 +1652,9 @@ class FakeConversationStore:
                 ):
                     page.append(self._with_snapshot(device, one, devices))
                     if len(page) == limit:
-                        self._counted("device_changes", (None for _ in page))
                         return DeviceChanges(changes=tuple(page), next_after=page[-1].seq)
                 if isinstance(one, (ConversationStartedChange, DevicesChangedChange)):
                     devices[one.conversation_id] = one.devices
-            self._counted("device_changes", (None for _ in page))
             return DeviceChanges(changes=tuple(page), next_after=self._shared.seq)
 
     def _with_snapshot(
@@ -1960,7 +1697,6 @@ class FakeConversationStore:
         _check_page_bound("limit", limit)
         _check_page_bound("offset", offset)
         if limit == 0:
-            self._counted("device_conversations", ())
             return []
         if not self._holds_device_rows():
             return []  # each entry is a device row's access, which §3:3 gives back none of
@@ -1976,7 +1712,6 @@ class FakeConversationStore:
                 if one.deleted_at is None and one.id in access and self._holds_conversation(one)
             ]
         page = _by_last_activity(live)[offset : offset + limit]
-        self._counted("device_conversations", (None for _ in page))
         return [DeviceConversation(conversation=one, access=access[one.id].access) for one in page]
 
     async def remove_device(self, device_id: str) -> bool:

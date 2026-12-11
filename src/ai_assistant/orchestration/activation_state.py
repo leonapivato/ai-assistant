@@ -70,6 +70,7 @@ from ai_assistant.core.types import (
     scores_together,
     sender_said,
     speakers_under,
+    viewers_meet,
 )
 from ai_assistant.orchestration.channel_kinds import (
     NO_READS,
@@ -669,6 +670,11 @@ class ActivationState:
     _shown: tuple[ShownStamp, ...] = field(
         default_factory=_shown_at_admission, init=False, repr=False
     )
+    #: ADR-0420 §6:2, ADR-0449 §2:2, §3:1: the work's starting privacy, fixed by
+    #: :func:`admit_channel` alone, once, when it admits the work, and never changed after.
+    #: Read through :attr:`starting_privacy`; ``None`` only on a state built without
+    #: admission, which reads its trigger's.
+    _starting_privacy: Viewers | None = field(default=None, init=False, repr=False)
     #: ADR-0397 §7:4: how many of :attr:`_arrivals` were kept when the work's re-run
     #: began, so a count tells a join or a relay mark of the first pass from one of the
     #: second; ``None`` until it re-runs. Set by :meth:`rerun_begins` alone, once.
@@ -1356,6 +1362,92 @@ class ActivationState:
         stamps.extend(one.stamp for one in self._shown)
         return Score(stamps=tuple(stamps))
 
+    # --- the privacies the work holds (ADR-0449 §2:2), read by nothing yet ----------------
+
+    @property
+    def present_privacy(self) -> Viewers:
+        """The work's present privacy (ADR-0420 §2:3, ADR-0442 §4:1).
+
+        ``privacy_of`` :attr:`activation_score` as it stands, **and of nothing beside it**:
+        what that score leaves out, a digest's run before its findings are shown, a re-run's
+        first pass, a relay mark and a level with no stamp (ADR-0438 §2:5, §2:6), is not read
+        into it, and the live stamps :meth:`checked_score` adds are not either (their viewers
+        are anyone). So it follows the score: a shown block narrows it, and a re-run, which
+        counts the score afresh, may widen it again. A shown block that ADR-0438 §2:3 converts
+        leaves entities out, so in a default chat whose starting viewers name entities such a
+        block narrows it to the persons alone (ADR-0449 §8); it reports the score as it is.
+
+        Built by PI-b1 and read by nothing (ADR-0449 §2:2): PO-d is its first reader (ADR-0420
+        §4:11, ADR-0444 §2:5). Derived each time; never stored.
+        """
+        return privacy_of(self.activation_score)
+
+    @property
+    def starting_privacy(self) -> Viewers:
+        """The work's starting privacy (ADR-0420 §6:2; ADR-0449 §2:2, §3:1).
+
+        Fixed when :func:`admit_channel` admitted the work, and never changed after: a block
+        it is shown, a join, its cut and its re-run move nothing here.
+
+        - **A work an input started**, the hub chat's, the line's and an informational
+          event's, an unidentified sender's and a stranger's among them: the privacy of the
+          stamps of the inputs that started it, as each arrived from its place's starting
+          viewers. Its trigger holds its messages' scores taken together, every stamp of
+          each kept (ADR-0417 §4:13, §6's row), so this is ``privacy_of`` its trigger's score
+          as admitted, the meet of every message's.
+        - **A task's firing**: its instruction's score's privacy, which its trigger's score is
+          as admitted (ADR-0417 §6's row, ADR-0414 §16:3).
+        - **An approve's work**: its request's score's privacy, read from the request in hand
+          when the work was admitted, and not its trigger's (ADR-0449 §3:1, ADR-0414 §5:9).
+
+        Built by PI-b1 and read by nothing (ADR-0449 §2:2): PI-b3's ``covers`` bound is made
+        from it met with each join's (§4:1, :attr:`cut_privacy`), and ADR-0420 §10:4's test
+        reads it (:func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start`).
+        A state built without admission reads its trigger's, as a work an input started does.
+
+        It follows its trigger's score, which holds every message its reader read as waiting
+        when the work was admitted, so it also meets a message that was then never marked
+        taken in and reaches no stage: narrower than the inputs that started it, never wider,
+        as its trigger's score and its floor are on ``main``.
+
+        For the length of the build, where the score it is read from is one the build
+        converted at a people set, which names no entity, it leaves every entity out: an
+        informational event's start level, and a task's instruction and an approve's request,
+        each scored at its writer's mark, so a task's firing or an approve's work of one asked
+        in a default chat with providers starts at the owner alone (ADR-0452 §8:1, its
+        table's routes; ADR-0449 §8). It reports the value as the build scores it.
+        """
+        held = self._starting_privacy
+        return privacy_of(self.trigger.score) if held is None else held
+
+    @property
+    def cut_privacy(self) -> Viewers:
+        """The starting privacy met with each join's: the cut's privacy once it is taken.
+
+        ADR-0420 §7:2, ADR-0449 §2:2: :attr:`starting_privacy` met with the privacy of each
+        input that joined, ``privacy_of`` its score as it joined (each stamp fixed when it
+        arrived, an input taken from another work keeping its own), in the order of
+        :attr:`joined`. **No link narrows it**, and nothing a run is shown: it reads its
+        start and its joins alone. So it is the starting privacy at the start, is met again
+        at each join and only narrows, is the same value when the cut is taken as just
+        before it, and is the same on a re-run's second pass as on its first, since a join
+        is no run and a re-run discounts none.
+
+        For the length of the build a joined input whose score the build converted at a
+        people set, which names no entity, an approval's tap outcome among them, narrows it
+        with every entity left out, as ADR-0449 §8 records of the build's conversions and
+        ADR-0452 §8:1 accepts for the length of the build (its table's routes). It
+        keeps meeting joins after the cut is taken, so a reader that wants the cut's privacy
+        as taken reads it at the cut.
+
+        Built by PI-b1 and read by nothing (ADR-0449 §2:2): PI-b3 makes the ``covers`` bound
+        from it (§4:1). Derived each time from what was kept; never stored.
+        """
+        privacy = self.starting_privacy
+        for one in self.joined:
+            privacy = viewers_meet(privacy, privacy_of(one.score))
+        return privacy
+
     @property
     def shown_stamps(self) -> tuple[ShownStamp, ...]:
         """The kept steps of what the work was shown at its start (ADR-0445 §6:2).
@@ -1364,6 +1456,38 @@ class ActivationState:
         admission; a re-run and a join take none out. Kept in memory alone.
         """
         return self._shown
+
+    @property
+    def start_score(self) -> Score:
+        """The work as it starts, on the voices side: the start ADR-0420 §10:4's test reads.
+
+        ADR-0414 §15:7: "the voices of the input that started it: its requesters' and
+        whatever that input itself carries, not the voices of what recall then brings". Its
+        trigger's score as admitted, taken together, by ``scores_together``, with the live
+        stamp of each of its trigger's senders as its reader read the link when the input
+        was taken in (:attr:`sender_reads`, ADR-0441 §4:2), the stamps :meth:`checked_score`
+        hands the authority check for them. So a requester found from a sender holds a voice
+        here at the sureness the check reads it at, whether or not the trigger's score holds
+        a stamp of theirs, and is read at the lower of the two where it holds both (§15:8,
+        "at a sureness no lower than theirs there"). No joined input's sender, relay mark,
+        run's block or kept step is in it: it is never :attr:`activation_score`, which from
+        the hub's stamps holds kept stamps of what the work is shown, and which must not
+        count as held.
+
+        **When it is fixed.** Its trigger's score, at admission; its trigger's senders'
+        reads, which the engine sets once as the work's turn begins (``Engine._phases_turn``,
+        ``Engine._line_turn``), before any stage runs, and never changes after (a join's
+        reads are kept beside them). A work no person sent, a task's firing or an approve's
+        work, holds no read: its start is its trigger's score. Derived each time from those
+        two; never stored.
+
+        Built by PI-b1 and read by nothing (ADR-0449 §2:2): it is the ``start`` that
+        :func:`~ai_assistant.orchestration.start_check.changes_nothing_at_start` is handed.
+        """
+        live = tuple(_live_stamp(one) for one in self.sender_reads.trigger.values())
+        if not live:
+            return self.trigger.score
+        return scores_together(self.trigger.score, Score(stamps=live))
 
     @property
     def lowered(self) -> tuple[Stamp, ...]:
@@ -2022,33 +2146,29 @@ class ActivationState:
         return self._sight
 
     def _see(self, *, at: str) -> None:
-        """Make the work's sight from its facts as they now stand (ADR-0383 §6:4 to §6:6).
+        """Make the work's sight from its requesters and senders (ADR-0420 §6:8).
 
-        :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`work_facts`,
-        :attr:`held_senders` and the activation, as the meet of the sight it had, so it
-        never widens within the work (§6:6).
+        :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`requesters`,
+        :attr:`held_senders` and the activation, as the meet of the sight it had, so its
+        bounds by requester and by sender never widen within the work (ADR-0383 §6:6). It
+        takes no ``covers`` bound in PI-a (ADR-0442 §3:2): the floor keeping goes on
+        holding reads back as before.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4, a defect already logged
         as ``work_facts_unrecorded``) has a work's sight all the same (ADR-0388 §5:1):
-        ``of_work`` given no facts makes an anyone bound alone and its activation, so it
-        holds its own records, its episode, its effects and the requests it asked
-        (ADR-0383 §7:4), and sees nothing else; its count events (§11:1) carry the
-        reader code ``work``. Made again once its facts are recorded, it is the meet of
-        the two, so it never widens (ADR-0388 §5:2). ``work_sight_degraded`` still says
-        so, with the reason ``facts``: its sight is narrower than any its facts give.
+        ``of_work`` given no requesters makes an anyone bound alone and its activation, so
+        it holds its own records, its episode, its effects and the requests it asked
+        (ADR-0383 §7:4), and what anyone may see (ADR-0420 §6:7; ADR-0452 §5:1). Made again
+        once its facts are recorded, it is the meet of the two, so it never widens (ADR-0388
+        §5:2, ADR-0452 §5:2).
+        ``work_sight_degraded`` still says so, with the reason ``facts``.
 
         **A work whose activation id was not minted** (``activation_capture_degraded``)
         has no work's sight, since nothing can be its own: it reads by
-        :meth:`~ai_assistant.core.types.Sight.of_producer`'s sight, the bounds its facts
-        and senders give, or an anyone bound alone where it has no facts either, with
-        nothing its own (§6:7, §6:3), and its count events carry ``producer``.
-        ``work_sight_degraded`` says so, with the reason ``identifier``, or ``facts``
-        where it has no facts either.
-
-        **No bound from its say** (ADR-0407 §7:2): whatever the check's mode, ``of_work``
-        is handed no say, so the sight holds no person bound for a person in it and no
-        anyone bound for a stranger in it, and nothing in it is made again when the say
-        grows. Its bounds by sender, by whom it is for and by an author in advance stand.
+        :meth:`~ai_assistant.core.types.Sight.of_producer`'s sight, the bounds its
+        requesters and senders give, or an anyone bound alone where it has no facts
+        either, with nothing its own (ADR-0442 §8:2), and ``work_sight_degraded`` says so,
+        with the reason ``identifier``, or ``facts`` where it has no facts either.
 
         Args:
             at: The step it is made at, as ``work_sight_degraded`` names it.
@@ -2057,15 +2177,18 @@ class ActivationState:
         had = self._sight
         if facts is None:
             _log.warning("work_sight_degraded", at=at, reason="facts")
+        # ADR-0418 §5:1: the requesters found once at its start; a state built without
+        # them, as the build stores it, Unknown (``open_processing``).
+        requesters = None if facts is None else (self.requesters or (UNKNOWN,))
         if self.activation_id is not None:
             # ADR-0388 §5:1, §5:3: given no facts, a work's sight of an anyone bound alone.
             self._sight = Sight.of_work(
-                facts, self.held_senders, activation=self.activation_id, had=had
+                requesters, self.held_senders, activation=self.activation_id, had=had
             )
             return
         if facts is not None:
             _log.warning("work_sight_degraded", at=at, reason="identifier")
-        made = Sight.of_producer(facts, () if facts is None else self.held_senders)
+        made = Sight.of_producer(requesters, () if facts is None else self.held_senders)
         if had is None:
             self._sight = made
         elif had.reader is made.reader:
@@ -2221,7 +2344,7 @@ def work_sight() -> Sight:
     return sight
 
 
-def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, a tap's outcome's tap, the check's mode, and its messages' labels
+def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata seams, the stage bound, the messages it took in, who sent them, through which devices, a task's occurrence's task, a tap's outcome's tap, the check's mode, its messages' labels, and its starting privacy
     input: ChannelInput,  # noqa: A002 — channel contract parameter
     reply: ReplyCapability | None,
     *,
@@ -2240,6 +2363,7 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     said: tuple[SayField, LevelField] | None = None,
     records_mark: bool = False,
     message_viewers: Sequence[Viewers] = (),
+    starting_privacy: Viewers | None = None,
 ) -> ActivationState:
     """Allocate capture metadata after channel validation, without making it admission policy.
 
@@ -2325,6 +2449,12 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     **Whether its mark is recorded** (ADR-0393 §4:4, ADR-0394 §3:4): ``records_mark``, the
     engine's one answer, fixed as it was built, which every write the work makes reads
     (:attr:`ActivationState.records_mark`).
+
+    **Its starting privacy** (ADR-0420 §6:2; ADR-0449 §2:2, §3:1): ``starting_privacy``,
+    where its caller gives it, which an approve's work's does, its request's score's privacy;
+    otherwise ``privacy_of`` its trigger's score as admitted here, the privacy of the stamps
+    of the inputs that started it, a task's firing's its instruction's. Fixed here, once,
+    and read by nothing yet (:attr:`ActivationState.starting_privacy`).
     """
     arrival = tuple(message_viewers)
     floor = labels_floor(labels)
@@ -2400,6 +2530,10 @@ def admit_channel(  # noqa: PLR0913 — the input, its reply, the two metadata s
     if tap is not None:
         # ADR-0402 §1:2: the tap's facts are the ones recorded.
         state.tapped_facts = state.started_facts
+    # ADR-0420 §6:2, ADR-0449 §3:1: the starting privacy, fixed here and never after.
+    state._starting_privacy = (
+        privacy_of(state.trigger.score) if starting_privacy is None else starting_privacy
+    )
     # ADR-0383 §6:6: the work's sight is made when its facts are first recorded.
     state._see(at="start")
     return state

@@ -1113,10 +1113,11 @@ class MemoryStore(Protocol):
     episode's taker or the activation a joined input was taken over from, each
     activation by its episode's id ``activation:<activation_id>`` (ADR-0283 §2). The
     names are judged over the state the write would leave, so a batch whose own
-    records would cross is refused whole. Unbound, or bound in the counting mode, a name
-    of a record the store does not hold is not judged here (whether a support's episode
-    is held is the writer's check, ADR-0328 §4:7); bound and withholding, it is judged
-    as :meth:`bound` states (ADR-0388 §2). No other field of a record is read as a name.
+    records would cross is refused whole. Unbound, a name of a record the store does not
+    hold is not judged here (whether a support's episode is held is the writer's check,
+    ADR-0328 §4:7); bound, it is judged as :meth:`bound` states (ADR-0388 §2), a bound
+    store withholding whatever mode it was built in (ADR-0420 §6:10). No other field of
+    a record is read as a name.
 
     Cancelling any method here is governed by this module's cancellation clause
     (ADR-0060). How :meth:`add` and :meth:`write_atomic` observe the records they
@@ -2157,25 +2158,22 @@ class MemoryStore(Protocol):
         Binding a bound store binds it to the meet of the two sights (§6:6), so binding
         never widens what a store gives back.
 
-        **Whether a bound store withholds or only counts is fixed at construction**
-        (§7:10): a :class:`~ai_assistant.core.types.SightMode` the composition root gives
-        the store when it builds it, read from no ``Settings`` field and no running act.
-        **Save for the owner's sight** (ADR-0385 §3:5): bound to a sight
-        :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
-        whatever mode it was built in, from the build that first binds it, and writes no
-        count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+        **A bound store withholds, whatever mode it was built in** (ADR-0420 §6:10): the
+        :class:`~ai_assistant.core.types.SightMode` its construction takes is read by
+        nothing, and no count event is written, for the owner's sight as for every other.
 
-        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
-        holds is seen by its home, never by its score: no record of it is of the kind
-        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
-        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
-        store's, built in either mode alike. A record scored anyone in a home ``sight``
-        does not see is withheld from it, as by a no-one bound; each record keeps its
-        score, which still bounds where it may be sent (ADR-0390 §2:2).
+        **By its stamps** (ADR-0420 §6:7; ADR-0442 §10:1). A record is seen where every
+        bound of ``sight`` sees it by its score's privacy
+        (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person`` or an ``entity``
+        bound where it is anyone or names that identity, an ``anyone`` bound where it is
+        anyone, a ``covers`` bound where it covers the viewers the bound holds; and
+        ``export_domain``'s one-domain bound where the score derives that domain, until
+        the last lane (ADR-0442 §8:4). No record is seen by its home, and no
+        :class:`~ai_assistant.core.types.ScoreSightMode` is read.
 
         **Withholding** (§7:2 to §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the records
-        ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.withheld` and by
+        ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.sees` and by
         nothing else (§7:3): the same records in the same order, the same totals, counts
         and pages and whether more follow, and, for a named record it does not hold, what
         a record never written gets — :meth:`get`'s ``None``, an id left out of
@@ -2185,7 +2183,8 @@ class MemoryStore(Protocol):
         counts only episodes it holds, :meth:`search`'s candidates and ``capped`` are of
         those alone, and a walk examines only records it holds and waits at the oldest
         open episode it holds. It also holds the episode of the sight's activation,
-        ``activation:<activation_id>`` (§7:4), and no record with no home (§5:3).
+        ``activation:<activation_id>`` (§7:4), and no record whose score does not read
+        (§5:3).
 
         Its writes carry their own homes (§4), and a write that would change a record it
         does not hold is refused as a write to one it does not hold (§7:5), writing
@@ -2223,14 +2222,6 @@ class MemoryStore(Protocol):
         counter each, and a bound store issues and reads the same values, gaps where
         records it does not hold sit included. Walk positions are the store's, and
         :meth:`clear` through a bound store discards them as unbound.
-
-        **Counting** (§11:1 to §11:3). Every member answers exactly as the unbound store
-        does, no write included refused for the sight and no name judged over what it
-        sees (ADR-0388 §1:2), and every read member writes one
-        event to the hub's log alone, carrying
-        :class:`~ai_assistant.core.types.SightCount`'s numbers and codes: how many
-        records the read gave back, how many ``sight`` would have withheld by reason,
-        and the reader's kind and bounds. It carries no record's text and no identifier.
 
         Args:
             sight: The sight to bind this store to.
@@ -2650,12 +2641,9 @@ class MemoryWriter(Protocol):
         **The one binding member.** It returns the same Protocol over this writer's own
         policy and its own store bound to ``sight`` (:meth:`MemoryStore.bound`), reads
         and writes nothing, and adds no argument to any member. It has no mode of its
-        own: whether a bound writer's reads withhold or only count is its store's,
-        fixed when the store is built (§7:10), save that bound to the owner's sight
-        (:meth:`~ai_assistant.core.types.Sight.of_owners_act`) its store withholds
-        whatever mode it was built in and writes no count event (ADR-0385 §3:5).
-        Its store sees every record by its home alone, whatever its score (ADR-0393
-        §6:3, :meth:`MemoryStore.bound`), so neither does the writer see one by score.
+        own, and its store withholds whatever mode it was built in (ADR-0420 §6:10). Its
+        store sees every record by its stamps (ADR-0420 §6:7, ADR-0442 §10:1,
+        :meth:`MemoryStore.bound`), and so does the writer, never by a home.
         Binding a bound writer binds it to the meet of the two sights (§6:6), so
         binding never widens what it reads.
 
@@ -4783,34 +4771,34 @@ class PlanStore(Protocol):
         Binding a bound store binds it to the meet of the two sights (§6:6), so binding
         never widens what a store gives back.
 
-        **Whether a bound store withholds or only counts is fixed at construction**
-        (§7:10): a :class:`~ai_assistant.core.types.SightMode` the composition root gives
-        the store when it builds it, read from no ``Settings`` field and no running act.
-        **Save for the owner's sight** (ADR-0385 §3:5): bound to a sight
-        :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
-        whatever mode it was built in, from the build that first binds it, and writes no
-        count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+        **A bound store withholds, whatever mode it was built in** (ADR-0420 §6:10): the
+        :class:`~ai_assistant.core.types.SightMode` its construction takes is read by
+        nothing, and no count event is written, for the owner's sight as for every other.
 
-        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
-        holds is seen by its home, never by its score: no record of it is of the kind
-        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
-        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
-        store's, built in either mode alike. A record scored anyone in a home ``sight``
-        does not see is withheld from it, as by a no-one bound; each record keeps its
-        score, which still bounds where it may be sent (ADR-0390 §2:2).
+        **By its stamps** (ADR-0420 §6:7; ADR-0442 §10:1). A record is seen where every
+        bound of ``sight`` sees it by its score's privacy
+        (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person`` or an ``entity``
+        bound where it is anyone or names that identity, an ``anyone`` bound where it is
+        anyone, a ``covers`` bound where it covers the viewers the bound holds; and
+        ``export_domain``'s one-domain bound where the score derives that domain, until
+        the last lane (ADR-0442 §8:4). No record is seen by its home, and no
+        :class:`~ai_assistant.core.types.ScoreSightMode` is read.
 
         **What it holds** (§3, §7:3, §7:4), decided by
-        :meth:`~ai_assistant.core.types.Sight.withheld` and by nothing else. An effect
-        record and an observation record by the home each carries; a scheduled task and
-        an approval request by the domain of the ``person`` each is for. It also holds the
-        records it records as made by its sight's activation (§7:4): every effect record
-        whose ``activation_id`` is that activation, and every approval request whose
-        ``activation_id``, the asking activation, is; whatever their homes. No task and no
-        observation record is recorded as made by an activation: a task a work spawned
-        is held by its person's domain alone. A record with no home, or one the store
-        cannot read, is held by no sight, its own activation's included (§5:3). **A stop
-        record carries no home and is held by no sight** (§3:3): no member of a bound store
-        gives one back, counts one or names one, and a write's own checks still read it.
+        :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else. An effect
+        record, an observation record, a scheduled task and an approval request by the
+        stamps of the score each carries, a task and a request no longer by the domain of
+        the ``person`` each is for (ADR-0442 §14). It also holds the records it records as
+        made by its sight's activation (§7:4): every effect record whose
+        ``activation_id`` is that activation, and every approval request whose
+        ``activation_id``, the asking activation, is; whatever their stamps. No task and
+        no observation record is recorded as made by an activation: a task a work spawned
+        is held by its stamps alone. A record whose score the store cannot read is held by
+        no sight, its own activation's included (§5:3). **A stop record carries no stamp
+        and is held by no sight** (§3:3, ADR-0442 §9:5): no member of a bound store gives
+        one back, counts one or names one, and a write's own checks still read it.
+        :meth:`place_messages` reads through the sight as every member does (ADR-0442
+        §3:4).
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store answers
         every member as this store would if it held only the records it holds, the sight
@@ -4853,8 +4841,9 @@ class PlanStore(Protocol):
           naming a task never written (§4:8). The claim's backstop, in every member that
           claims, matches the effect records it holds alone, and a ticket names a request
           it holds or answers ``not_granted``.
-        - A write mints its record in the home it carries, whether or not the sight sees
-          it (§4, §7:5): a record the sight does not see is then one it does not hold.
+        - A write mints its record with the score it carries, whether or not the sight
+          sees it (§4, §7:5): a record the sight does not see is then one it does not
+          hold.
 
         **A limit a write checks is a figure of the records it holds** (ADR-0388 §6:1).
         A check a write makes over records other than the one written, a cap, a count, a
@@ -4875,17 +4864,6 @@ class PlanStore(Protocol):
         answers alike bound or not** (§8:5): :meth:`observer_calls_since`, and the
         revisions, claim order and write order the store issues, gaps where records it
         does not hold sit included.
-
-        **Counting** (§11:1 to §11:3). Every member answers exactly as the unbound store
-        does, no write included refused for the sight, and every read member writes one
-        event to the hub's log alone, carrying
-        :class:`~ai_assistant.core.types.SightCount`'s numbers and codes for the records
-        the read gave back, by their homes and the activation each is recorded as made
-        by: each record a list gave back, the task each due occurrence is of, the
-        requests among the outcomes and the expiring, the task :meth:`live_below` names
-        and each below it, and each stop record as one with no home;
-        :meth:`observer_calls_since`'s event counts no record. It carries no record's
-        text and no identifier.
 
         Args:
             sight: The sight to bind this store to.
@@ -8246,56 +8224,38 @@ class ConversationStore(Protocol):
         Binding a bound store binds it to the meet of the two sights (§6:6), so binding
         never widens what a store gives back. No record here is made by an activation,
         so §7:4 adds none: a message written under an effect, or taken in by the
-        sight's activation, is held by its home alone.
+        sight's activation, is held by its stamps alone.
 
-        **Whether a bound store withholds or only counts is fixed at construction**
-        (§7:10): a :class:`~ai_assistant.core.types.SightMode` the composition root gives
-        the store when it builds it, read from no ``Settings`` field and no running act.
-        **Save for the owner's sight** (ADR-0385 §3:5): bound to a sight
-        :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
-        whatever mode it was built in, from the build that first binds it, and writes no
-        count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+        **A bound store withholds, whatever mode it was built in** (ADR-0420 §6:10): the
+        :class:`~ai_assistant.core.types.SightMode` its construction takes is read by
+        nothing, and no count event is written, for the owner's sight as for every other.
 
-        **By its home or by its score** (ADR-0393 §6:1, §6:2; ADR-0399 §2:1). A message, a
-        deleted message's marker by the home and score its row keeps, is the one kind
-        :func:`~ai_assistant.core.types.seen_by_score` names, and every other record here
-        is seen by its home alone (§6:3). **Whether a store that withholds also sees by
-        score or only counts what it would is fixed at construction** (§7:1), a
-        :class:`~ai_assistant.core.types.ScoreSightMode` the composition root gives it
-        beside its ``SightMode`` and apart from it, read from no ``Settings`` field and no
-        running act; it acts only where the store withholds. Bound to the owner's sight
-        it sees by home alone and counts nothing
-        (:attr:`~ai_assistant.core.types.Sight.sees_by_score`, ADR-0385 §3:3, §3:5).
-
-        * **Adding** (:attr:`~ai_assistant.core.types.ScoreSightMode.ADD`): a message is
-          held where its conversation is held and every bound sees it by its home or by
-          its score, bound by bound, as
-          :meth:`~ai_assistant.core.types.Sight.withheld` decides with its score; and a
-          conversation whose home reads is held where ``sight`` sees its home, **or where
-          it keeps a message every bound sees by its score**
-          (:meth:`~ai_assistant.core.types.Sight.sees_by_its_score`), a rule that only
-          narrows as bounds are added, so binding again never widens (§6:6). Everything below
-          that says "held" reads so, applied, as ever, before the store orders, limits,
-          pages or counts (ADR-0383 §7:2), the writes' refusals of what it does not hold
-          among them (§7:5). A conversation's deletion is held by the home it carries
-          alone, and no device row is held for any sight but the owner's.
-        * **Counting** (:attr:`~ai_assistant.core.types.ScoreSightMode.COUNT`): every
-          member answers by home alone, exactly as built, and each read to which adding
-          would have added at least one message or conversation to its answer writes one
-          ``sight_score_counted`` event to the hub's log, a
-          :class:`~ai_assistant.core.types.SightScoreCount` of codes and counts alone:
-          the store, the member, the reader's kind and bounds, and how many messages and
-          conversations it would have added (§7:2, §7:3). No write is counted, and no
-          read the owner's sight makes.
+        **By its stamps** (ADR-0420 §6:7; ADR-0442 §9:2, §10:1). A message, and a deleted
+        message's marker by the score its row keeps, is seen where every bound of
+        ``sight`` sees it by its score's privacy
+        (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person`` or an ``entity``
+        bound where it is anyone or names that identity, an ``anyone`` bound where it is
+        anyone, a ``covers`` bound where it covers the viewers the bound holds; and
+        ``export_domain``'s one-domain bound where the score derives that domain, until
+        the last lane (ADR-0442 §8:4). No :class:`~ai_assistant.core.types.ScoreSightMode`
+        is read. **A conversation carries no stamp** and is held as ADR-0442 §9:2 places
+        it: by itself where every bound of ``sight`` by requester and by sender is a
+        ``person`` bound for the owner, the owner's sight and the owner's works, so an
+        empty conversation among them
+        (:meth:`~ai_assistant.core.types.Sight.holds_conversation`); by
+        ``export_domain``'s one-domain bound by its stored home alone (§9:1); and for any
+        other sight only where it keeps a message ``sight`` sees, a rule that only
+        narrows as bounds are added, so binding again never widens (§6:6). A
+        conversation whose home the store cannot read is held by none (§5:3).
 
         **Withholding** (§3:3, §7:2, §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the records
-        ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.withheld` and
-        by nothing else (§7:3), applied before it orders, limits, pages or counts. It
-        holds a conversation whose home ``sight`` sees and, within it, each message
-        whose own home ``sight`` sees, a deleted message's marker by the home it keeps;
-        and no record with no home (§5:3), nor the device rows of a conversation with
-        none (ADR-0389 §4:3).
+        ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.sees` and
+        :meth:`~ai_assistant.core.types.Sight.holds_conversation` and by nothing else
+        (§7:3), applied before it orders, limits, pages or counts. It holds a
+        conversation as above and, within it, each message ``sight`` sees, a deleted
+        message's marker by the score it keeps; and no message whose score does not read
+        (§5:3), nor the device rows of a conversation with no home (ADR-0389 §4:3).
 
         **Device rows** carry no home ("my devices", a conversation's devices, and each
         set the change stream records with them). Bound to a sight
@@ -8309,10 +8269,10 @@ class ConversationStore(Protocol):
         **A conversation's deletion carries its conversation's home**, written in the
         step that records it, by :meth:`stamp_deleted` and by :meth:`drop_if_eligible`'s
         reclaim alike, kept in the store alone and never changed (ADR-0389 §3:1): a bound
-        store holds the deletion where ``sight`` sees that home, whether or not the
-        conversation's row still stands, and never reads it from the conversation's
-        row; a stored deletion with no home, or one it cannot read, it does not hold
-        (§3:2, §3:4).
+        store holds the deletion with its conversation (ADR-0442 §9:5), where ``sight``
+        holds a conversation of that home by itself, whether or not the conversation's
+        row still stands, and never reads it from the conversation's row; a stored
+        deletion with no home, or one it cannot read, it does not hold (§3:2, §3:4).
 
         * A conversation it does not hold is, for every member naming it, one never
           started: :meth:`get`'s and :meth:`transcript`'s ``None``,
@@ -8366,17 +8326,6 @@ class ConversationStore(Protocol):
           repeated send or claim, a device's being an end for writing, a message's
           position. :meth:`start`, :meth:`set_my_devices` and :meth:`remove_device`
           write as the unbound store does.
-
-        **Counting** (§11:1 to §11:3). Every member answers exactly as the unbound store
-        does, no write included refused for the sight, and every read member writes one
-        event to the hub's log alone, carrying
-        :class:`~ai_assistant.core.types.SightCount`'s numbers and codes: how many
-        records the read gave back (the conversations it presents, each message or
-        marker by the home it would be withheld by, a conversation's deletion by the
-        home it carries, and each device row or change reaching a device by one, as
-        having no home), how many ``sight`` would have
-        withheld by reason, and the reader's kind and bounds. It carries no record's
-        text and no identifier.
 
         Args:
             sight: The sight to bind this store to.
@@ -9283,28 +9232,33 @@ class StoryStore(Protocol):
         Binding a bound store binds it to the meet of the two sights (§6:6), so binding
         never widens what a store gives back.
 
-        **Whether a bound store withholds or only counts is fixed at construction**
-        (§7:10): a :class:`~ai_assistant.core.types.SightMode` the composition root gives
-        the store when it builds it, read from no ``Settings`` field and no running act.
-        **Save for the owner's sight** (ADR-0385 §3:5): bound to a sight
-        :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
-        whatever mode it was built in, from the build that first binds it, and writes no
-        count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+        **A bound store withholds, whatever mode it was built in** (ADR-0420 §6:10): the
+        :class:`~ai_assistant.core.types.SightMode` its construction takes is read by
+        nothing, and no count event is written, for the owner's sight as for every other.
 
-        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
-        holds is seen by its home, never by its score: no record of it is of the kind
-        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
-        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
-        store's, built in either mode alike. A record scored anyone in a home ``sight``
-        does not see is withheld from it, as by a no-one bound; each record keeps its
-        score, which still bounds where it may be sent (ADR-0390 §2:2).
+        **By its stamps** (ADR-0420 §6:7; ADR-0442 §10:1). A record is seen where every
+        bound of ``sight`` sees it by its score's privacy
+        (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person`` or an ``entity``
+        bound where it is anyone or names that identity, an ``anyone`` bound where it is
+        anyone, a ``covers`` bound where it covers the viewers the bound holds; and
+        ``export_domain``'s one-domain bound where the score derives that domain, until
+        the last lane (ADR-0442 §8:4). No record is seen by its home, and no
+        :class:`~ai_assistant.core.types.ScoreSightMode` is read.
 
-        **What it holds.** A story is held where ``sight`` sees its home, decided by
-        :meth:`~ai_assistant.core.types.Sight.withheld` and by nothing else (§7:3), and
-        with it every note, summary, version, log line and member entry of it, which
-        take its home (§3:2). No story is recorded as made by an activation, so a sight
-        sees a story by its home alone (§7:4), and a story with no home, or one the store
-        cannot read, is held by no sight (§5:3).
+        **What it holds.** A story is held where ``sight`` sees it by its score's stamps,
+        decided by :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else
+        (§7:3), and with it every log line and member entry of it, which carry no stamp
+        of their own and are held with their story (§3:2; ADR-0442 §9:5). A note and a
+        summary version each carry a score of their own (ADR-0417 §6), so a note, the
+        first note among them, and a version, with the summary it wrote, which is its
+        text and holds none, are held only where the story is held **and** ``sight``
+        sees that note's or version's own score by the same predicate, read with no
+        maker (ADR-0452 §2:1; ADR-0420 §6:7, §11:2): a note's write leaves its story's
+        score as it is (ADR-0433 §2:3). A story's current summary is the newest version
+        it holds, and its pending notes are those it holds (ADR-0452 §2:1). No story,
+        note or version is recorded as made by an activation, so each is seen by its
+        stamps alone (§7:4), and one whose score the store cannot read is held by no
+        sight (§5:3).
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store answers
         every member as this store would if it held only the stories it holds, and a
@@ -9318,12 +9272,29 @@ class StoryStore(Protocol):
           ``limit`` is ``limit`` stories it holds, and a cursor's next page passes over a
           story it does not hold without counting it (§8:1). :meth:`export` carries only
           the stories it holds, each whole (ADR-0385 §6:5).
-        - A page of a story it holds is that story's whole, as unbound: its member count,
-          entries, lines, notes and versions, and the names they carry. That no name it
-          gives back is of a story it does not hold (§8:3) rests on the refusals this
-          store makes of a name across homes (§4:7): a story member, a merge or a move,
-          a summary version's flag and summary version read, and a ``decided`` line,
-          each refused ``another_home`` with nothing written.
+        - A page of a story it holds is that story's whole, as unbound, save its notes
+          and versions: its member count, entries and lines, and the names they carry.
+          A note or a version it does not hold is one never written, in
+          :meth:`notes`, :meth:`summary_versions`, :meth:`summary_at`,
+          :meth:`current_summary` (whose summary is the newest one held, and whose
+          pending notes are those held) and :meth:`export`, applied before a page is
+          cut, so it is no gap, no count and no cursor (ADR-0452 §2:2); and
+          :meth:`write_summary` refuses ``not_held`` for a note it takes in that is not
+          held (§2:3). A split or a move naming a note not held answers as one naming a
+          note never written; a merge whose absorbed story carries one is refused
+          ``unknown_story`` naming the absorbed story, as a merge of a story never
+          written is (§2:4); a flag in a version not held is ``unknown_flag``, and a
+          summary write naming such a version as read raises as one naming a version
+          never written (§2:5; ADR-0383 §7:5, §8:2).
+        - **§8:3's guarantee is not claimed.** The refusals of a name across homes
+          (§4:7), a story member, a merge or a move, a summary version's flag and
+          summary version read, and a ``decided`` line, each refused ``another_home``,
+          still stand; but under stamps two records of one home need not be seen by one
+          sight, so a story it holds is given whole in what is held with it (ADR-0452
+          §6:1): its member entries (a view's member rows and member count, and its
+          current summary's pending episodes), its log lines and its header's
+          ``merged_into`` may name or count an episode, a note or a story the same sight
+          does not hold (#4145). No text of such a record is given by such a name.
         - :meth:`create`, :meth:`link`, :meth:`unlink`, :meth:`merge`, :meth:`split` and
           :meth:`move` refuse ``unknown_story`` for a story they name, written to or as a
           member, that it does not hold, in that refusal's place in the fixed check
@@ -9351,16 +9322,6 @@ class StoryStore(Protocol):
         **What counts writes answers alike bound or not** (§8:5): :meth:`position`, and
         the sequence numbers, note identities and version numbers the store issues, gaps
         where stories it does not hold sit included.
-
-        **Counting** (§11:1 to §11:3). Every member answers exactly as the unbound store
-        does, no write included refused for the sight, and every read member writes one
-        event to the hub's log alone, carrying
-        :class:`~ai_assistant.core.types.SightCount`'s numbers and codes for the stories
-        the read gave back, by their homes: one for each story a read of one story gave
-        back a header, a page, a state or a summary of, one for each header a list gave
-        back, and one for each story :meth:`export` gave back; :meth:`position`'s event
-        counts no record. It carries no record's text
-        and no identifier.
 
         Args:
             sight: The sight to bind this store to.
@@ -10263,29 +10224,26 @@ class NotificationStore(Protocol):
         Binding a bound store binds it to the meet of the two sights (§6:6), so binding
         never widens what a store gives back.
 
-        **Whether a bound store withholds or only counts is fixed at construction**
-        (§7:10): a :class:`~ai_assistant.core.types.SightMode` the composition root gives
-        the store when it builds it, read from no ``Settings`` field and no running act.
-        **Save for the owner's sight** (ADR-0385 §3:5): bound to a sight
-        :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
-        whatever mode it was built in, from the build that first binds it, and writes no
-        count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+        **A bound store withholds, whatever mode it was built in** (ADR-0420 §6:10): the
+        :class:`~ai_assistant.core.types.SightMode` its construction takes is read by
+        nothing, and no count event is written, for the owner's sight as for every other.
 
-        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
-        holds is seen by its home, never by its score: no record of it is of the kind
-        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
-        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
-        store's, built in either mode alike. A record scored anyone in a home ``sight``
-        does not see is withheld from it, as by a no-one bound; each record keeps its
-        score, which still bounds where it may be sent (ADR-0390 §2:2).
+        **By its stamps** (ADR-0420 §6:7; ADR-0442 §10:1). A record is seen where every
+        bound of ``sight`` sees it by its score's privacy
+        (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person`` or an ``entity``
+        bound where it is anyone or names that identity, an ``anyone`` bound where it is
+        anyone, a ``covers`` bound where it covers the viewers the bound holds; and
+        ``export_domain``'s one-domain bound where the score derives that domain, until
+        the last lane (ADR-0442 §8:4). No record is seen by its home, and no
+        :class:`~ai_assistant.core.types.ScoreSightMode` is read.
 
-        **What it holds.** A held notification is held where ``sight`` sees its home,
-        decided by :meth:`~ai_assistant.core.types.Sight.withheld` and by nothing else
-        (§7:3). No record is recorded as made by an activation, so a sight sees one by
-        its home alone (§7:4), and a record with no home, or one the store cannot read,
-        is held by no sight (§5:3). The standing preferences are a setting and no record
-        of any domain (ADR-0383 §3 puts the home on ``HeldNotification``), so
-        :meth:`preferences` answers alike bound or not.
+        **What it holds.** A held notification is held where ``sight`` sees it by its
+        score's stamps, decided by :meth:`~ai_assistant.core.types.Sight.sees` and by
+        nothing else (§7:3). No record is recorded as made by an activation, so a sight
+        sees one by its stamps alone (§7:4), and a record whose score the store cannot
+        read is held by no sight (§5:3). The standing preferences are a setting and no
+        record of any domain (ADR-0442 §9:5), so :meth:`preferences` answers alike bound
+        or not.
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store answers
         every member as this store would if it held only the records it holds, and a
@@ -10301,9 +10259,9 @@ class NotificationStore(Protocol):
           records it holds under the key, and the cap counts the actionable records it
           holds (§8:1, §8:2), so a withheld record neither suppresses an offer nor fills a
           slot, and no admission drops, displaces or changes a record it does not hold,
-          as the cap never evicts and a ``DROP`` writes nothing. It writes no record of
-          a home the sight does not see, the home its score derives
-          (ADR-0417 §9): the admission is refused before the act (ADR-0388 §6:2). The
+          as the cap never evicts and a ``DROP`` writes nothing. It writes no record the
+          sight does not see by its score's stamps (ADR-0420 §6:7): the admission is
+          refused before the act (ADR-0388 §6:2). The
           cap and the duplicate lookup are limits of ADR-0388 §6:1: a check a write
           makes over records other than the one written, a cap, a count, a chain or
           pending limit, or whether an equal record is already waiting or already done,
@@ -10317,13 +10275,6 @@ class NotificationStore(Protocol):
         (§7:11). **What counts writes answers alike bound or not** (§8:5): the spend
         ledger the budget is read from counts the interruptions recorded, not records,
         and :attr:`cap` is the store's.
-
-        **Counting** (§11:1 to §11:3). Every member answers exactly as the unbound store
-        does, no write included refused for the sight, and every read member writes one
-        event to the hub's log alone, carrying
-        :class:`~ai_assistant.core.types.SightCount`'s numbers and codes for the records
-        the read gave back, by their homes; :meth:`preferences`' event counts no record.
-        It carries no record's text and no identifier.
 
         Args:
             sight: The sight to bind this store to.
@@ -16648,45 +16599,47 @@ class PersonModelStore(Protocol):
         Binding a bound store binds it to the meet of the two sights (§6:6), so binding
         never widens what a store gives back.
 
-        **A record's home here is its person's domain** (§3, §5:2): a person, their
-        profile and change log, and each pin, mark and suggestion keyed by their
-        ``person_id``. No record here is made by an activation, so §7:4 adds none.
+        **Every record here is keyed by its person** (§3, §5:2): a person, their profile
+        and change log, and each pin, mark and suggestion keyed by their ``person_id``.
+        No record here is made by an activation, so §7:4 adds none.
 
-        **Whether a bound store withholds or only counts is fixed at construction**
-        (§7:10): a :class:`~ai_assistant.core.types.SightMode` the composition root gives
-        the store when it builds it, read from no ``Settings`` field and no running act.
-        **Save for the owner's sight** (ADR-0385 §3:5): bound to a sight
-        :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, the store withholds
-        whatever mode it was built in, from the build that first binds it, and writes no
-        count event; :meth:`~ai_assistant.core.types.Sight.answered_in` decides it.
+        **A bound store withholds, whatever mode it was built in** (ADR-0420 §6:10): the
+        :class:`~ai_assistant.core.types.SightMode` its construction takes is read by
+        nothing, and no count event is written, for the owner's sight as for every other.
 
-        **By its home alone, whatever its score** (ADR-0393 §6:3). Every record this store
-        holds is seen by its home, never by its score: no record of it is of the kind
-        :func:`~ai_assistant.core.types.seen_by_score` names, so the predicate is asked
-        with no score, and no :class:`~ai_assistant.core.types.ScoreSightMode` is this
-        store's, built in either mode alike. A record scored anyone in a home ``sight``
-        does not see is withheld from it, as by a no-one bound; each record keeps its
-        score, which still bounds where it may be sent (ADR-0390 §2:2).
+        **By its stamps, and a person by whom the sight is** (ADR-0420 §6:7; ADR-0442
+        §9:3, §9:4, §10:1). A ``Person`` carries no stamp and is held where every bound of
+        ``sight`` by requester and by sender is a ``person`` bound for that person
+        (:meth:`~ai_assistant.core.types.Sight.holds_person`), and by ``export_domain``'s
+        one-domain bound by that person's domain, until the last lane (§8:4); an
+        ``anyone`` or an ``entity`` bound holds no person. Their profile is held with them,
+        as before PI-b. Each change, pin, mark and suggestion is held with its person and
+        also by its own stamps (:meth:`~ai_assistant.core.types.Sight.sees`): a ``person``
+        or an ``entity`` bound where its privacy is anyone or names that identity, an
+        ``anyone`` bound where it is anyone, a ``covers`` bound where it covers the
+        viewers the bound holds. No record is seen by a home, and no
+        :class:`~ai_assistant.core.types.ScoreSightMode` is read.
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the people
-        whose domain ``sight`` sees, and their records, decided by
-        :meth:`~ai_assistant.core.types.Sight.withheld` and by nothing else (§7:3):
+        ``sight`` holds and, of their records, those it holds as above, decided by
+        :meth:`~ai_assistant.core.types.Sight.holds_person` and
+        :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else (§7:3):
         :meth:`read` gives ``None`` for a person it does not hold, as for one never
-        held; :meth:`export` carries, and :meth:`clear` erases and counts, only what it
-        holds. Every write naming a person it does not hold is refused
-        ``unknown_person``, writing nothing, as for a person the store never held: it
-        creates no second model beside the one withheld. A write's own checks are
+        held, and leaves out of a model it gives every change, pin, mark and suggestion
+        it does not hold; :meth:`export` carries only what it holds. :meth:`clear` is the
+        one member that reaches past what it holds: it erases each person it holds whole,
+        with every change, pin, mark and suggestion of them, those it does not hold by
+        their stamps included, and counts each one it erased.
+        Every write naming a person it does not hold is refused ``unknown_person``,
+        writing nothing, as for a person the store never held: it creates no second model
+        beside the one withheld; one naming a pin, a mark or a suggestion it does not hold
+        is refused ``unknown_record``. A pin, a mark or a suggestion it does not hold is,
+        to every write, as one never recorded (§7:2, §8:2): it does not make a pin, a mark
+        or a suggestion ``unchanged``, no answer names it, and no write accepts it. A
+        write's own checks are
         decided over every record the store holds, as the unbound store decides them
         (§7:11): a minted id is one no pin, mark or suggestion of any person carries.
-
-        **Counting** (§11:1 to §11:3). Every member answers exactly as the unbound store
-        does, no write included refused for the sight, and :meth:`read` and
-        :meth:`export` each write one event to the hub's log alone, carrying
-        :class:`~ai_assistant.core.types.SightCount`'s numbers and codes: how many
-        records the read gave back (the person, and each change, pin, mark and
-        suggestion), how many ``sight`` would have withheld by reason, and the reader's
-        kind and bounds. It carries no record's text and no identifier.
 
         Args:
             sight: The sight to bind this store to.

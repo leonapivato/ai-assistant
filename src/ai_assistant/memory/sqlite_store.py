@@ -107,7 +107,7 @@ from ai_assistant.memory._episode_guard import (
     refuse_episode_change,
     refuse_said_change,
 )
-from ai_assistant.memory._home_columns import register_score_home, score_home
+from ai_assistant.memory._home_columns import register_score_home
 from ai_assistant.memory._home_guard import (
     episode_address,
     named_records,
@@ -117,10 +117,7 @@ from ai_assistant.memory._home_guard import (
 )
 from ai_assistant.memory._requesters_upgrade import upgrade_requesters
 from ai_assistant.memory._sight import (
-    count_given,
-    count_records,
     made_by,
-    made_by_id,
     seen_sql,
 )
 from ai_assistant.memory._transactions import transaction
@@ -133,7 +130,7 @@ from ai_assistant.memory._walk import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from collections.abc import Set as AbstractSet
     from contextlib import AbstractContextManager
 
@@ -585,28 +582,25 @@ class SqliteMemoryStore:
     Withholding, every read adds the sight's own expression (:func:`seen_sql`) to the
     statement that selects its rows, before any ``ORDER BY``, ``LIMIT``, ``COUNT``
     or KNN cut, and every write refuses inside its transaction to change a row the
-    sight does not see. Counting, every statement is the unbound one, and each read
-    logs what the sight would have withheld of the rows it gave back.
+    sight does not see. It withholds whatever mode it was built in (ADR-0420 §6:10).
 
     **Each row's score is also kept in a column**, ``score``, beside the record that
-    stores it (ADR-0417 §9:1), and the sight's expression compares the home that score
-    derives, by two SQL functions registered on the connection
-    (:func:`~ai_assistant.memory._home_columns.register_score_home`), so no statement
-    decodes a row to apply a sight (#3732) and no home is stored (§9:2).
+    stores it (ADR-0417 §9:1), and the sight's expression reads that score's stamps, by
+    an SQL function registered on the connection that calls the one predicate
+    (:func:`~ai_assistant.memory._home_columns.register_score_home`; ADR-0420 §6:7), so
+    no statement decodes a row's record to apply a sight (#3732) and no home is stored
+    (§9:2).
     :meth:`_persist_record`, the one body every door that stores a record writes
     through, writes it in the same statement as the record, from that record's own
-    score. Nothing else writes it, and no write changes the home a stored record's score
-    derives (ADR-0383 §4:6), so on every row this store wrote the column and the decoded
-    record derive one home, and the statement answers as the predicate over the decoded
-    record does (§7:3).
+    score. Nothing else writes it, so on every row this store wrote the column and the
+    decoded record hold one score, and the statement answers as the predicate over the
+    decoded record does (§7:3).
 
-    **A row altered outside the store** may hold a record whose home its score column
-    does not derive. No read is ever wider for it: a row whose score derives no home is
-    held by no bound store, and a withholding read that decodes a record its sight does
-    not see refuses with ``MemoryStoreError``, as a row that does not decode is refused,
-    rather than give it back (:meth:`_decoded_at`). Counting classifies each record a
-    read gave back by its decoded home, and :meth:`channel_episode_ids`, which decodes
-    nothing, by the column.
+    **A row altered outside the store** may hold a record whose score its score column
+    does not hold. No read is ever wider for it: a row whose score does not read is held
+    by no bound store, and a read that decodes a record its sight does not see refuses
+    with ``MemoryStoreError``, as a row that does not decode is refused, rather than give
+    it back (:meth:`_decoded_at`).
 
     **ADR-0417's format step** (§8:2, §8:3; ADR-0428 §3, §4): the store's older upgrade
     steps left the tree, and a file at any earlier label it opened is dropped whole,
@@ -621,7 +615,7 @@ class SqliteMemoryStore:
         traces_sink: TraceSink,
         traces_now: Clock = _utcnow,
         now: Clock = _utcnow,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Open (or create) the store at ``path``.
 
@@ -660,9 +654,8 @@ class SqliteMemoryStore:
                 reaches a `core` field validator — the reading becomes an integer
                 microsecond epoch (issue #289) — so the producer is the only place
                 a naive or indeterminate reading can be caught (ADR-0026 §7).
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here for every binding of this store. The
-                composition root sets it; nothing at run time reads or changes it.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
 
         Raises:
             IncompatibleStateError: If the store was previously built with a
@@ -675,7 +668,6 @@ class SqliteMemoryStore:
         """
         self._embedder = embedder
         self._clock = checked_clock(now, owner="SqliteMemoryStore")
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         # §3 puts the stamp on the emitter rather than on the trace store, so the
         # instant means the read and not the append. Its own clock, for the reason
@@ -793,9 +785,9 @@ class SqliteMemoryStore:
                 #
                 # ``score`` is the record's score (ADR-0417 §6, §9:1), the JSON text of the
                 # one the record stores, written with every write of the record, so a
-                # bound store's sight compares the home it derives (``score_home_kind``
-                # and ``score_home_id``, registered on the connection) and decodes no
-                # blob (ADR-0383 §7:3). No home is stored (§9:2).
+                # bound store's sight reads its stamps (``score_seen``, registered on the
+                # connection) and decodes no blob (ADR-0383 §7:3). No home is stored
+                # (§9:2).
                 "CREATE TABLE IF NOT EXISTS records("
                 "rowid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, "
                 "kind TEXT NOT NULL, data TEXT NOT NULL, "
@@ -1108,10 +1100,7 @@ class SqliteMemoryStore:
         A shallow copy sharing this store's connection, lock, embedder and trace
         emitter by reference, with the sight set: the meet of the one it was already
         bound to, where it was (§6:6). It opens nothing, and closing either closes both.
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        It withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -1119,28 +1108,16 @@ class SqliteMemoryStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _seen(self) -> tuple[str, list[object]] | None:
         """The sight's SQL condition where this store withholds by one; else ``None``.
 
-        Unbound, and bound in the counting mode, no row is held back, so no statement
-        gains a condition (ADR-0383 §7:10, §11:1).
+        Unbound, no row is held back, so no statement gains a condition.
         """
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return None
         return seen_sql(self._sight)
-
-    def _counting(self) -> Sight | None:
-        """The sight to count a read by, where this store is bound and only counts."""
-        return self._sight if self._sight_mode is SightMode.COUNT else None
-
-    def _counted(self, member: str, records: Iterable[MemoryRecord]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        sight = self._counting()
-        if sight is not None:
-            count_records(sight, member, records)
 
     def _refuse_unheld(
         self,
@@ -1627,10 +1604,10 @@ class SqliteMemoryStore:
     ) -> Iterator[tuple[str, object]]:
         """Each row at one of ``ids`` this store holds, as its id and ``column``.
 
-        Every row, unbound and bound in the counting mode; bound and withholding, the rows
-        its sight sees (ADR-0383 §7:3). Chunked to the connection's bound-parameter limit,
-        less the sight's own parameters. ``column`` is module text, never a value; where
-        it names more than one column, the row's values are given as a tuple.
+        Every row, unbound; bound, the rows its sight sees (ADR-0383 §7:3). Chunked to
+        the connection's bound-parameter limit, less the sight's own parameters.
+        ``column`` is module text, never a value; where it names more than one column,
+        the row's values are given as a tuple.
         """
         seen = self._seen()
         where, params = ("1", []) if seen is None else seen
@@ -1649,12 +1626,12 @@ class SqliteMemoryStore:
     ) -> UnresolvedEvidenceError | None:
         """ADR-0388 §2's refusal of a write, read before the write's rows are written.
 
-        Judged only where this store is bound and withholds; unbound, or bound in the
-        counting mode, ``None`` (§1:2). A name resolves to a record the write writes or a
-        row this store holds; one that does not is refused unless a row this store holds
-        already carries it, the row stored under a written id read first, and only then
-        any other (§2:2). Every name either resolves or not alike before and after the
-        write, since no write changes a record's home (ADR-0383 §4:6), so reading before
+        Judged only where this store is bound; unbound, ``None`` (§1:2). A name resolves
+        to a record the write writes or a row this store holds; one that does not is
+        refused unless a row this store holds already carries it, the row stored under a
+        written id read first, and only then any other (§2:2). Every name either resolves
+        or not alike before and after the write, since a write changes no record but the
+        ones it writes, which resolve, so reading before
         it is reading the state it would leave; the caller raises the refusal after the
         write's other checks, in the order the in-memory store makes them.
 
@@ -1841,12 +1818,8 @@ class SqliteMemoryStore:
         """
         record = self._decode(data).model_copy(update={"revision": revision})
         sight = self._sight
-        if (
-            sight is not None
-            and self._sight_mode is SightMode.WITHHOLD
-            and not sight.sees(record.home, made_by=made_by(record))
-        ):
-            msg = "a stored record's home is not the one its row's score column derives"
+        if sight is not None and not sight.sees(record.score, made_by=made_by(record)):
+            msg = "a stored record's score is not seen as its row's score column is"
             raise MemoryStoreError(msg)
         return record
 
@@ -1870,7 +1843,6 @@ class SqliteMemoryStore:
         found = None if row is None else self._decoded_at(*row)
         if found is not None and not found.validity.live_at(now):
             found = None
-        self._counted("get", () if found is None else (found,))
         return found
 
     def _get_sync(self, record_id: str, now: int) -> tuple[str, int] | None:
@@ -1900,7 +1872,6 @@ class SqliteMemoryStore:
         """
         wanted = tuple(dict.fromkeys(record_ids))
         if not wanted:
-            self._counted("get_many", ())  # a read that answered, counted (§11:1)
             return {}
         async with self._lock:
             now = self._now()
@@ -1908,13 +1879,11 @@ class SqliteMemoryStore:
         # The `valid_from` end is checked on the decoded record, exactly as `get`
         # checks it, against the same single reading — so no two entries in one
         # result can disagree about when "now" was (ADR-0045 §6, §9).
-        found = {
+        return {
             record.id: record
             for record in (self._decoded_at(data, revision) for data, revision in rows)
             if record.validity.live_at(now)
         }
-        self._counted("get_many", found.values())
-        return found
 
     def _get_many_sync(self, record_ids: Sequence[str], now: int) -> list[tuple[str, int]]:
         """Read every named row, chunked to fit one statement, in one transaction.
@@ -1997,18 +1966,15 @@ class SqliteMemoryStore:
         """
         wanted = tuple(dict.fromkeys(record_ids))
         if not wanted:
-            self._counted("get_history", ())  # a read that answered, counted (§11:1)
             return {}
         async with self._lock:
             now = self._now_micros()
             rows = await _run_to_completion(self._get_history_sync, wanted, now)
-        found = {
+        return {
             record.id: record
             for record in (self._decoded_at(data, revision) for data, revision in rows)
             if isinstance(record, Memory)
         }
-        self._counted("get_history", found.values())
-        return found
 
     def _get_history_sync(self, record_ids: Sequence[str], now: int) -> list[tuple[str, int]]:
         """Read every named row not past its ``expires_at``, in one transaction.
@@ -2127,9 +2093,7 @@ class SqliteMemoryStore:
             _retrieval_reading,
             entry=entry,
         )
-        found = MemorySearchResult(records=tuple(retrieved.records), capped=retrieved.capped)
-        self._counted("search", found.records)
-        return found
+        return MemorySearchResult(records=tuple(retrieved.records), capped=retrieved.capped)
 
     async def _searched(
         self,
@@ -2426,7 +2390,6 @@ class SqliteMemoryStore:
                 raise MemoryStoreError(msg)
             records.append(record)
         page = records[:limit]
-        self._counted("episodes", page)
         return EpisodePage(
             items=tuple(summary_of(record) for record in page),
             next_cursor=encode_cursor(
@@ -2494,22 +2457,11 @@ class SqliteMemoryStore:
     ) -> EpisodeChunk | None:
         """Reread a live episode and return digest-bound canonical detail bytes."""
         check_detail(episode_id, version, offset, max_bytes)
-        # Read as `get` reads it, under the sight this store is bound to, and counted
-        # once, as this member (ADR-0383 §11:1).
-        reader = self if self._counting() is None else self._sightless()
-        record = await reader.get(episode_id)
+        # Read as `get` reads it, under the sight this store is bound to.
+        record = await self.get(episode_id)
         if not isinstance(record, EpisodicMemory):
-            self._counted("episode_chunk", ())
             return None
-        chunk = detail_of(record, version=version, offset=offset, max_bytes=max_bytes)
-        self._counted("episode_chunk", (record,))
-        return chunk
-
-    def _sightless(self) -> SqliteMemoryStore:
-        """This store with no sight: the unbound reads a counting store answers by."""
-        view = copy.copy(self)
-        view._sight = None
-        return view
+        return detail_of(record, version=version, offset=offset, max_bytes=max_bytes)
 
     async def channel_episodes(
         self,
@@ -2550,7 +2502,6 @@ class SqliteMemoryStore:
             entries.append(
                 ChannelEpisode(number=number, record=record.model_copy(update={"relevance": None}))
             )
-        self._counted("channel_episodes", (entry.record for entry in entries))
         return ChannelEpisodePage(entries=tuple(entries), total=total)
 
     def _channel_episodes_sync(
@@ -2619,27 +2570,13 @@ class SqliteMemoryStore:
         check_channel_page(after, limit)
         async with self._lock:
             rows = await _run_to_completion(self._channel_episode_ids_sync, channel, after, limit)
-        sight = self._counting()
-        if sight is not None:
-            count_given(
-                sight,
-                "channel_episode_ids",
-                ((score_home(score), made_by_id(kind, rid)) for _, rid, kind, score in rows),
-            )
-        return tuple(ChannelEpisodeId(number=number, episode_id=rid) for number, rid, *_ in rows)
+        return tuple(ChannelEpisodeId(number=number, episode_id=rid) for number, rid in rows)
 
     def _channel_episode_ids_sync(
         self, channel: ChannelIdentity, after: int | None, limit: int
-    ) -> list[tuple[int, str, str, object]]:
-        """The page's rows: number and id, and their kind and stored score.
-
-        Read off the row's columns alone, never its record, so a counting store
-        classifies each by the home its stored score derives (ADR-0383 §11:1).
-        """
-        sql = (
-            "SELECT rowid, id, kind, score FROM records "
-            "WHERE channel_type = ? AND channel_instance = ?"
-        )
+    ) -> list[tuple[int, str]]:
+        """The page's rows: number and id, read off the row's columns alone."""
+        sql = "SELECT rowid, id FROM records WHERE channel_type = ? AND channel_instance = ?"
         params: list[object] = [channel.channel_type, channel.instance_id]
         if after is not None:
             sql += " AND rowid > ?"
@@ -2651,10 +2588,7 @@ class SqliteMemoryStore:
         sql += " ORDER BY rowid LIMIT ?"
         params.append(limit)
         try:
-            return [
-                (int(row[0]), str(row[1]), str(row[2]), row[3])
-                for row in self._conn.execute(sql, params)
-            ]
+            return [(int(row[0]), str(row[1])) for row in self._conn.execute(sql, params)]
         except sqlite3.Error as exc:
             msg = "failed to enumerate a channel's episodes"
             raise MemoryStoreError(msg) from exc
@@ -2688,7 +2622,6 @@ class SqliteMemoryStore:
             entries.append(
                 ChannelEpisode(number=number, record=record.model_copy(update={"relevance": None}))
             )
-        self._counted("open_episodes", (entry.record for entry in entries))
         return tuple(entries)
 
     def _open_episodes_sync(self, after: int | None, limit: int) -> list[tuple[int, str, int]]:
@@ -2779,7 +2712,6 @@ class SqliteMemoryStore:
         _check_page_bounds(limit, offset)
         selects_nothing = (wanted_bands is not None and not wanted_bands) or not wanted_kinds
         if limit == 0 or selects_nothing:
-            self._counted("list_beliefs", ())  # a read that answered, counted (§11:1)
             return []
 
         async with self._lock:
@@ -2792,7 +2724,6 @@ class SqliteMemoryStore:
             and (wanted_bands is None or record_band(record) in wanted_bands)
         ]
         page = _newest_revision_first(matched)[offset : offset + limit]
-        self._counted("list_beliefs", page)
         # Cleared, not merely absent: a record re-added after a search carries that
         # query's relevance, and nothing was ranked here (ADR-0073 §2).
         return [record.model_copy(update={"relevance": None}) for record in page]
@@ -2853,7 +2784,6 @@ class SqliteMemoryStore:
         # taken from `rows` rather than from `eligible`: a chunk over a wholly
         # ineligible stretch must still advance, or the walk stalls there for good.
         position = mint_position(walk, rows[-1][0]) if rows else None
-        self._counted("walk_records", eligible)
         return RecordChunk(records=tuple(eligible), position=position)
 
     def _walk_records_sync(self, walk: str, limit: int) -> list[tuple[int, str, int]]:
@@ -3077,9 +3007,7 @@ class SqliteMemoryStore:
         """
         async with self._lock:
             rows = await _run_to_completion(self._export_sync, self._now_micros())
-        found = [self._decoded_at(data, revision) for data, revision in rows]
-        self._counted("export", found)
-        return found
+        return [self._decoded_at(data, revision) for data, revision in rows]
 
     def _export_sync(self, now: int) -> list[tuple[str, int]]:
         where, params = self._seen() or ("1", [])

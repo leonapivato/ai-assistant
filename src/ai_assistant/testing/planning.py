@@ -25,12 +25,12 @@ each is its own place the resource could be handed over early (#397).
 
 **Bound to a sight** (ADR-0383 §7), :class:`FakePlanStore` is a copy sharing its records,
 stop records, revision issuer, clock and modelled resource by reference, with the sight
-set; every write mutates the shared containers in place. Withholding, it holds a record
-its sight sees by its home or, for an effect or an approval request, as made by its
-sight's activation (§7:4), and every read and every decision a write rests on reads the
-held records alone, as the durable store does; a write's own checks read every record
-(§7:11), and no stop record is given back (§3:3). Counting, it answers as unbound and logs
-the homes of the records each read gave back. A test stand-in that subclasses it is bound
+set; every write mutates the shared containers in place. It withholds, whatever mode it
+was built in (ADR-0420 §6:10): it holds a record its sight sees by its score's stamps
+(ADR-0420 §6:7) or, for an effect or an approval request, as made by its sight's
+activation (§7:4), and every read and every decision a write rests on reads the held
+records alone, as the durable store does; a write's own checks read every record (§7:11),
+and no stop record is given back (§3:3). A test stand-in that subclasses it is bound
 as itself, so its overrides run on the binding too.
 """
 
@@ -103,7 +103,6 @@ from ai_assistant.testing._approvals import by_person as requests_by_person
 from ai_assistant.testing._approvals import checked_person as checked_request_person
 from ai_assistant.testing._approvals import due as approvals_due
 from ai_assistant.testing._approvals import pushed as pushed_outcomes
-from ai_assistant.testing._home_count import count_given
 from ai_assistant.testing._scheduled_tasks import (
     Schedule,
     below,
@@ -135,8 +134,6 @@ from ai_assistant.testing._scheduled_tasks import (
 from ai_assistant.testing.cancellation import SuspendableResource
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
-
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import (
         ApprovalCard,
@@ -154,9 +151,6 @@ if TYPE_CHECKING:
         TaskSpawn,
     )
     from ai_assistant.testing.cancellation import LoopSuspension, ResourceLog
-
-#: The store's code in ADR-0383 §11:1's count event, as the durable store writes it.
-_STORE_CODE: Final = "plans"
 
 
 #: Mirror of :data:`ai_assistant.planning.stops._ACTIVATION_ID`; see the module docstring
@@ -534,37 +528,6 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def _person_home(person: str) -> RecordHome | None:
-    """The home a task's or a request's person names: that person's domain (ADR-0383 §3).
-
-    Mirror of ``ai_assistant.planning._home_columns.person_home`` for a record the fake
-    holds, which is always valid.
-    """
-    try:
-        return RecordHome.person(person)
-    except ValidationError:
-        return None
-
-
-def _effects_given(
-    effects: Iterable[ActivationEffect],
-) -> Iterator[tuple[RecordHome | None, str | None]]:
-    """Each effect record as §11:1's count reads it: its home, and its activation (§7:4)."""
-    return ((one.home, one.activation_id) for one in effects)
-
-
-def _tasks_given(tasks: Iterable[ScheduledTask]) -> Iterator[tuple[RecordHome | None, str | None]]:
-    """Each task as §11:1's count reads it: its person's domain, made by no activation."""
-    return ((_person_home(one.person), None) for one in tasks)
-
-
-def _requests_given(
-    requests: Iterable[ApprovalRequest],
-) -> Iterator[tuple[RecordHome | None, str | None]]:
-    """Each request as §11:1's count reads it: its person's domain, and who asked (§7:4)."""
-    return ((_person_home(one.person), one.activation_id) for one in requests)
-
-
 @dataclass
 class _Revisions:
     """The observation revision issuer every binding of one fake shares (ADR-0329 §16:9)."""
@@ -581,15 +544,20 @@ class FakePlanStore:
     a home no write may carry is refused before any step (ADR-0386 §5, §6).
     """
 
-    def __init__(self, *, now: Clock = _utcnow, sight_mode: SightMode = SightMode.COUNT) -> None:
+    def __init__(
+        self,
+        *,
+        now: Clock = _utcnow,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
+    ) -> None:
         """Create an empty store with an injectable clock.
 
         Args:
             now: Clock for export timestamps; injectable for deterministic tests.
                 Guarded by :func:`~ai_assistant.core.clock.checked_clock`, exactly as
                 ``InMemoryPlanStore`` is (ADR-0026 §7).
-            sight_mode: Whether a fake bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here as the durable store fixes it.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): one bound to a
+                sight withholds, whatever it is; the last lane removes it.
         """
         # ADR-0297 §1: one stop record per activation, carrying the id alone.
         self._stopped: set[str] = set()
@@ -605,7 +573,6 @@ class FakePlanStore:
         self._requests: dict[str, ApprovalRequest] = {}
         self._clock = checked_clock(now, owner="FakePlanStore")
         self._resource = SuspendableResource()
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
 
     def suspend_next_operation(self) -> LoopSuspension:
@@ -652,9 +619,7 @@ class FakePlanStore:
         clock and the modelled resource by reference, with the sight set: the meet of
         the one it was already bound to, where it was (§6:6).
 
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        It withholds, whatever mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this fake is already bound to a sight of another reader or
@@ -662,13 +627,10 @@ class FakePlanStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _withholding_sight(self) -> Sight | None:
         """The sight this fake withholds by, or ``None`` where it holds every record."""
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
-            return None
         return self._sight
 
     def _held_effects(self) -> dict[str, ActivationEffect]:
@@ -679,7 +641,7 @@ class FakePlanStore:
         return {
             key: one
             for key, one in self._activation_effects.items()
-            if sight.sees(one.home, made_by=one.activation_id)
+            if sight.sees(one.score, made_by=one.activation_id)
         }
 
     def _held_observations(self) -> dict[str, ObservationRecord]:
@@ -687,18 +649,14 @@ class FakePlanStore:
         sight = self._withholding_sight()
         if sight is None:
             return self._observations
-        return {key: one for key, one in self._observations.items() if sight.sees(one.home)}
+        return {key: one for key, one in self._observations.items() if sight.sees(one.score)}
 
     def _held_tasks(self, *, held: bool = True) -> dict[str, ScheduledTask]:
         """The tasks this fake, as bound, holds, or with ``held`` false those it does not."""
         sight = self._withholding_sight()
         if sight is None:
             return self._tasks if held else {}
-        return {
-            key: one
-            for key, one in self._tasks.items()
-            if sight.sees(_person_home(one.person)) is held
-        }
+        return {key: one for key, one in self._tasks.items() if sight.sees(one.score) is held}
 
     def _held_requests(self, *, held: bool = True) -> dict[str, ApprovalRequest]:
         """The requests this fake, as bound, holds, or with ``held`` false those it does not."""
@@ -708,13 +666,8 @@ class FakePlanStore:
         return {
             key: one
             for key, one in self._requests.items()
-            if sight.sees(_person_home(one.person), made_by=one.activation_id) is held
+            if sight.sees(one.score, made_by=one.activation_id) is held
         }
-
-    def _counted(self, member: str, given: Iterable[tuple[RecordHome | None, str | None]]) -> None:
-        """Write §11:1's count of one read, where this fake is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_given(self._sight, store=_STORE_CODE, member=member, given=given)
 
     # --- stop records and activation effect records ------------------------------
 
@@ -830,13 +783,11 @@ class FakePlanStore:
         """
         named = set(_read_activations(activation_ids))
         async with self._resource.held():
-            found = tuple(
+            return tuple(
                 held.model_copy(deep=True)
                 for held in self._held_effects().values()
                 if held.activation_id in named
             )
-        self._counted("activation_effects", _effects_given(found))
-        return found
 
     async def part_effects(self, parts: Sequence[QuestionPart], /) -> tuple[ActivationEffect, ...]:
         """Return the records carrying any of ``parts``, in claim order (ADR-0321 §4:9).
@@ -846,13 +797,11 @@ class FakePlanStore:
         """
         named = set(_named_parts(parts))
         async with self._resource.held():
-            found = tuple(
+            return tuple(
                 held.model_copy(deep=True)
                 for held in self._held_effects().values()
                 if held.part is not None and held.part in named
             )
-        self._counted("part_effects", _effects_given(found))
-        return found
 
     async def place_messages(self, place: str, /, *, limit: int) -> tuple[ActivationEffect, ...]:
         """Return the newest messages done into ``place``, in position order (ADR-0420 §6:12).
@@ -875,9 +824,7 @@ class FakePlanStore:
                 ),
                 key=lambda item: (item[0], item[1]),
             )
-            found = tuple(held.model_copy(deep=True) for _, _, held in placed[-most:])
-        self._counted("place_messages", _effects_given(found))
-        return found
+            return tuple(held.model_copy(deep=True) for _, _, held in placed[-most:])
 
     async def write_observation(
         self, record: ObservationRecord, /, *, expected_revision: int
@@ -938,9 +885,7 @@ class FakePlanStore:
         named = _named_episodes(episode_ids)
         async with self._resource.held():
             held = self._held_observations()
-            found = tuple(held[one].model_copy(deep=True) for one in named if one in held)
-        self._counted("observations", ((one.home, None) for one in found))
-        return found
+            return tuple(held[one].model_copy(deep=True) for one in named if one in held)
 
     async def observer_calls_since(self, since: datetime, /) -> int:
         """Count the model calls the observation records hold at or after ``since``.
@@ -957,9 +902,7 @@ class FakePlanStore:
             msg = f"observer_calls_since counts from a timezone-aware instant, not {since!r}"
             raise PlanningError(msg) from exc
         async with self._resource.held():
-            calls = sum(record.call_count(start) for record in self._observations.values())
-        self._counted("observer_calls_since", ())
-        return calls
+            return sum(record.call_count(start) for record in self._observations.values())
 
     # --- the Task Scheduler's scheduled tasks (ADR-0350 §12:3) -------------
 
@@ -1059,9 +1002,7 @@ class FakePlanStore:
         named = requested_ids(task_ids, "scheduled tasks")
         async with self._resource.held():
             held = self._held_tasks()
-            found = tuple(held[one].model_copy(deep=True) for one in named if one in held)
-        self._counted("scheduled_tasks", _tasks_given(found))
-        return found
+            return tuple(held[one].model_copy(deep=True) for one in named if one in held)
 
     async def person_scheduled_tasks(
         self, person: str, states: Sequence[OccurrenceState], /
@@ -1074,11 +1015,9 @@ class FakePlanStore:
         whose = checked_person(person)
         wanted = requested_states(states)
         async with self._resource.held():
-            found = tuple(
+            return tuple(
                 one.model_copy(deep=True) for one in by_person(self._held_tasks(), whose, wanted)
             )
-        self._counted("person_scheduled_tasks", _tasks_given(found))
-        return found
 
     async def spawned_tasks(self, activation_ids: Sequence[str], /) -> tuple[ScheduledTask, ...]:
         """Return the tasks whose parent is any of the named activations (§12:3).
@@ -1088,11 +1027,7 @@ class FakePlanStore:
         """
         named = requested_ids(activation_ids, "spawned tasks")
         async with self._resource.held():
-            found = tuple(
-                one.model_copy(deep=True) for one in spawned_by(self._held_tasks(), named)
-            )
-        self._counted("spawned_tasks", _tasks_given(found))
-        return found
+            return tuple(one.model_copy(deep=True) for one in spawned_by(self._held_tasks(), named))
 
     async def scheduled_lineage(self, activation_id: str, /) -> tuple[ScheduledTask, ...]:
         """Return the lineage of the task pushed to ``activation_id`` (§6:5).
@@ -1102,9 +1037,7 @@ class FakePlanStore:
         """
         named = checked_id(activation_id, "activation")
         async with self._resource.held():
-            found = tuple(one.model_copy(deep=True) for one in lineage(self._held_tasks(), named))
-        self._counted("scheduled_lineage", _tasks_given(found))
-        return found
+            return tuple(one.model_copy(deep=True) for one in lineage(self._held_tasks(), named))
 
     async def live_below(self, task_id: str, /) -> bool:
         """Whether anything below a task is pending, pushed or running (§7:8).
@@ -1117,8 +1050,7 @@ class FakePlanStore:
             held = self._held_tasks()
             answer = live_below(held, named)
             task = held.get(named)
-            given = () if task is None else (task, *below(held, task))
-        self._counted("live_below", _tasks_given(given))
+            () if task is None else (task, *below(held, task))
         return answer
 
     async def due_occurrences(self, at: datetime, /) -> ScheduledDue:
@@ -1129,9 +1061,7 @@ class FakePlanStore:
         """
         instant = checked_instant(at)
         async with self._resource.held():
-            found = due(self._held_tasks(), instant).model_copy(deep=True)
-        self._counted("due_occurrences", _tasks_given(one.task for one in found.due))
-        return found
+            return due(self._held_tasks(), instant).model_copy(deep=True)
 
     async def mark_occurrence_pushed(
         self, task_id: str, number: int, activation_id: str, /, *, rule: RulePush | None = None
@@ -1209,9 +1139,7 @@ class FakePlanStore:
         if self._withholding_sight() is not None:
             return ()
         async with self._resource.held():
-            found = tuple(one for one in named if one in self._stopped)
-        self._counted("stopped_activations", ((None, None) for _ in found))
-        return found
+            return tuple(one for one in named if one in self._stopped)
 
     async def confirm_message_effect(
         self, effect_id: str, /, *, delivered: bool, position: int | None = None
@@ -1340,9 +1268,7 @@ class FakePlanStore:
         named = requested_request_ids(request_ids)
         async with self._resource.held():
             held = self._held_requests()
-            found = tuple(held[one].model_copy(deep=True) for one in named if one in held)
-        self._counted("approval_requests", _requests_given(found))
-        return found
+            return tuple(held[one].model_copy(deep=True) for one in named if one in held)
 
     async def person_approval_requests(
         self, person: str, states: Sequence[ApprovalRequestState], /
@@ -1355,12 +1281,10 @@ class FakePlanStore:
         whose = checked_request_person(person)
         wanted = requested_request_states(states)
         async with self._resource.held():
-            found = tuple(
+            return tuple(
                 one.model_copy(deep=True)
                 for one in requests_by_person(self._held_requests(), whose, wanted)
             )
-        self._counted("person_approval_requests", _requests_given(found))
-        return found
 
     async def approval_request_by_token(self, token: str, /) -> ApprovalRequest | None:
         """Return the request one of whose cards carries ``token``, or ``None`` (§4:10).
@@ -1371,11 +1295,7 @@ class FakePlanStore:
         named = checked_token(token)
         async with self._resource.held():
             found = by_token(self._held_requests(), named)
-            given = None if found is None else found.model_copy(deep=True)
-        self._counted(
-            "approval_request_by_token", _requests_given(() if given is None else (given,))
-        )
-        return given
+            return None if found is None else found.model_copy(deep=True)
 
     async def record_approval_card(self, request_id: str, card: ApprovalCard, /) -> ApprovalRequest:
         """Record one of a request's cards and its token, in one step (§4:3, §4:10).
@@ -1445,18 +1365,14 @@ class FakePlanStore:
         """
         instant = checked_at(at)
         async with self._resource.held():
-            found = approvals_due(self._held_requests(), instant).model_copy(deep=True)
-        self._counted("due_approval_outcomes", _requests_given((*found.outcomes, *found.expiring)))
-        return found
+            return approvals_due(self._held_requests(), instant).model_copy(deep=True)
 
     async def pushed_approval_outcomes(self) -> tuple[ApprovalRequest, ...]:
         """Return every request whose outcome is marked pushed, in the order written (§3:7)."""
         async with self._resource.held():
-            found = tuple(
+            return tuple(
                 one.model_copy(deep=True) for one in pushed_outcomes(self._held_requests())
             )
-        self._counted("pushed_approval_outcomes", _requests_given(found))
-        return found
 
     async def mark_approval_outcome_pushed(
         self, request_id: str, activation_id: str, /
@@ -1544,7 +1460,7 @@ class FakePlanStore:
         """
         async with self._resource.held():
             observed = self._held_observations()
-            document = PlanExport(
+            return PlanExport(
                 exported_at=self._now(),
                 # ADR-0297 §1: every stop record, in a deterministic order.
                 stopped_activations=(
@@ -1565,17 +1481,6 @@ class FakePlanStore:
                     one.model_copy(deep=True) for one in self._held_requests().values()
                 ),
             )
-        self._counted(
-            "export",
-            (
-                *((None, None) for _ in document.stopped_activations),
-                *_effects_given(document.activation_effects),
-                *((one.home, None) for one in document.observations),
-                *_tasks_given(document.scheduled_tasks),
-                *_requests_given(document.approval_requests),
-            ),
-        )
-        return document
 
     async def clear(self) -> int:
         """Delete every record, the Task Scheduler's included, returning the number removed.

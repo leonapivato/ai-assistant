@@ -191,6 +191,7 @@ from ai_assistant.core.types import (
     part_episode,
     person_model_lists,
     place_viewers_arguments,
+    privacy_of,
     profile_field,
     profile_value,
     provider_entity,
@@ -4996,7 +4997,8 @@ class Engine:
         score (ADR-0417 §9), so an episode on the place may derive the shared things
         where the build kept it in the owner's domain. It reads and forgets through the
         memory store bound to the owner's sight from none, which sees both homes, so it
-        forgets each episode on the place whichever home it derives.
+        forgets each episode on the place whichever home it derives; from PI-a, each that
+        sight holds by its stamps, leaving the others (ADR-0452 §3:2).
         """
         memory = self._stores.memory(self._owners_sight(None))
         try:
@@ -8317,6 +8319,9 @@ class Engine:
             labels=(label,),
             said=said,
             tap=tap,
+            # ADR-0449 §3:1, ADR-0420 §6:2: its starting privacy is its request's score's,
+            # read from the request in hand, not from the trigger converted above.
+            starting_privacy=privacy_of(request.score),
         )
         state.meant_for = str(request.activation_id)
         # ADR-0382 §2:2, ADR-0387 §2:2: where its request was asked, as code read it from the

@@ -219,7 +219,10 @@ async def _a_story_then_an_event_at_no_one(
         assert after is not None
     finally:
         await engine.aclose()
-    assert homes == [True], "the link refused as of another home, before the store is asked"
+    # From ADR-0420's PI-a the event's work, Unknown requesting it, has an ``anyone``
+    # bound alone (ADR-0442 §14's row A2), which does not hold the owner's story, so the
+    # link is refused as one naming a story never written before its home is read.
+    assert homes == [], "the link refused as of a story the event's sight does not hold"
     return story.score, after.score, [dict(one) for one in logs]
 
 
@@ -228,8 +231,10 @@ async def test_a_story_the_owners_chat_started_is_not_narrowed_by_an_event_at_no
 ) -> None:
     """How far a later narrowing of a stored story (ADR-0450 §2:1) reaches through the root,
     a fault injected where one can be: an event whose place's settings cannot be read is labelled
-    no one, and its understanding names the owner's story. Its link is refused, the story
-    being of another home than the event's work, so nothing is narrowed in either build.
+    no one, and its understanding names the owner's story. From ADR-0420's PI-a the event's
+    sight, an ``anyone`` bound (ADR-0442 §14's row A2), does not hold that story, so no link
+    is tried and nothing is narrowed in either build (on ``main`` the link was refused as of
+    another home).
     And on the root's route a story starts by, a turn naming the earlier turn it is shown,
     ``main``'s header already holds the hub's stamp beside the owner's, so a narrowing that
     leaves the owner out would give no one in both builds: the difference the kept step
@@ -247,4 +252,5 @@ async def test_a_story_the_owners_chat_started_is_not_narrowed_by_an_event_at_no
         assert after == before
         assert any(one["event"] == "start_level_unread" for one in logs), "the fault, injected"
         (linked,) = [one for one in logs if one["event"] == "story_links"]
-        assert (linked["links"], linked["linked"], linked["refused"]) == (1, 0, 1)
+        # From PI-a the story is no candidate the event's sight holds, so no link is tried.
+        assert (linked["links"], linked["linked"], linked["refused"]) == (0, 0, 0)

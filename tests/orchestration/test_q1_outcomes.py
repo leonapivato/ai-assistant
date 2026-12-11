@@ -688,7 +688,7 @@ async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn() -> None:
     )
     assert _outcomes(state) == _MAIN_ROW_5
     assert state.sight is not None
-    assert not state.sight.sees(RecordHome.person(OWNER_PERSON_ID))
+    assert not state.sight.holds_person(OWNER_PERSON_ID)
 
     spawner = _spawner(state, authority=None)
     with _running(state), spawning(spawner):

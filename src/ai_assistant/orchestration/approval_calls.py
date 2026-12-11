@@ -430,11 +430,16 @@ class ApprovalCalls:
         ADR-0383 §7:7: read after the clock, through the store bound to the work's sight.
         ADR-0388 §6:2: the store checks the write for an equal request already waiting, a
         figure of the requests it holds (§6:1), so it is made only where the work's
-        sight, as it stands at the write, sees the request's home, its person's domain;
-        ``None`` otherwise, and the call is answered as where it is not offered.
+        sight, as it stands at the write, sees the request, which from ADR-0420's PI-a it
+        does by the request's score's stamps (§6:7), in place of the domain of its person;
+        ``None`` otherwise, and the call is answered as where it is not offered. Read with
+        no maker: every request a work writes is its own activation's (ADR-0383 §7:4), so
+        a maker would pass every one, and a stranger's work, which does not see the owner's
+        requests, would write a duplicate of one the owner's already waits on (ADR-0452
+        §4:1, §4:2).
         """
         sight = work_sight()
-        if not sight.sees(RecordHome.person(request.person)):
+        if not sight.sees(request.score):
             return None
         return self._stores.plans(sight)
 

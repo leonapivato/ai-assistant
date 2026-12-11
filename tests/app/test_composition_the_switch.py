@@ -10,7 +10,7 @@ first deploy's build again amounts to.
 What is shown here, each through the root as it is (the model-facing seams alone
 substituted, :mod:`phases_composition_support`), and the lines of #3709 it stands for:
 
-- every store the root builds is built in the one mode;
+- every store the root builds withholds, whatever mode the root passes (ADR-0420 §6:10);
 - an owner's work, at normal and lowered to weak, reads, is shown and writes exactly what
   the counting build's does: every rendered model input byte for byte, the chat, and the
   episode frozen ("Nothing changes for what the owner asks");
@@ -61,6 +61,7 @@ from ai_assistant.memory.sqlite_store import SqliteMemoryStore
 from ai_assistant.memory.story_store import SqliteStoryStore
 from ai_assistant.orchestration import work_facts
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
+from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory, said_support
 
 if TYPE_CHECKING:
@@ -129,7 +130,7 @@ def _within(held: object) -> list[object]:
 
 
 def _held(root: object) -> list[object]:
-    """Every object the composed engine reaches that carries a store's mode.
+    """Every bound store the composed engine reaches: each of :data:`_STORES`.
 
     Walks the object graph from ``root`` through attributes, slots, containers, bound
     methods, partials and closures, into this package's objects alone, so a store a later
@@ -143,75 +144,43 @@ def _held(root: object) -> list[object]:
         if id(held) in seen:
             continue
         seen.add(id(held))
-        if type(held).__module__.startswith("ai_assistant") and "_sight_mode" in getattr(
-            held, "__dict__", {}
-        ):
+        if isinstance(held, _STORES):
             found.append(held)
         stack.extend(_within(held))
     return found
 
 
-def _mode_of(store: object) -> object:
-    """The mode a store found by :func:`_held` was built in."""
-    return vars(store)["_sight_mode"]
-
-
-async def test_every_store_the_root_builds_withholds(
-    tmp_path: Path,
+async def test_every_store_the_root_builds_withholds_whatever_its_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """§7:10: the six stores are built in the one mode, withholding, and nothing else
-    decides it. Every object the engine reaches that carries a store's mode carries it, so
-    a store built later without the argument, which counts by default, fails here."""
+    """ADR-0420 §6:10: the stores' modes are read by nothing from PI-a.
+
+    The root still passes :data:`~ai_assistant.app.composition.SIGHT_MODE` and
+    :data:`~ai_assistant.app.composition.SCORE_SIGHT_MODE`, read by no store; each of the six
+    it builds, reached wherever it is held, keeps no mode, and a root with both values set
+    back to counting gives a lowered-to-none work the same inputs as the withholding root
+    (the case below), so no value of either decides what a bound store gives back.
+    """
+    assert composition.SIGHT_MODE is SightMode.WITHHOLD
+    assert composition.SCORE_SIGHT_MODE is ScoreSightMode.ADD
+    monkeypatch.setattr(composition, "SCORE_SIGHT_MODE", ScoreSightMode.COUNT)
     engine = build_engine(
-        Settings(embedder=EmbedderKind.HASHING, person_model=True), data_dir=tmp_path
+        Settings(embedder=EmbedderKind.HASHING, person_model=True), data_dir=tmp_path / "root"
     )
     try:
         held = _held(engine)
         assert {type(one) for one in held} >= set(_STORES), "the walk reaches all six"
-        assert all(_mode_of(one) is SightMode.WITHHOLD for one in held), [
-            type(one).__name__ for one in held if _mode_of(one) is SightMode.COUNT
-        ]
+        assert not [one for one in held if "_sight_mode" in vars(one)]
+        assert not [one for one in held if "_score_mode" in vars(one)]
     finally:
         await engine.aclose()
-    assert composition.SIGHT_MODE is SightMode.WITHHOLD
-
-
-async def test_the_counting_build_is_the_same_root_with_the_one_value_set_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The undo of the switch: with the root's one value counting, every store counts and
-    nothing else changes. The comparisons below rest on it."""
-    monkeypatch.setattr(composition, "SIGHT_MODE", SightMode.COUNT)
-    engine = build_engine(
-        Settings(embedder=EmbedderKind.HASHING, person_model=True), data_dir=tmp_path
+    counted = await _second_work(
+        tmp_path / "count", monkeypatch, SightMode.COUNT, level=Sureness.NONE
     )
-    try:
-        held = _held(engine)
-        assert {type(one) for one in held} >= set(_STORES)
-        assert all(_mode_of(one) is SightMode.COUNT for one in held)
-    finally:
-        await engine.aclose()
-
-
-async def test_the_conversation_store_alone_is_built_adding_by_score(tmp_path: Path) -> None:
-    """ADR-0393 §7:1: one value beside the stores' mode, adding, the conversation store's.
-
-    A message is the one kind a bound sees by score (§6:2, ADR-0399 §2:1), so the
-    conversation store is the one the root hands
-    :data:`~ai_assistant.app.composition.SCORE_SIGHT_MODE`; every other store sees by home
-    alone and carries none.
-    """
-    engine = build_engine(
-        Settings(embedder=EmbedderKind.HASHING, person_model=True), data_dir=tmp_path
+    withheld = await _second_work(
+        tmp_path / "withhold", monkeypatch, SightMode.WITHHOLD, level=Sureness.NONE
     )
-    try:
-        scored = [one for one in _held(engine) if "_score_mode" in vars(one)]
-        assert scored
-        assert all(isinstance(one, SqliteConversationStore) for one in scored)
-        assert all(vars(one)["_score_mode"] is ScoreSightMode.ADD for one in scored)
-    finally:
-        await engine.aclose()
-    assert composition.SCORE_SIGHT_MODE is ScoreSightMode.ADD
+    assert _normalized(counted) == _normalized(withheld)
 
 
 # --- a work, through the root --------------------------------------------------------------
@@ -274,7 +243,11 @@ async def _second_work(
         conversation = await phased.start_conversation()
         if owners:
             first = await phased.say(_SAID, conversation)
-            await phased.memory.add(memory("m-kept", _KEPT, said_support(first.address)))
+            # The owner's alone, as a default chat's record is: what anyone may see an
+            # unidentified sender's work is shown (ADR-0442 §14's row A1).
+            await phased.memory.add(
+                memory("m-kept", _KEPT, said_support(first.address), placement=OWNERS_SCORE)
+            )
         if level is not Sureness.NORMAL:
             await _lower(phased, level)
         models, rounds = len(phased.model.calls), len(phased.completer.calls)

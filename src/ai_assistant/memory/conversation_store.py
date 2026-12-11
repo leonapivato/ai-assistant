@@ -60,8 +60,9 @@ carries, judged first with ``ValueError`` before any I/O where
 it; deleting a message keeps it with the marker's row, though the marker a read gives
 back carries none (ADR-0293 §5:12). **A message's home, placement, say and level are
 derived from it** (§9:2), never stored: its home is the one
-:func:`~ai_assistant.memory._home_columns.score_home` reads, inside this store's query
-too, a message's own and not its conversation's. A row whose score is missing, does not
+:func:`~ai_assistant.memory._home_columns.score_home` reads, a message's own and not its
+conversation's, and a sight sees it by that score's stamps inside this store's query
+(ADR-0420 §6:7). A row whose score is missing, does not
 read as one, or is one no write may store is corrupt, never anyone's (ADR-0383 §5:3).
 
 **A conversation keeps its built home and placement** (ADR-0417 §9:7), as two columns of
@@ -101,32 +102,24 @@ A reply's score is its own narrowed exactly to the meet with the standing replie
 message's privacy (ADR-0390 §5:5, :func:`~ai_assistant.core.types.narrowed_to_the_meet`).
 
 **A store bound to a sight** (ADR-0383 §7:1). :meth:`SqliteConversationStore.bound`
-returns this store over the same connection, bound to a sight; whether it withholds or
-only counts is fixed when the store is built (§7:10). Withholding, it holds a
-conversation whose home columns name a home the sight sees, and within it each message,
-or marker, whose stored score derives one
-(:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`);
-every statement applies that before it orders, limits, pages or counts, so it answers
-as this store would holding only those records (§7:2, §8). Device rows carry no home:
-bound to the owner's sight it holds "my devices" and the device rows of each
-conversation it holds, as the unbound store holds them (ADR-0389 §2), and bound to any
-other sight it gives back none (ADR-0383 §3:3, ADR-0389 §4:1),
-:meth:`SqliteConversationStore._holds_device_rows` deciding which. A conversation's
-deletion is held by the home it carries (ADR-0389 §3:2). A write's own checks still read
-every record over the whole file (§7:11). A conversation it does not hold is, for every
-member naming it, one never started. Counting, it answers as unbound and logs
-``sight_counted`` for each read (§11:1).
-
-**Sight by score** (ADR-0393 §6, §7). Withholding, a store built to add
-(:attr:`~ai_assistant.core.types.ScoreSightMode.ADD`) also holds a message, or a marker,
-the sight sees by the score its ``score`` column keeps, and a conversation keeping a
-message every bound sees by its score, the one predicate deciding each row inside the
-statement through ``sight_sees`` and ``sight_holds_with``
-(:mod:`ai_assistant.memory._score_sight`). A store built to count
-(:attr:`~ai_assistant.core.types.ScoreSightMode.COUNT`) answers by home alone, as above,
-and reads each read member again through a copy built to add, writing one
-``sight_score_counted`` event where that answer held a message or a conversation its own
-did not (§7:2, §7:3). Neither reaches the owner's sight, which sees by home alone.
+returns this store over the same connection, bound to a sight; it withholds, whatever
+mode it was built in (ADR-0420 §6:10). It holds each message, or marker, its sight sees by
+the stamps of the score its ``score`` column keeps (ADR-0420 §6:7,
+:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`), and a conversation, which
+carries no stamp, as ADR-0442 §9:2 places it: by itself where the sight holds every
+conversation, the owner's sight and the owner's works
+(:meth:`~ai_assistant.core.types.Sight.holds_conversation`), or through a message of it the
+sight sees; ``export_domain``'s sight by its stored home alone (§9:1, §8:4). The one
+predicate decides each row inside the statement, called as an SQL function
+(:mod:`ai_assistant.memory._home_columns`). Every statement applies that before it orders,
+limits, pages or counts, so it answers as this store would holding only those records
+(§7:2, §8). Device rows carry no home: bound to the owner's sight it holds "my devices"
+and the device rows of each conversation it holds, as the unbound store holds them
+(ADR-0389 §2), and bound to any other sight it gives back none (ADR-0383 §3:3, ADR-0389
+§4:1), :meth:`SqliteConversationStore._holds_device_rows` deciding which. A
+conversation's deletion is held with its conversation (ADR-0442 §9:5). A write's own
+checks still read every record over the whole file (§7:11). A conversation it does not
+hold is, for every member naming it, one never started.
 
 **There is no observation watermark** (ADR-0285 §4). The schema creates no
 ``observed_through`` column and nothing adds one to an existing file. Nothing drops
@@ -198,7 +191,6 @@ from ai_assistant.core.types import (
     home_may_be_written,
     narrowed_to_the_meet,
     privacy_of,
-    seen_by_score,
     stored_record_judged,
 )
 from ai_assistant.memory._episode_format import (
@@ -208,94 +200,27 @@ from ai_assistant.memory._episode_format import (
     stored_format,
 )
 from ai_assistant.memory._home_columns import (
-    count_homes,
+    held_conversation_sql,
     register_score_home,
     score_home,
     seen_by_score_sql,
-    seen_sql,
     stored_home,
     stored_score,
 )
 from ai_assistant.memory._score_sight import (
-    count_additions,
-    holds_with_sql,
     home_reads_sql,
     register_sight_functions,
-    sees_sql,
-    sight_key,
-    stored_reach,
 )
 from ai_assistant.memory._transactions import transaction
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable, Mapping
+    from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import ChatChange, NewMessage, Sight
 
 _OWNER_ONLY = 0o600
-
-#: The store's code in ADR-0383 §11:1's event.
-_STORE_CODE: Final = "conversations"
-
-#: The two kinds of record ADR-0393 §7:2's count counts, as a held record's key names them.
-_MESSAGE: Final = "message"
-_CONVERSATION: Final = "conversation"
-
-#: The messages and conversations a read's answer holds, each by its kind, its
-#: conversation and, for a message, its position, which is how the count of what sight
-#: by score would add compares two answers (ADR-0393 §7:2).
-type _Held = frozenset[tuple[str, str, int]]
-
-
-def _of_conversations(found: Iterable[Conversation | str | None]) -> _Held:
-    """The conversations an answer listing them, or their ids, holds."""
-    return frozenset(
-        (_CONVERSATION, one if isinstance(one, str) else one.id, 0)
-        for one in found
-        if one is not None
-    )
-
-
-def _of_messages(found: Iterable[TranscriptMessage | DeletedMessage | ExportedMessage]) -> _Held:
-    """The messages, and markers, an answer listing them holds."""
-    return frozenset((_MESSAGE, one.conversation_id, one.position) for one in found)
-
-
-def _of_positions(conversation_id: str, positions: Iterable[int]) -> _Held:
-    """The messages of ``conversation_id`` at ``positions``, as an answer naming them holds."""
-    return frozenset((_MESSAGE, conversation_id, one) for one in positions)
-
-
-def _of_page(page: TranscriptPage | None) -> _Held:
-    """What a transcript's page holds: its conversation, and each entry on it."""
-    if page is None:
-        return frozenset()
-    return _of_conversations([page.conversation_id]) | _of_messages(page.entries)
-
-
-def _of_export(export: ConversationExport) -> _Held:
-    """What an export holds: each conversation and each message."""
-    return _of_conversations(export.conversations) | _of_messages(export.messages)
-
-
-def _of_changes(page: ChatChanges) -> _Held:
-    """What a page of the change stream holds by the kinds sight by score reaches.
-
-    A conversation's start holds its conversation, and a message's addition or deletion
-    its message or marker. A conversation's deletion and a change of a set of devices
-    are seen by no score (ADR-0393 §6:3), so hold neither kind.
-    """
-    held: set[tuple[str, str, int]] = set()
-    for one in page.changes:
-        if isinstance(one, ConversationStartedChange):
-            held.add((_CONVERSATION, one.conversation_id, 0))
-        elif isinstance(one, MessageAddedChange):
-            held.add((_MESSAGE, one.message.conversation_id, one.message.position))
-        elif isinstance(one, MessageDeletedChange):
-            held.add((_MESSAGE, one.marker.conversation_id, one.marker.position))
-    return frozenset(held)
 
 
 #: The sidecars SQLite may keep beside a database file. Each holds the same pages
@@ -1187,8 +1112,8 @@ class SqliteConversationStore:
         retention: timedelta | None = _DEFAULT_EPISODE_RETENTION,
         tombstone_grace: timedelta = _DEFAULT_TOMBSTONE_GRACE,
         purge_batch: int = _DEFAULT_PURGE_BATCH,
-        sight_mode: SightMode = SightMode.COUNT,
-        score_mode: ScoreSightMode = ScoreSightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
+        score_mode: ScoreSightMode = ScoreSightMode.COUNT,  # noqa: ARG002 — read by nothing (§6:10)
     ) -> None:
         """Open (or create) the store at ``path``.
 
@@ -1207,11 +1132,10 @@ class SqliteConversationStore:
                 stamp (ADR-0074 §8).
             purge_batch: The batch size :meth:`stamped_conversation_ids` uses by
                 default.
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10), fixed here and read from no setting.
-            score_mode: Whether a store bound to a sight and withholding also sees a
-                message by its score or only counts what that would add (ADR-0393
-                §7:1), fixed here, apart from ``sight_mode``, and read from no setting.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
+            score_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight sees every record by its stamps; the last lane removes it.
 
         Raises:
             ValueError: If ``tombstone_grace`` is not strictly positive, if
@@ -1241,10 +1165,6 @@ class SqliteConversationStore:
         self._retention = retention
         self._grace = tombstone_grace
         self._purge_batch = purge_batch
-        self._sight_mode = sight_mode
-        self._score_mode = score_mode
-        #: Whether this is a copy reading inside :meth:`_counted_read`'s snapshot.
-        self._snapshotted = False
         self._sight: Sight | None = None
         self._path = path if path == ":memory:" else str(Path(path))
         self._lock = asyncio.Lock()
@@ -1419,11 +1339,8 @@ class SqliteConversationStore:
 
         A shallow copy sharing this store's connection and lock by reference, with the
         sight set: the meet of the one it was already bound to, where it was (§6:6). It
-        opens nothing, and closing either closes both.
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        opens nothing, and closing either closes both. It withholds, whatever mode it was
+        built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -1431,15 +1348,18 @@ class SqliteConversationStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _withholding(self) -> Sight | None:
-        """The sight this store withholds by, where it is bound and withholds."""
-        return None if self._sight_mode is SightMode.COUNT else self._sight
+        """The sight this store withholds by, where it is bound."""
+        return self._sight
 
     def _seen(self, prefix: str = "") -> tuple[str, list[object]]:
-        """The sight's condition over a row's home columns; ``1`` where none is held back.
+        """Whether the sight holds a conversation by itself, over its row's home columns.
+
+        :meth:`~ai_assistant.core.types.Sight.holds_conversation` over the home the row's
+        columns hold (ADR-0442 §9:2), a conversation storing no stamp; ``1`` where none is
+        held back. A conversation's deletion is held so too (§9:5).
 
         Args:
             prefix: The table alias the columns are qualified by, with its dot, or
@@ -1448,81 +1368,45 @@ class SqliteConversationStore:
         sight = self._withholding()
         if sight is None:
             return "1", []
-        return seen_sql(sight, kind_column=f"{prefix}home_kind", id_column=f"{prefix}home_id")
+        return held_conversation_sql(
+            sight, kind_column=f"{prefix}home_kind", id_column=f"{prefix}home_id"
+        )
 
     def _holds(self, kind: object, ident: object) -> bool:
-        """Whether this store, as bound, holds a record whose home columns are these, by home.
+        """Whether this store, as bound, holds a conversation of these home columns by itself.
 
-        For a record seen by its home alone: a conversation's deletion, and the home half
-        of a conversation's or a message's (:meth:`_holds_conversation`,
-        :meth:`_holds_message`).
+        For a conversation's deletion, held with its conversation (ADR-0442 §9:5), and the
+        first half of a conversation's holding (:meth:`_holds_conversation`).
         """
         sight = self._withholding()
-        return sight is None or sight.sees(stored_home(kind, ident))
+        return sight is None or sight.holds_conversation(stored_home(kind, ident))
 
-    # --- sight by score (ADR-0393 §6, §7) --------------------------------------
+    # --- sight by stamps (ADR-0420 §6:7; ADR-0442 §9:2) -------------------------
 
     def _adding(self) -> Sight | None:
-        """The sight this store sees messages by their score through, where it does.
+        """The sight a conversation is held through a message of, where one is.
 
-        Where it is bound, withholds by home, was built to add
-        (:attr:`~ai_assistant.core.types.ScoreSightMode.ADD`), and the sight is not the
-        owner's (:attr:`~ai_assistant.core.types.Sight.sees_by_score`); a message being
-        the kind :func:`~ai_assistant.core.types.seen_by_score` names.
+        Where this store is bound and its sight holds a conversation through a message of
+        it it sees (:attr:`~ai_assistant.core.types.Sight.holds_by_its_messages`,
+        ADR-0442 §9:2): every sight but ``export_domain``'s, which holds one by its stored
+        home alone.
         """
         sight = self._withholding()
-        if (
-            sight is None
-            or self._score_mode is not ScoreSightMode.ADD
-            or not sight.sees_by_score
-            or not seen_by_score(TranscriptMessage)
-        ):
-            return None
-        return sight
-
-    def _score_counting(self) -> Sight | None:
-        """The sight this store counts what sight by score would add for, where it does.
-
-        As :meth:`_adding`, for a store built to count
-        (:attr:`~ai_assistant.core.types.ScoreSightMode.COUNT`): never the owner's sight,
-        and never a store that does not withhold (ADR-0393 §7:2, §7:3).
-        """
-        sight = self._withholding()
-        if (
-            sight is None
-            or self._snapshotted
-            or self._score_mode is not ScoreSightMode.COUNT
-            or not sight.sees_by_score
-            or not seen_by_score(TranscriptMessage)
-        ):
+        if sight is None or not sight.holds_by_its_messages:
             return None
         return sight
 
     def _message_seen(self, prefix: str = "") -> tuple[str, list[object]]:
         """The sight's condition over a message's row; ``1`` where none is held back.
 
-        Its derived home's positive match (:meth:`_message_home_seen`), and, where this
-        store adds by score, or the one predicate's own answer with the row's score
-        (``sight_sees``), so the
-        condition answers as
-        :meth:`~ai_assistant.core.types.Sight.sees` with the row's score does.
+        :func:`~ai_assistant.memory._home_columns.seen_by_score_sql` over the row's
+        ``score``, so the condition answers as
+        :meth:`~ai_assistant.core.types.Sight.sees` with the row's score does (ADR-0420
+        §6:7); a marker is seen as its message was, by the score its row keeps.
 
         Args:
             prefix: The table alias the columns are qualified by, with its dot, or
                 nothing.
-        """
-        held, params = self._message_home_seen(prefix)
-        sight = self._adding()
-        if sight is None:
-            return held, params
-        return f"({held} OR {sees_sql(prefix)})", [*params, sight_key(sight)]
-
-    def _message_home_seen(self, prefix: str = "") -> tuple[str, list[object]]:
-        """The sight's condition over the home a message's stored score derives.
-
-        :func:`~ai_assistant.memory._home_columns.seen_by_score_sql` over the row's
-        ``score``, a message storing no home (ADR-0417 §9:1, §9:2); ``1`` where none is
-        held back.
         """
         sight = self._withholding()
         if sight is None:
@@ -1532,10 +1416,9 @@ class SqliteConversationStore:
     def _conversation_seen(self, prefix: str = "") -> tuple[str, list[object]]:
         """The sight's condition over a conversation's row; ``1`` where none is held back.
 
-        Its home's positive match (:meth:`_seen`), and, where this store adds by score,
-        or that it keeps a message every bound sees by its score
-        (:meth:`~ai_assistant.core.types.Sight.sees_by_its_score`, ADR-0393 §6:2): a rule
-        that only narrows as bounds are added, so binding again never widens (§6:6).
+        Held by itself (:meth:`_seen`), or through a message of it the sight sees
+        (ADR-0442 §9:2), where this sight holds one so (:meth:`_adding`): a rule that only
+        narrows as bounds are added, so binding again never widens (ADR-0383 §6:6).
 
         Args:
             prefix: The alias the conversation's columns are qualified by, with its dot,
@@ -1546,38 +1429,33 @@ class SqliteConversationStore:
         if sight is None:
             return held, params
         outer = f"{prefix}id" if prefix else "conversations.id"
+        seen, seen_params = seen_by_score_sql(sight, column="sm.score")
         # Only a conversation whose own home reads is held with a message: one with no
         # home, or one the store cannot read, is withheld from every sight (ADR-0383
         # §5:3), whatever any message of it is scored.
         return (
             f"({held} OR ({home_reads_sql(prefix)} AND EXISTS (SELECT 1 FROM messages sm "  # noqa: S608 — module text; values bound
-            f"WHERE sm.conversation_id = {outer} AND {holds_with_sql('sm.')})))",
-            [*params, sight_key(sight)],
+            f"WHERE sm.conversation_id = {outer} AND {seen})))",
+            [*params, *seen_params],
         )
 
     def _holds_message(self, score: object) -> bool:
         """Whether this store, as bound, holds a message whose row holds this score.
 
-        By the home its stored score derives (ADR-0417 §9:2), and, where it adds by score,
-        by that score's reach (:func:`~ai_assistant.memory._score_sight.stored_reach`), as
+        By its stamps (:meth:`~ai_assistant.core.types.Sight.sees`, ADR-0420 §6:7), as
         :meth:`_message_seen` decides it in a statement. Its conversation's being held is
         the caller's.
         """
         sight = self._withholding()
-        if sight is None:
-            return True
-        home = score_home(score)
-        if self._adding() is None:
-            return sight.sees(home)
-        return sight.sees(home, score=stored_reach(score))
+        return sight is None or sight.sees(stored_score(score))
 
     def _holds_conversation(
         self, conn: sqlite3.Connection, conversation_id: str, kind: object, ident: object
     ) -> bool:
         """Whether this store, as bound, holds the conversation whose row holds these columns.
 
-        By its home, or, where it adds by score, by a message of it every bound sees by
-        its score (ADR-0393 §6:2), as :meth:`_conversation_seen` decides it.
+        By itself, or through a message of it the sight sees (ADR-0442 §9:2), as
+        :meth:`_conversation_seen` decides it.
 
         Raises:
             ConversationStoreError: If the store cannot be read.
@@ -1588,128 +1466,25 @@ class SqliteConversationStore:
         if sight is None or stored_home(kind, ident) is None:
             # One with no home, or one it cannot read, is held by no sight (§5:3).
             return False
+        seen, params = seen_by_score_sql(sight, column="sm.score")
         return bool(
             self._fetch(
                 conn,
-                "read a conversation's messages seen by their score",
-                "SELECT 1 FROM messages sm WHERE sm.conversation_id = ? "  # noqa: S608 — module text; values bound
-                f"AND {holds_with_sql('sm.')} LIMIT 1",
-                [conversation_id, sight_key(sight)],
+                "read a conversation's messages the sight sees",
+                f"SELECT 1 FROM messages sm WHERE sm.conversation_id = ? AND {seen} LIMIT 1",  # noqa: S608 — module text; values bound
+                [conversation_id, *params],
             )
         )
-
-    def _in_snapshot(self, score_mode: ScoreSightMode) -> SqliteConversationStore:
-        """This store as bound, inside the read snapshot :meth:`_counted_read` holds.
-
-        Built in ``score_mode``, on a lock of its own that nothing else takes, since the
-        caller already holds this store's, and opening no transaction of its own: every
-        read of it is a read of the one snapshot. It counts nothing by score.
-        """
-        view = copy.copy(self)
-        view._score_mode = score_mode
-        view._lock = asyncio.Lock()
-        view._snapshotted = True
-        return view
-
-    async def _counted_read[T](
-        self,
-        member: str,
-        read: Callable[[SqliteConversationStore], Awaitable[T]],
-        held: Callable[[T], _Held],
-    ) -> T:
-        """Answer a read member, counting what sight by score would add to it (§7:2).
-
-        Where this store does not count by score (:meth:`_score_counting`) the read is
-        made as it is. Where it does, the read is made twice **in one snapshot**: under
-        this store's lock, so no write of this process lands between, and inside one
-        deferred transaction, so no other process's does either. Once as built, by home
-        alone, which is the answer; and once through a copy built to add. What the second
-        answer holds and the first does not is counted, by kind, in one
-        ``sight_score_counted`` event where it is any. A read the first makes that fails
-        fails as it would have, after the count; a second read that fails counts
-        nothing. Neither changes the answer (§7:2).
-
-        Args:
-            member: The read member's name.
-            read: The member's reading, on the store it is handed.
-            held: The messages and conversations an answer of it holds.
-
-        Returns:
-            The answer the read made as built.
-
-        Raises:
-            ConversationStoreError: Whatever the read as built raises.
-        """
-        sight = self._score_counting()
-        if sight is None:
-            return await read(self)
-        failed: ConversationStoreError | None = None
-        async with self._lock:
-            try:
-                # Inside the ``try``: a cancellation that lands while ``BEGIN`` runs is
-                # re-raised once it has run (ADR-0054), and the ``finally`` then closes
-                # the snapshot it opened before the lock is let go (ADR-0060 §1).
-                await _run_to_completion(self._snapshot_sync, "BEGIN")
-                try:
-                    answer = await read(self._in_snapshot(ScoreSightMode.COUNT))
-                    given = held(answer)
-                except ConversationStoreError as exc:
-                    # Not held, or not readable: what it gave back is nothing.
-                    failed, given = exc, frozenset()
-                try:
-                    adding = held(await read(self._in_snapshot(ScoreSightMode.ADD)))
-                except ConversationStoreError:
-                    adding = frozenset()
-            finally:
-                if self._snapshot_open():
-                    await _run_to_completion(self._snapshot_sync, "ROLLBACK")
-        added = adding - given
-        count_additions(
-            sight,
-            store=_STORE_CODE,
-            member=member,
-            messages=sum(1 for one in added if one[0] == _MESSAGE),
-            conversations=sum(1 for one in added if one[0] == _CONVERSATION),
-        )
-        if failed is not None:
-            raise failed
-        return answer
-
-    def _snapshot_open(self) -> bool:
-        """Whether a snapshot is open on the connection: ``False`` on a closed one.
-
-        Read where the snapshot is closed, so a store closed under a read keeps the
-        error the read raised rather than the driver's (ADR-0383 §7:2 changes no error).
-        """
-        try:
-            return self._conn.in_transaction
-        except sqlite3.ProgrammingError:
-            return False
-
-    def _snapshot_sync(self, statement: str) -> None:
-        """Open (``BEGIN``) or close (``ROLLBACK``) the read snapshot on the connection.
-
-        Deferred, so it takes no write lock: it reads one state of the file until it is
-        closed, and closing a transaction that read alone writes nothing.
-
-        Raises:
-            ConversationStoreError: If the backend refuses it.
-        """
-        try:
-            self._conn.execute(statement)
-        except sqlite3.Error as exc:
-            msg = f"failed to hold a read snapshot ({statement}): {exc}"
-            raise ConversationStoreError(msg) from exc
 
     def _holds_device_rows(self) -> bool:
         """Whether this store, as bound, holds device rows: **the one place that decides it**.
 
-        Unbound, or bound and only counting, it holds every one. Bound to a sight
+        Unbound, it holds every one. Bound to a sight
         :meth:`~ai_assistant.core.types.Sight.of_owners_act` made, it holds "my devices"
         and the device rows of each conversation it holds, as the unbound store holds them
         (ADR-0389 §2:1); each member then narrows them to the conversations it holds.
-        Bound to a work's, a producer's or a run's sight and withholding, it holds none
-        (ADR-0383 §3:3, ADR-0389 §4:1).
+        Bound to a work's, a producer's or a run's sight, it holds none (ADR-0383 §3:3,
+        ADR-0389 §4:1; ADR-0442 §9:5).
         """
         sight = self._withholding()
         return sight is None or sight.reader is SightReader.OWNERS_ACT
@@ -1748,23 +1523,6 @@ class SqliteConversationStore:
             )
         )
 
-    def _counted(self, member: str, given: Iterable[RecordHome | None]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_homes(self._sight, store=_STORE_CODE, member=member, homes=given)
-
-    def _deciding(self, conversation: RecordHome | None, message: object) -> RecordHome | None:
-        """The home a message in ``conversation`` is withheld by, for §11:1's count.
-
-        Its conversation's, where the sight does not see that, since every message of a
-        conversation it does not hold is withheld with it; otherwise its own, derived from
-        ``message``, the row's stored score (ADR-0417 §9:2).
-        """
-        own = score_home(message)
-        if self._sight is None or self._sight.sees(conversation):
-            return own
-        return conversation
-
     # --- internals -----------------------------------------------------------
 
     def _now(self) -> datetime:
@@ -1798,13 +1556,6 @@ class SqliteConversationStore:
         Raises:
             ConversationStoreError: If the backend fails at any point.
         """
-        if self._snapshotted:
-            # Inside :meth:`_counted_read`'s snapshot, which already holds the one
-            # transaction the reads of it share; such a copy is never written through.
-            if immediate:  # pragma: no cover — no write is made through a snapshot's copy
-                msg = f"cannot {what} inside a read snapshot"
-                raise ConversationStoreError(msg)
-            return contextlib.nullcontext(self._conn)
         return transaction(self._conn, what, error=ConversationStoreError, immediate=immediate)
 
     @staticmethod
@@ -2124,17 +1875,12 @@ class SqliteConversationStore:
             ConversationStoreError: If the store cannot be read, or the stored row
                 is corrupt.
         """
-        return await self._counted_read(
-            "get",
-            lambda store: store._get_read(conversation_id),
-            lambda found: _of_conversations([found]),
-        )
+        return await self._get_read(conversation_id)
 
     async def _get_read(self, conversation_id: str) -> Conversation | None:
         """What :meth:`get` reads, as this store is bound and built."""
         async with self._lock:
             rows = await _run_to_completion(self._get_sync, conversation_id)
-        self._counted("get", (stored_home(row[5], row[6]) for row in rows))
         return self._decode_conversation(rows[0]) if rows else None
 
     def _get_sync(self, conversation_id: str) -> list[Any]:
@@ -2291,11 +2037,7 @@ class SqliteConversationStore:
         _check_page_bound("limit", batch)
         if batch == 0:
             return await self._stamped_conversation_ids_read(limit=limit, after_id=after_id)
-        return await self._counted_read(
-            "stamped_conversation_ids",
-            lambda store: store._stamped_conversation_ids_read(limit=limit, after_id=after_id),
-            _of_conversations,
-        )
+        return await self._stamped_conversation_ids_read(limit=limit, after_id=after_id)
 
     async def _stamped_conversation_ids_read(
         self,
@@ -2307,11 +2049,9 @@ class SqliteConversationStore:
         batch = self._purge_batch if limit is None else limit
         _check_page_bound("limit", batch)
         if batch == 0:
-            self._counted("stamped_conversation_ids", ())
             return []
         async with self._lock:
             rows = await _run_to_completion(self._stamped_ids_sync, batch, after_id)
-        self._counted("stamped_conversation_ids", (stored_home(*row[1:3]) for row in rows))
         return [_stamped_id_of(row[0]) for row in rows]
 
     def _stamped_ids_sync(self, batch: int, after_id: str | None) -> list[Any]:
@@ -2344,22 +2084,16 @@ class SqliteConversationStore:
         _check_page_bound("offset", offset)
         if limit == 0:
             return await self._recent_read(limit=limit, offset=offset)
-        return await self._counted_read(
-            "recent",
-            lambda store: store._recent_read(limit=limit, offset=offset),
-            _of_conversations,
-        )
+        return await self._recent_read(limit=limit, offset=offset)
 
     async def _recent_read(self, *, limit: int = 50, offset: int = 0) -> list[Conversation]:
         """What :meth:`recent` reads, as this store is bound and built."""
         _check_page_bound("limit", limit)
         _check_page_bound("offset", offset)
         if limit == 0:
-            self._counted("recent", ())
             return []
         async with self._lock:
             rows = await _run_to_completion(self._recent_sync, limit, offset)
-        self._counted("recent", (stored_home(row[5], row[6]) for row in rows))
         return [self._decode_conversation(row) for row in rows]
 
     def _recent_sync(self, limit: int, offset: int) -> list[Any]:
@@ -2391,7 +2125,8 @@ class SqliteConversationStore:
             if row is None or self._keeps_unheld(conn, conversation_id):
                 # Bound and withholding, a conversation it does not hold is one never
                 # started, and one keeping a message it does not hold is not deleted,
-                # since that would delete a record it does not give back (ADR-0383 §7:5).
+                # since that would delete a record it does not give back (ADR-0383 §7:5;
+                # ADR-0452 §3:2 for the owner's delete).
                 return False
             conn.execute(
                 "UPDATE conversations SET deleted_at = ? WHERE id = ?",
@@ -2494,7 +2229,7 @@ class SqliteConversationStore:
             ConversationStoreError: If the store cannot be read, or a stored row is
                 corrupt.
         """
-        return await self._counted_read("export", lambda store: store._export_read(), _of_export)
+        return await self._export_read()
 
     async def _export_read(self) -> ConversationExport:
         """What :meth:`export` reads, as this store is bound and built."""
@@ -2502,14 +2237,6 @@ class SqliteConversationStore:
             exported_at, conversation_rows, message_rows = await _run_to_completion(
                 self._export_sync
             )
-        homes = {row[0]: stored_home(row[5], row[6]) for row in conversation_rows}
-        self._counted(
-            "export",
-            [
-                *homes.values(),
-                *(self._deciding(homes.get(row[0]), row[12]) for row in message_rows),
-            ],
-        )
         conversations = tuple(self._decode_conversation(row) for row in conversation_rows)
         order = {one.id: index for index, one in enumerate(conversations)}
         messages = sorted(
@@ -2816,18 +2543,9 @@ class SqliteConversationStore:
                 conversation.
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
-
-        def held(position: int | None) -> _Held:
-            claimed = () if position is None else (position,)
-            return _of_conversations([conversation_id]) | _of_positions(conversation_id, claimed)
-
         # Every argument is judged, and a read of nothing answered, before any I/O.
         _checked_effect_id(effect_id)
-        return await self._counted_read(
-            "effect_position",
-            lambda store: store._effect_position_read(conversation_id, effect_id),
-            held,
-        )
+        return await self._effect_position_read(conversation_id, effect_id)
 
     async def _effect_position_read(self, conversation_id: str, effect_id: str, /) -> int | None:
         """What :meth:`effect_position` reads, as this store is bound and built."""
@@ -2835,21 +2553,15 @@ class SqliteConversationStore:
         async with self._lock:
             found = await _run_to_completion(self._effect_position_sync, conversation_id, effect)
         if found is None:
-            self._counted("effect_position", ())
             return None
-        conversation, position, message = found
-        self._counted(
-            "effect_position",
-            [conversation, *(() if message is None else [self._deciding(conversation, message)])],
-        )
-        return position
+        return found[1]
 
     def _effect_position_sync(
         self, conversation_id: str, effect_id: str
     ) -> tuple[RecordHome | None, int | None, Sequence[Any] | None] | None:
-        """The conversation's home, the claimed position and its message's home columns.
+        """The conversation's home, the claimed position and its message's stored score.
 
-        Bound and withholding, a claimed message it does not hold is one never written.
+        Bound, a claimed message it does not hold by its stamps is one never written.
 
         Raises:
             UnknownConversationError: If the conversation is absent, stamped, or not
@@ -2890,11 +2602,7 @@ class SqliteConversationStore:
         if before is not None:
             _check_position("before", before)
         _check_page_bound("limit", limit)
-        return await self._counted_read(
-            "transcript",
-            lambda store: store._transcript_read(conversation_id, before=before, limit=limit),
-            _of_page,
-        )
+        return await self._transcript_read(conversation_id, before=before, limit=limit)
 
     async def _transcript_read(
         self,
@@ -2910,13 +2618,8 @@ class SqliteConversationStore:
         async with self._lock:
             read = await _run_to_completion(self._transcript_sync, conversation_id, before, limit)
         if read is None:
-            self._counted("transcript", ())
             return None
-        conversation, rows, as_of = read
-        self._counted(
-            "transcript",
-            [conversation, *(self._deciding(conversation, row[12]) for row in rows)],
-        )
+        _, rows, as_of = read
         try:
             return TranscriptPage(
                 conversation_id=conversation_id,
@@ -2983,11 +2686,7 @@ class SqliteConversationStore:
         # Every argument is judged, and a read of nothing answered, before any I/O.
         if limit == 0:
             return await self._changes_read(after=after, conversation_ids=named, limit=limit)
-        return await self._counted_read(
-            "changes",
-            lambda store: store._changes_read(after=after, conversation_ids=named, limit=limit),
-            _of_changes,
-        )
+        return await self._changes_read(after=after, conversation_ids=named, limit=limit)
 
     async def _changes_read(
         self,
@@ -3001,11 +2700,9 @@ class SqliteConversationStore:
         _check_page_bound("limit", limit)
         named = _checked_conversation_ids(conversation_ids)
         if limit == 0:
-            self._counted("changes", ())
             return ChatChanges(next_after=after)
         async with self._lock:
             rows, head = await _run_to_completion(self._changes_sync, after, named, limit)
-        self._counted("changes", (self._change_home(row) for row in rows))
         page = tuple(_change_from(self._without_devices(row)) for row in rows)
         try:
             return ChatChanges(
@@ -3062,7 +2759,8 @@ class SqliteConversationStore:
         """
         if self._withholding() is None:
             return "1", []
-        # A conversation's deletion is seen by its home alone (ADR-0393 §6:3).
+        # A conversation's deletion is held with its conversation, by its stored home
+        # (ADR-0442 §9:5, :meth:`_seen`).
         deletion, deletion_params = self._seen("c.")
         conversation, conversation_params = self._conversation_seen("v.")
         message, message_params = self._message_seen("m.")
@@ -3080,32 +2778,13 @@ class SqliteConversationStore:
             [*deletion_params, *devices_params, *conversation_params, *message_params],
         )
 
-    def _change_home(self, row: Sequence[Any]) -> RecordHome | None:
-        """The home a change of the stream is withheld by, for §11:1's count.
-
-        A change of a set of devices has none (§3:3); a conversation's start has its
-        conversation's; a conversation's deletion the one it carries, read from the
-        deletion's own row and never from the conversation's (ADR-0389 §3:2); a
-        message's addition or deletion has what :meth:`_deciding` gives the message it
-        names.
-        """
-        kind = row[1]
-        if kind == "devices_changed":
-            return None
-        if kind == "conversation_deleted":
-            return stored_home(row[20], row[21])
-        conversation = stored_home(row[18], row[19])
-        if kind in {"message_added", "message_deleted"}:
-            return self._deciding(conversation, row[17])
-        return conversation
-
     def _without_devices(self, row: Sequence[Any]) -> Sequence[Any]:
         """A change's row as a bound store holding no device row reads it (ADR-0383 §3:3).
 
         Bound to a sight whose store holds no device row (:meth:`_holds_device_rows`), a
         conversation's start is read with no devices, put in place of its stored set
         **before** anything is decoded, so a set the store does not give back can neither
-        be shown nor fail the read; unbound, counting, or bound to the owner's sight, the
+        be shown nor fail the read; unbound, or bound to the owner's sight, the
         row is as stored (ADR-0389 §2:2).
         """
         if self._holds_device_rows() or row[1] != "conversation_started":
@@ -3121,9 +2800,7 @@ class SqliteConversationStore:
         if not self._holds_device_rows():
             return ()  # given back by no store bound to such a sight (ADR-0383 §3:3)
         async with self._lock:
-            devices = await _run_to_completion(self._my_devices_sync)
-        self._counted("my_devices", (None for _ in devices))
-        return devices
+            return await _run_to_completion(self._my_devices_sync)
 
     def _my_devices_sync(self) -> tuple[ChatDevice, ...]:
         with self._transaction("read my devices", immediate=False) as conn:
@@ -3158,15 +2835,7 @@ class SqliteConversationStore:
         Raises:
             ConversationStoreError: If the store cannot be read, or a row is corrupt.
         """
-
-        def held(devices: tuple[ChatDevice, ...] | None) -> _Held:
-            return frozenset() if devices is None else _of_conversations([conversation_id])
-
-        return await self._counted_read(
-            "conversation_devices",
-            lambda store: store._conversation_devices_read(conversation_id),
-            held,
-        )
+        return await self._conversation_devices_read(conversation_id)
 
     async def _conversation_devices_read(
         self, conversation_id: str
@@ -3175,11 +2844,8 @@ class SqliteConversationStore:
         async with self._lock:
             found = await _run_to_completion(self._conversation_devices_sync, conversation_id)
         if found is None:
-            self._counted("conversation_devices", ())
             return None
-        conversation, devices = found
-        self._counted("conversation_devices", [conversation, *(None for _ in devices)])
-        return devices
+        return found[1]
 
     def _conversation_devices_sync(
         self, conversation_id: str
@@ -3297,11 +2963,7 @@ class SqliteConversationStore:
         _check_page_bound("limit", limit)
         if limit == 0:
             return await self._untaken_messages_read(conversation_id, limit=limit)
-        return await self._counted_read(
-            "untaken_messages",
-            lambda store: store._untaken_messages_read(conversation_id, limit=limit),
-            _of_messages,
-        )
+        return await self._untaken_messages_read(conversation_id, limit=limit)
 
     async def _untaken_messages_read(
         self, conversation_id: str, *, limit: int = _DEFAULT_AWAITING_PAGE
@@ -3309,19 +2971,9 @@ class SqliteConversationStore:
         """What :meth:`untaken_messages` reads, as this store is bound and built."""
         _check_page_bound("limit", limit)
         if limit == 0:
-            self._counted("untaken_messages", ())
             return ()
         async with self._lock:
-            conversation, rows = await _run_to_completion(
-                self._untaken_sync, conversation_id, limit
-            )
-        self._counted(
-            "untaken_messages",
-            [
-                *(() if conversation is None else [conversation]),
-                *(self._deciding(conversation, row[12]) for row in rows),
-            ],
-        )
+            _, rows = await _run_to_completion(self._untaken_sync, conversation_id, limit)
         found: list[TranscriptMessage] = []
         for row in rows:
             message = _message_from(row)
@@ -3365,11 +3017,7 @@ class SqliteConversationStore:
         _check_page_bound("limit", limit)
         if limit == 0:
             return await self._conversations_awaiting_read(limit=limit, after_id=after_id)
-        return await self._counted_read(
-            "conversations_awaiting",
-            lambda store: store._conversations_awaiting_read(limit=limit, after_id=after_id),
-            _of_conversations,
-        )
+        return await self._conversations_awaiting_read(limit=limit, after_id=after_id)
 
     async def _conversations_awaiting_read(
         self, *, limit: int = _DEFAULT_AWAITING_PAGE, after_id: str | None = None
@@ -3377,33 +3025,17 @@ class SqliteConversationStore:
         """What :meth:`conversations_awaiting` reads, as this store is bound and built."""
         _check_page_bound("limit", limit)
         if limit == 0:
-            self._counted("conversations_awaiting", ())
             return []
         async with self._lock:
-            rows, waiting = await _run_to_completion(self._awaiting_sync, limit, after_id)
-        if waiting is not None:
-            self._counted(
-                "conversations_awaiting",
-                (
-                    self._awaiting_home(stored_home(*row[1:3]), homes)
-                    for row, homes in zip(rows, waiting, strict=True)
-                ),
-            )
+            rows = await _run_to_completion(self._awaiting_sync, limit, after_id)
         return [_stamped_id_of(row[0]) for row in rows]
 
-    def _awaiting_sync(
-        self, limit: int, after_id: str | None
-    ) -> tuple[list[Any], list[list[Any]] | None]:
-        """The page of conversations awaiting, and, counting, their untaken messages' homes.
-
-        Both in one deferred transaction, so the count is of the very reading the page is
-        (ADR-0383 §11:1): no write lands between the listing and its evidence.
-        """
+    def _awaiting_sync(self, limit: int, after_id: str | None) -> list[Any]:
+        """The page of conversations awaiting, in one deferred transaction."""
         held, held_params = self._conversation_seen("c.")
         own, own_params = self._message_seen("m.")
-        counting = self._sight is not None and self._sight_mode is SightMode.COUNT
         with self._transaction("list conversations awaiting the reader", immediate=False) as conn:
-            rows = self._fetch(
+            return self._fetch(
                 conn,
                 "list conversations awaiting the reader",
                 "SELECT c.id, c.home_kind, c.home_id FROM conversations c "  # noqa: S608 — module text; values bound
@@ -3421,36 +3053,6 @@ class SqliteConversationStore:
                     limit,
                 ),
             )
-            if not counting:
-                return rows, None
-            return rows, [
-                self._fetch(
-                    conn,
-                    "read the homes of untaken messages",
-                    "SELECT m.score FROM messages m WHERE m.conversation_id = ? "
-                    "AND m.deleted = 0 AND m.author = ? AND NOT EXISTS (SELECT 1 FROM taken_in t "
-                    "WHERE t.conversation_id = m.conversation_id AND t.position = m.position) "
-                    "ORDER BY m.position ASC",
-                    (row[0], MessageAuthor.USER.value),
-                )
-                for row in rows
-            ]
-
-    def _awaiting_home(
-        self, conversation: RecordHome | None, waiting: Sequence[Sequence[Any]]
-    ) -> RecordHome | None:
-        """The home a conversation listed as awaiting is withheld by, for §11:1's count.
-
-        It is listed for its messages not taken in, so a sight withholds it where it does
-        not see the conversation, or sees none of those messages: its own home in the
-        first case, the first such message's in the second.
-        """
-        if self._sight is None or not self._sight.sees(conversation):
-            return conversation
-        homes = [score_home(one[0]) for one in waiting]
-        if not homes or any(self._sight.sees(home) for home in homes):
-            return conversation
-        return homes[0]
 
     async def taken_in(
         self, conversation_id: str, *, positions: Sequence[int]
@@ -3464,15 +3066,10 @@ class SqliteConversationStore:
         # Observed here, before the first await, as the caller's list (ADR-0065).
         named = _checked_positions(positions)
 
-        def held(taken: Mapping[int, str]) -> _Held:
-            return _of_positions(conversation_id, taken)
-
         # Every argument is judged, and a read of nothing answered, before any I/O.
         if not named:
             return await self._taken_in_read(conversation_id, positions=named)
-        return await self._counted_read(
-            "taken_in", lambda store: store._taken_in_read(conversation_id, positions=named), held
-        )
+        return await self._taken_in_read(conversation_id, positions=named)
 
     async def _taken_in_read(
         self, conversation_id: str, *, positions: Sequence[int]
@@ -3480,19 +3077,9 @@ class SqliteConversationStore:
         """What :meth:`taken_in` reads, as this store is bound and built."""
         named = _checked_positions(positions)
         if not named:
-            self._counted("taken_in", ())
             return {}
         async with self._lock:
-            conversation, rows = await _run_to_completion(
-                self._taken_in_sync, conversation_id, named
-            )
-        self._counted(
-            "taken_in",
-            [
-                *(() if conversation is None else [conversation]),
-                *(self._deciding(conversation, row[2]) for row in rows),
-            ],
-        )
+            _, rows = await _run_to_completion(self._taken_in_sync, conversation_id, named)
         found: dict[int, str] = {}
         for row in rows:
             found[_check_stored_position(row[0])] = _checked_stored_activation(row[1])
@@ -3541,13 +3128,9 @@ class SqliteConversationStore:
         _check_page_bound("after", after)
         _check_page_bound("limit", limit)
         if limit == 0:
-            self._counted("device_changes", ())
             return DeviceChanges(next_after=after)
         async with self._lock:
             rows, head = await _run_to_completion(self._device_changes_sync, device, after, limit)
-        # Every change reaches a device only by a set of devices, a device row a bound
-        # store gives back none of, so each is counted as having no home (§3:3).
-        self._counted("device_changes", (None for _ in rows))
         page = tuple(_device_change_from(row, snapshot) for row, snapshot in rows)
         try:
             return DeviceChanges(
@@ -3664,13 +3247,11 @@ class SqliteConversationStore:
         _check_page_bound("limit", limit)
         _check_page_bound("offset", offset)
         if limit == 0:
-            self._counted("device_conversations", ())
             return []
         if not self._holds_device_rows():
             return []  # each entry is a device row's access, which §3:3 gives back none of
         async with self._lock:
             rows = await _run_to_completion(self._device_conversations_sync, device, limit, offset)
-        self._counted("device_conversations", (None for _ in rows))
         listed: list[DeviceConversation] = []
         for row in rows:
             conversation = self._decode_conversation(row)
@@ -3683,7 +3264,7 @@ class SqliteConversationStore:
 
     def _device_conversations_sync(self, device: str, limit: int, offset: int) -> list[Any]:
         # Bound to the owner's sight, the conversations it holds alone, the sight applied
-        # before the page is ordered and cut (ADR-0389 §2:3); ``1`` unbound or counting.
+        # before the page is ordered and cut (ADR-0389 §2:3); ``1`` unbound.
         held, params = self._conversation_seen("c.")
         return self._fetch(
             self._conn,

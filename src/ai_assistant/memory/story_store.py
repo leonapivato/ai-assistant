@@ -74,9 +74,8 @@ score as it is. A row whose score is missing or does not read as one a write may
 (:func:`~ai_assistant.memory._home_columns.stored_score`) is corrupt, never anyone's.
 
 **A story's home is derived from its score** (ADR-0383 §3, ADR-0417 §9:2,
-:func:`~ai_assistant.core.types.derived_home`), in a query by the two SQL functions
-:func:`~ai_assistant.memory._home_columns.register_score_home` adds to the connection, and
-on read by :class:`~ai_assistant.core.types.StoryHeader` itself. A note, a summary, a
+:func:`~ai_assistant.core.types.derived_home`), which the writes judge it by, and on read
+by :class:`~ai_assistant.core.types.StoryHeader` itself. A note, a summary, a
 version and a log line take their story's home (ADR-0383 §3:2). A score deriving a home
 :func:`~ai_assistant.core.types.home_may_be_written` does not allow is refused with
 ``ValueError`` before any check or write (ADR-0386 §6:2).
@@ -94,15 +93,14 @@ of two homes, are refused ``another_home``, writing nothing. Since a note takes 
 story's home and no write changes a story's, no write changes a note's either (§4:6).
 
 **A store bound to a sight** (ADR-0383 §7) is a copy of this one sharing its connection,
-lock and clock by reference, with the sight set. A story is held where the home its
-stored score derives is one the sight sees
-(:func:`~ai_assistant.memory._home_columns.seen_by_score_sql`), and a note, a summary, a
-version, a log line and a member row are held with their story (§3:2). Withholding, every
-read finds a story by id and lists stories only among those held, and every write finds
-the stories it names alike, so a story the sight does not see answers as one never
-written; a write's own check that a minted id is fresh reads every story (§7:11).
-Counting, every statement is the unbound one, and each read logs the homes of the stories
-it gave back.
+lock and clock by reference, with the sight set; it withholds, whatever mode it was built
+in (ADR-0420 §6:10). A story is held where the sight sees it by its stored score's stamps
+(ADR-0420 §6:7, :func:`~ai_assistant.memory._home_columns.seen_by_score_sql`), and a note,
+a summary, a version, a log line and a member row are held with their story (§3:2;
+ADR-0442 §9:5). Every read finds a story by id and lists stories only among those held,
+and every write finds the stories it names alike, so a story the sight does not see
+answers as one never written; a write's own check that a minted id is fresh reads every
+story (§7:11).
 
 The file is created owner-only (ADR-0004 §4). The membership records hold
 identities and instants only (ADR-0289 §2:7); the notes and the summary hold
@@ -190,9 +188,7 @@ from ai_assistant.core.types import (
     story_note_ids,
 )
 from ai_assistant.memory._home_columns import (
-    count_homes,
     register_score_home,
-    score_home,
     seen_by_score_sql,
     stored_home,
     stored_score,
@@ -209,13 +205,13 @@ from ai_assistant.memory._voices_upgrade import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.clock import Clock
     from ai_assistant.core.types import Sight, Viewers
 
-#: This store's code in ADR-0383 §11:1's count event.
+#: This store's code in the events its upgrade steps write.
 STORE_CODE: Final = "stories"
 
 _OWNER_ONLY = 0o600
@@ -1238,7 +1234,7 @@ class SqliteStoryStore:
         path: Path | str,
         now: Clock = _utcnow,
         new_id: Callable[[], str] = _new_id,
-        sight_mode: SightMode = SightMode.COUNT,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Open (or create) the story store at ``path``.
 
@@ -1248,9 +1244,8 @@ class SqliteStoryStore:
                 guarded by :func:`~ai_assistant.core.clock.checked_clock`.
             new_id: The source a minted story id's suffix is drawn from; the id is
                 ``story:`` followed by it.
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10): fixed here, by the composition root, and read from
-                no setting and no running act.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
 
         Raises:
             StoryStoreError: If the database cannot be opened or prepared, or carries
@@ -1258,7 +1253,6 @@ class SqliteStoryStore:
         """
         self._clock = checked_clock(now, owner="SqliteStoryStore")
         self._new_id = new_id
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         self._path = path if path == ":memory:" else str(Path(path))
         self._lock = asyncio.Lock()
@@ -1351,11 +1345,8 @@ class SqliteStoryStore:
 
         A shallow copy sharing this store's connection, lock and clock by reference,
         with the sight set: the meet of the one it was already bound to, where it was
-        (§6:6). It opens nothing, and closing either closes both.
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        (§6:6). It opens nothing, and closing either closes both. It withholds, whatever
+        mode it was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -1363,24 +1354,20 @@ class SqliteStoryStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _seen(self, *, table: str = "") -> tuple[str, list[object]] | None:
-        """The sight's condition over a ``stories`` row where this store withholds; else ``None``.
+        """The sight's condition over a ``stories`` row where this store is bound; else ``None``.
+
+        By the stamps of the story's stored score (ADR-0420 §6:7).
 
         Args:
             table: The alias the statement gives ``stories``, where it joins.
         """
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
+        if self._sight is None:
             return None
         prefix = f"{table}." if table else ""
         return seen_by_score_sql(self._sight, column=f"{prefix}score")
-
-    def _counted(self, member: str, homes: Iterable[RecordHome | None]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_homes(self._sight, store=STORE_CODE, member=member, homes=homes)
 
     def _header(self, conn: sqlite3.Connection, story_id: str) -> StoryHeader | None:
         """The header of a story this store holds, or ``None`` (ADR-0383 §7:2, §8:2).
@@ -1400,9 +1387,9 @@ class SqliteStoryStore:
     def _holds_story(self, conn: sqlite3.Connection, story_id: str) -> bool:
         """Whether this store, as bound, holds the story ``story_id`` names, if any.
 
-        Unbound, and bound in the counting mode, every stored row; withholding, a row
-        whose home its sight sees. Read without decoding the row, so a corrupt row is
-        reported by the read that decodes it.
+        Unbound, every stored row; bound, a row its sight sees by its stamps. Read
+        without decoding the row, so a corrupt row is reported by the read that decodes
+        it.
         """
         seen = self._seen()
         if seen is None:
@@ -1413,6 +1400,42 @@ class SqliteStoryStore:
             (story_id, *params),
         ).fetchone()
         return row is not None
+
+    def _note_seen(self, *, table: str = "") -> tuple[str, list[object]]:
+        """The sight's condition over a ``notes`` row by its own score; ``1`` unbound.
+
+        A note carries a score of its own (ADR-0417 §6), which no write to it narrows its
+        story's to (ADR-0433 §2:3), so a held story's note is held only where the sight
+        also sees it by its stamps (ADR-0420 §6:7, §11:2). No store records a note as made
+        by an activation (ADR-0383 §7:4). ADR-0452 §2:1, §2:2.
+
+        Args:
+            table: The alias the statement gives ``notes``, where it joins.
+        """
+        if self._sight is None:
+            return "1", []
+        prefix = f"{table}." if table else ""
+        return seen_by_score_sql(self._sight, column=f"{prefix}score")
+
+    def _version_seen(self, version: str) -> tuple[str, list[object]]:
+        """The sight's condition on the version ``version`` names, by its record's score.
+
+        A summary version carries a score of its own (ADR-0417 §6), and the summary it
+        wrote is its text, holding none (:class:`~ai_assistant.core.types.StorySummary`),
+        so a held story's version, and the summary it wrote, is held only where the sight
+        sees that version's score by its stamps (ADR-0420 §6:7). A summary with no version
+        row is held by no bound store (ADR-0452 §2:1). ``1`` unbound.
+
+        Args:
+            version: The SQL expression naming the version: a column of the statement.
+        """
+        if self._sight is None:
+            return "1", []
+        stamps, params = seen_by_score_sql(self._sight, column="json_extract(sv.record, '$.score')")
+        return (
+            f"EXISTS (SELECT 1 FROM versions sv WHERE sv.version = {version} AND {stamps})",  # noqa: S608 — module text; values bound
+            params,
+        )
 
     @staticmethod
     def _stored_header(conn: sqlite3.Connection, story_id: str) -> StoryHeader | None:
@@ -1663,10 +1686,13 @@ class SqliteStoryStore:
         ):
             held = False
         else:
+            # A flag in a version the sight does not see by its own stamps is one never
+            # raised (ADR-0452 §2:5; ADR-0383 §8:2).
+            seen, params = self._version_seen("versions.version")
             row = conn.execute(
-                "SELECT version, written_at, record FROM versions WHERE version = ? "
-                "AND story_id = ?",
-                (flag.version, flag.story),
+                "SELECT version, written_at, record FROM versions WHERE version = ? "  # noqa: S608 — module text; values bound
+                f"AND story_id = ? AND {seen}",
+                (flag.version, flag.story, *params),
             ).fetchone()
             held = (
                 row is not None
@@ -1693,8 +1719,7 @@ class SqliteStoryStore:
         the file stores it and the sight does not see it, and the walk ends at a story
         already walked, a merge target that is no id, or an id the file stores no story
         under. Whatever is wrong with a held story's records is found, or not, where the
-        unbound store finds it, so the two answer alike (§7:2). Unbound, and counting,
-        every flag is.
+        unbound store finds it, so the two answer alike (§7:2). Unbound, every flag is.
         """
         seen_where = self._seen()
         if seen_where is None:
@@ -1877,20 +1902,46 @@ class SqliteStoryStore:
         self._carry_notes(conn, note_ids, target)
         return 2 * len(note_ids)
 
-    @staticmethod
-    def _named_notes(conn: sqlite3.Connection, story_id: str, named: Sequence[int]) -> list[int]:
+    def _named_notes(
+        self, conn: sqlite3.Connection, story_id: str, named: Sequence[int]
+    ) -> list[int]:
         """The notes named that ``story_id`` holds, in note order (ADR-0303 §6:2).
 
-        Whoever wrote them; a name it does not hold is passed over.
+        Whoever wrote them; a name it does not hold is passed over. Bound, a note the sight
+        does not see by its own stamps is one it does not hold, so a split or a move naming
+        it answers as for a note never written (ADR-0452 §2:4; ADR-0383 §7:5, §8:2).
         """
+        seen, params = self._note_seen()
         return sorted(
             note_id
             for note_id in _unique(named)
             if conn.execute(
-                "SELECT 1 FROM notes WHERE id = ? AND story_id = ?", (note_id, story_id)
+                f"SELECT 1 FROM notes WHERE id = ? AND story_id = ? AND {seen}",  # noqa: S608 — module text; values bound
+                (note_id, story_id, *params),
             ).fetchone()
             is not None
         )
+
+    def _unheld_notes_refusal(self, conn: sqlite3.Connection, absorbed: str) -> StoryRefusal | None:
+        """Refuse a merge whose absorbed story carries a note the sight does not hold.
+
+        A merge carries every note of the absorbed story (ADR-0300 §3:12), so it would
+        change a note the bound store does not give back: refused as a write to a story it
+        does not hold (ADR-0452 §2:4; ADR-0383 §7:5, §8:2), ``unknown_story`` naming the
+        absorbed story,
+        in the place and the words a merge of an absorbed story never written is refused
+        in. ``None`` unbound, or where every note is held.
+        """
+        if self._sight is None:
+            return None
+        seen, params = self._note_seen()
+        row = conn.execute(
+            f"SELECT 1 FROM notes WHERE story_id = ? AND NOT {seen} LIMIT 1",  # noqa: S608 — module text; values bound
+            (absorbed, *params),
+        ).fetchone()
+        if row is None:
+            return None
+        return StoryRefusal(reason=StoryRefusalReason.UNKNOWN_STORY, story_id=absorbed)
 
     def _mint(self, conn: sqlite3.Connection, stamp: _Stamp, score: Score) -> str:
         """Mint a story id, write its row carrying its score, and log ``created``."""
@@ -2135,6 +2186,7 @@ class SqliteStoryStore:
                 # no story of another home in any membership it writes.
                 if refused := (
                     self._story_refusal(conn, absorbed)
+                    or self._unheld_notes_refusal(conn, absorbed)
                     or self._story_refusal(conn, target)
                     or self._beside_refusal(conn, absorbed, [target])
                     or self._merge_home_refusal(conn, absorbed, target)
@@ -2580,10 +2632,13 @@ class SqliteStoryStore:
                 return StorySummaryRefusal(
                     reason=StorySummaryRefusalReason.UNKNOWN_STORY, story_id=read.story
                 )
+            # A version the sight does not see by its own stamps is one never written
+            # (ADR-0452 §2:5; ADR-0383 §8:2), named as such.
+            seen, params = self._version_seen("versions.version")
             if (
                 conn.execute(
-                    "SELECT 1 FROM versions WHERE version = ? AND story_id = ?",
-                    (read.version, read.story),
+                    f"SELECT 1 FROM versions WHERE version = ? AND story_id = ? AND {seen}",  # noqa: S608 — module text; values bound
+                    (read.version, read.story, *params),
                 ).fetchone()
                 is None
             ):
@@ -2630,9 +2685,13 @@ class SqliteStoryStore:
                     story_id=story_id,
                     activation=activation,
                 )
+        # ADR-0452 §2:3, ADR-0383 §7:5: a note the sight does not see by its own stamps
+        # is not held.
+        seen, seen_params = self._note_seen()
         for note_id in draft.took_in_notes:
             row = conn.execute(
-                "SELECT 1 FROM notes WHERE id = ? AND story_id = ?", (note_id, story_id)
+                f"SELECT 1 FROM notes WHERE id = ? AND story_id = ? AND {seen}",  # noqa: S608 — module text; values bound
+                (note_id, story_id, *seen_params),
             ).fetchone()
             if row is None:
                 return StorySummaryRefusal(
@@ -2749,9 +2808,7 @@ class SqliteStoryStore:
     async def header(self, story_id: Identifier) -> StoryHeader | None:
         """Read a story's header (ADR-0289 §3)."""
         target = _checked_id(story_id)
-        header = await self._locked(self._header_sync, target)
-        self._counted("header", () if header is None else (header.home,))
-        return header
+        return await self._locked(self._header_sync, target)
 
     def _header_sync(self, story_id: str) -> StoryHeader | None:
         with self._transaction("read a story", immediate=False) as conn:
@@ -2767,9 +2824,7 @@ class SqliteStoryStore:
         """Read a page of a story's clean view, in link order (ADR-0289 §3)."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._view_sync, target, cursor, limit)
-        self._counted("view", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._view_sync, target, cursor, limit)
 
     def _view_sync(self, story_id: str, cursor: int | None, limit: int) -> StoryViewPage | None:
         with self._transaction("read a story's view", immediate=False) as conn:
@@ -2805,9 +2860,7 @@ class SqliteStoryStore:
         """Read a page of a story's change log, in sequence order (ADR-0289 §3)."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._log_sync, target, cursor, limit)
-        self._counted("log", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._log_sync, target, cursor, limit)
 
     def _log_sync(self, story_id: str, cursor: int | None, limit: int) -> StoryLogPage | None:
         with self._transaction("read a story's log", immediate=False) as conn:
@@ -2838,9 +2891,7 @@ class SqliteStoryStore:
     ) -> StoryPage:
         """Read a page of every story the store holds, newest first (ADR-0289 §3)."""
         check_story_page(cursor, limit)
-        page = await self._locked(self._stories_sync, cursor, limit)
-        self._counted("stories", (header.home for header in page.stories))
-        return page
+        return await self._locked(self._stories_sync, cursor, limit)
 
     def _stories_sync(self, cursor: int | None, limit: int) -> StoryPage:
         # Withholding, the sight narrows the rows before the order, the limit and the
@@ -2870,9 +2921,7 @@ class SqliteStoryStore:
     async def stories_of(self, member: StoryMember) -> tuple[StoryHeader, ...]:
         """Read the stories ``member`` belongs to directly, newest first (ADR-0289 §3)."""
         (named,) = story_members((member,))
-        headers = await self._locked(self._stories_of_sync, named)
-        self._counted("stories_of", (header.home for header in headers))
-        return headers
+        return await self._locked(self._stories_of_sync, named)
 
     def _stories_of_sync(self, member: StoryMember) -> tuple[StoryHeader, ...]:
         where, params = self._seen(table="s") or ("1", [])
@@ -2891,9 +2940,7 @@ class SqliteStoryStore:
     async def current_summary(self, story_id: Identifier) -> StorySummaryState | None:
         """Read a story's summary with the notes and episodes pending on it."""
         target = _checked_id(story_id)
-        state = await self._locked(self._current_summary_sync, target)
-        self._counted("current_summary", () if state is None else (state.story.home,))
-        return state
+        return await self._locked(self._current_summary_sync, target)
 
     def _current_summary_sync(self, story_id: str) -> StorySummaryState | None:
         with self._transaction("read a story's summary", immediate=False) as conn:
@@ -2901,15 +2948,19 @@ class SqliteStoryStore:
             if header is None:
                 return None
             as_of = self._ticks(conn)
+            # A version or a note the sight does not see by its own stamps is one never
+            # written (ADR-0452 §2:1, §2:2): the summary is the newest one held.
+            kept, kept_params = self._version_seen("summaries.version")
             summary_row = conn.execute(
-                "SELECT version, written_at, lines, outside FROM summaries "
-                "WHERE story_id = ? ORDER BY version DESC LIMIT 1",
-                (story_id,),
+                "SELECT version, written_at, lines, outside FROM summaries "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND {kept} ORDER BY version DESC LIMIT 1",
+                (story_id, *kept_params),
             ).fetchone()
+            seen, seen_params = self._note_seen()
             note_rows = conn.execute(
-                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — a module constant, no input
-                "WHERE story_id = ? AND pending_since IS NOT NULL ORDER BY id",
-                (story_id,),
+                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND pending_since IS NOT NULL AND {seen} ORDER BY id",
+                (story_id, *seen_params),
             ).fetchall()
             episode_rows = conn.execute(
                 "SELECT member_id FROM members WHERE story_id = ? AND kind = ? "
@@ -2938,20 +2989,21 @@ class SqliteStoryStore:
         """Read a page of the notes a story holds, in the order they were written."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._notes_sync, target, cursor, limit)
-        self._counted("notes", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._notes_sync, target, cursor, limit)
 
     def _notes_sync(self, story_id: str, cursor: int | None, limit: int) -> StoryNoteList | None:
         with self._transaction("read a story's notes", immediate=False) as conn:
             header = self._header(conn, story_id)
             if header is None:
                 return None
+            # Applied before the page is cut, so a note not seen is no gap and no count
+            # (ADR-0452 §2:2).
+            seen, seen_params = self._note_seen()
             rows = conn.execute(
-                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — a module constant, no input
-                "WHERE story_id = ? AND id > ? "
+                f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND id > ? AND {seen} "
                 "ORDER BY id LIMIT ?",
-                (story_id, -1 if cursor is None else cursor, limit + 1),
+                (story_id, -1 if cursor is None else cursor, *seen_params, limit + 1),
             ).fetchall()
         notes = [_decoded(_note_from, row) for row in rows[:limit]]
         more = len(rows) > limit
@@ -2973,9 +3025,7 @@ class SqliteStoryStore:
         """Read a page of a story's version log, oldest first."""
         target = _checked_id(story_id)
         check_story_page(cursor, limit)
-        page = await self._locked(self._versions_sync, target, cursor, limit)
-        self._counted("summary_versions", () if page is None else (page.story.home,))
-        return page
+        return await self._locked(self._versions_sync, target, cursor, limit)
 
     def _versions_sync(
         self, story_id: str, cursor: int | None, limit: int
@@ -2984,10 +3034,11 @@ class SqliteStoryStore:
             header = self._header(conn, story_id)
             if header is None:
                 return None
+            seen, seen_params = self._version_seen("versions.version")
             rows = conn.execute(
-                "SELECT version, written_at, record FROM versions "
-                "WHERE story_id = ? AND version > ? ORDER BY version LIMIT ?",
-                (story_id, -1 if cursor is None else cursor, limit + 1),
+                "SELECT version, written_at, record FROM versions "  # noqa: S608 — module text; values bound
+                f"WHERE story_id = ? AND version > ? AND {seen} ORDER BY version LIMIT ?",
+                (story_id, -1 if cursor is None else cursor, *seen_params, limit + 1),
             ).fetchall()
         versions = [_decoded(_version_from, row) for row in rows[:limit]]
         more = len(rows) > limit
@@ -3003,43 +3054,34 @@ class SqliteStoryStore:
         """Read the summary a version of a story wrote, as it was written (ADR-0347 §2:4)."""
         target = _checked_id(story_id)
         wanted = check_story_version(version)
-        summary, home = await self._locked(self._summary_at_sync, target, wanted)
-        self._counted("summary_at", () if summary is None else (home,))
-        return summary
+        return await self._locked(self._summary_at_sync, target, wanted)
 
-    def _summary_at_sync(
-        self, story_id: str, version: int
-    ) -> tuple[StorySummary | None, RecordHome | None]:
-        """The kept summary, and the home its story's stored score derives.
+    def _summary_at_sync(self, story_id: str, version: int) -> StorySummary | None:
+        """The kept summary.
 
-        Withholding, a story this store does not hold has no summary it gives back
-        (ADR-0383 §3:2, §8:2). The home is for the count alone, so a row whose home the
-        store cannot read is counted as having none rather than raised, as the unbound
-        read never reads it.
+        Bound, a story this store does not hold has no summary it gives back (ADR-0383
+        §3:2, §8:2), and nor does a version the sight does not see by its own stamps.
         """
         with self._transaction("read a kept summary", immediate=False) as conn:
             if not self._holds_story(conn, story_id):
-                return None, None
+                return None
+            seen, seen_params = self._version_seen("summaries.version")
             row = conn.execute(
-                "SELECT version, written_at, lines, outside FROM summaries "
-                "WHERE version = ? AND story_id = ?",
-                (version, story_id),
+                "SELECT version, written_at, lines, outside FROM summaries "  # noqa: S608 — module text; values bound
+                f"WHERE version = ? AND story_id = ? AND {seen}",
+                (version, story_id, *seen_params),
             ).fetchone()
             if row is None:
-                return None, None
-            scored = conn.execute("SELECT score FROM stories WHERE id = ?", (story_id,)).fetchone()
-        home = None if scored is None else score_home(scored[0])
-        return _decoded(_summary_from, row), home
+                return None
+        return _decoded(_summary_from, row)
 
     async def position(self) -> int:
         """Read where the store's one sequence stands (ADR-0347 §2:5).
 
         A store-wide figure that counts writes, answered alike bound or not (ADR-0383
-        §8:5); counting, it gives back no record and its event counts none.
+        §8:5).
         """
-        position = await self._locked(self._position_sync)
-        self._counted("position", ())
-        return position
+        return await self._locked(self._position_sync)
 
     def _position_sync(self) -> int:
         with self._transaction("read the story store's position", immediate=False) as conn:
@@ -3048,19 +3090,15 @@ class SqliteStoryStore:
     # --- the export (ADR-0385 §6:4, §11) ---------------------------------------
 
     async def export(self) -> StoryExport:
-        """Read every story this store holds, whole, for its export (ADR-0385 §11).
-
-        Counting, it writes one count event, of every story it gave back (ADR-0383 §11:1).
-        """
-        exported = await self._locked(self._export_sync)
-        self._counted("export", (one.story.home for one in exported.stories))
-        return exported
+        """Read every story this store holds, whole, for its export (ADR-0385 §11)."""
+        return await self._locked(self._export_sync)
 
     def _export_sync(self) -> StoryExport:
-        # One reading for the stories and every part of each. Withholding, the sight
-        # narrows the stories as :meth:`stories` narrows them, and a part is read only
-        # with its story (ADR-0383 §3:2, §7:2); unbound and counting, every story is read,
-        # and a row whose home cannot be read reports a corrupt row, as that list does.
+        # One reading for the stories and every part of each. Bound, the sight narrows
+        # the stories as :meth:`stories` narrows them; a log line and a member entry are
+        # read with their story (ADR-0442 §9:5), and a note, a version and the summary it
+        # wrote also by their own stamps (ADR-0420 §6:7); unbound, every story is read,
+        # and a row whose score cannot be read reports a corrupt row, as that list does.
         where, params = self._seen() or ("1", [])
         with self._transaction("export the story store", immediate=False) as conn:
             rows = conn.execute(
@@ -3071,8 +3109,7 @@ class SqliteStoryStore:
             stories = [self._exported(conn, _decoded(_header_from, row)) for row in rows]
         return _decoded(lambda: StoryExport(stories=tuple(stories)))
 
-    @staticmethod
-    def _exported(conn: sqlite3.Connection, header: StoryHeader) -> ExportedStory:
+    def _exported(self, conn: sqlite3.Connection, header: StoryHeader) -> ExportedStory:
         """One story whole: its rows of each part, in the order each part's read gives them."""
         story_id = header.story_id
         entries = conn.execute(
@@ -3086,19 +3123,23 @@ class SqliteStoryStore:
             "WHERE story_id = ? ORDER BY sequence",
             (story_id,),
         ).fetchall()
+        seen, seen_params = self._note_seen()
         notes = conn.execute(
-            f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — a module constant, no input
-            "WHERE story_id = ? ORDER BY id",
-            (story_id,),
+            f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound
+            f"WHERE story_id = ? AND {seen} ORDER BY id",
+            (story_id, *seen_params),
         ).fetchall()
+        kept, kept_params = self._version_seen("versions.version")
         versions = conn.execute(
-            "SELECT version, written_at, record FROM versions WHERE story_id = ? ORDER BY version",
-            (story_id,),
+            "SELECT version, written_at, record FROM versions "  # noqa: S608 — module text; values bound
+            f"WHERE story_id = ? AND {kept} ORDER BY version",
+            (story_id, *kept_params),
         ).fetchall()
+        wrote, wrote_params = self._version_seen("summaries.version")
         summaries = conn.execute(
-            "SELECT version, written_at, lines, outside FROM summaries "
-            "WHERE story_id = ? ORDER BY version",
-            (story_id,),
+            "SELECT version, written_at, lines, outside FROM summaries "  # noqa: S608 — module text; values bound
+            f"WHERE story_id = ? AND {wrote} ORDER BY version",
+            (story_id, *wrote_params),
         ).fetchall()
         return _decoded(
             lambda: ExportedStory(

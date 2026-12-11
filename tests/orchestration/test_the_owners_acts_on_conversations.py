@@ -11,10 +11,12 @@ count and built to withhold:
 
 - where every record is the owner's or the shared things', each act gives back and writes
   exactly what it gives back and writes over the same stores unbound;
-- conversations, messages and episodes of another person's domain, and rows with no home,
-  beside them change no act's answer: none is given back, counted, paged past or named,
-  and an act naming one is answered as for one never written, writing nothing (§4:2,
-  §5:3, ADR-0383 §8:2);
+- messages and episodes of another person's domain, and rows with no home, beside them
+  change no act's answer: none is given back, counted, paged past or named, and an act
+  naming one is answered as for one never written, writing nothing (§4:2, §5:3,
+  ADR-0383 §8:2); another person's conversation itself is held, as ADR-0442 §9:2 holds
+  every conversation for the owner's sight, a case that cannot occur with one person
+  admitted (ADR-0425 §2:2);
 - no owner's act writes a ``sight_counted`` event in either build (§3:5), while a work's
   read of the very same store still writes its count (ADR-0383 §11:1).
 
@@ -36,7 +38,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from channel_episodes import conversation_episode
-from sight_support import sight_of
 from structlog.testing import capture_logs
 from test_engine import AT, Harness
 
@@ -365,16 +366,31 @@ async def test_every_seeing_act_gives_back_what_it_gave_back_over_the_stores_unb
 async def test_records_of_another_home_and_rows_with_no_home_change_no_seeing_act(
     mode: SightMode, worlds: list[_World]
 ) -> None:
-    """§4:1, §4:2: no conversation, message or episode of another home is given back,
-    counted, paged past or named; every act answers as over the owner's records alone."""
+    """§4:1, §4:2: no message or episode of another home, and no row with no home, is
+    given back, counted, paged past or named; every act answers as over the owner's
+    records alone, save the listing, which holds another person's conversation.
+
+    ADR-0442 §9:2 (Normative, reading no stored home): the owner's sight holds every
+    conversation whose home reads, so another person's conversation itself is held, and
+    its messages and episodes, scored that person's, are not. Such a conversation cannot
+    occur with one person admitted (ADR-0425 §2:2); it is planted here alone.
+    """
     clean = await _opened(mode)
     crowded = await _opened(mode, others=True)
     worlds.extend((clean, crowded))
 
     with capture_logs() as logs:
         seen = await _reads(crowded, stream=False)
+    expected = await _reads(clean, stream=False)
 
-    assert _without_head(seen) == _without_head(await _reads(clean, stream=False))
+    recent = [one.id for one in seen.pop("recent")]  # type: ignore[attr-defined]
+    paged = seen.pop("recent, one at a time")
+    assert recent == [_SAM, *(one.id for one in expected.pop("recent"))]  # type: ignore[attr-defined]
+    expected.pop("recent, one at a time")
+    assert [one.id for page in paged for one in page] == recent[:3]  # type: ignore[attr-defined]
+    assert _NO_HOME not in recent
+    assert (await crowded.engine.transcript(_SAM)).entries == ()  # type: ignore[union-attr]
+    assert _without_head(seen) == _without_head(expected)
     assert _counted(logs) == []
 
 
@@ -383,9 +399,14 @@ async def test_the_change_stream_opens_with_the_states_of_what_the_owners_sight_
     mode: SightMode, worlds: list[_World]
 ) -> None:
     """§4:1: the hub's own machine's listing and each state the stream opens with are read
-    through the stores bound to the owner's sight, so a conversation of another person's
-    domain is sent no state, and an episode of theirs on the owner's place ends nothing
-    shown. Its pages are pinned in ``test_the_three_device_reads``."""
+    through the stores bound to the owner's sight, so an episode of another person's on the
+    owner's place ends nothing shown. Its pages are pinned in ``test_the_three_device_reads``.
+
+    ADR-0442 §9:2 (Normative, reading no stored home): the owner's sight holds every
+    conversation whose home reads, so another person's conversation itself is held, and
+    its messages and episodes, scored that person's, are not. Such a conversation cannot
+    occur with one person admitted (ADR-0425 §2:2); it is planted here alone.
+    """
     clean = await _opened(mode)
     crowded = await _opened(mode)
     await _seed_the_others(crowded, ((_SAM, _SAMS),))
@@ -394,8 +415,10 @@ async def test_the_change_stream_opens_with_the_states_of_what_the_owners_sight_
     with capture_logs() as logs:
         states = await _opening_states(crowded.engine)
 
-    assert states == await _opening_states(clean.engine)
-    assert [one.conversation_id for one in states] == [_OWN, _SHARED]
+    assert [one for one in states if one.conversation_id != _SAM] == await _opening_states(
+        clean.engine
+    )
+    assert [one.conversation_id for one in states] == [_SAM, _OWN, _SHARED]
     assert _counted(logs) == []
 
 
@@ -403,8 +426,16 @@ async def test_the_change_stream_opens_with_the_states_of_what_the_owners_sight_
 async def test_an_act_naming_a_conversation_of_another_home_answers_as_for_one_never_written(
     mode: SightMode, worlds: list[_World]
 ) -> None:
-    """§4:2, §5:3, ADR-0383 §8:2: each read and write naming one answers as naming one
-    never started, and nothing of any store changes."""
+    """§4:2, §5:3, ADR-0383 §8:2: each read and write naming a conversation with no home
+    answers as naming one never started, and nothing of any store changes; another
+    person's conversation is held, its message not, and a reply to or a deletion of
+    another person's message in the owner's conversation answers as for one never written.
+
+    ADR-0442 §9:2 (Normative, reading no stored home): the owner's sight holds every
+    conversation whose home reads, so another person's conversation itself is held, and
+    its messages and episodes, scored that person's, are not. Such a conversation cannot
+    occur with one person admitted (ADR-0425 §2:2); it is planted here alone.
+    """
     world = await _opened(mode, others=True)
     worlds.append(world)
     engine = world.engine
@@ -428,8 +459,12 @@ async def test_an_act_naming_a_conversation_of_another_home_answers_as_for_one_n
         return given
 
     with capture_logs() as logs:
+        assert await engine.conversation(_SAM) is not None
+        held = await engine.transcript(_SAM)
+        assert held is not None
+        assert held.entries == ()
+        assert await answers(_NO_HOME) == await answers(_NEVER)
         for unseen in (_SAM, _NO_HOME):
-            assert await answers(unseen) == await answers(_NEVER)
             # In the owner's conversation, the message the sight does not see.
             position = 3 if unseen == _SAM else 4
             assert await engine.delete_message(_OWN, position=position) is False
@@ -453,8 +488,13 @@ async def test_the_change_stream_sends_no_later_state_of_a_conversation_the_sigh
 ) -> None:
     """§4:1, §4:2: past its opening, a state is sent only of a conversation the owner's
     sight sees, read through the store bound for that read. Forgetting another person's
-    conversation forgets nothing and moves its count, which names it to the stream; no
-    state of it is sent, while the owner's, forgotten beside it, is."""
+    conversation forgets nothing, its episode being theirs, and moves its count, which
+    names it to the stream; the owner's sight holds the conversation itself (§9:2), so
+    its state is sent, before the owner's, forgotten beside it.
+
+    ADR-0442 §9:2 (Normative, reading no stored home): the owner's sight holds every
+    conversation whose home reads. Such a conversation cannot occur with one person
+    admitted (ADR-0425 §2:2); it is planted here alone."""
     world = await _opened(mode)
     await _seed_the_others(world, ((_SAM, _SAMS),))
     worlds.append(world)
@@ -475,7 +515,7 @@ async def test_the_change_stream_sends_no_later_state_of_a_conversation_the_sigh
                     if chunk.state.conversation_id == _OWN:
                         break
 
-    assert later == [_OWN]
+    assert later == [_SAM, _OWN]
     assert _counted(logs) == []
 
 
@@ -546,28 +586,3 @@ async def test_forgetting_a_conversation_forgets_the_episodes_on_its_place_the_o
     assert {"activation:e-1", "activation:e-2", "activation:e-shared"}.isdisjoint(left)
     assert {f"activation:e-own-{_SAM}", f"activation:e-own-{_NO_HOME}"} <= left
     assert _counted(logs) == []
-
-
-# --- a work's reads still count (ADR-0383 §11:1) ---------------------------------------
-
-
-async def test_a_works_read_of_the_store_the_owners_acts_read_still_counts(
-    worlds: list[_World],
-) -> None:
-    """§3:5 reaches the owner's sight alone: the counting store the owner's acts read
-    through withholding still answers a work's sight as unbound, writing its count."""
-    world = await _opened(SightMode.COUNT, others=True)
-    worlds.append(world)
-    await _reads(world, stream=False)
-
-    work = sight_of(at=AT)
-    with capture_logs() as logs:
-        held = await world.chat.bound(work).get(_SAM)
-        episodes = await world.memory.bound(work).get(f"activation:e-{_SAM}")
-
-    assert held is not None, "counting answers a work as the unbound store does"
-    assert episodes is not None
-    assert {(one["store"], one["member"], one["reader"]) for one in _counted(logs)} == {
-        ("conversations", "get", "work"),
-        ("memory", "get", "work"),
-    }

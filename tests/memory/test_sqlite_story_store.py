@@ -22,7 +22,7 @@ import json
 import sqlite3
 import stat
 from itertools import count
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 import structlog
@@ -40,6 +40,7 @@ from story_store_contract import (
     noted,
     notes_of,
     raised,
+    scored,
     state_of,
     sub,
     versions_of,
@@ -49,10 +50,13 @@ from story_store_contract import (
 from ai_assistant.core.errors import StoryStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    UNKNOWN,
     RecordHome,
     Say,
+    Score,
     Sight,
     SightMode,
+    Stamp,
     StoryActor,
     StoryFirstNote,
     StoryFlag,
@@ -62,6 +66,7 @@ from ai_assistant.core.types import (
     StoryOutcome,
     StoryRefusalReason,
     StorySummaryVersion,
+    Viewers,
     converted_score,
     rule_score,
 )
@@ -131,6 +136,33 @@ class TestSqliteStoryStoreContract(StoryStoreContract):
                     conn.execute(f"DELETE FROM {table} WHERE id = ?", (story_id,))  # noqa: S608
                 for table in ("members", "log", "notes", "versions", "summaries"):
                     conn.execute(f"DELETE FROM {table} WHERE story_id = ?", (story_id,))  # noqa: S608
+            for statement in _SCHEMA:
+                conn.execute(statement)
+            conn.execute("COMMIT")
+
+        return remove
+
+    @pytest.fixture
+    def remove_parts(self) -> Callable[[StoryStore, Collection[int], Collection[int]], None]:
+        """Remove notes and versions from the file, as the suite's test-only door asks.
+
+        The append-only triggers are dropped for the removal alone and made again by the
+        module's own schema; the store's counter, the log and every pending mark stand.
+        """
+
+        def remove(store: StoryStore, notes: Collection[int], versions: Collection[int]) -> None:
+            assert isinstance(store, SqliteStoryStore)
+            conn = store._conn  # the test-only door the Protocol has none of
+            conn.execute("BEGIN IMMEDIATE")
+            for (name,) in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+            ).fetchall():
+                conn.execute(f'DROP TRIGGER "{name}"')
+            for note_id in notes:
+                conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+            for version in versions:
+                for table in ("versions", "summaries"):
+                    conn.execute(f"DELETE FROM {table} WHERE version = ?", (version,))  # noqa: S608
             for statement in _SCHEMA:
                 conn.execute(statement)
             conn.execute("COMMIT")
@@ -1088,6 +1120,10 @@ async def test_a_merge_copies_no_membership_across_homes_a_file_holds(
 
 #: Home columns a file altered outside the store could hold, each one the store cannot
 #: read: a missing kind, a missing identifier, bytes, a kind no build writes, a blank one.
+#: A score whose privacy is anyone, of the shared things: a story an anyone bound holds and
+#: the owner's alone it does not (ADR-0420 §6:7).
+_ANYONES: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+
 _ODD_HOMES = [
     (None, None),
     ("person", None),
@@ -1183,10 +1219,10 @@ async def test_no_binding_exports_anything_of_a_story_whose_home_the_store_canno
 ) -> None:
     """ADR-0383 §5:3, ADR-0385 §6:4: the home of no one is in no bound store's export.
 
-    A story whose home columns were altered outside the store, with its note, its version,
-    its kept summary and its log lines, is carried by no withholding binding and by no
-    binding to the owner's sight in either build mode; the story of the shared things
-    beside it is. Unbound, the export reads it and reports a corrupt row, as the list of
+    A story whose score was altered outside the store, with its note, its version, its
+    kept summary and its log lines, is carried by no binding in either build mode (ADR-0420
+    §6:10); the story beside it is, where the sight sees its stamps (§6:7). Unbound, the
+    export reads it and reports a corrupt row, as the list of
     stories does.
     """
     store = _bound_store(mode)
@@ -1195,15 +1231,19 @@ async def test_no_binding_exports_anything_of_a_story_whose_home_the_store_canno
         kept = await homed(store, RecordHome.shared(), act("a1"))
         await noted(store, odd, "Note.")
         await written(store, odd, draft(line("Line.")), as_of=(await state_of(store, odd)).as_of)
+        kept_header = await store.header(kept)
+        assert kept_header is not None
         _set_home(store, odd, kind, home_id)
-        sights = [Sight.of_owners_act(None), Sight.of_owners_act(RecordHome.shared())]
-        if mode is SightMode.WITHHOLD:
-            sights += SIGHTS.values()
+        sights = [
+            Sight.of_owners_act(None),
+            Sight.of_owners_act(RecordHome.shared()),
+            *SIGHTS.values(),
+        ]
         for sight in sights:
             exported = await store.bound(sight).export()
             carried = [one.story.story_id for one in exported.stories]
             assert odd not in carried
-            assert carried == ([kept] if sight.sees(RecordHome.shared()) else [])
+            assert carried == ([kept] if sight.sees(kept_header.score) else [])
         with pytest.raises(StoryStoreError):
             await store.export()
     finally:
@@ -1215,25 +1255,29 @@ async def test_the_export_reports_a_corrupt_part_and_reads_none_of_a_story_not_h
 
     A version of the owner's story altered to no longer decode fails the whole export as
     ``StoryStoreError``; a binding that does not hold that story never reads it, and
-    exports the story of the shared things it holds.
+    exports the story of anyone's it holds (ADR-0420 §6:7).
     """
     store = _bound_store(SightMode.WITHHOLD)
     try:
         owners = await homed(store, RecordHome.owners(), act("a1"))
-        shared = await homed(store, RecordHome.shared(), act("s1"))
+        shared = await scored(store, _ANYONES, act("s1"))
         await raised(store, owners, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
         store._conn.execute("DROP TRIGGER versions_never_rewritten")
         store._conn.execute("UPDATE versions SET record = 'not json' WHERE story_id = ?", (owners,))
         with pytest.raises(StoryStoreError):
             await store.export()
-        exported = await store.bound(SIGHTS["run-over-the-shared-things"]).export()
+        exported = await store.bound(SIGHTS["producer-with-no-facts"]).export()
         assert [one.story.story_id for one in exported.stories] == [shared]
     finally:
         store.close()
 
 
-async def test_counting_reads_a_kept_summary_of_a_story_with_no_home_and_counts_it_so() -> None:
-    """§7:10, §11:1: counting answers as unbound, which reads no header for a kept summary."""
+async def test_a_counting_store_reads_no_kept_summary_of_a_story_with_no_score() -> None:
+    """ADR-0420 §6:10: built to count, a binding withholds, and writes no count event.
+
+    A kept summary of a story whose score was cleared outside the store is one the binding
+    does not hold, so it gives back none, as the same store built to withhold.
+    """
     store = _bound_store(SightMode.COUNT)
     try:
         story_id = await homed(store, RecordHome.owners(), act("a1"))
@@ -1245,9 +1289,9 @@ async def test_counting_reads_a_kept_summary_of_a_story_with_no_home_and_counts_
         bound = store.bound(SIGHTS["owners-work"])
         with structlog.testing.capture_logs() as events:
             kept = await bound.summary_at(story_id, version.version)
-        assert kept == await store.summary_at(story_id, version.version)
-        assert kept is not None
-        assert [(event["given"], event["no_home"]) for event in events] == [(1, 1)]
+        assert kept is None
+        assert await store.summary_at(story_id, version.version) is not None
+        assert not [event for event in events if event["event"] == "sight_counted"]
     finally:
         store.close()
 
@@ -1260,13 +1304,14 @@ async def test_a_merge_whose_writes_reach_a_story_the_binding_does_not_hold_is_r
 
     A membership across two homes is one only a file from before the store refused them
     can hold (§4:7); made here by hand. A merge would change a story holding the absorbed
-    one, or name in the target a story member the absorbed one holds, of a home the
-    binding does not see. Unbound, the same merge is refused ``another_home`` naming it.
+    one, or name in the target a story member the absorbed one holds, the binding does not
+    see by its stamps (ADR-0420 §6:7). Unbound, the same merge is refused ``another_home``
+    naming it.
     """
     store = _bound_store(SightMode.WITHHOLD)
     try:
-        absorbed = await homed(store, RecordHome.shared(), act("s1"))
-        target = await homed(store, RecordHome.shared(), act("s2"))
+        absorbed = await scored(store, _ANYONES, act("s1"))
+        target = await scored(store, _ANYONES, act("s2"))
         owners = await homed(store, RecordHome.owners(), act("a1"))
         holder, member = (owners, absorbed) if reaches == "a-holder" else (absorbed, owners)
         store._conn.execute(
@@ -1275,7 +1320,7 @@ async def test_a_merge_whose_writes_reach_a_story_the_binding_does_not_hold_is_r
             (holder, member),
         )
         before = await everything(store)
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        bound = store.bound(SIGHTS["producer-with-no-facts"])
         outcome = await bound.merge(absorbed, target, actor=StoryActor.OWNER)
         assert outcome.refusal is not None
         assert outcome.refusal.reason is StoryRefusalReason.UNKNOWN_STORY
@@ -1300,12 +1345,12 @@ async def test_a_flag_on_a_story_the_binding_does_not_hold_is_never_read_for_it(
     store = _bound_store(SightMode.WITHHOLD)
     try:
         owners = await homed(store, RecordHome.owners(), act("a1"))
-        shared = await homed(store, RecordHome.shared(), act("s1"))
-        other = await homed(store, RecordHome.shared(), act("s2"))
+        shared = await scored(store, _ANYONES, act("s1"))
+        other = await scored(store, _ANYONES, act("s2"))
         flag = await raised(store, owners, StoryFlag(kind=StoryFlagKind.TWO_MATTERS))
         store._conn.execute("DROP TRIGGER versions_never_rewritten")
         store._conn.execute("UPDATE versions SET record = 'not json' WHERE story_id = ?", (owners,))
-        bound = store.bound(SIGHTS["run-over-the-shared-things"])
+        bound = store.bound(SIGHTS["producer-with-no-facts"])
         for outcome in (
             await bound.leave_flag(flag, actor=StoryActor.MATTERS_PASS),
             await bound.link(shared, [sub(other)], actor=StoryActor.MATTERS_PASS, answers=flag),

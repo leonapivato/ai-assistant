@@ -95,12 +95,9 @@ from ai_assistant.core.types import (
 )
 from ai_assistant.planning._built_shapes import task_at_base, task_text_at_base
 from ai_assistant.planning._home_columns import (
-    DERIVED_HOME,
     REQUEST_ASKER,
-    count_given,
     person_home,
     register_readers,
-    seen_person_sql,
     seen_sql,
     stored_home,
     stored_value,
@@ -173,7 +170,6 @@ from ai_assistant.planning.observations import (
 )
 from ai_assistant.planning.scheduled_tasks import (
     Schedule,
-    below,
     by_person,
     checked_id,
     checked_instant,
@@ -202,7 +198,7 @@ from ai_assistant.planning.scheduled_tasks import (
 from ai_assistant.planning.stops import revalidated_activation_id
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.clock import Clock
@@ -255,7 +251,7 @@ _CARRIED_BY_A_CARD: Final = f"plan_request_carries_token({_DATA}, ?)"
 #: A request row whose outcome was pushed to the activation bound last.
 _PUSHED_OUTCOME: Final = f"coalesce(plan_request_pushed_to({_DATA}) = ?, 0)"
 
-#: A condition true of every row: an unbound store's, and a counting one's (§7:10).
+#: A condition true of every row: an unbound store's.
 _EVERY_ROW: Final[tuple[str, list[object]]] = ("1", [])
 
 
@@ -942,7 +938,11 @@ class SqlitePlanStore:
     """
 
     def __init__(
-        self, *, path: Path | str, now: Clock = _utcnow, sight_mode: SightMode = SightMode.COUNT
+        self,
+        *,
+        path: Path | str,
+        now: Clock = _utcnow,
+        sight_mode: SightMode = SightMode.COUNT,  # noqa: ARG002 — read by nothing (ADR-0420 §6:10)
     ) -> None:
         """Open (or create) the store at ``path``.
 
@@ -956,9 +956,8 @@ class SqlitePlanStore:
             now: Clock for export timestamps; injectable for deterministic tests.
                 Guarded by :func:`~ai_assistant.core.clock.checked_clock`, so a
                 non-conforming reading is a ``PlanningError`` (ADR-0026).
-            sight_mode: Whether a store bound to a sight withholds or only counts
-                (ADR-0383 §7:10): fixed here, by the composition root, and read from no
-                setting and no running act.
+            sight_mode: Read by nothing from ADR-0420's PI-a (§6:10): a store bound to
+                a sight withholds, whatever it is; the last lane removes it.
 
         Raises:
             PlanningError: If the database cannot be opened or initialised, or is
@@ -966,16 +965,15 @@ class SqlitePlanStore:
         """
         self._path = path if path == ":memory:" else str(Path(path))
         self._clock = checked_clock(now, owner="SqlitePlanStore")
-        self._sight_mode = sight_mode
         self._sight: Sight | None = None
         self._lock = asyncio.Lock()
         self._conn = self._setup()
 
     def _connect(self) -> sqlite3.Connection:
-        """Open the connection, carrying the one reading of a stored home as SQL functions.
+        """Open the connection, carrying the sight's predicate as SQL functions.
 
-        A bound store's statements ask those functions whether a row's home is one the
-        store can read (ADR-0383 §5:3, §7:3).
+        A bound store's statements ask those functions whether its sight sees a row by its
+        blob's score (ADR-0383 §5:3, §7:3; ADR-0420 §6:7).
 
         Raises:
             PlanningError: If the file cannot be opened, or a function not registered.
@@ -2099,11 +2097,8 @@ class SqlitePlanStore:
 
         A shallow copy sharing this store's connection, lock and clock by reference, with
         the sight set: the meet of the one it was already bound to, where it was (§6:6).
-        It opens nothing, and closing either closes both.
-
-        The mode it answers in is :meth:`~ai_assistant.core.types.Sight.answered_in`'s:
-        withholding for the owner's sight whatever mode this store was built in, with no
-        count event (ADR-0385 §3:5), and the mode it was built in for every other.
+        It opens nothing, and closing either closes both. It withholds, whatever mode it
+        was built in (ADR-0420 §6:10).
 
         Raises:
             ValueError: If this store is already bound to a sight of another reader or
@@ -2111,45 +2106,39 @@ class SqlitePlanStore:
         """
         view = copy.copy(self)
         view._sight = sight if self._sight is None else self._sight.meet(sight)
-        view._sight_mode = view._sight.answered_in(self._sight_mode)
         return view
 
     def _withholding_sight(self) -> Sight | None:
         """The sight this store withholds by, or ``None`` where it holds every row."""
-        if self._sight is None or self._sight_mode is SightMode.COUNT:
-            return None
         return self._sight
 
     def _effects_seen(self) -> tuple[str, list[object]]:
-        """The sight's condition over an effect row: its home, or its activation (§7:4)."""
+        """The sight's condition over an effect row: its stamps, or its activation (§7:4)."""
         sight = self._withholding_sight()
         if sight is None:
             return _EVERY_ROW
-        return seen_sql(sight, made_by="activation_id", **DERIVED_HOME)
+        return seen_sql(sight, made_by="activation_id")
 
     def _observations_seen(self) -> tuple[str, list[object]]:
-        """The sight's condition over an observation row: its home alone."""
+        """The sight's condition over an observation row: its stamps alone."""
         sight = self._withholding_sight()
-        return _EVERY_ROW if sight is None else seen_sql(sight, **DERIVED_HOME)
+        return _EVERY_ROW if sight is None else seen_sql(sight)
 
     def _tasks_seen(self, *, held: bool = True) -> tuple[str, list[object]]:
-        """The sight's condition over a task row, its person's domain; negated, not held."""
+        """The sight's condition over a task row, its stamps; negated, not held.
+
+        By its score's stamps, in place of the domain of its person (ADR-0420 §6:7,
+        ADR-0442 §14).
+        """
         sight = self._withholding_sight()
-        where, params = _EVERY_ROW if sight is None else seen_person_sql(sight)
+        where, params = _EVERY_ROW if sight is None else seen_sql(sight)
         return (where, params) if held else (f"NOT ({where})", params)
 
     def _requests_seen(self, *, held: bool = True) -> tuple[str, list[object]]:
-        """The sight's condition over a request row, its person's domain or who asked it."""
+        """The sight's condition over a request row, its stamps or who asked it (§7:4)."""
         sight = self._withholding_sight()
-        where, params = (
-            _EVERY_ROW if sight is None else seen_person_sql(sight, made_by=REQUEST_ASKER)
-        )
+        where, params = _EVERY_ROW if sight is None else seen_sql(sight, made_by=REQUEST_ASKER)
         return (where, params) if held else (f"NOT ({where})", params)
-
-    def _counted(self, member: str, given: Iterable[tuple[RecordHome | None, str | None]]) -> None:
-        """Write §11:1's count of one read, where this store is bound and only counts."""
-        if self._sight is not None and self._sight_mode is SightMode.COUNT:
-            count_given(self._sight, member=member, given=given)
 
     # --- stop records and activation effect records ----------------------
 
@@ -2352,13 +2341,10 @@ class SqlitePlanStore:
         """
         named = requested_activations(activation_ids)
         if not named:
-            self._counted("activation_effects", ())
             return ()
         async with self._lock:
             rows = await _run_to_completion(self._activation_effects_sync, named)
-        found = tuple(_checked_activation_effect(str(self._path), row) for row in rows)
-        self._counted("activation_effects", _effects_given(found))
-        return found
+        return tuple(_checked_activation_effect(str(self._path), row) for row in rows)
 
     def _activation_effects_sync(self, named: tuple[str, ...]) -> list[tuple[Any, ...]]:
         # Several statements under one read transaction, so the slices see one snapshot
@@ -2377,13 +2363,10 @@ class SqlitePlanStore:
         """
         named = requested_parts(parts)
         if not named:
-            self._counted("part_effects", ())
             return ()
         async with self._lock:
             rows = await _run_to_completion(self._part_effects_sync, named)
-        found = tuple(_checked_activation_effect(str(self._path), row) for row in rows)
-        self._counted("part_effects", _effects_given(found))
-        return found
+        return tuple(_checked_activation_effect(str(self._path), row) for row in rows)
 
     def _part_effects_sync(self, named: tuple[QuestionPart, ...]) -> list[tuple[Any, ...]]:
         # Several statements under one read transaction, so the slices see one snapshot
@@ -2411,9 +2394,7 @@ class SqlitePlanStore:
         named, most = requested_place_messages(place, limit)
         async with self._lock:
             rows = await _run_to_completion(self._place_messages_sync, named, most)
-        found = tuple(_checked_activation_effect(str(self._path), row) for row in rows)
-        self._counted("place_messages", _effects_given(found))
-        return found
+        return tuple(_checked_activation_effect(str(self._path), row) for row in rows)
 
     def _place_messages_sync(self, place: str, limit: int) -> list[tuple[Any, ...]]:
         where, params = self._effects_seen()
@@ -2525,7 +2506,6 @@ class SqlitePlanStore:
         """
         named = requested_episodes(episode_ids)
         if not named:
-            self._counted("observations", ())
             return ()
         async with self._lock:
             rows = await _run_to_completion(self._observations_sync, named)
@@ -2533,9 +2513,7 @@ class SqlitePlanStore:
             record.episode: record
             for record in (_checked_observation(str(self._path), row) for row in rows)
         }
-        given = tuple(found[one] for one in named if one in found)
-        self._counted("observations", ((one.home, None) for one in given))
-        return given
+        return tuple(found[one] for one in named if one in found)
 
     def _observations_sync(self, named: tuple[str, ...]) -> list[tuple[Any, ...]]:
         # In slices, because the observer may ask after every due episode at once and
@@ -2570,12 +2548,10 @@ class SqlitePlanStore:
                 backend fails.
         """
         start = checked_since(since)
+        # A store-wide figure that counts writes, answered alike bound or not (§8:5).
         async with self._lock:
             rows = await _run_to_completion(self._calls_since_sync, _micros(start))
-        calls = sum(_checked_observation(str(self._path), row).call_count(start) for row in rows)
-        # A store-wide figure that counts writes, answered alike bound or not (§8:5).
-        self._counted("observer_calls_since", ())
-        return calls
+        return sum(_checked_observation(str(self._path), row).call_count(start) for row in rows)
 
     def _calls_since_sync(self, since_us: int) -> list[tuple[Any, ...]]:
         try:
@@ -2756,9 +2732,7 @@ class SqlitePlanStore:
         named = requested_ids(task_ids, "scheduled tasks")
         async with self._lock:
             held = await _run_to_completion(self._scheduled_tasks_sync)
-        found = tuple(held[one] for one in named if one in held)
-        self._counted("scheduled_tasks", _tasks_given(found))
-        return found
+        return tuple(held[one] for one in named if one in held)
 
     def _read_schedule(self, what: str) -> Schedule:
         """The whole schedule, read under one deferred transaction."""
@@ -2781,9 +2755,7 @@ class SqlitePlanStore:
         wanted = requested_states(states)
         async with self._lock:
             held = await _run_to_completion(self._person_scheduled_tasks_sync)
-        found = by_person(held, whose, wanted)
-        self._counted("person_scheduled_tasks", _tasks_given(found))
-        return found
+        return by_person(held, whose, wanted)
 
     def _person_scheduled_tasks_sync(self) -> dict[str, ScheduledTask]:
         return self._read_schedule("read a person's scheduled tasks").tasks
@@ -2798,9 +2770,7 @@ class SqlitePlanStore:
         named = requested_ids(activation_ids, "spawned tasks")
         async with self._lock:
             held = await _run_to_completion(self._spawned_tasks_sync)
-        found = spawned_by(held, named)
-        self._counted("spawned_tasks", _tasks_given(found))
-        return found
+        return spawned_by(held, named)
 
     def _spawned_tasks_sync(self) -> dict[str, ScheduledTask]:
         return self._read_schedule("read spawned tasks").tasks
@@ -2815,9 +2785,7 @@ class SqlitePlanStore:
         named = checked_id(activation_id, "activation")
         async with self._lock:
             held = await _run_to_completion(self._scheduled_lineage_sync)
-        found = lineage(held, named)
-        self._counted("scheduled_lineage", _tasks_given(found))
-        return found
+        return lineage(held, named)
 
     def _scheduled_lineage_sync(self) -> dict[str, ScheduledTask]:
         return self._read_schedule("read a scheduled task's lineage").tasks
@@ -2831,12 +2799,7 @@ class SqlitePlanStore:
         named = checked_id(task_id, "scheduled task")
         async with self._lock:
             held = await _run_to_completion(self._live_below_sync)
-        answer = live_below(held, named)
-        task = held.get(named)
-        self._counted(
-            "live_below", _tasks_given(() if task is None else (task, *below(held, task)))
-        )
-        return answer
+        return live_below(held, named)
 
     def _live_below_sync(self) -> dict[str, ScheduledTask]:
         return self._read_schedule("read what is live below a scheduled task").tasks
@@ -2851,9 +2814,7 @@ class SqlitePlanStore:
         instant = checked_instant(at)
         async with self._lock:
             held = await _run_to_completion(self._due_occurrences_sync)
-        found = due(held, instant)
-        self._counted("due_occurrences", _tasks_given(one.task for one in found.due))
-        return found
+        return due(held, instant)
 
     def _due_occurrences_sync(self) -> dict[str, ScheduledTask]:
         return self._read_schedule("read the scheduled occurrences due").tasks
@@ -2977,13 +2938,10 @@ class SqlitePlanStore:
             # back; a write's own checks still read it.
             return ()
         if not named:
-            self._counted("stopped_activations", ())
             return ()
         async with self._lock:
             held = await _run_to_completion(self._stopped_activations_sync, named)
-        found = tuple(one for one in named if one in held)
-        self._counted("stopped_activations", ((None, None) for _ in found))
-        return found
+        return tuple(one for one in named if one in held)
 
     def _stopped_activations_sync(self, named: tuple[str, ...]) -> set[str]:
         held: set[str] = set()
@@ -3085,10 +3043,10 @@ class SqlitePlanStore:
         sight = self._withholding_sight()
         if sight is not None:
             for one in requests.values():
-                if not sight.sees(person_home(one.person), made_by=one.activation_id):
+                if not sight.sees(one.score, made_by=one.activation_id):
                     msg = (
                         f"the plan store at {self._path!r} holds an approval request whose "
-                        f"row and record disagree about whose it is; the store is corrupt"
+                        f"row and record disagree about its score; the store is corrupt"
                     )
                     raise PlanningError(msg)
         return Book(requests=requests)
@@ -3216,9 +3174,7 @@ class SqlitePlanStore:
         named = requested_request_ids(request_ids)
         async with self._lock:
             held = await _run_to_completion(self._read_book, "read approval requests")
-        found = tuple(held[one] for one in named if one in held)
-        self._counted("approval_requests", _requests_given(found))
-        return found
+        return tuple(held[one] for one in named if one in held)
 
     async def person_approval_requests(
         self, person: str, states: Sequence[ApprovalRequestState], /
@@ -3233,9 +3189,7 @@ class SqlitePlanStore:
         wanted = requested_request_states(states)
         async with self._lock:
             held = await _run_to_completion(self._read_book, "read a person's approval requests")
-        found = requests_by_person(held, whose, wanted)
-        self._counted("person_approval_requests", _requests_given(found))
-        return found
+        return requests_by_person(held, whose, wanted)
 
     async def approval_request_by_token(self, token: str, /) -> ApprovalRequest | None:
         """Return the request one of whose cards carries ``token``, or ``None`` (§4:10).
@@ -3247,11 +3201,7 @@ class SqlitePlanStore:
         named = checked_token(token)
         async with self._lock:
             held = await _run_to_completion(self._read_book, "read an approval request by token")
-        found = by_token(held, named)
-        self._counted(
-            "approval_request_by_token", _requests_given(() if found is None else (found,))
-        )
-        return found
+        return by_token(held, named)
 
     async def record_approval_card(self, request_id: str, card: ApprovalCard, /) -> ApprovalRequest:
         """Record one of a request's cards and its token, in one step (§4:3, §4:10).
@@ -3359,9 +3309,7 @@ class SqlitePlanStore:
         instant = checked_at(at)
         async with self._lock:
             held = await _run_to_completion(self._read_book, "read the approvals due")
-        found = approvals_due(held, instant)
-        self._counted("due_approval_outcomes", _requests_given((*found.outcomes, *found.expiring)))
-        return found
+        return approvals_due(held, instant)
 
     async def pushed_approval_outcomes(self) -> tuple[ApprovalRequest, ...]:
         """Return every request whose outcome is marked pushed, in the order written (§3:7).
@@ -3371,9 +3319,7 @@ class SqlitePlanStore:
         """
         async with self._lock:
             held = await _run_to_completion(self._read_book, "read the approvals pushed")
-        found = pushed_outcomes(held)
-        self._counted("pushed_approval_outcomes", _requests_given(found))
-        return found
+        return pushed_outcomes(held)
 
     async def mark_approval_outcome_pushed(
         self, request_id: str, activation_id: str, /
@@ -3509,7 +3455,7 @@ class SqlitePlanStore:
         exported_at = self._now()
         async with self._lock:
             stopped, acted, observed, schedule, book = await _run_to_completion(self._export_sync)
-        document = PlanExport(
+        return PlanExport(
             exported_at=exported_at,
             # ADR-0297 §1: every stop record, in a deterministic order.
             stopped_activations=tuple(stopped),
@@ -3522,17 +3468,6 @@ class SqlitePlanStore:
             # ADR-0361 §8:2: every approval request, in the order written.
             approval_requests=tuple(book.requests.values()),
         )
-        self._counted(
-            "export",
-            (
-                *((None, None) for _ in document.stopped_activations),
-                *_effects_given(document.activation_effects),
-                *((one.home, None) for one in document.observations),
-                *_tasks_given(document.scheduled_tasks),
-                *_requests_given(document.approval_requests),
-            ),
-        )
-        return document
 
     def _export_sync(
         self,
@@ -4442,25 +4377,6 @@ def _part_rows(
         keyed.extend(fresh)
     keyed.sort(key=lambda row: _claim_order(row[0]))
     return [row[1:] for row in keyed]
-
-
-def _effects_given(
-    effects: Iterable[ActivationEffect],
-) -> Iterable[tuple[RecordHome | None, str | None]]:
-    """Each effect record as §11:1's count reads it: its home, and its activation (§7:4)."""
-    return ((one.home, one.activation_id) for one in effects)
-
-
-def _tasks_given(tasks: Iterable[ScheduledTask]) -> Iterable[tuple[RecordHome | None, str | None]]:
-    """Each task as §11:1's count reads it: its person's domain, made by no activation."""
-    return ((person_home(one.person), None) for one in tasks)
-
-
-def _requests_given(
-    requests: Iterable[ApprovalRequest],
-) -> Iterable[tuple[RecordHome | None, str | None]]:
-    """Each request as §11:1's count reads it: its person's domain, and who asked (§7:4)."""
-    return ((person_home(one.person), one.activation_id) for one in requests)
 
 
 def _claim_order(seq: object) -> tuple[int, Any]:
