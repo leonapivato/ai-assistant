@@ -448,3 +448,58 @@ def test_a_record_as_read_by_the_hub_stays_a_hold_of_the_hubs() -> None:
     with _as_on_main():
         was = block.contribution
     assert block.contribution == was
+
+
+# --- what reads a check's voices ------------------------------------------------------------
+
+
+def _an_expiry_at_none() -> ActivationState:
+    """An expiry's work whose request was raised at none: its trigger holds Unknown alone,
+    Unknown its one requester, so the check runs for Unknown's voice."""
+    return admit_channel(
+        ChannelInput(target=THE_APPROVALS, payload=TextChannelPayload(text="expired")),
+        None,
+        clock=lambda: AT,
+        id_factory=lambda: WORK_ID,
+        said=(Say.owner(), Sureness.NONE),
+        labels=(PeopleSet.owner(),),
+        check_decides=True,
+    )
+
+
+async def test_an_approvals_work_with_its_asking_unread_still_says_so() -> None:
+    """ADR-0382 §4:4's reason is a work no person requested, a check of Unknown's voice and
+    no other (``_unknown_alone``): the hub's voice, skipped in every check from this build,
+    is no other, so the reason ``main`` gives is given. Read without the skipped voice, it
+    would say "nothing allows it" in place of where the request was asked."""
+    from dataclasses import replace  # noqa: PLC0415
+
+    from test_authorizer_check import _LINE, _approvals_texts, _Hub, _tables  # noqa: PLC0415
+
+    from ai_assistant.core.types import CallKind  # noqa: PLC0415
+    from ai_assistant.orchestration import authorizer  # noqa: PLC0415
+    from ai_assistant.orchestration.approvals import AskedFrom  # noqa: PLC0415
+
+    tables = await _tables()
+    await tables.set_default_rows(
+        CallKind(capability="send_text", name="to_household"),
+        Sureness.NORMAL,
+        unknown_may=False,
+        by=OWNER_PERSON_ID,
+    )
+    hub = _Hub(tables=tables)
+    round_ = _approvals_texts(_LINE, asked=AskedFrom(read=False), listed=(_LINE,))
+    with _as_on_main():
+        main = _an_expiry_at_none()
+    built = _an_expiry_at_none()
+    reasons = []
+    for state in (main, built):
+        decided = await hub.authorize(
+            replace(round_, requesters=state.requesters, score=state.checked_score())
+        )
+        (refused,) = decided.call_messages
+        assert refused.authority is not None
+        reasons.append((refused.allowed, refused.reason))
+        assert authorizer._unknown_alone(refused.authority)
+    assert reasons == [(False, authorizer._ASKED_UNREAD)] * 2
+    assert HUB_ENTITY_ID in {one.speaker for one in built.checked_score().stamps}

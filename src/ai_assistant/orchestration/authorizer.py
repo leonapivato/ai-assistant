@@ -638,8 +638,17 @@ def _asked_unread(snapshot: RoundToAuthorize, place: str | None) -> bool:
 
 
 def _unknown_alone(check: AuthorityCheck | None) -> bool:
-    """Whether the check checked Unknown's voice and no other: a work no person requested."""
-    return check is not None and all(isinstance(one.speaker, Unknown) for one in check.voices)
+    """Whether the check checked Unknown's voice and no other: a work no person requested.
+
+    A voice the check skipped is no other: it was never checked (ADR-0418 §6:3). Every check
+    holds the hub's, skipped, its stamp being a kept step of every activation's score
+    (ADR-0445 §2's note, §13's row 17), and it is no requester's.
+    """
+    return check is not None and all(
+        isinstance(one.speaker, Unknown)
+        for one in check.voices
+        if one.outcome is not VoiceOutcome.SKIPPED
+    )
 
 
 def _ungranted(check: AuthorityCheck, requesters: Sequence[Speaker]) -> bool:
