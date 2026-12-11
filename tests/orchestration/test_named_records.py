@@ -311,12 +311,15 @@ def test_an_argument_naming_its_records_by_no_id_cannot_be_read(
         records_named("pin_memory", parameters)
 
 
-def test_an_argument_holding_a_label_no_check_mapped_cannot_be_read() -> None:
-    """Planning's check maps every label to an id first; one left a label is unread."""
-    with pytest.raises(ValueError, match="label no check mapped"):
-        records_named("pin_memory", {"memory": "M3"})
-    with pytest.raises(ValueError, match="label no check mapped"):
-        records_named("move_to_matter", {"matter": _S, "episodes": [_E, "E2"]})
+def test_an_id_shaped_like_a_label_is_read_as_an_id() -> None:
+    """Planning's check replaces every label with an id, or refuses the call, before the
+    check, and a stored id may be any non-blank text: the spelling is never read."""
+    assert records_named("pin_memory", {"memory": "M3"}) == (
+        NamedRecord(kind=LabelKind.MEMORY, id="M3"),
+    )
+    assert records_named("read_episode", {"episode": "E2"}) == (
+        NamedRecord(kind=LabelKind.EPISODE, id="E2"),
+    )
 
 
 # --- a request's nested call (ADR-0444 §8:2) -----------------------------------------
@@ -559,6 +562,41 @@ async def test_a_record_never_written_supplies_nothing(build: Any) -> None:
     ):
         supplied = await _supplied(world, capability, parameters, sight)
         assert supplied in ({}, {world.story: world.scores[world.story]}), capability
+
+
+@_BACKENDS
+async def test_a_seen_record_whose_id_is_shaped_like_a_label_supplies_its_score(
+    build: Any,
+) -> None:
+    """The adversarial review's regression: planning maps the label it showed, ``M1``, to
+    the memory whose id is ``M3``, and that memory's score is supplied (ADR-0444 §6:2)."""
+    world = await _seeded(build)
+    shaped = rescored(
+        memory("M3", "The tent is in the loft.", said_support(when=AT, added_at=AT)),
+        placement=OWNER_ONLY,
+    )
+    await world.memory.add(shaped)
+
+    supplied = await _supplied(world, "pin_memory", {"memory": "M3"}, _sight(_OWNERS_SIGHT))
+
+    assert supplied == {"M3": shaped.score}
+
+
+@_BACKENDS
+async def test_a_label_planning_did_not_map_names_no_record_and_supplies_nothing(
+    build: Any,
+) -> None:
+    """ADR-0420 §4:12: read as an id, a label left unmapped names no record any store
+    holds, and is answered as a label that names nothing is: nothing supplied."""
+    world = await _seeded(build)
+    sight = _sight(_OWNERS_SIGHT)
+    for capability, parameters in (
+        ("pin_memory", {"memory": "M1"}),
+        ("read_episode", {"episode": "E1"}),
+        ("read_matter", {"matter": "S1"}),
+        ("cancel_task", {"task": "T1"}),
+    ):
+        assert await _supplied(world, capability, parameters, sight) == {}, capability
 
 
 #: Each store's read a named record's score goes through, with the error its backing
