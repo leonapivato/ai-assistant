@@ -19,12 +19,12 @@
   stored shape, wire frame or code. It cuts PO-d into two changes, reads what ADR-0420's way out
   and ADR-0444 leave open for them, and reads ADR-0444 §1:3's bar on `core` types against the
   `CallAudience` PO-c built (§1:4); so it takes the architecture review.
-- **Partially supersedes**, each for the length of the build: ADR-0444 (§2:1, in *five changes,
-  PO-a to PO-e*; §2:8, in *binds PO-d*, for PO-d1 alone) and ADR-0449 (§2:7, in *and merge only as
-  ADR-0444 §2:8 and ADR-0445 §2:5 order them*, for PO-d1 alone); and **amends** ADR-0444's
-  unmarked text in its title and the places that count PO's changes, §15's rows 3, 4 and 13 and
-  two of its bullets, and ADR-0420's unmarked note on `reaches_named_addresses` in §4 (§11). It
-  amends nothing else.
+- **Partially supersedes**, for the length of the build, ADR-0444 (§2:1, in *five changes, PO-a
+  to PO-e*; §2:8, in *binds PO-d*, for PO-d1 alone); and **amends** ADR-0444's unmarked text in its
+  title, the places that count PO's changes or say which can merge before PI, §2's note, the
+  Consequences and Alternatives that §11 names, §15's lead, its rows 3, 4 and 13 and two of its
+  bullets, and ADR-0420's unmarked note on `reaches_named_addresses` in §4 (§11). It amends nothing
+  else.
 
 ## Context
 
@@ -40,7 +40,8 @@ each point; the lane writing this decision checked each ruling against the merge
 code, stopped on two, and the coordinator gave them anew (§13). ADR-0441, ADR-0442, ADR-0444,
 ADR-0445 and ADR-0449 did the same for earlier lanes.
 
-**As read**, on `main` at `eb1d79202`, on PI-a's branch (core/the-sight-by-stamps) and on PT-a's
+**As read**, on `main` at `eb1d79202` (`main` then moved to `cfabeed04` by decision files
+alone), on PI-a's branch (core/the-sight-by-stamps) and on PT-a's
 (orchestration/the-hubs-stamps). Each fact is marked *read* (from the text or the code) or
 *evaluated* (by running `core`'s and `orchestration/`'s pure functions on `main`: `check_privacy`,
 `privacy_of`, `score_of_block`, `said_score`, `scores_together`, `derived_reach`, `send_outcome`,
@@ -83,20 +84,26 @@ ADR-0445 and ADR-0449 did the same for earlier lanes.
   *Read.*
 - **The round's own message.** `PlannedRound.message` is documented "Always `None`", and its one
   construction, in `orchestration/planning.py`, sets none. *Read.*
-- **The reason words.** Planning shows a call that needs a yes by `_ASK_BY_REQUEST` whatever its
-  reason (`_needs_you` in `orchestration/planning.py`), so the reason reaches the diagnostic record
-  and a text call's verdict alone. *Read.*
-- **PI-a's bound stores.** PI-a rewrites the bound stores PO-d1's reads go through. Every Protocol
-  member's signature in `core/protocols.py` at PI-a's head equals its signature at PI-a's base, as
-  ADR-0442 §10:1 has it. *Evaluated: the 360 members' arguments and returns compared.*
+- **The reason words.** Planning shows the round after a call that needs a yes by
+  `_ASK_BY_REQUEST` whatever its reason (`_needs_you` in `orchestration/planning.py`); but the
+  reason is kept in the call's `RecordedCall.reason` (`CallOutcome` in
+  `orchestration/phase_path.py`), and planning's full view of an episode (`_full_call`) shows "it
+  needed approval" followed by it to a later work, so the words a later model is shown move with
+  them. *Read.*
+- **PI-a's stores.** PI-a rewrites the stores PO-d1's reads go through, the memory, story,
+  conversation and plan stores in `memory/` and `planning/`, and their members' documented meaning;
+  it leaves `orchestration/bound_stores.py` as it is. Every Protocol member's signature in
+  `core/protocols.py` at PI-a's head equals its signature at PI-a's base, as ADR-0442 §10:1 has it.
+  *Read (the source diff's files); evaluated: the 360 members' arguments and returns compared.*
 
 **Words** are ADR-0420's, ADR-0444's and ADR-0449's: a call's audience, a stated audience, a
 provider, a target, covered and short, the build, the last lane, a default chat with providers.
 **PO-d1** and **PO-d2** are §2's. The works §8 and §9 name: **t**, a task's firing; **a**, an
-approve's work; **n**, a default-chat work with providers whose activation's score a converted
-block has narrowed (ADR-0438 §2:3); **u**, a stranger's work, from an unlinked device in an
-owner's hub chat that is a sensitive chat; **e**, a default-chat work before the common providers'
-group has members. A bare section reference, such as §3:1, is to this decision.
+approve's work, each where the task was set, or the request asked, in a default chat with
+providers; **n**, a default-chat work with providers whose activation's score a converted block
+has narrowed (ADR-0438 §2:3); **u**, a stranger's work, from an unlinked device in an owner's hub
+chat that is a sensitive chat; **e**, a default-chat work in a hub chat conversation before the
+common providers' group has members. A bare section reference, such as §3:1, is to this decision.
 
 ## Decision
 
@@ -105,8 +112,9 @@ call whose audience or named record cannot be read not done; read a held result 
 as their records are; read a kind with no table at the starting audience; tie the privacy ground to
 a short verdict in the code alone; sort a text by its place's set audience with each group
 resolved; remove a function the swap leaves with no reader; and record four outcomes of the build
-that ADR-0444 §15 does not list, with the test that will show them ended, and two that are not the
-build's. We will also say when each point ends and what each changes against `main`.
+that ADR-0444 §15 does not list, with the test, a case for every source, that will show them ended,
+and two that are not the build's. We will also say when each point ends and what each changes
+against `main`.
 
 ### 1. Status and scope
 
@@ -137,14 +145,15 @@ none.
 
 > **Normative.** PO-d1 builds what nothing reads: the code beside each declaration whose call names
 > a stored record that names those records and reads their scores through the work's sight
-> (ADR-0444 §6:2, with §3:2 and §4 of this decision); the reads §6's sorting and a card's surfaces
-> (ADR-0444 §8:1) need; and slots for a `PrivacyCheck` on `CallVerdict`, `MessageVerdict` and
-> `_Checked`, each `None` by default; it calls no check, removes nothing and moves no outcome.
+> (ADR-0444 §6:2, with §3:2's read, §4:1 and §4:2 of this decision); the reads §6's sorting and a
+> card's surfaces (ADR-0444 §8:1) need; and slots for a `PrivacyCheck` on `CallVerdict`,
+> `MessageVerdict` and `_Checked`, each `None` by default; it calls no check, removes nothing and
+> moves no outcome.
 
 > **Normative.** PO-d2 builds the rest of ADR-0444 §2:5: the authorizer calls `check_privacy`,
 > supplied with PO-d1's reads, and hands the ground, with ADR-0420 §4:8, §4:9 and §4:11, §3:6's
 > sorting, every removal §4:10 lists with every other reader of what it removes, ADR-0444 §7 to
-> §10 and §12:5, and §3 and §5 to §8 of this decision.
+> §10 and §12:5, and §3, §4:3 and §5 to §8 of this decision.
 
 > **Normative.** PO-d1 merges after PO-a and PO-c and may merge before PI.
 
@@ -159,17 +168,20 @@ none.
 **Why PO-d1 may merge before PI.** ADR-0444 §2's note gives the reason PO-a to PO-c may: an
 "after" of ADR-0420 §12:2 "orders a change that alters what a call does, what is sent or what a
 model is shown behind the lanes whose mechanism it reads". PO-d1 is read by nothing and alters none
-of those. ADR-0444 §2:8, which binds "PO-d" after PI, and ADR-0449 §2:7, under which PO-d
-merges "only as ADR-0444 §2:8 and ADR-0445 §2:5 order them", would hold PO-d1 there under §2:6's
-reading, so §11 records each superseded in part, for PO-d1 alone. PO-d2 keeps every ordering they give PO-d, and ADR-0449 §2:7's
-building against PI-b1's values.
+of those. ADR-0444 §2:8, which binds "PO-d" after PI, would hold PO-d1 there under §2:6's reading,
+so §11 records it superseded in part, for PO-d1 alone. ADR-0449 §2:7 merges PO-d "only as ADR-0444
+§2:8 and ADR-0445 §2:5 order them", so it follows §2:8 as recorded and takes no record of its own.
+ADR-0420 §12:2's *PO after PI*, read as ADR-0442 §3:6 reads "after PI", is the reading §2:8 made
+for PO-a to PO-c, and it holds for PO-d1 the same way. PO-d2 keeps every ordering ADR-0444 §2:8
+and ADR-0449 §2:7 give PO-d, and §2:7's building against PI-b1's values.
 
-**PO-d1 and PI-a.** PO-d1's reads go through the bound stores PI-a rewrites (`BoundStores` and the
-members ADR-0442 §10 names). No member's signature changes there (ADR-0442 §10:1; the Context's
-comparison), so code written against `main`'s signatures compiles against PI-a's; what a read
-returns changes from a record seen by its home to one seen by its stamps, which PO-d1's code does
-not depend on, being read by nothing. Whichever of PO-d1 and PI-a merges second rebases on the
-other; the coordinator picks the order and handles the rebase.
+**PO-d1 and PI-a.** PO-d1's reads go through the stores PI-a rewrites, bound to a work's sight by
+`BoundStores`, which PI-a leaves as it is, and the members ADR-0442 §10 names. No member's
+signature changes there (ADR-0442 §10:1; the Context's comparison), so code written against
+`main`'s signatures compiles against PI-a's; what a read returns changes from a record seen by its
+home to one seen by its stamps, which PO-d1's code does not depend on, being read by nothing.
+Whichever of PO-d1 and PI-a merges second rebases on the other; the coordinator picks the order and
+handles the rebase.
 
 **Why the swap is not cut further.** The check of a send is one mechanism (the Context), which
 ADR-0420 §12:1 and ADR-0444 §2:7 swap whole; PO-d2 carries every removal with the check that
@@ -193,9 +205,9 @@ read differently owes the bump in the change that makes it.
 ### 3. What cannot be read
 
 > **Normative.** Where `call_audience` answers `AUDIENCE_UNREAD`, the call is not run and not done,
-> neither the privacy check nor the authority check runs for it or is kept, and its reason is the
-> one a check that could not be read gives; no such fault is read as an unresolved provider, an
-> unidentified target, no one or anyone.
+> neither the privacy check nor the authority check runs for it or is kept, and its reason is
+> one true of that fault, saying that who would see the call could not be read; no such fault is
+> read as an unresolved provider, an unidentified target, no one or anyone.
 
 > **Normative.** Where reading the score of a stored record a call names, through the work's sight,
 > fails, the call is not run and not done as §3:1 has it, and the fault is never read as no such
@@ -206,7 +218,9 @@ as an unidentified target, and ADR-0441 §10:1 a fault reading trust marks as th
 each decision bars its use for a case it does not name (ADR-0444 §17:1, ADR-0441 §14:1), and
 neither names a group in a stated audience, a provider's link or an address's link. §3:1 follows
 the build's habit for tables and trust (`AuthorizingStage._tables_now`, `_trusted`) and keeps
-ADR-0444 §9:2's tie: a call not done before the checks carries no `PrivacyCheck`.
+ADR-0444 §9:2's tie: a call not done before the checks carries no `PrivacyCheck`. Its reason is
+not `_CHECK_UNREAD`'s words, which say the permissions could not be read: PO-d2's brief words one
+true of an identity-store fault.
 
 **What it costs.** An informational event's work, whose privacy is anyone, would under a fold of a
 provider's fault into unresolved run a search, anyone covering it; under §3:1 a fault reading the
@@ -263,7 +277,9 @@ it and hands no ground (§4:6 there), which PO-c's validator already holds.
 check's* is unmarked, and the authority check's asking reason ("this work is not sure enough of
 them") is untrue of a privacy shortfall. PO-d2's brief gives each ground its own reason, the
 repeat's, the privacy shortfall's and one for both, the privacy one naming no audience; §11 amends
-the bullet. What the model is shown does not move (the Context).
+the bullet. No outcome moves, but the words do: a needs-you reason is kept in
+`RecordedCall.reason` and planning's full view of an episode shows it to a later work (the
+Context), so a later model reads the privacy reason where `main` showed the check of a send's.
 
 ### 6. The sorting
 
@@ -278,19 +294,21 @@ the bullet. What the model is shown does not move (the Context).
 The sorting cannot read a `CallAudience`: that needs the kind's table, which needs the sorting, and
 `place_target_audience` folds a place carried with no carrier into unidentified, which §6:2 reads.
 So the sorting reads the place itself. A read of the settings or of a group that fails leaves a
-text that is no reply and into no requester's own place a broken call, as ADR-0423's record on
-ADR-0420 §3:6 has it. ADR-0444 §11:3's *§3:6's sorting reads the resolved persons alone* holds from
-ADR-0444's merge (§1:2 there), so it binds the sorting PO-d2 builds, though §11 is otherwise
-PO-e's; this reads ADR-0444 §2:6 and changes nothing of it.
+text that is no reply and into no requester's own place a broken call, not done and never run, as
+ADR-0423 §3:2 has an audience the sorting cannot look up (row V10). ADR-0444 §11:3's *§3:6's
+sorting reads the resolved persons alone* holds from ADR-0444's merge (§1:2 there), so it binds the
+sorting PO-d2 builds, though §11 is otherwise PO-e's; this reads ADR-0444 §2:6 and changes nothing
+of it.
 
 **What moves against `main`.** On `main` every place that takes a text declares the owner as its
 audience (the Context), so every text that is no reply and into no requester's own place sorts
 `to_household`. From PO-d2 an audience set to name the common providers' group resolves to its
 entities, persons none, or to the owner beside them, and still sorts `to_household` (*evaluated*).
 The sorting moves only where a set audience is anyone or names a person with no access (ADR-0429
-§6:3), to `to_contact`: ADR-0444 §15's row 5, listed, and only towards stricter, since
-`to_contact` starts at `normal` with Unknown not let in, where `to_household` starts as anyone
-(`STARTING_ROWS` in `permissions/starting_tables.py`, *read*).
+§6:3), to `to_contact`: ADR-0444 §15's row 5, listed, and towards stricter at the starting rows,
+since `to_contact` starts at `normal` with Unknown not let in, where `to_household` starts as
+anyone (`STARTING_ROWS` in `permissions/starting_tables.py`, *read*); only the owner's row commands
+could make `to_contact` the looser of the two.
 
 ### 7. A function left with no reader
 
@@ -313,31 +331,57 @@ reads `to`, `cc` and `bcc` itself (*read*). The note is unmarked; §11 amends it
 > linked, each marked as holding until §8:3's test passes, and the lane that makes that test pass
 > turns them.
 
-> **Normative.** Rows V1 to V4 have ended when ADR-0449 §8:4's test passes and, on the same fixture,
-> three cases pass: a reminder set in a default chat texts the line with no card; a search
-> confirmed by a tap is answered into the line with no second card; and a default-chat work shown a
-> story's view searches with no card.
+> **Normative.** Rows V1 to V4 have ended when ADR-0449 §8:4's test passes and, on the same
+> fixture, these cases pass: a reminder set in a default chat with providers texts the line and
+> searches at its firing with no card; a search asked in the owner's line chat with providers, its
+> kind's row set by the owner's command to ask for a yes, confirmed by a tap, is answered into the
+> line with no second card, and the approve's work searches again with no card; and, for each
+> source §8:4 reaches, a default-chat work with providers shown a block of that source searches,
+> reads a forecast and replies on the line with no card.
+
+> **Normative.** §8:3's last case is made once for every source whose conversion narrows a
+> default-chat work's score, those known today listed below, and a source found later adds a case
+> to the test.
+
+> **Normative.** The coordinator briefs no lane of this build to end, for rows V1 to V4, a scoring
+> or a conversion ADR-0449 §8's list names ahead of the lanes the merged decisions already name for
+> it.
+
+**The sources known today. This list is not exhaustive.** A story's view, a matter's standing, a
+task listing, a ticket and a line window's message, each rendered from records a store bound to the
+work's sight returned (ADR-0449 §4:2), and another work's entry (ADR-0449 §8:4), each contributing
+ADR-0438 §2:3's conversion of the people the build gives it. ADR-0438 §2:4 ends the conversion for
+one source at a time, so a test of one source does not show the others ended; §8:4 is ADR-0449
+§8:5's counterpart for that reason. Where no merged clause ends a source, the coordinator owes a
+decision (§12).
 
 **Why they occur.** ADR-0444 §6:1 compares `privacy_of` the activation's score, which holds the
 build's conversions and its scores at a people set narrower than anyone (ADR-0438 §2:3, §3:2;
 ADR-0449 §8's list). A task's firing starts from its instruction's score, a §3 write scored at the
 setting work's mark; an approve's work's trigger converts its request's mark (`_arrived_score`); and
-a converted view, entry or line message narrows a default-chat work's score to the owner alone.
-Each leaves the work's privacy the owner alone, which covers neither a provider's entity nor the
-line's carrier (*evaluated*). The first case of §8:3 covers V1 and V2, which share one cause, the
-second V3, the third V4. ADR-0449 §8:2 stands: no lane is briefed to end those scorings ahead of
-their merged endings, and every one of them lowers.
+a converted block narrows a default-chat work's score to the owner alone. Each leaves the work's
+privacy the owner alone, which covers neither a provider's entity nor the line's carrier
+(*evaluated*). The second case of §8:3 needs a cause for the tap that is none of V1 to V4: in the
+line chat with providers a search whose cost is entered runs unasked, so the fixture sets the
+search kind's row to ask. ADR-0449 §8:2 binds the same scorings for §8:1's records there; §8:5
+binds them for these rows, and every one of them lowers.
+
+**What V1 to V3 do not reach.** A task set, or a request asked, in a sensitive chat starts at the
+owner alone by ADR-0420's own design: a task's firing at its instruction's score and an approve's
+work at its request's (ADR-0420 §6:2). Its search, forecast and text into the line keep asking
+after the build, as ADR-0444 §15's rows 1 and 4 have it for a sensitive chat; they take no case and
+have no end in the build.
 
 **Two rows that are not the build's.** Row V5, a stranger's text from a sensitive hub chat into the
 owner's line chat, is not done: its privacy is the sensitive chat's, the owner alone, which does not
 cover the line's carrier (ADR-0420 §4:3), and its work is no person's (ADR-0444 §9:5). It is
 ADR-0420's own outcome, not the build's; ADR-0444 §15's row 4 names it only by its wording, saying
-"asks"; it takes no test case and has no end. Row V6, a default-chat work texting the line before
-the common providers' group has members, asks because the group resolves to no one: it follows from
-the deploy's order (ADR-0420 §14's step 5), and ADR-0444 §17 leaves ADR-0420 §19's fifth question,
-"which providers get an entity at deploy, the email account's among them", to the owner. It ends
-when the group has members and is not added to §8:3's test. §8:1's premise is stated for V1 to V4
-alone.
+"asks"; it takes no test case and has no end. Row V6, a default-chat work in a hub chat texting the
+line before the common providers' group has members, asks because the group resolves to no one: it
+follows from the deploy's order (ADR-0420 §14's step 5), and ADR-0444 §17 leaves to the owner
+ADR-0420 §19's fifth question, "Which other providers get an entity at deploy, the email account's
+among them?". It ends when the group has members and is not added to §8:3's test. §8:1's premise
+is stated for V1 to V4 alone.
 
 ### 9. What changes against `main`
 
@@ -348,25 +392,29 @@ composition with one person admitted, marked with one of: *only lowers*; *a send
 
 | Row | Case | `main` | From PO-d2 | Mark | Rests on | ADR-0444 §15 | Fact |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| V1 | t, a reminder the owner set, texts the owner's line chat | Sent: the mark, the owner, holds the line's declared audience | Short: asks, its card on the panel alone | Only lowers | §8; ADR-0444 §6:1, §8:1 | No | Evaluated |
+| V1 | t, a reminder the owner set in a default chat with providers, texts the owner's line chat | Sent: the mark, the owner, holds the line's declared audience | Short: asks, its card on the panel alone | Only lowers | §8; ADR-0444 §6:1, §8:1 | No | Evaluated |
 | V2 | t's `search_web` or `read_forecast`, at every firing | Runs where its row passes | Short: asks | Only lowers | §8; ADR-0420 §3:3 | Row 1 by its condition, not its cases | Evaluated |
-| V3 | a's reply into the line chat its request was asked from; a's search under no ticket | Sent; runs | Short: asks, a second card after the tap, on the panel alone; the search asks, and under a ticket is answered by it | Only lowers | §8; ADR-0449 §3 | No; row 1 by its condition | Evaluated |
+| V3 | a's reply into the line chat its request was asked from; a's search under no ticket | Sent; runs | Short: asks, a second card after the tap, on the panel alone; the search asks, and under a ticket is answered by it | Only lowers | §8; `_arrived_score`, ADR-0449 §8's last row | No; row 1 by its condition | Evaluated |
 | V4 | n's `search_web`, `read_forecast` and text into the line | Runs; sent | Short: asks, its card on the panel alone | Only lowers | §8; ADR-0438 §2:3 | No: its first "moves no outcome" bullet says "runs, as on `main`" | Evaluated |
 | V5 | u texts the owner's line chat, carrier linked | Sent: `to_household` lets Unknown in, and the mark holds the declared audience | Short: not done, no request | Only lowers | ADR-0420 §4:3; ADR-0444 §9:5 | Row 4 by its wording, saying "asks" | Evaluated; Unknown's row read |
 | V6 | e texts the owner's line chat | Sent | Short: asks, its card on the panel alone; or, no carrier linked, as row 3 | Only lowers | ADR-0420 §14, §8:3 | Row 4 names a sensitive chat alone | Evaluated |
 | V7 | A call whose audience the look-up cannot read (§3:1) | Runs, or asks on its row | Not done | Only lowers; reached only on a store fault | §3:1 | No | Read |
 | V8 | A call naming a stored record whose score cannot be read (§3:2) | Runs, or asks on its row | Not done | Only lowers; reached only on a store fault | §3:2 | No | Read |
 | V9 | A round's own message short on privacy: row 13, and row 3's message limb | — | Held, back to planning | Test-only: planning writes no round's own message | ADR-0444 §7; the Context | Rows 3, 13, marked otherwise | Read |
+| V10 | A text that is no reply and into no requester's own place, where the sorting's read of the place's settings or of a group's members fails | Sent where its checks pass: the sorting reads the declared audience, which cannot fail | A broken call: not done, never run | Only lowers; reached only on a store fault | §6's note; ADR-0423 §3:2 | No | Read |
 
 **Changes that move no call's outcome:**
 
-- §1:4, §2, §4, §5:2, §6:2 and §7 move nothing a call does.
+- §1:4, §2, §4:1, §4:2, §5:2, §6:2 and §7 move nothing a call does.
 - §4:3: the call is refused either way.
-- §5:1 records the ground ADR-0420 §4:5 already orders.
+- §5:1 records the ground ADR-0420 §4:5 already orders; the reason words a later model reads move
+  (§5's note).
 - §6:1, where a set audience names the common providers' group or the owner: `to_household`, as on
   `main` (§6's note).
-- Every default chat in a test fixture whose common providers have no member is row V6, not V4:
-  its privacy is the owner alone from the start.
+- Every default chat in a test fixture whose common providers have no member is row V6, not V4,
+  where it is a hub chat conversation, or the line's chat with no carrier linked: its privacy is
+  then the owner alone from the start. The line's chat with its carrier linked starts at the owner
+  and its carrier, and its reply into itself is covered, as on `main`.
 
 ### 10. What ends when
 
@@ -375,26 +423,31 @@ composition with one person admitted, marked with one of: *only lowers*; *a send
 | §1:4 | Does not end: a reading of merged text |
 | §2 | When PO-d2 merges |
 | §3 to §7 | At the latest the last lane |
-| §8 and rows V1 to V4 | When §8:3's test passes; ADR-0449 §8's list says, for each source known today, which merged clause ends it and where none does |
+| §8 and rows V1 to V4 | When §8:3's test passes, a case for every source §8:4 reaches among it; ADR-0449 §8's list says, for each source known today, which merged clause ends it and where none does |
+| A task set, or a request asked, in a sensitive chat | Never by a lane of the build: ADR-0420's own outcome (§8's note) |
 | Row V5 | Never by a lane of the build: ADR-0420's own outcome |
 | Row V6 | When the common providers' group has members |
 | Rows V7, V8 | With §3 |
 | Row V9 | With a decision that has planning write a round's own message |
+| Row V10 | With §6 |
 
 ### 11. Relationship to earlier decisions
 
-> **Normative.** This numbered draft records its partial supersessions on the status lines of
-> ADR-0444 and ADR-0449 and in a dated header note on each, and its amendments in dated header notes
-> on ADR-0444 and ADR-0420 alone, atomically with this ADR under ADR-0070 and ADR-0082, preserving
-> their ratified bodies; the changes take effect on this ADR's ratification.
+> **Normative.** This numbered draft records its partial supersessions on the status line of
+> ADR-0444 and in a dated header note there, and its amendments in dated header notes on ADR-0444
+> and ADR-0420 alone, atomically with this ADR under ADR-0070 and ADR-0082, preserving their
+> ratified bodies; the changes take effect on this ADR's ratification.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
 | ADR-0444 §2:1, in *five changes, PO-a to PO-e* | **Partially superseded** for the length of the build: PO is six changes, PO-d built as two | §2:1 |
-| ADR-0444 §2:8, in *binds PO-d*; ADR-0449 §2:7, in *and merge only as ADR-0444 §2:8 and ADR-0445 §2:5 order them* | **Partially superseded** for the length of the build, for PO-d1 alone: it merges after PO-a and PO-c and may merge before PI | §2:4 |
-| ADR-0444's title, the Words' *PO's five changes*, the Decision's *PO built as five changes* and the Consequence *PO's five changes* | **Amended**, read with §2:1's supersession | §2 |
+| ADR-0444 §2:8, in *binds PO-d* | **Partially superseded** for the length of the build, for PO-d1 alone: it merges after PO-a and PO-c and may merge before PI | §2:4 |
+| ADR-0449 §2:7, in *and merge only as ADR-0444 §2:8 and ADR-0445 §2:5 order them* | Read: it merges PO-d as ADR-0444 §2:8 orders it, so PO-d1 as §2:4 leaves §2:8; no record | §2:4 |
+| ADR-0420 §12:2's *PO after PI*; ADR-0442 §3:6 | Read: "after PI" binds a change that alters what a call does, what is sent or what a model is shown, as ADR-0444 §2:8 read it for PO-a to PO-c, so not PO-d1 | §2:4 |
+| ADR-0444's title, the Words' *PO's five changes*, the Decision's *PO built as five changes, three that add what nothing reads*, §2's note *Nothing is deployed between the five*, the Consequences *PO's five changes* and *three of them can merge before PI*, and the Alternatives' *Five changes each leave `main` working* | **Amended**, read with §2's cut: six changes, four of which add what nothing reads and may merge before PI | §2 |
+| ADR-0444's Consequence *What changes for a person is §15's rows* and §15's lead *Rows 1, 3, 4 and 7 are the ones a person will notice* | **Amended**: rows V1 to V4 change what a person sees too | §8, §9 |
 | ADR-0444 §15's first bullet under *Changes that move no call's outcome* | **Amended**: false for rows V1 to V4 | §8, §9 |
-| ADR-0444 §15's bullet *A privacy shortfall's reason words are the authority check's* | **Amended**: a reason per ground | §5's note |
+| ADR-0444 §15's bullet *A privacy shortfall's reason words are the authority check's* | **Amended**: a reason per ground, and the words a later model reads move | §5's note |
 | ADR-0444 §15's row 13's mark and row 3's *the round's message is held* | **Amended**: test-only | §9's row V9 |
 | ADR-0444 §15's row 4's *asks* | **Amended**: in a work that is no person's, not done | §9's row V5 |
 | ADR-0420 §4's note, *`reaches_named_addresses` is kept* | **Amended**: no reader is left, and PO-d2 removes it | §7 |
@@ -405,50 +458,58 @@ composition with one person admitted, marked with one of: *only lowers*; *a send
 | ADR-0444 §6:2 and its table | Applied: a held result supplies nothing, a running work its stored episode's score | §4:1, §4:2 |
 | ADR-0420 §3:2; ADR-0444 §6:3, §9:2 | Applied: a kind with no table at its starting audience | §4:3 |
 | ADR-0420 §4:5, §4:6; ADR-0444 §1:3 | Applied: the ground tied in the caller's code | §5 |
-| ADR-0420 §2:2, §3:6; ADR-0429 §6:3; ADR-0444 §5:3, §11:3, §2:6; ADR-0423's record on ADR-0420 | Applied; §11:3's sorting limb binds the sorting PO-d2 builds | §6 |
+| ADR-0420 §2:2, §3:6; ADR-0429 §6:3; ADR-0444 §5:3, §11:3, §2:6; ADR-0423 §3:2 and its record on ADR-0420 | Applied; §11:3's sorting limb binds the sorting PO-d2 builds | §6 |
 | ADR-0420 §12:1 | Applied: the function left with no reader goes | §7 |
-| ADR-0449 §8:2, §8:4, §12; ADR-0438 §2:3, §3:2 | Applied and left standing; §8:3 adds cases by this decision's own clause | §8 |
-| ADR-0420 §4:3, §14, §19; ADR-0444 §9:5, §17 | Applied: rows V5 and V6 | §8's note |
+| ADR-0449 §8:2, §8:4, §8:5, §12; ADR-0438 §2:3, §2:4, §3:2 | Applied and left standing; §8:3 to §8:5 add cases and a rule by this decision's own clauses | §8 |
+| ADR-0420 §4:3, §6:2, §14, §19; ADR-0444 §9:5, §17 | Applied: a sensitive chat's task or request, and rows V5 and V6 | §8's notes |
 
 **Why these records, and no others.** A reader holding ADR-0444 §2:1 alone would brief PO-d as one
-change, and one holding ADR-0444 §2:8 or ADR-0449 §2:7 alone would hold PO-d1 behind PI, which
-§2:4 does not; those take records (ADR-0082 §1). ADR-0444's title and its other counts of five,
-its §15 bullet that a search in a default chat with providers "runs, as on `main`", its bullet that
-a privacy shortfall's reason words are the authority check's, its row 13's mark *A send can now go
-out* and row 3's limb on the round's message, and row 4's *asks* for a stranger's work are each
-made or shown false, and ADR-0420 §4's note that `reaches_named_addresses` is kept is false once
-§7 removes it. Those are unmarked, so under ADR-0089 §3:1 they bind nothing, and the records amend
-them under ADR-0070 §1 as text a fact makes false; the status lines carry the partial supersessions
-alone and the amendments sit in the dated notes (ADR-0082 §2). ADR-0420's status line already
-carries the `Partially superseded by` token, so it gains no qualifier. ADR-0444 §1:3, §2:5, §2:6,
-§11:3 and every clause §2:6 reads stay true as read; ADR-0449 §8 stays true, §8:3's cases being
-this decision's own; ADR-0445, ADR-0447 and every header record ADR-0444 wrote that names PO-d
-stay true with "PO-d" read as §2:6 reads it. No other sentence becomes false (ADR-0082 §1).
+change, and one holding ADR-0444 §2:8 alone would hold PO-d1 behind PI, which §2:4 does not; those
+take records (ADR-0082 §1). ADR-0449 §2:7 takes none: it merges PO-d "only as ADR-0444 §2:8 and
+ADR-0445 §2:5 order them", and §2:8 carries its record, so a reader following §2:7 reaches §2:8 as
+recorded;
+ADR-0420 §12:2 and ADR-0442 §3:6 take none for the reason ADR-0444 §16 gave for its own reading of
+them. The ADR-0444 sentences §11's table marks **Amended** are each made or shown false by the
+cut, by rows V1 to V5 or V9, or by §5's note, and ADR-0420 §4's note that
+`reaches_named_addresses` is kept is false once §7 removes it. Those are unmarked, so under
+ADR-0089 §3:1 they bind nothing, and the records amend them under ADR-0070 §1 as text a fact makes
+false; the status line carries the partial supersessions alone and the amendments sit in the dated
+notes (ADR-0082 §2). ADR-0420's status line already carries the `Partially superseded by` token,
+so it gains no qualifier.
+
+**What was searched.** For the records, this decision's lane read ADR-0444 whole, every sentence
+of ADR-0420, ADR-0441, ADR-0445, ADR-0447 and ADR-0449 that names PO-d, the header records
+ADR-0444 wrote, and ADR-0420 §3, §4, §5, §12, §14, §15 and §19; it found the sentences the table
+names false and the rest true as read: ADR-0444 §1:3, §2:5, §2:6, §11:3 and every clause §2:6
+reads; ADR-0449 §8, whose own test §8:3 extends by this decision's clause; and ADR-0445, ADR-0447
+and the header records naming PO-d, with "PO-d" read as §2:6 reads it. A sentence it did not read
+may still describe PO as one swap; §2:6 reads it.
 
 ### 12. What this decision leaves to others
 
 - **The coordinator**: which of PO-d1 and PI-a merges first, and the rebase (§2's note); and, as
   ADR-0449 §12 has it, that the test §8:3 names passes through the real composition before the
-  deploy, and a decision for any source no merged clause ends.
+  deploy, a case added for every source found later (§8:4), and a decision for any source no
+  merged clause ends.
 - **PO-d's briefs**: every name, module and test; the fixed-ground hand-off's shape, rebuilt for
-  more than the repeat (ADR-0444 §17); the reason words (§5's note); how the code beside each
+  more than the repeat (ADR-0444 §17); the reason words (§3:1, §5's note); how the code beside each
   declaration names its records (ADR-0444 §6:2); and these harness traps. Every fixture's common
   providers' group is empty and links no carrier and no provider account (`testing/identities.py`),
   so a fixture's default chat is row V6 and shows none of V1 to V4. `AuthorizingStage` counts by
   default (`send_check=SendCheckMode.COUNT`) where production decides, so a harness that passes
-  none lets every send run on `main` and flips from PO-d2. PO-d must not remove
-  the audience callable `PhasePath.attach_audiences` keeps, which PT-b's offer and PO-e's sent score read; PO-d2 removes its own
-  readers alone. `tests/orchestration/test_authorizer_send_check.py`'s helpers are imported by six
-  other test files and `say_support.py` by five, PT-b's among them, so whichever of PO-d2 and PT-b
-  merges second rewires what the first left. `place_target_audience` must not feed the sorting
-  (§6's note).
+  none lets every send run on `main` and flips from PO-d2. PO-d must not remove the audience
+  callable `PhasePath.attach_audiences` keeps, which PT-b's offer and PO-e's sent score read; PO-d2
+  removes its own readers alone. `tests/orchestration/test_authorizer_send_check.py`'s helpers are
+  imported by six other test files and `say_support.py` by five, PT-b's among them, so whichever of
+  PO-d2 and PT-b merges second rewires what the first left. `place_target_audience` must not feed
+  the sorting (§6's note).
 - **The last lane**: what replaces each conversion in the finished design (ADR-0417 §9:6), and the
   endings ADR-0449 §8's list names.
 - **A decision on a request's surfaces**: which surfaces a request may be shown on (ADR-0444 §17),
   which would move rows V1, V3, V4 and V6's cards.
-- **The owner**: ADR-0420 §19's fifth question, which ADR-0444 §17 leaves to the owner, "which
-  providers get an entity at deploy, the email account's among them" (row V6, and rows 1 and 3 of
-  ADR-0444 §15).
+- **The owner**: ADR-0420 §19's fifth question, which ADR-0444 §17 leaves to the owner: "Which
+  other providers get an entity at deploy, the email account's among them?" (row V6, and rows 1
+  and 3 of ADR-0444 §15).
 
 > **Normative.** This decision may not be cited to settle any matter the list above leaves to
 > another, nor any case its rows do not name.
@@ -473,29 +534,37 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling**:
   score; the lane found that its open episode is stored. §6's note, first given with a set audience
   naming the common providers' group as a case the sorting moves against `main`; the lane found it
   sorts `to_household` either way.
+- Given on 2026-12-11 after a pre-review of this decision's draft: §8:3 to §8:5, a case for every
+  source whose conversion narrows a default-chat work's score in place of one source, the list
+  marked not exhaustive, and V1 to V4's own rule of dispatch; V1 to V3 limited to a task set, or a
+  request asked, in a default chat with providers; the reason words a later model reads (§5's
+  note); the ADR-0444 sentences §11 amends beyond the first draft's; §4:3 given to PO-d2; row V10;
+  and ADR-0449 §2:7 read, not recorded, the pre-review finding its record not owed.
 - Accepted from the lane's report: §1:4 as a reading with no record, and §2's note on PI-a.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
-the notes; §1:3's form; the reach of §2:6; §9's rows and their marks; §10's endings; and §11's
-account of what was read and why these decisions take records.
+the notes; §1:3's form; the reach of §2:6; row V10's outcome as ADR-0423 §3:2 has it; §9's rows
+and their marks; §10's endings; and §11's account of what was read and why these decisions take
+records.
 
 ## Consequences
 
 - PO-d's two changes can each be reviewed against merged text, each knowing what it builds and what
   it moves; PO-d1 can land before PI.
 - **What a person would see on `main` between PO-d2's merge and the test of §8:3 passing, were it
-  deployed with providers in the group** (it is not, ADR-0417 §9:5): a reminder that asks before it
-  texts the line; a search or a forecast a task runs that asks at every firing; a confirmed search
-  that asks again before its answer goes into the line, its second card on the panel alone; and a
-  default chat that, once shown a story's view, an entry or a line message, asks before it searches
-  or texts the line. Sensitive chats behave as ADR-0444 §15 says, and a stranger's text from one
-  into the line is not done.
-- A fault reading a call's audience or a named record's score leaves the call not done, never run
-  on a guessed audience.
+  deployed with providers in the group** (it is not, ADR-0417 §9:5): a reminder set in a default
+  chat that asks before it texts the line; a search or a forecast such a task runs that asks at
+  every firing; a search confirmed from a default chat that asks again before its answer goes into
+  the line, its second card on the panel alone; and a default chat that, once shown a story's
+  view, a matter's standing, a task listing, a ticket, an entry or a line message, asks before it
+  searches or texts the line. Sensitive chats behave as ADR-0444 §15 says, a task or request from
+  one asking as it always will, and a stranger's text from one into the line is not done.
+- A fault reading a call's audience, a named record's score or what the sorting needs leaves the
+  call not done, never run on a guessed audience.
 - No `core` value, Protocol member or wire frame moves with PO-d.
-- **Revisit** if the build is deployed before §8:3's test passes, if a source not in ADR-0449 §8's
-  list is found to narrow a work's score, or if a decision says on which surfaces a request may be
-  shown.
+- **Revisit** if the build is deployed before §8:3's test passes, if a source not in §8:4's list is
+  found to narrow a default-chat work's score (it adds a case), or if a decision says on which
+  surfaces a request may be shown.
 
 ## Alternatives considered
 
@@ -519,3 +588,5 @@ account of what was read and why these decisions take records.
 - **Superseding ADR-0444 §6:1 for the build, comparing the starting privacy (for §8).** It cures
   only row V4: a task's firing and an approve's work start at the owner alone.
 - **Ending rows V5 and V6 with §8:3's test (for §8).** Neither follows from the build's scoring.
+- **Ending V4 by one source's case (for §8:3).** ADR-0438 §2:4 ends each source's conversion apart,
+  so one source's case passing shows nothing of the others.

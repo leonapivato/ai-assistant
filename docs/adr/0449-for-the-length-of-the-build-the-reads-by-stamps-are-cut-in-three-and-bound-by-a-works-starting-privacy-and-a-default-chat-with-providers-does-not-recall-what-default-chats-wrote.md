@@ -1,6 +1,6 @@
 # 449. For the length of the build, the reads by stamps are cut in three and bound by a work's starting privacy, and a default chat with providers does not recall what default chats wrote
 
-- Status: Partially superseded by ADR-0451 (§2:7, in its limb on how PO-d merges, for PO-d1 alone, for the length of the build: PO-d1 merges after PO-a and PO-c and may merge before PI, and PO-d2 merges as that limb orders PO-d)
+- Status: Accepted
 - Date: 2026-12-11
 - Scope: lane PI-b, the reads by stamps (ADR-0442 §3:3), and what its change does that ADR-0442
   §14's rows do not name, holding for the length of the build alone, each point until the moment
@@ -28,7 +28,6 @@
   **amends** ADR-0442's unmarked text in §3's note, §12's table and note, §14's row B3 and one of
   its Consequences, and the header records ADR-0442 wrote on ADR-0383 and ADR-0412 (§11). It amends
   nothing else.
-- Partially superseded: 2026-12-11 by [ADR-0451](0451-for-the-length-of-the-build-the-way-outs-swap-is-cut-in-two-and-reads-what-adr-0444-leaves-open.md) — for the length of the build alone. §2:7, in *and merge only as ADR-0444 §2:8 and ADR-0445 §2:5 order them*, for PO-d1 alone: PO-d is built as two changes, and PO-d1, read by nothing, merges after PO-a and PO-c and may merge before PI; PO-d2, the swap, merges after PO-d1 and as ADR-0444 §2:8 orders PO-d, and may be built against PI-b1's values before PI-b3 merges, as §2:7 has it (ADR-0451 §2:1, §2:4, §2:5). Every other clause stands. The replacement takes effect on ratification of ADR-0451. The ratified body below is preserved.
 
 ## Context
 
