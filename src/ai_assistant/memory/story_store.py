@@ -1686,10 +1686,13 @@ class SqliteStoryStore:
         ):
             held = False
         else:
+            # A flag in a version the sight does not see by its own stamps is one never
+            # raised (ADR-0383 §8:2).
+            seen, params = self._version_seen("versions.version")
             row = conn.execute(
-                "SELECT version, written_at, record FROM versions WHERE version = ? "
-                "AND story_id = ?",
-                (flag.version, flag.story),
+                "SELECT version, written_at, record FROM versions WHERE version = ? "  # noqa: S608 — module text; values bound
+                f"AND story_id = ? AND {seen}",
+                (flag.version, flag.story, *params),
             ).fetchone()
             held = (
                 row is not None
@@ -1899,20 +1902,45 @@ class SqliteStoryStore:
         self._carry_notes(conn, note_ids, target)
         return 2 * len(note_ids)
 
-    @staticmethod
-    def _named_notes(conn: sqlite3.Connection, story_id: str, named: Sequence[int]) -> list[int]:
+    def _named_notes(
+        self, conn: sqlite3.Connection, story_id: str, named: Sequence[int]
+    ) -> list[int]:
         """The notes named that ``story_id`` holds, in note order (ADR-0303 §6:2).
 
-        Whoever wrote them; a name it does not hold is passed over.
+        Whoever wrote them; a name it does not hold is passed over. Bound, a note the sight
+        does not see by its own stamps is one it does not hold, so a split or a move naming
+        it answers as for a note never written (ADR-0383 §7:5, §8:2).
         """
+        seen, params = self._note_seen()
         return sorted(
             note_id
             for note_id in _unique(named)
             if conn.execute(
-                "SELECT 1 FROM notes WHERE id = ? AND story_id = ?", (note_id, story_id)
+                f"SELECT 1 FROM notes WHERE id = ? AND story_id = ? AND {seen}",  # noqa: S608 — module text; values bound
+                (note_id, story_id, *params),
             ).fetchone()
             is not None
         )
+
+    def _unheld_notes_refusal(self, conn: sqlite3.Connection, absorbed: str) -> StoryRefusal | None:
+        """Refuse a merge whose absorbed story carries a note the sight does not hold.
+
+        A merge carries every note of the absorbed story (ADR-0300 §3:12), so it would
+        change a note the bound store does not give back: refused as a write to a story it
+        does not hold (ADR-0383 §7:5, §8:2), ``unknown_story`` naming the absorbed story,
+        in the place and the words a merge of an absorbed story never written is refused
+        in. ``None`` unbound, or where every note is held.
+        """
+        if self._sight is None:
+            return None
+        seen, params = self._note_seen()
+        row = conn.execute(
+            f"SELECT 1 FROM notes WHERE story_id = ? AND NOT {seen} LIMIT 1",  # noqa: S608 — module text; values bound
+            (absorbed, *params),
+        ).fetchone()
+        if row is None:
+            return None
+        return StoryRefusal(reason=StoryRefusalReason.UNKNOWN_STORY, story_id=absorbed)
 
     def _mint(self, conn: sqlite3.Connection, stamp: _Stamp, score: Score) -> str:
         """Mint a story id, write its row carrying its score, and log ``created``."""
@@ -2157,6 +2185,7 @@ class SqliteStoryStore:
                 # no story of another home in any membership it writes.
                 if refused := (
                     self._story_refusal(conn, absorbed)
+                    or self._unheld_notes_refusal(conn, absorbed)
                     or self._story_refusal(conn, target)
                     or self._beside_refusal(conn, absorbed, [target])
                     or self._merge_home_refusal(conn, absorbed, target)
@@ -2602,10 +2631,13 @@ class SqliteStoryStore:
                 return StorySummaryRefusal(
                     reason=StorySummaryRefusalReason.UNKNOWN_STORY, story_id=read.story
                 )
+            # A version the sight does not see by its own stamps is one never written
+            # (ADR-0383 §8:2), named as such.
+            seen, params = self._version_seen("versions.version")
             if (
                 conn.execute(
-                    "SELECT 1 FROM versions WHERE version = ? AND story_id = ?",
-                    (read.version, read.story),
+                    f"SELECT 1 FROM versions WHERE version = ? AND story_id = ? AND {seen}",  # noqa: S608 — module text; values bound
+                    (read.version, read.story, *params),
                 ).fetchone()
                 is None
             ):
