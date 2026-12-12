@@ -260,10 +260,17 @@ _TIDY_UP_CARRIED: Final[contextvars.ContextVar[Callable[[], Score] | None]] = (
     contextvars.ContextVar("tidy_up_carried", default=None)
 )
 
+#: Whether the asking work may write to a story, read in it when its tidy-ups start
+#: (:func:`work_writes_to_no_story`, ADR-0456 §4:1), carried beside its sight by
+#: :func:`tidy_up_asked_by`. ``False`` makes the tidy-up's story one not there.
+_TIDY_UP_WRITES: Final[contextvars.ContextVar[bool]] = contextvars.ContextVar(
+    "tidy_up_writes", default=False
+)
+
 
 @contextlib.contextmanager
 def tidy_up_asked_by(
-    sight: Sight | None, carried: Callable[[], Score] | None = None
+    sight: Sight | None, carried: Callable[[], Score] | None = None, *, writes: bool
 ) -> Iterator[None]:
     """Run a work's tidy-up calls here under the sight of the work that asked for them.
 
@@ -283,12 +290,17 @@ def tidy_up_asked_by(
             tidy-up call is then not done.
         carried: The asking work's ``ActivationState.carried_score``, or ``None`` where no
             work was running.
+        writes: Whether the asking work may write to a story, read in it when its
+            tidy-ups started (``not`` :func:`work_writes_to_no_story`); required, so
+            no caller carries a sight without the guard ADR-0456 §4:1 reads beside it.
     """
     token = _TIDY_UP_ASKED_BY.set(sight)
     carried_token = _TIDY_UP_CARRIED.set(carried)
+    writes_token = _TIDY_UP_WRITES.set(writes)
     try:
         yield
     finally:
+        _TIDY_UP_WRITES.reset(writes_token)
         _TIDY_UP_CARRIED.reset(carried_token)
         _TIDY_UP_ASKED_BY.reset(token)
 
@@ -1217,11 +1229,14 @@ class StoryCalls:
         if self._tidy_up is None:
             raise _NotDone(ToolFailureKind.UNAVAILABLE, "no tidy-up is wired", reason="no_tidy_up")
         asking = self._asking_sight()
-        # Inside the asking work, a work of row A1 or A3 tidies no story it names
-        # (``links_nothing``); carried into its task, the ask was already that work's.
-        reads = self._held(
-            asking, writes=_TIDY_UP_ASKED_BY.get() is not None or not _writes_nothing()
+        # ADR-0456 §4:1: a guarded work tidies no story, the story named not there,
+        # before any read of its contents or any model call: read in the work where it
+        # runs inside it, and carried in, as read when the work started it, where it
+        # runs in its own task (:func:`tidy_up_asked_by`).
+        writes = (
+            _TIDY_UP_WRITES.get() if _TIDY_UP_ASKED_BY.get() is not None else not _writes_nothing()
         )
+        reads = self._held(asking, writes=writes)
         header = await self._current_header(reads, _text(parameters, STORY_ARGUMENT))
         tends = await self._work_home(reads, self._activation(parameters))
         if header.home != tends:
@@ -1422,8 +1437,13 @@ class StoryCalls:
         if call.name not in _CARRYING:
             return None
         try:
+            # ADR-0456 §4:1: a guarded work's move or split is answered here as ``main``
+            # answered it, the story named not there.
             return await self._checked(
-                self._held(sight), call, owner_records=owner_records, labels=labels or {}
+                self._held(sight, writes=not _writes_nothing()),
+                call,
+                owner_records=owner_records,
+                labels=labels or {},
             )
         except _NotDone as refused:
             return str(refused)
@@ -1642,6 +1662,15 @@ class StoryCalls:
             current = str(header.merged_into)
         msg = "the story store's merges do not end"
         raise StoryStoreError(msg)
+
+
+def work_writes_to_no_story() -> bool:
+    """Whether the running work writes to no story (ADR-0456 §4:1), for a caller carrying it.
+
+    The phases' glue reads it in the work when it starts the work's tidy-ups, and carries
+    it into their task (:func:`tidy_up_asked_by`). ``False`` where no work runs.
+    """
+    return _writes_nothing()
 
 
 def _writes_nothing() -> bool:
