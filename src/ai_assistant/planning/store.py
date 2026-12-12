@@ -620,9 +620,7 @@ class InMemoryPlanStore:
         """
         named = checked_id(task_id, "scheduled task")
         held = self._held_tasks()
-        answer = live_below(held, named)
-        held.get(named)
-        return answer
+        return live_below(held, named)
 
     async def due_occurrences(self, at: datetime, /) -> ScheduledDue:
         """Return the occurrences due at or before ``at``, and the next due after (§7:3).
