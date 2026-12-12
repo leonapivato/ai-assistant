@@ -107,6 +107,8 @@ _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 _OWNER: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.NORMAL)
 _OWNER_WEAK: Final = ReadSender.of(OWNER_PERSON_ID, Sureness.WEAK)
 _UNIDENTIFIED: Final = ReadSender(InputSender(speaker=UNKNOWN))
+#: An entity, as a provider's linked account is (ADR-0442 §14's row A3).
+_AN_ENTITY: Final = "entity:a-provider"
 _LEVELS: Final = pytest.mark.parametrize("sender", [_OWNER, _OWNER_WEAK], ids=["normal", "weak"])
 
 #: An earlier work of the owner's, in their story.
@@ -549,13 +551,65 @@ def _recording(monkeypatch: pytest.MonkeyPatch, kind: type[Any]) -> list[Sight]:
     return sights
 
 
+@pytest.mark.parametrize(
+    "sender",
+    [_UNIDENTIFIED, ReadSender(InputSender(speaker=_AN_ENTITY))],
+    ids=["unidentified-row-a1", "entitys-row-a3"],
+)
+async def test_a_work_of_row_a1_or_a3_links_into_no_story(sender: ReadSender) -> None:
+    """``links_nothing``, the coordinator's ruling: the outcome stays as on ``main``.
+
+    ADR-0442 §14's rows A1 and A3 record what an unidentified sender's or an entity's work
+    now holds, stories of anyone among it (ADR-0452 §2:1), and no row records that it may
+    write a member into one. ``main``'s withholding store refused the link, the story held
+    by no home that work's sight saw; so here, under the withholding build production
+    makes, both links are refused as links to a story never written, and nothing is
+    linked, into the owner's story and into one of the shared things alike."""
+    world = await _world(SightMode.WITHHOLD)
+    made = [
+        (
+            await world.stories.create(
+                [activation(member)],
+                actor=StoryActor.OWNER,
+                score=placed_home_stamps(home, Placement()),
+            )
+        ).story_id
+        for member, home in (("a-owners", RecordHome.owners()), ("a-shared", RecordHome.shared()))
+    ]
+    owners, shared = made
+    assert owners is not None
+    assert shared is not None
+    with work_of(sender) as work:
+        decision = await world.links.record(
+            [story(owners), story(shared)],
+            sight=_sight(work),
+            activation_id=WORK_ACTIVATION,
+            home=work.episode_home,
+            placement=OWNERS_SCORE,
+            said=work.said_now(),
+            senders=work.held_senders,
+        )
+    assert [(one.reason, one.story_id) for one in decision.refused] == [
+        (StoryRefusalReason.UNKNOWN_STORY, owners),
+        (StoryRefusalReason.UNKNOWN_STORY, shared),
+    ]
+    assert decision.linked == ()
+    for story_id in (owners, shared):
+        view = await world.stories.view(story_id)
+        assert view is not None
+        assert [entry.member for entry in view.entries] == [
+            activation("a-owners" if story_id == owners else "a-shared")
+        ]
+
+
 async def test_a_link_is_judged_against_the_home_the_works_episode_derives() -> None:
     """ADR-0383 §4:7, ADR-0431 §2:1 (the review's adversarial 1 on tree ``15fa636afaf0``):
-    an unidentified sender's work is the owner's, but its episode, written at none, holds
-    no person and derives the shared things' home; a link naming that episode is judged
-    against it, so a link into the owner's story is refused as of another home, and one
-    into a story of the shared things is written. Both stories' privacy is anyone, so the
-    work's sight, an ``anyone`` bound, sees both (ADR-0420 §6:7, ADR-0442 §14's row A1)."""
+    a link names the captured episode, so it is judged against the home that episode's
+    score derives. Through the stage with no senders handed, as ``main``'s counting build
+    ran it: an unidentified sender's work's episode, written at none, derives the shared
+    things' home, so a link into the owner's story is refused as of another home and one
+    into a story of the shared things is written. A work of row A1 links nothing in
+    production (``test_a_work_of_row_a1_or_a3_links_into_no_story``)."""
     world = await _world(SightMode.WITHHOLD)
     made = [
         (

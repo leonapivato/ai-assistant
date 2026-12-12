@@ -10068,6 +10068,8 @@ class Engine:
                         # with the activation's score (ADR-0438 §3:1).
                         said=state.said_now(),
                         carried=state.carried_score(),
+                        # The guard of an A1 or A3 work's links (``links_nothing``).
+                        senders=state.held_senders,
                     )
             except TimeoutError:
                 late = _story_links_expired(working)
