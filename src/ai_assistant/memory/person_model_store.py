@@ -1486,6 +1486,11 @@ class SqlitePersonModelStore:
     async def clear(self) -> int:
         """Erase every record the store holds, the owner included (§10:5).
 
+        Person by person, each with every record of them. Bound, a person who keeps a
+        change, pin, mark or suggestion its sight does not hold is left whole and not
+        counted (ADR-0383 §7:2, §7:5). A change, pin, mark or suggestion whose person row
+        is missing, which only a file breaking the store's invariant holds, is not erased.
+
         Returns:
             How many records went: each person and their profile, and every change-log
             entry, pin, mark and suggestion.

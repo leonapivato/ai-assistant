@@ -2076,20 +2076,19 @@ class PersonModelStoreContract:
         )
         assert written.kind is WRITTEN
 
+    @pytest.mark.parametrize("unheld", ["change", "pin", "mark", "suggestion"])
     async def test_a_bound_stores_clear_leaves_whole_a_person_keeping_a_record_it_does_not_hold(
-        self, sight_store_factory: SightStoreFactory
+        self, sight_store_factory: SightStoreFactory, unheld: str
     ) -> None:
         """ADR-0383 §7:2, §7:5, §8:1, as ADR-0452 §3:2 leaves a conversation.
 
-        A person keeping a pin the bound store does not hold by its stamps is left whole:
-        nothing of theirs is erased or counted, and the answer is a clear that held no one.
-        A person every record of whom it holds is erased whole and counted, as the unbound
+        A person keeping a change, a pin, a mark or a suggestion the bound store does not
+        hold by its stamps, written last beside records it holds, is left whole: nothing
+        of theirs is erased or counted, and the answer is a clear that held no one. A
+        person every record of whom it holds is erased whole and counted, as the unbound
         store counts them. No production caller binds ``clear``.
         """
-        store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
-        before = await store.export()
-        assert await store.bound(SIGHTS["run-over-the-owners-domain"]).clear() == 0
-        assert await store.export() == before
+        sight = SIGHTS["run-over-the-owners-domain"]
 
         async def held_wholly() -> PersonModelStore:
             built = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
@@ -2099,8 +2098,28 @@ class PersonModelStoreContract:
             await built.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
             return built
 
+        store = await held_wholly()
+        if unheld == "change":
+            written = await store.set_field(
+                OWNER_PERSON_ID, ProfileField.NAME, "Elsewhere", act=PANEL, score=_ENTITYS
+            )
+        elif unheld == "pin":
+            written = await store.add_pin(
+                OWNER_PERSON_ID, "memory:later", act=PANEL, score=_ENTITYS
+            )
+        elif unheld == "mark":
+            written = await store.add_style_mark(OWNER_PERSON_ID, "memory:later", score=_ENTITYS)
+        else:
+            written = await store.record_suggestion(
+                OWNER_PERSON_ID, pin_suggestion("memory:later"), score=_ENTITYS
+            )
+        assert written.kind is WRITTEN
+        before = await store.export()
+        assert await store.bound(sight).clear() == 0
+        assert await store.export() == before
+
         bound_store, twin = await held_wholly(), await held_wholly()
-        cleared = await bound_store.bound(SIGHTS["run-over-the-owners-domain"]).clear()
+        cleared = await bound_store.bound(sight).clear()
         assert cleared == await twin.clear()
         assert cleared > 2
         exported = await bound_store.export()

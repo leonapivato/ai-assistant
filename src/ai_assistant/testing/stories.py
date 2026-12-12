@@ -466,7 +466,7 @@ def _not_held(
     state: _State,
     story_id: str,
     draft: StorySummaryDraft,
-    sees: Callable[[StoryNote], bool] = lambda _note: True,
+    sees: Callable[[StoryNote], bool],
 ) -> StorySummaryRefusal | None:
     """The first thing a draft takes in that its story does not hold (ADR-0302 §7).
 
