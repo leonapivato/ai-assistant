@@ -422,6 +422,7 @@ async def test_the_story_links_stage_links_a_running_activation_member(where: st
         activation_id=_HOLDER,
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
+        senders=(),
     )
 
     assert decision.refused == ()

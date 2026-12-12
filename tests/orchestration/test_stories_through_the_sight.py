@@ -85,7 +85,7 @@ from ai_assistant.orchestration.story_calls import (
     UNLINK_STORY,
     StoryCalls,
 )
-from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage
+from ai_assistant.orchestration.story_links import StoryCandidates, StoryLinksStage, links_nothing
 from ai_assistant.orchestration.story_privacy import SummaryVisibility
 from ai_assistant.orchestration.work_facts import ReadSender
 from ai_assistant.testing import (
@@ -293,6 +293,7 @@ async def test_an_unidentified_senders_work_links_to_nothing() -> None:
             home=work.home,
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
+            senders=(),
         )
         never = await world.links.record(
             [story(_NEVER)],
@@ -301,6 +302,7 @@ async def test_an_unidentified_senders_work_links_to_nothing() -> None:
             home=work.home,
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
+            senders=(),
         )
     assert (owners.linked, owners.started) == (never.linked, never.started) == ((), None)
     assert [one.reason for one in owners.refused] == [one.reason for one in never.refused]
@@ -334,6 +336,7 @@ async def test_a_start_holding_an_episode_the_work_does_not_see_writes_nothing(
                 home=work.home,
                 placement=OWNERS_SCORE,
                 said=(OWNERS_SAY, Sureness.NORMAL),
+                senders=(),
             )
             for world in (seen, unwritten)
         ]
@@ -364,6 +367,7 @@ async def test_the_owners_work_still_refuses_a_start_holding_a_shared_episode(
             home=work.home,
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
+            senders=(),
         )
     assert decision.started is None
     assert [one.reason for one in decision.refused] == [StoryRefusalReason.ANOTHER_HOME]
@@ -484,6 +488,7 @@ async def test_the_owners_work_links_and_writes_as_today(sender: ReadSender) -> 
             home=work.home,
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
+            senders=(),
         )
         noted = await world.calls.run(
             _call(
@@ -602,6 +607,95 @@ async def test_a_work_of_row_a1_or_a3_links_into_no_story(sender: ReadSender) ->
         ]
 
 
+@pytest.mark.parametrize(
+    "sender",
+    [_UNIDENTIFIED, ReadSender(InputSender(speaker=_AN_ENTITY))],
+    ids=["unidentified-row-a1", "entitys-row-a3"],
+)
+async def test_a_work_of_row_a1_or_a3_starts_no_story_of_an_earlier_episode(
+    sender: ReadSender,
+) -> None:
+    """``links_nothing``, the start limb: as on ``main``, where such a work saw no earlier
+    episode of anyone, a start holding one is refused ``unknown_activation`` naming it, and
+    no story is written. The earlier episode is anyone's, in no story."""
+    world = await _world(SightMode.WITHHOLD)
+    anyones = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+    earlier = episode("a-free").model_copy(update={"score": anyones})
+    await world.memory.write_atomic(
+        [MemoryWrite(record=earlier, mode=MemoryWriteMode.INSERT_IF_ABSENT)]
+    )
+    before = await world.stories.stories(limit=50)
+    with work_of(sender) as work:
+        decision = await world.links.record(
+            [activation("a-free")],
+            sight=_sight(work),
+            activation_id=WORK_ACTIVATION,
+            home=RecordHome.shared(),
+            placement=Placement(),
+            said=work.said_now(),
+            senders=work.held_senders,
+        )
+    assert decision.started is None
+    assert [(one.reason, one.member) for one in decision.refused] == [
+        (StoryRefusalReason.UNKNOWN_ACTIVATION, activation("a-free"))
+    ]
+    assert await world.stories.stories(limit=50) == before
+
+
+_A1_A3_AND_JOINED: Final = pytest.mark.parametrize(
+    "senders",
+    [
+        (_UNIDENTIFIED,),
+        (ReadSender(InputSender(speaker=_AN_ENTITY)),),
+        (_OWNER, _UNIDENTIFIED),
+    ],
+    ids=["unidentified-row-a1", "entitys-row-a3", "owner-and-an-unidentified-sender"],
+)
+
+
+@_A1_A3_AND_JOINED
+async def test_a_work_with_an_unidentified_or_entity_sender_makes_no_story_call_write(
+    senders: tuple[ReadSender, ...],
+) -> None:
+    """``links_nothing`` at planning's writing story calls: as on ``main``, where such a work
+    held no story of anyone, every writing call naming a story of anyone is answered as
+    the same call naming a story never written, and nothing is written. Its reads stay as
+    rows A1 and A3 have them."""
+    world = await _world(SightMode.WITHHOLD)
+    anyones = (
+        await world.stories.create(
+            [activation(_EARLIER)],
+            actor=StoryActor.OWNER,
+            score=Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())),
+        )
+    ).story_id
+    assert anyones is not None
+    before = await world.stories.export()
+    with work_of(*senders) as work:
+        assert (await world.stories.bound(_sight(work)).header(anyones)) is not None
+        named = await _run_each(world, anyones)
+        never = await _run_each(world, _NEVER)
+    assert named == never
+    assert all(one.outcome is ToolOutcome.FAILED for one in named)
+    assert await world.stories.export() == before
+
+
+@_LEVELS
+async def test_a_persons_work_with_no_such_sender_is_refused_no_story_write(
+    sender: ReadSender,
+) -> None:
+    """The guard refuses nothing ``main`` allows: the owner's work, with no unidentified or
+    entity sender, writes a note into its story as before."""
+    world = await _world(SightMode.WITHHOLD)
+    with work_of(sender):
+        noted = await world.calls.run(
+            _call(
+                NOTE_STORY, {STORY_ARGUMENT: world.trip, NOTE_ARGUMENT: "Pack light."}, decision="d"
+            )
+        )
+    assert noted.outcome is ToolOutcome.SUCCEEDED, noted
+
+
 async def test_a_link_is_judged_against_the_home_the_works_episode_derives() -> None:
     """ADR-0383 §4:7, ADR-0431 §2:1 (the review's adversarial 1 on tree ``15fa636afaf0``):
     a link names the captured episode, so it is judged against the home that episode's
@@ -635,6 +729,7 @@ async def test_a_link_is_judged_against_the_home_the_works_episode_derives() -> 
             home=work.episode_home,
             placement=OWNERS_SCORE,
             said=work.said_now(),
+            senders=(),
         )
     assert [(one.reason, one.story_id) for one in decision.refused] == [
         (StoryRefusalReason.ANOTHER_HOME, owners)
@@ -644,7 +739,8 @@ async def test_a_link_is_judged_against_the_home_the_works_episode_derives() -> 
 
 async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> None:
     """ADR-0431 §2:1: on a chat turn from a sender no link ties, the links stage is handed
-    the home the work's captured episode derives, the shared things', not the work's."""
+    the home the work's captured episode derives, the shared things', not the work's, and
+    the work's held senders, which ``links_nothing`` reads."""
     from phases_support import chat_turn  # noqa: PLC0415 — one harness
     from test_phases_before_planning import (  # noqa: PLC0415 — one harness
         _TURN,
@@ -657,10 +753,12 @@ async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> Non
     from ai_assistant.testing import FakeIdentityStore, FakeModelProvider  # noqa: PLC0415
 
     handed: list[RecordHome] = []
+    senders: list[tuple[InputSender, ...]] = []
 
     class _Handed(StoryLinksStage):
         async def record(self, *args: Any, **kwargs: Any) -> Any:
             handed.append(kwargs["home"])
+            senders.append(tuple(kwargs["senders"]))
             return await super().record(*args, **kwargs)
 
     memory = await _seeded()
@@ -681,6 +779,11 @@ async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> Non
 
     assert captured.home == RecordHome.shared()
     assert handed == [RecordHome.shared()]
+    # ``links_nothing``'s wiring: the engine hands the stage the work's held senders, an
+    # unidentified one among them, so the guard reads what the work's sight is made from.
+    (given,) = senders
+    assert given
+    assert links_nothing(given)
 
 
 async def test_a_storys_changes_count_no_pending_episode_the_sight_does_not_hold() -> None:

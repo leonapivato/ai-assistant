@@ -710,8 +710,8 @@ class StoryLinksStage:
         home: RecordHome,
         placement: Placement,
         said: tuple[SayField, LevelField],
+        senders: Sequence[InputSender],
         carried: Score | None = None,
-        senders: Sequence[InputSender] = (),
     ) -> StoryLinksDecision:
         """Write the links of one activation's latest recorded understanding.
 
@@ -733,9 +733,9 @@ class StoryLinksStage:
                 with ``said`` (``ActivationState.carried_score``): a story the run starts
                 and its note carry it beside the work's score (ADR-0438 §3:1). ``None``
                 for a caller holding no work, whose writes are scored as built.
-            senders: Every sender of every input the work holds (``held_senders``).
-                Where one is unidentified or an entity, a work of ADR-0442 §14's row A1
-                or A3, the run links into no story (:func:`links_nothing`).
+            senders: Every sender of every input the work holds (``held_senders``),
+                required: where one is unidentified or an entity, a work of ADR-0442
+                §14's row A1 or A3, the run writes to no story (:func:`links_nothing`).
 
         Returns:
             The decision: ``done`` with what was linked, started and refused, or
@@ -750,7 +750,7 @@ class StoryLinksStage:
             home,
             _started_score(converted_score(*said, placement), carried),
             rule_score(placement),
-            links=not links_nothing(senders),
+            links=not (guarded := links_nothing(senders)),
         )
         try:
             async with self._serial:
@@ -759,7 +759,9 @@ class StoryLinksStage:
                     if member.kind is StoryMemberKind.STORY:
                         await writes.link(member.id)
                         continue
-                    stories = await bound.stories_of(member)
+                    # :func:`links_nothing`: as on ``main``, where such a work held no
+                    # story an episode is in, the episode is taken as in none.
+                    stories = () if guarded else await bound.stories_of(member)
                     if not stories:
                         unstoried.append(member)
                     for header in stories:
@@ -781,16 +783,20 @@ class StoryLinksStage:
 
 
 def links_nothing(senders: Iterable[InputSender]) -> bool:
-    """Whether a work's run of this stage links into no story: an A1 or an A3 work's.
+    """Whether a work writes to no story: an A1 or an A3 work's.
 
     Where any sender is unidentified (ADR-0442 §14's row A1) or an entity (row A3). Rows
     A1 and A3 record what such a work now **holds**, a story of anyone among it
-    (ADR-0452 §2:1), and no row records that it may also **write** a member into such a
-    story, which would add to it and could narrow it (ADR-0433 §2:2): ``main``'s
-    withholding store refused that link, the story held by no home its sight saw. So
-    this guard keeps that unlisted outcome at ``main``'s, the coordinator's ruling, until
-    a decision lists it. A work with no sender, an event's (row A2), is not guarded and
-    stays as ADR-0448 §2 records it.
+    (ADR-0452 §2:1), and no row records that it may also **write** to such a story, a
+    member, a start or a note, which would add to it and could narrow it (ADR-0433 §2:2):
+    ``main``'s withholding store refused each, the story held by no home its sight saw.
+    So this guard keeps that unlisted outcome at ``main``'s, the coordinator's ruling,
+    until a decision lists it, at this stage (a link and a start) and at planning's
+    writing story calls (``StoryCalls``), each answered in the words ``main`` answered
+    it. It keys on the senders alone: no production work has an entity requester and no
+    entity sender (ADR-0452 §7 as ADR-0453 amends it), and a work whose facts were not
+    recorded (ADR-0452 §5), reached only through a defect, is not guarded. A work with
+    no sender, an event's (row A2), is not guarded and stays as ADR-0448 §2 records it.
 
     Args:
         senders: Every sender of every input the work holds.
@@ -912,6 +918,13 @@ class _Writes:
             self.refused.append(StoryRefusal(reason=StoryRefusalReason.ANOTHER_HOME))
             return
         earlier = [member for member in members if member != self._activation]
+        if not self._links and earlier:
+            # :func:`links_nothing`: refused as ``main`` refused it, the earlier episode
+            # one with no record for a sight that held none of anyone's.
+            self.refused.append(
+                StoryRefusal(reason=StoryRefusalReason.UNKNOWN_ACTIVATION, member=earlier[0])
+            )
+            return
         if (unknown := await unknown_activation(self._memory, earlier)) is not None:
             self.refused.append(unknown)
             return

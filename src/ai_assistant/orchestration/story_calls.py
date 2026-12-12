@@ -183,6 +183,7 @@ from ai_assistant.orchestration.stories import (
     of_another_home,
     unknown_activation,
 )
+from ai_assistant.orchestration.story_links import links_nothing
 from ai_assistant.orchestration.story_tidy_up import TidyUpResult
 
 if TYPE_CHECKING:
@@ -905,10 +906,14 @@ class _Held:
     Attributes:
         stories: The story store every call writes.
         memory: The memory store an activation member's episode is read in.
+        writes: Whether the call may write to a story it names. ``False`` for a work of
+            ADR-0442 §14's row A1 or A3 (``story_links.links_nothing``): every story it
+            names is then not there, as on ``main``, where such a work held none.
     """
 
     stories: Bound[StoryStore]
     memory: Bound[MemoryStore]
+    writes: bool = True
 
 
 class StoryCalls:
@@ -990,7 +995,7 @@ class StoryCalls:
             raise _NotDone(
                 ToolFailureKind.INVALID_REQUEST, "not a story call", reason="not_a_story_call"
             )
-        held = self._held(self._sight())
+        held = self._held(self._sight(), writes=not _writes_nothing())
         if capability == START_STORY_CAPABILITY:
             await self._start(held, call)
         elif capability == NOTE_STORY_CAPABILITY:
@@ -1002,9 +1007,13 @@ class StoryCalls:
         else:
             await self._group(held, parameters, self._said(call))
 
-    def _held(self, sight: Sight) -> _Held:
+    def _held(self, sight: Sight, *, writes: bool = True) -> _Held:
         """The stores a call reads and writes, bound to ``sight`` (ADR-0383 §7:7)."""
-        return _Held(stories=self._stores.stories(sight), memory=self._stores.memory(sight))
+        return _Held(
+            stories=self._stores.stories(sight),
+            memory=self._stores.memory(sight),
+            writes=writes,
+        )
 
     @classmethod
     def _asking_sight(cls) -> Sight:
@@ -1208,7 +1217,11 @@ class StoryCalls:
         if self._tidy_up is None:
             raise _NotDone(ToolFailureKind.UNAVAILABLE, "no tidy-up is wired", reason="no_tidy_up")
         asking = self._asking_sight()
-        reads = self._held(asking)
+        # Inside the asking work, a work of row A1 or A3 tidies no story it names
+        # (``links_nothing``); carried into its task, the ask was already that work's.
+        reads = self._held(
+            asking, writes=_TIDY_UP_ASKED_BY.get() is not None or not _writes_nothing()
+        )
         header = await self._current_header(reads, _text(parameters, STORY_ARGUMENT))
         tends = await self._work_home(reads, self._activation(parameters))
         if header.home != tends:
@@ -1615,7 +1628,9 @@ class StoryCalls:
         followed: set[str] = set()
         while current not in followed:
             followed.add(current)
-            header = await held.stories.header(current)
+            # A work of row A1 or A3 writes to no story (``links_nothing``): every story
+            # it names is not there, in the words ``main`` answered it with.
+            header = await held.stories.header(current) if held.writes else None
             if header is None:
                 raise _NotDone(
                     ToolFailureKind.INVALID_REQUEST,
@@ -1627,6 +1642,17 @@ class StoryCalls:
             current = str(header.merged_into)
         msg = "the story store's merges do not end"
         raise StoryStoreError(msg)
+
+
+def _writes_nothing() -> bool:
+    """Whether the running work writes to no story: an A1 or an A3 work's.
+
+    ``story_links.links_nothing`` over the senders it holds, the coordinator's ruling that
+    keeps the outcome at ``main``'s until a decision lists it. A start naming no larger
+    story writes only a new story of the work's own episode, as ``main`` let it.
+    """
+    state = active_state()
+    return state is not None and links_nothing(state.held_senders)
 
 
 #: What planning is told of a call refused for naming an episode of another home than the
