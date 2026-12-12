@@ -6,17 +6,18 @@
   ADR-0449 §9's, ADR-0452 §9's, ADR-0454 §7's, ADR-0455 §9's and ADR-0456 §9's rows do not name,
   holding for the length of the build alone, each point until the moment §11 names for it. It
   states its status and scope (§1); the counts (§2); the readers of the mode that stay (§3); the
-  writing sight of a work whose activation was not minted (§4); the card a request is posted with
+  write checks of a work whose activation was not minted, and a spawn's replace and wait (§4);
+  the card a request is posted with
   (§5); a default chat with providers, and what more it stops reaching (§6); the readings a
   builder would otherwise guess (§7); what the coordinator owes (§8); what changes against
-  `main` (§9); what is left open for a ruling (§10); what ends when (§11); earlier decisions
+  `main` (§9); why the replace and the wait are read through the work's sight (§10); what ends when (§11); earlier decisions
   (§12); what it leaves (§13); and whose each point is (§14).
 - Authorization: the coordinator's rulings of 2026-12-12, given to the lane that wrote this
   decision, which the coordinator assigned 0457, nine with its brief and three more during the
   lane, one of them given on a condition this lane found unmet (§14). The work is owner-directed
   and under no milestone, by the owner's direction of 2026-12-06 that the one build needs none. No
   owner ruling is recorded here and none was asked; one owner sentence is quoted, from ADR-0369's
-  Authorization, as the reason §10 leaves a point open. **Every rule below is the coordinator's
+  Authorization, as the reason §4:2 takes the reading it takes (§10). **Every rule below is the coordinator's
   ruling, and every wording this decision's own** (§14).
 - **A decision only.** It changes no Protocol member, type, field, store, stored shape, wire frame
   or code, and fixes no member's documented meaning. It reads what ADR-0442, ADR-0449, ADR-0452,
@@ -24,7 +25,8 @@
   names, and reads ADR-0455 §3:3's fence on the writing sight, which PI-b3a builds against
   `core`'s `Sight`; so it takes the architecture review.
 - **Partially supersedes**, for the length of the build: ADR-0452 (§4:3, in *a sight of those
-  bounds and its activation*, for a live work whose activation's identifier was not minted) (§12).
+  bounds and its activation*, for a live work whose activation's identifier was not minted; and in
+  *its replace and its wait*, which from PI-b3b are read through the work's sight) (§12).
   It **amends** the unmarked text of ADR-0442 (§12's table, its first, second and seventh rows,
   and §12's note on `owner_records` and a view's posture) (§12). It amends nothing else.
 
@@ -130,7 +132,7 @@ section reference, such as §2:1, is to this decision.
 
 We will read PI-b3b's swap as removing the counts over every kind but the three; keep every other
 reader of the mode as built; read ADR-0452 §4:3 for a work whose activation was not minted through
-the writing sight ADR-0455 §3:3 makes it; hold the card poster to the one write the writing sight
+the writing sight ADR-0455 §3:3 makes it, and a spawn's replace and wait through the work's sight; hold the card poster to the one write the writing sight
 serves; record a task's zone, the links stage, a provider added later, a field rendered as not set
 and a stop's account of what is still live as outcomes against `main`; add two cases to ADR-0455
 §7:2's test; settle the points a builder would otherwise guess; accept a story started on each
@@ -198,7 +200,7 @@ ask's mode arm, which ADR-0449 §6:1 keeps, the carriers the posture and `Chosen
 gate where a rebuilt `LookUpScope` stops carrying it, which ADR-0449 §7:2 keeps. §12 amends those
 rows and that note. *Read.*
 
-### 4. The writing sight of a work whose activation was not minted
+### 4. What the write checks read through
 
 > **Normative.** For a live work whose activation was not minted, ADR-0452 §4:3's checks read
 > through a plan store bound to the writing sight ADR-0455 §3:3 makes for it, `Sight.of_unminted_work`
@@ -221,6 +223,48 @@ connection names a person, so that it is a person's work (`persons_work`), and w
 `request_approval` is offered to an event's work was not traced. Where it asks, its writing sight
 holds the bounds `main`'s sight for it held, and no `covers` bound, so the check answers as on
 `main`. Row Y7.
+
+> **Normative.** From PI-b3b, a spawn's replace and its wait are read through the work's sight, its
+> `covers` bound among its bounds: where the task it replaces, or a task it waits on, is one that
+> sight does not hold, the whole spawn is refused before anything is written, in the words a task
+> never written is refused in (`UNKNOWN_TASK` for the replace, `INVALID_WAIT` for the wait, as
+> `decide_task_write` answers them), and nothing of that task is in the answer, the read-back or a
+> refusal's reason: not its places, its parent, its state, whose spawn it was or what it waits on.
+
+> **Normative.** §4:2 leaves on the writing sight, as ADR-0452 §4:3 and §4:6 have them, the write
+> itself, the equal request already waiting, the chain and pending limits, and, for a replace of a
+> task the work's sight holds, the check that the replacement waits on each task the replaced one
+> still waits on.
+
+> **Normative.** PI-b3b pins §4:2, on the fixture ADR-0452 §4:5 names, by a test in which a
+> default-chat work with providers names a task at the owner alone in `replaces` and, in another
+> spawn, in its wait: each is answered as for an identifier never written, and nothing is written.
+
+**How it is built, as read.** `decide_task_write` decides the replace, the wait and both limits in
+one step over the tasks the bound store holds (`InMemoryPlanStore._schedule`, its `_held_tasks`), so
+one store bound to one sight cannot read the replace through one sight and the limits through
+another. `TaskManager.spawn` can: before it writes, it reads the task the spawn replaces and each
+task it waits on through the plan store bound to the work's sight (`TaskManager._work_plans`,
+`PlanStore.scheduled_tasks`), and refuses where any is not held; then it writes, as on PI-b3a's
+branch, through the plan store bound to the writing sight, whose step decides the rest. No Protocol
+member changes. A task the work's sight holds keeps its score, so the two reads cannot disagree on
+it but by its removal between them, which the write step answers `UNKNOWN_TASK` as built. *Read, on
+`main` and on PI-b3a's branch, whose `spawn` changes only the sight it writes through; not driven.*
+
+**The words equal a task never written.** A replace naming an identifier the store holds no task
+for is refused `UNKNOWN_TASK` ("the Task Scheduler holds no such task", `_replace_refusal`); a wait
+naming one is refused `INVALID_WAIT` (`_wait_allowed`, its words "it waits on a task that is not the
+person's or not held, ..."). So §4:2 answers a task the work's sight does not hold with the same
+words, for each limb. Where a task the work's sight holds is replaced and it waits on a task the
+sight does not hold, §4:3's check refuses the replacement `INVALID_WAIT` unless it names that task,
+which §4:2 refuses in the same words; where that task was never written, `_wait_allowed` counts it
+not ended and answers the same, so the answer is the one a task never written gets. A listing that
+shows the held task's waits names that task's identifier (`TaskEntry.waits_on`), which ADR-0420
+§6:6, as PI-b3b builds it, leaves out (§8's points). *Read.*
+
+**No merged clause needs the replace to see past the bound.** ADR-0452 §4:5's test asks a
+default-chat work to ask for approval and spawn a task, with no replace; ADR-0449's rows U1 and U2
+and ADR-0455's row X1 have such a work not shown, not listing and not cancelling the task. *Read.*
 
 ### 5. The card a request is posted with
 
@@ -361,13 +405,16 @@ Duties, not rules:
   owner alone that no later default-chat work is shown, where `main` grows one, Y3 as ADR-0420
   §19's fifth question already left to the owner; §6:1's cases passing through the real
   composition with ADR-0449 §8:4's test and ADR-0455 §7:2's, the second default-chat work shown the
-  first's story and linking its episode into it, starting none, among them; and §10's point ruled.
-- **Before PI-b3b is dispatched:** §10's point ruled, or carried in its brief as open, row Y6 then
-  built as `main` answers it; and its
-  brief told §2's counts, §3's readers, §5's card and its tests, §6:1's cases, §7's readings and the
+  first's story and linking its episode into it, starting none, among them; and row Y6 told to the
+  owner as an outcome they can overrule, with the second task a model may then spawn.
+- **Before PI-b3b is dispatched:** its
+  brief told §2's counts, §3's readers, §4:2's replace and wait and its test, §5's card and its tests, §6:1's cases, §7's readings and the
   rows of §9.
 - **Points for PI-b3b's brief**, not rules: the rows of §9 by condition, each pinned by a test named
-  for its row; the card's two tests (§5:2); §6:1's cases among ADR-0449 §8:3's pins (§7:2); that the
+  for its row; the two sights in the spawn's step, the replace and the wait read through the work's
+  sight before the write, the write through the writing sight's store (§4:2's note); §4:3's test; a
+  listing leaving out a waited task's identifier its sight does not hold (ADR-0420 §6:6); the card's
+  two tests (§5:2); §6:1's cases among ADR-0449 §8:3's pins (§7:2); that the
   links stage and `TaskManager.still_live` read through the work's sight and are changed by none of
   its code; that `writing_sight()` reaches the card poster through `ApprovalCalls._card` and no other
   path; and PI-b3a's names as merged, not as this decision cites them.
@@ -390,7 +437,7 @@ narrows what a work does*; *a task's times move*; *no change against `main`*; *t
 | Y3 | A common provider added to the group after records were written, and a later default-chat work | Shown: the floor keeping reads people sets, entities left out | Not shown: every record whose privacy names the owner and the group's members as resolved when it was written and not the new one (the default hub chat's earlier person messages, a profile part set at those viewers; not exhaustive); shown as before: a record at anyone, and a record written since; not shown already: a record at the owner alone (U1, B1); a sensitive chat at the owner alone reads them all; removing a provider hides nothing | Only narrows what is shown | ADR-0420 §8's note and §19's fifth question; ADR-0449 §4:1 | ADR-0420 §8's note and §19's fifth question, as the owner's open question; no row | Covering evaluated; the records' stamps read; not driven |
 | Y4 | A default-chat work with providers, and a profile field whose part its sight does not hold (W1's parts; not exhaustive) | Shown | Rendered as not set (ADR-0454 §4:2): the briefing says the person "has not set" the name, the name for the system, the address or the language, and the time zone sentence says the person has not set one, in understanding and planning; `place_named` unchanged, reading no `Person` for a work that is no person's | Only narrows what is shown; a model may ask the person again, and a ticketed set is ADR-0454 §5's write, row W14 | ADR-0454 §4:2 and §4's note | No: W1 says withheld, at PI-b2 | Read; planning's news on such a part not traced |
 | Y5 | A default-chat work with providers stopping an earlier default-chat work that is running, and the tasks the earlier work spawned, pending | Listed as still live | Not listed | Only narrows what is shown | §6:1; ADR-0449 §8:1 | No: ADR-0455's X5 names an ended work's stop | Read, not driven |
-| Y6 | A default-chat work's spawn that replaces or waits on a task its `covers` bound leaves out and its writing sight holds (a task it spawned earlier in the same work, its id from that spawn's answer; not exhaustive) | Replaced, or waited on, as named | The same: the replace and the wait are §4:3's figures, read through the writing sight; the answer reflects that the task stands | No change against `main`; a trace §10 leaves for a ruling | ADR-0452 §4:3 | No: ADR-0452 §4:6 lists the equal request and the two limits alone | Read |
+| Y6 | A default-chat work with providers, and a spawn that replaces, or waits on, a task its `covers` bound leaves out (a task it spawned earlier in the same work, its identifier from that spawn's answer; an earlier default-chat work's task; not exhaustive) | Replaced, or waited on | Refused whole, nothing written, in the words a task never written gets; the earlier task stands; whether a model then spawns again with no `replaces`, leaving two, is not driven | Only narrows what a work does: a call `main` runs is not done; beside ADR-0455's X1 for a cancel | §4:2; ADR-0452 §4:3 as §12 records it | No | Read, not driven |
 | Y7 | A work whose activation was not minted, and ADR-0452 §4:3's checks | Through `Sight.of_producer`'s bounds met with the sight it had | Through `Sight.of_unminted_work`'s, the same bounds and no activation | No change against `main`; test-only: no production work is unminted | §4:1 | No | Read |
 | Y8 | A default-chat work's request, and its card on the line | Posted and recorded | Posted and recorded, through the writing sight's store | No change against `main` | §5:1 | No | Read, not driven |
 | Y9 | An engine built in the counting mode, and the counts of the floor keeping | Over every kind | Over the three kinds; the voices' counts over every kind | Test-only: production decides (`app/composition.py`) | §2 | No | Read |
@@ -399,52 +446,42 @@ narrows what a work does*; *a task's times move*; *no change against `main`*; *t
 tool or a reader mints (§7's list); and the person block's re-read, the second windows and the
 card's record against the readings ADR-0455 §5 and §5:1 here already state.
 
-### 10. What is left open for a ruling
+### 10. Why the replace and the wait are read through the work's sight
 
-**Row Y6.** ADR-0452 §4:3 reads "its replace and its wait" against the writing sight, and its
-§4:6 accepts that the checks' answers "may reflect a request or a task its `covers` bound leaves
-out" for the equal request already waiting and the pending and chain limits alone, recording
-ADR-0420 §6:6 and ADR-0369 §10:6 superseded in part for exactly them. A replace or a wait of a task
-the `covers` bound leaves out is answered, from PI-b3b, as `main` answers it, and no merged clause
-accepts that trace. It is not ruled here: ADR-0369's Authorization ties §10:6 to an owner's sentence
-("On nothing resting on a model: “I thought the idea is that it doesnt tell because its filtered
-out of the context, not because we rely on it?” (§10:6, §10:8)"), and a rule that sets part of it
-aside for this trace waits on whoever may rule that. ADR-0420 §6:6 is ADR-0420's own, not an owner
-ruling (ADR-0420 §20).
+ADR-0452 §4:3 reads "its replace and its wait" against the writing sight, and its §4:6 accepts that
+the checks' answers "may reflect a request or a task its `covers` bound leaves out" for the equal
+request already waiting and the pending and chain limits alone, recording ADR-0420 §6:6 and
+ADR-0369 §10:6 superseded in part for exactly them. Read through the writing sight, a replace or a
+wait of a task the `covers` bound leaves out would be answered as `main` answers it, a trace of a
+record left out that no merged clause accepts.
 
-**What the answer carries of such a task, as read** (on `main`, and unchanged on PI-b3a's branch,
-whose `TaskManager.spawn` changes only the sight it writes through). A replace or a wait that takes
-is answered with the new task's entry (`TaskManager.described`, `TaskManager.entry`), which carries,
-beside the new task's own instruction and times: the replaced task's places, which the new task
-takes (`decide_task_write`, `places=replaced.places`), and its read-back names them; the replaced
-task's parent activation (`parent=replaced.parent`), as `TaskEntry.parent`; and, for a wait, whether
-the tasks it waits on have all ended, "When the tasks it waits on have all ended" or "Now, since the
-tasks it waits on have all ended" (`read_back`, `_waits_ended`). A replace or a wait refused on that
-task's account is answered with its reason (`_REFUSAL_TEXT`): "nothing of that task is pending", its
-state; "this activation may cancel or replace only a task it spawned, ...", whose spawn it was; "it
-waits on a task that is not the person's or not held, or it replaces a task without waiting on each
-task that one still waits on", what it waits on; and "that task is another person's". The chain and
-pending limits' refusals are §4:6's already. So the answer carries more than whether the replace or
-the wait took. *Read; not driven.*
+**What that answer would carry, as read** (on `main`, and on PI-b3a's branch). A replace or a wait
+that takes is answered with the new task's entry (`TaskManager.described`, `TaskManager.entry`),
+which carries, beside the new task's own instruction and times: the replaced task's places, which
+the new task takes (`decide_task_write`, `places=replaced.places`), and its read-back names them;
+the replaced task's parent activation (`parent=replaced.parent`), as `TaskEntry.parent`; and, for a
+wait, whether the tasks it waits on have all ended, "When the tasks it waits on have all ended" or
+"Now, since the tasks it waits on have all ended" (`read_back`, `_waits_ended`). One refused on that
+task's account carries its reason (`_REFUSAL_TEXT`): "nothing of that task is pending", its state;
+"this activation may cancel or replace only a task it spawned, ...", whose spawn it was; and "that
+task is another person's".
 
-**What a ruling would choose between.**
+**Why the trace is not accepted.** Accepting it would set aside ADR-0369 §10:6 in *nothing marks,
+counts or names it* for it, and ADR-0369's Authorization ties §10:6 to an owner's sentence: "On
+nothing resting on a model: “I thought the idea is that it doesnt tell because its filtered out of
+the context, not because we rely on it?” (§10:6, §10:8)". That is not a coordinator's to set
+aside, and earlier partial supersessions of the same limb do not make it so. Read through the work's
+sight, a task the bound leaves out is answered as one never written, so §4:2 leaves no trace, keeps
+ADR-0420 §6:6 and ADR-0369 §10:6 whole, and takes its record on ADR-0452 §4:3 alone, the build's own
+clause.
 
-- The acceptance extended as ADR-0452 §4:6 has its two answers, bounded to a task the call names by
-  its identifier and to whether the replace or the wait took or was refused, with PI-b3b leaving
-  out, for a task the work's sight does not hold, the places, the parent, the waited tasks' state
-  and each refusal's reason above (answered as one refusal naming none of them), pinned by a test;
-  and ADR-0420 §6:6 and ADR-0369 §10:6 recorded superseded in part for that trace, in the form
-  ADR-0452's and ADR-0456's records on them take. This lane's reading of ADR-0452 §4:3 supports it:
-  the clause reads the replace and the wait through the writing sight, so some trace follows.
-- The replace and the wait read through the work's sight, so a task it does not hold is answered as
-  one never written ("the Task Scheduler holds no such task"). That leaves no trace, and makes
-  ADR-0452 §4:3 false for them. **A correction to the ground given for not taking it:** the spawn is
-  then refused whole, writing nothing (`decide_task_write` refuses before any write on
-  `_replace_refusal`'s `UNKNOWN_TASK`), so the earlier task does not stand beside a second; a second
-  task, firing twice, follows only where the model then spawns again without `replaces`, which is the
-  model's (*read*; not driven). It only narrows what a work does: a replace `main` makes is refused.
-
-No lane builds row Y6 otherwise than `main` before it is ruled.
+**What it costs.** A default-chat work with providers cannot replace or wait on a task its `covers`
+bound leaves out, its own earlier spawn among them, where `main` does (row Y6). The spawn is refused
+whole before anything is written (`decide_task_write` refuses on `_replace_refusal`'s `UNKNOWN_TASK`
+before any write), so the earlier task stands and no second is written; a second task, both firing,
+follows only where the model then spawns again with no `replaces`, which is the model's (*read*;
+not driven). The owner still replaces it from a sensitive chat at the owner alone, or by the
+approvals and schedule acts on the owner's own sight.
 
 ### 11. What ends when
 
@@ -459,7 +496,7 @@ No lane builds row Y6 otherwise than `main` before it is ruled.
 | Row Y1 | No merged clause ends it; it must be fixed or ruled before any deploy (§8), and it ends for a part whose viewers are set to cover the default chat (ADR-0420 §19's first question, ADR-0454 §10's command) |
 | Row Y3 | Never by a lane of the build: ADR-0420 §8's own outcome, left to the owner (§19's fifth question) |
 | Row Y4 | As ADR-0454 §8 ends §4; for a part whose viewers cover the default chat, once it is so set |
-| Row Y6 | With §10's ruling |
+| §4:2, §4:3 and row Y6 | For an earlier default-chat work's task, when ADR-0449 §8:4's test passes, which has such a later work returned the task (*a task it spawned*), so held; for a task the same work spawned, as ADR-0455 §10 ends row X1 for one, with a decision that a work holds what it made or once the build no longer scores a task at a people set narrower than the cut's privacy; at the latest the last lane |
 
 ### 12. Relationship to earlier decisions
 
@@ -480,15 +517,18 @@ No lane builds row Y6 otherwise than `main` before it is ruled.
 | ADR-0455 §5:1 and §5's note; ADR-0449 §8:3, §8:4; ADR-0454 §3:4, §2:2; ADR-0338 §7:10 | Read: each in the one way §7 states | §7 |
 | ADR-0454 §2:1, §4:2 and §4's note, §7's W1, W10 and W14, §8's row W10, §10; ADR-0340 §3:3, §4:3; ADR-0383 §7:8 | Read: rows Y1 and Y4; §8's *PI-b3 ends it at the spawn* stays true | §9 |
 | ADR-0420 §8's note, §19's first and fifth questions; ADR-0417 §3:7 | Read: row Y3 | §9 |
-| ADR-0452 §4:6, §10; ADR-0420 §6:6, §20; ADR-0369 §10:6 and its Authorization | Read: row Y6 left for a ruling, ADR-0369 §10:6 recording an owner's sentence | §10 |
+| ADR-0452 §4:3, in *its replace and its wait* | **Partially superseded** for the length of the build, from PI-b3b: read through the work's sight, a task it does not hold answered as one never written | §4:2 |
+| ADR-0452 §4:5, §4:6, §10; ADR-0420 §6:6, §20; ADR-0369 §10:6 and its Authorization; ADR-0449's rows U1, U2; ADR-0455's row X1 | Read: §4:2 keeps ADR-0420 §6:6 and ADR-0369 §10:6 whole, the latter resting on an owner's sentence; nothing needs the replace past the bound | §4's notes, §10 |
 | ADR-0448 §7; ADR-0449's row U2; ADR-0383 §7:4 | Read: row Y2 sits beside the owner's open question; nothing answers it | §6's note |
 
 **Why these records, and no others.** ADR-0082 §1's test, clause by clause:
 
 - A reader holding ADR-0452 §4:3 alone would bind the write checks of a work whose activation was
   not minted to a sight naming an activation, which no producer's sight can, and which §4:1 and
-  ADR-0455 §3:3 do not. That takes a partial supersession on the status line and in a dated note.
-  ADR-0455 recorded §4:3 as applied and wrote no record for this case.
+  ADR-0455 §3:3 do not. ADR-0455 recorded §4:3 as applied and wrote no record for this case. And
+  one holding it alone would read a spawn's replace and wait through the writing sight, past the
+  work's `covers` bound, which §4:2 does not. Each takes a partial supersession on the status line
+  and in a dated note.
 - A reader holding ADR-0442 §12's table and note alone would remove the ask's reading of the mode,
   the mode's carriers and `owner_records` where a rebuilt scope stops carrying it, which ADR-0449
   §6:1 and §7:2 and §3:1 here keep. The table and note are unmarked and supply no obligation
@@ -497,7 +537,8 @@ No lane builds row Y6 otherwise than `main` before it is ruled.
   for them (ADR-0082 §2).
 
 **What takes no record, and why.** ADR-0455 §6:6's note and its amendment of ADR-0442 §12's third
-row say what the counts become and name no change (§2's note). ADR-0454 §8's *PI-b3 ends it at the
+row say what the counts become and name no change (§2's note). ADR-0420 §6:6 and ADR-0369 §10:6
+stay whole under §4:2, so neither takes a record. ADR-0454 §8's *PI-b3 ends it at the
 spawn for a part left out by its viewers* stays true: at the spawn the task's zone and the
 briefing's agree, both the hub's, and W10's note already has the push compute a rule's later
 occurrences "whatever the work saw"; row Y1 states the move against `main` and the split as a row
@@ -511,7 +552,7 @@ whole; ADR-0442 §3 to §9, §12 to §14; ADR-0452 §4 and its header; ADR-0454 
 
 ### 13. What this decision leaves to others
 
-- **The coordinator**: §8's duties and §10's point.
+- **The coordinator**: §8's duties.
 - **PI-b3b's change**: every name, module and test; what §7 leaves to it.
 - **PI-b3c's change**: ADR-0455 §6:6's count of the privacy ground, beside §2:2's.
 - **The last lane**: `CutMode`, the counts §2 leaves and §3's readers (ADR-0442 §12:2).
@@ -520,7 +561,7 @@ whole; ADR-0442 §3 to §9, §12 to §14; ADR-0452 §4 and its header; ADR-0454 
   whose *Adding a common provider later hides every earlier default-chat record from the default
   chats* row Y3 states by condition. Nothing is asked of the owner here.
 
-> **Normative.** This decision may not be cited to settle any matter the list above or §10 leaves to
+> **Normative.** This decision may not be cited to settle any matter the list above leaves to
 > another, nor any case its rows do not name.
 
 ### 14. Whose each point is
@@ -538,14 +579,16 @@ No owner ruling is recorded here. **Each rule is the coordinator's ruling** of 2
 - Given during the lane, on PI-b3a's report: the card poster (§5), what it does through the writing
   sight's store being part of the write ADR-0452 §4:3 names, and confined to it.
 - Given during the lane, on the lane's two open points: row Y2's starts accepted as ADR-0449 §8:1's
-  outcome until §8:4's test passes, with §6:1's first case the test that ends it (§6:2); and row Y6
-  given as an extension of ADR-0452 §4:6, bounded to whether the replace or the wait took, on the
-  condition that neither clause it would supersede records an owner's ruling in that limb. ADR-0369
-  §10:6 does (§10), so row Y6's rule is not written, and the condition is reported to the
-  coordinator.
+  outcome until §8:4's test passes, with §6:1's first case the test that ends it (§6:2); and row Y6,
+  first given as ADR-0452 §4:6's acceptance extended to the replace and the wait on the condition
+  that neither clause it would supersede records an owner's ruling in that limb, then, the lane
+  finding that ADR-0369 §10:6 does, withdrawn and given anew as the replace and the wait read
+  through the work's sight (§4:2 to §4:3), with the lane's correction that nothing is then written
+  twice.
 
 **Found by this decision's lane, and not ruled:** the stop's account (§6:1's second case, row Y5),
-added under ADR-0455 §7:3 as the links stage's case is; and row Y6, left open (§10).
+added under ADR-0455 §7:3 as the links stage's case is; and the trace a replace and a wait would
+carry through the writing sight (§10).
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
 the notes; §9's rows and their marks; §11's endings; and §12's account of why each record is owed
@@ -560,10 +603,11 @@ and in which form.
   Consequences: a task set in a default chat whose first time is read in the hub's zone and whose
   later times follow the person's; a default chat that starts new stories where an earlier one
   would have grown; a default chat that says the person has not set a field the person set; a stop
-  there that accounts for no task the stopped work set; and, after a provider is added, a default
+  there that accounts for no task the stopped work set; a default chat that cannot replace or wait
+  on a task it set, its spawn refused as naming no task; and, after a provider is added, a default
   hub chat whose earlier messages are no longer in its window. Each is done or seen from a sensitive
   chat or the owner's own sight.
-- **Revisit** if a deploy is planned before row Y1 is fixed or ruled, if §10's point is ruled
+- **Revisit** if a deploy is planned before row Y1 is fixed or ruled, if §4:2 is ruled
   otherwise, or if a read or act not in ADR-0455 §7 or §6:1 here is found to reach ADR-0449 §8:1's
   records.
 
@@ -573,6 +617,15 @@ and in which form.
   a count over a removed mechanism would leave a reader of it, against ADR-0420 §12:1.
 - **The counts kept over every kind until the last lane (for §2).** They would count by a people
   limb no stage applies, and read as what the deciding mode keeps back, which it no longer does.
+- **ADR-0452 §4:6's acceptance extended to the replace and the wait (for §4:2).** The answer would
+  carry a trace of a task the `covers` bound leaves out, and accepting it would set aside ADR-0369
+  §10:6 in *nothing marks, counts or names it*, which rests on an owner's sentence (§10). The ground
+  first given against the reading taken, that the earlier task would stand beside a second that
+  fires twice, does not hold: the spawn is refused whole before anything is written, and a second
+  task follows only where a model spawns again with no `replaces`.
+- **The replace and the wait read through the work's sight inside the store's step (for §4:2).**
+  `decide_task_write` reads one bound store's tasks for every check, so it would need a second
+  sight in a Protocol member's call; read by `TaskManager.spawn` before the write, it needs none.
 - **ADR-0452 §4:3 read as written for an unminted work (for §4).** No sight of a producer's reader
   names an activation, and a work's sight cannot be made for a work with none.
 - **The card recorded through the work's sight (for §5).** In a default chat with providers the
