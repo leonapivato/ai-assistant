@@ -46,8 +46,9 @@ for more of the same kinds (§14). ADR-0449, ADR-0452, ADR-0454, ADR-0455 and AD
 for earlier lanes.
 
 **As read**, on `main` at `9d55f2b57`, and on PI-b3a's branch (core/the-covers-bound-documented,
-draft PR #4166) at `9904c22cc`, which sits on `9d55f2b57` and is not merged. Nothing below says
-that PI-b3a is merged, and its names are cited as that branch's. Each fact is marked *read* (from
+PR #4166) at `9904c22cc`, which sat on `9d55f2b57`. PI-b3a has merged since, `main` at `34b8d1716`,
+its code and tests that branch's tree and one further commit changing docstrings alone (*read*,
+`git diff`); so what this decision cites "on PI-b3a's branch" stands on `main` there. Each fact is marked *read* (from
 the text or the code), *evaluated* (by running `core`'s pure functions on `main`), or *not driven*
 (no run through the engine or the composition root establishes it).
 
