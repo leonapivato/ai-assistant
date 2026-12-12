@@ -2171,6 +2171,19 @@ class MemoryStore(Protocol):
         the last lane (ADR-0442 §8:4). No record is seen by its home, and no
         :class:`~ai_assistant.core.types.ScoreSightMode` is read.
 
+        **The ``covers`` bound** (ADR-0420 §6:7, §6:8; ADR-0442 §9:1, §10:2; ADR-0455
+        §3:1, §3:2). A sight carries one where
+        :meth:`~ai_assistant.core.types.Sight.of_work` or
+        :meth:`~ai_assistant.core.types.Sight.of_unminted_work` was handed a privacy and
+        understanding's ask had not answered, holding that privacy; a producer's, a run's
+        and an owner's own act's sight carry none. It is decided by
+        :meth:`~ai_assistant.core.types.Sight.sees` as every other bound is, beside them:
+        a record is seen only where its privacy also covers the viewers the bound holds
+        (:func:`~ai_assistant.core.types.viewers_cover`), so the bound only narrows what
+        the store gives back, and binding again keeps the bound of each sight (§6:6).
+        It holds the episode of the sight's activation whatever the bound (§7:4), and a
+        write's own checks read every record the store holds, as unbound (§7:11).
+
         **Withholding** (§7:2 to §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the records
         ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.sees` and by
@@ -2646,6 +2659,12 @@ class MemoryWriter(Protocol):
         :meth:`MemoryStore.bound`), and so does the writer, never by a home.
         Binding a bound writer binds it to the meet of the two sights (§6:6), so
         binding never widens what it reads.
+
+        **The ``covers`` bound** (ADR-0420 §6:7, §6:8; ADR-0442 §10:2; ADR-0455 §3:1,
+        §3:2). Its store decides one as :meth:`MemoryStore.bound` has it, by
+        :meth:`~ai_assistant.core.types.Sight.sees`, so a record a ``covers`` bound of
+        ``sight`` leaves out is, to every read the writer makes for a write and every name
+        a write adds, one the store does not hold; the writer reads no bound of its own.
 
         **Every read a bound writer makes for a write is of the store bound to the same
         sight** (§7:6), and every write it makes goes through that store (§7:5). Save a
@@ -4783,6 +4802,20 @@ class PlanStore(Protocol):
         ``export_domain``'s one-domain bound where the score derives that domain, until
         the last lane (ADR-0442 §8:4). No record is seen by its home, and no
         :class:`~ai_assistant.core.types.ScoreSightMode` is read.
+
+        **The ``covers`` bound** (ADR-0420 §6:7, §6:8; ADR-0442 §9:1, §10:2; ADR-0455
+        §3:1, §3:2). A sight carries one where
+        :meth:`~ai_assistant.core.types.Sight.of_work` or
+        :meth:`~ai_assistant.core.types.Sight.of_unminted_work` was handed a privacy and
+        understanding's ask had not answered, holding that privacy; a producer's, a run's
+        and an owner's own act's sight carry none. It is decided by
+        :meth:`~ai_assistant.core.types.Sight.sees` as every other bound is, beside them:
+        a record is seen only where its privacy also covers the viewers the bound holds
+        (:func:`~ai_assistant.core.types.viewers_cover`), so the bound only narrows what
+        the store gives back, and binding again keeps the bound of each sight (§6:6).
+        It holds the effect records and the approval requests of the sight's activation
+        whatever the bound (§7:4); a stop record is held by no sight whatever its bounds,
+        and a write's own checks read every record the store holds, as unbound (§7:11).
 
         **What it holds** (§3, §7:3, §7:4), decided by
         :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else. An effect
@@ -8248,6 +8281,21 @@ class ConversationStore(Protocol):
         narrows as bounds are added, so binding again never widens (§6:6). A
         conversation whose home the store cannot read is held by none (§5:3).
 
+        **The ``covers`` bound** (ADR-0420 §6:7, §6:8; ADR-0442 §9:1, §10:2; ADR-0455
+        §3:1, §3:2). A sight carries one where
+        :meth:`~ai_assistant.core.types.Sight.of_work` or
+        :meth:`~ai_assistant.core.types.Sight.of_unminted_work` was handed a privacy and
+        understanding's ask had not answered, holding that privacy; a producer's, a run's
+        and an owner's own act's sight carry none. It is decided by
+        :meth:`~ai_assistant.core.types.Sight.sees` as every other bound is, beside them:
+        a record is seen only where its privacy also covers the viewers the bound holds
+        (:func:`~ai_assistant.core.types.viewers_cover`), so the bound only narrows what
+        the store gives back, and binding again keeps the bound of each sight (§6:6).
+        **A conversation carries no stamp and is never tested against it** (ADR-0442 §9:1,
+        §9:2): :meth:`~ai_assistant.core.types.Sight.holds_conversation` reads the bounds
+        by requester and by sender alone, and a conversation is otherwise held with a
+        message of it the sight sees, that message tested against the bound by its stamps.
+
         **Withholding** (§3:3, §7:2, §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the records
         ``sight`` sees, decided by :meth:`~ai_assistant.core.types.Sight.sees` and
@@ -9245,6 +9293,20 @@ class StoryStore(Protocol):
         the last lane (ADR-0442 §8:4). No record is seen by its home, and no
         :class:`~ai_assistant.core.types.ScoreSightMode` is read.
 
+        **The ``covers`` bound** (ADR-0420 §6:7, §6:8; ADR-0442 §9:1, §10:2; ADR-0455
+        §3:1, §3:2). A sight carries one where
+        :meth:`~ai_assistant.core.types.Sight.of_work` or
+        :meth:`~ai_assistant.core.types.Sight.of_unminted_work` was handed a privacy and
+        understanding's ask had not answered, holding that privacy; a producer's, a run's
+        and an owner's own act's sight carry none. It is decided by
+        :meth:`~ai_assistant.core.types.Sight.sees` as every other bound is, beside them:
+        a record is seen only where its privacy also covers the viewers the bound holds
+        (:func:`~ai_assistant.core.types.viewers_cover`), so the bound only narrows what
+        the store gives back, and binding again keeps the bound of each sight (§6:6).
+        A story, and each of its notes and summary versions, is tested against it by its
+        own stamps; its log lines and member entries carry no stamp and go with their
+        story (§3:2, ADR-0442 §9:5); and no story is held as made by an activation (§7:4).
+
         **What it holds.** A story is held where ``sight`` sees it by its score's stamps,
         decided by :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else
         (§7:3), and with it every log line and member entry of it, which carry no stamp
@@ -10239,6 +10301,19 @@ class NotificationStore(Protocol):
         ``export_domain``'s one-domain bound where the score derives that domain, until
         the last lane (ADR-0442 §8:4). No record is seen by its home, and no
         :class:`~ai_assistant.core.types.ScoreSightMode` is read.
+
+        **The ``covers`` bound** (ADR-0420 §6:7, §6:8; ADR-0442 §9:1, §10:2; ADR-0455
+        §3:1, §3:2). A sight carries one where
+        :meth:`~ai_assistant.core.types.Sight.of_work` or
+        :meth:`~ai_assistant.core.types.Sight.of_unminted_work` was handed a privacy and
+        understanding's ask had not answered, holding that privacy; a producer's, a run's
+        and an owner's own act's sight carry none. It is decided by
+        :meth:`~ai_assistant.core.types.Sight.sees` as every other bound is, beside them:
+        a record is seen only where its privacy also covers the viewers the bound holds
+        (:func:`~ai_assistant.core.types.viewers_cover`), so the bound only narrows what
+        the store gives back, and binding again keeps the bound of each sight (§6:6).
+        Each held notification is tested against it by its stamps; the standing
+        preferences are no record and are read alike whatever the bound (ADR-0442 §9:5).
 
         **What it holds.** A held notification is held where ``sight`` sees it by its
         score's stamps, decided by :meth:`~ai_assistant.core.types.Sight.sees` and by
@@ -16638,6 +16713,22 @@ class PersonModelStore(Protocol):
         is anyone, a ``covers`` bound where it covers the viewers the bound holds. No
         record is seen by a home, and no :class:`~ai_assistant.core.types.ScoreSightMode`
         is read.
+
+        **The ``covers`` bound** (ADR-0420 §6:7, §6:8; ADR-0442 §9:1, §10:2; ADR-0455
+        §3:1, §3:2). A sight carries one where
+        :meth:`~ai_assistant.core.types.Sight.of_work` or
+        :meth:`~ai_assistant.core.types.Sight.of_unminted_work` was handed a privacy and
+        understanding's ask had not answered, holding that privacy; a producer's, a run's
+        and an owner's own act's sight carry none. It is decided by
+        :meth:`~ai_assistant.core.types.Sight.sees` as every other bound is, beside them:
+        a record is seen only where its privacy also covers the viewers the bound holds
+        (:func:`~ai_assistant.core.types.viewers_cover`), so the bound only narrows what
+        the store gives back, and binding again keeps the bound of each sight (§6:6).
+        **A ``Person`` carries no stamp and is never tested against it** (ADR-0442 §9:1,
+        §9:3): :meth:`~ai_assistant.core.types.Sight.holds_person` reads the bounds by
+        requester and by sender alone, so a sight with such a bound holds the person its
+        other bounds hold. Each part of their profile, change, pin, mark and suggestion is
+        tested against it by its own score, as above (ADR-0454 §2:1).
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store
         answers every member as this store would answer it if it held only the people

@@ -741,8 +741,9 @@ class FakeMemoryWriter:
         was bound already, §6:6) and sharing everything else by reference, the lock and
         :attr:`calls` included: a proposal handed to the bound fake is recorded where
         the fake it was bound from records its own. Every read the fake makes for a
-        write is of its store, so binding the store binds them all; it holds no record
-        of its own to bind.
+        write is of its store, so binding the store binds them all, a ``covers`` bound
+        among the sight's bounds decided by the store as every other is (ADR-0442 §10:2;
+        ADR-0455 §3:4); it holds no record of its own to bind.
 
         Raises:
             ValueError: If the store is already bound to a sight of another reader or

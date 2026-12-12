@@ -4225,7 +4225,9 @@ class StoryStoreContract:
         By each story's stamps (ADR-0420 §6:7): the owner's work and a run hold the owner's
         and anyone's; an unidentified sender's, the owner's beside an unidentified
         sender's, an event's with Unknown requesting and a producer with no requesters,
-        anyone's; the entity's, anyone's and its own; no story
+        anyone's; the entity's, anyone's and its own; the owner's work in a default chat,
+        whose ``covers`` bound holds the owner and the entity, and the same work unminted,
+        anyone's (ADR-0455 §3:4); no story
         is recorded as made by an activation (§7:4). The history's privacies are read off
         each story's score, not off the predicate.
         """
@@ -4253,6 +4255,10 @@ class StoryStoreContract:
             "run-over-the-shared-things": owners | anyones,
             "run-over-the-owners-domain": owners | anyones,
             "owners-work-with-an-unidentified-sender": anyones,
+            # ADR-0455 §3:4: a ``covers`` bound of the owner and the entity covers no
+            # story of the owner's alone or of the entity's alone.
+            "owners-work-in-a-default-chat": anyones,
+            "unminted-owners-work-in-a-default-chat": anyones,
         }
 
     async def test_a_story_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(

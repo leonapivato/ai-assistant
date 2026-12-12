@@ -30,7 +30,9 @@ refused ``another_home`` and writes nothing (ADR-0383 §4:7).
 reference, with the sight set; it withholds, whatever mode it was built in (ADR-0420
 §6:10). A story is held where its sight sees it by its score's stamps (ADR-0420 §6:7), with
 every note, summary, version, log line and member of it (§3:2), and a story it does not
-hold answers every member as one never written, as the durable store does.
+hold answers every member as one never written, as the durable store does. A ``covers``
+bound among the sight's bounds is decided by the same predicate as every other, for a
+story and for each note and version by its own stamps (ADR-0442 §10:2; ADR-0455 §3:4).
 
 **Atomic by construction.** Every write computes its refusal and applies its changes
 with no ``await`` in between, so on one event loop a write is never interleaved with

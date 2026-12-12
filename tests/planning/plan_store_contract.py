@@ -5419,7 +5419,9 @@ class PlanStoreContract:
         may see or names the owner; an unidentified sender's, the owner's beside an
         unidentified sender's and an event's with Unknown requesting, what anyone may see;
         the entity's, what anyone may see or names it; a producer with no requesters, what
-        anyone may see (ADR-0442 §8:2). A work's sight
+        anyone may see (ADR-0442 §8:2); the owner's work in a default chat, whose
+        ``covers`` bound holds the owner and the entity, what anyone may see or names both,
+        and the same work unminted alike, with nothing its own (ADR-0455 §3:4). A work's sight
         also holds its own activation's effect records and the approval requests it
         asked, whatever their stamps (§7:4), and no task it spawned; no sight holds a stop
         record (§3:3). Read off each record's privacy, not off the predicate.
@@ -5445,6 +5447,9 @@ class PlanStoreContract:
                 one.anyones
                 | (one.owners if bounds == "owner" else set())
                 | (one.entitys if bounds == "entity" else set())
+                # ADR-0455 §3:4: the owner's bound beside a ``covers`` bound of the owner
+                # and the entity sees what names both.
+                | (one.owners & one.entitys if bounds == "owner-and-entity" else set())
                 for one in kinds
             ]
             if own:
@@ -5461,6 +5466,8 @@ class PlanStoreContract:
             "run-over-the-shared-things": held_by("owner", own=False),
             "run-over-the-owners-domain": held_by("owner", own=False),
             "owners-work-with-an-unidentified-sender": held_by("anyone", own=True),
+            "owners-work-in-a-default-chat": held_by("owner-and-entity", own=True),
+            "unminted-owners-work-in-a-default-chat": held_by("owner-and-entity", own=False),
         }
         for name, sight in SIGHTS.items():
             held = await store.bound(sight).export()

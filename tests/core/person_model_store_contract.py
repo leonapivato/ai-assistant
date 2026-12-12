@@ -52,6 +52,7 @@ from ai_assistant.core.types import (
     Say,
     Score,
     Sight,
+    SightBoundKind,
     SightMode,
     Stamp,
     SuggestionKind,
@@ -1834,26 +1835,33 @@ class PersonModelStoreContract:
         raise NotImplementedError
 
     async def _sight_pair(
-        self, factory: SightStoreFactory, mode: SightMode
+        self, factory: SightStoreFactory, mode: SightMode, history: _History | None = None
     ) -> tuple[PersonModelStore, PersonModelStore]:
-        """Two subjects in ``mode`` that took one history, act by act."""
+        """Two subjects in ``mode`` that took one history, act by act.
+
+        :func:`_sight_history`, or ``history`` where one is given.
+        """
         made = []
         for _ in range(2):
             store = factory(mode, now=ticking(), new_id=_numbered())
-            await _sight_history(store)
+            await (history or _sight_history)(store)
             made.append(store)
         return made[0], made[1]
 
-    async def _holding_only(self, factory: SightStoreFactory, sight: Sight) -> PersonModelStore:
+    async def _holding_only(
+        self, factory: SightStoreFactory, sight: Sight, history: _History | None = None
+    ) -> PersonModelStore:
         """The same store holding only what ``sight`` holds (ADR-0383 §9:3).
 
         The history less what the sight does not hold: nothing where it does not hold the
         owner (ADR-0442 §9:3); otherwise every record of the owner but those of the last
         two pins it does not see by their stamps (§9:4), which the history writes last so
-        that every id and instant before them is the one the whole history gave.
+        that every id and instant before them is the one the whole history gave. For a
+        sight carrying a ``covers`` bound, :func:`_covers_history`, which writes last every
+        record such a bound of the owner and the entity leaves out (ADR-0455 §3:4).
         """
         store = factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
-        await _sight_history(store, keeping=sight.sees)
+        await (history or _sight_history)(store, keeping=sight.sees)
         if not sight.holds_person(OWNER_PERSON_ID):
             await store.clear()
         return store
@@ -1871,8 +1879,11 @@ class PersonModelStoreContract:
         included.
         """
         sight = SIGHTS[sight_name]
-        bound_store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
-        holding_only = await self._holding_only(sight_store_factory, sight)
+        # ADR-0455 §3:4: a sight carrying a ``covers`` bound reads a history whose records
+        # it leaves out are written last, as every other sight's are.
+        history = _covers_history if _carries_covers(sight) else None
+        bound_store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD, history)
+        holding_only = await self._holding_only(sight_store_factory, sight, history)
         await assert_answers_alike(bound_store.bound(sight), holding_only, _sight_battery())
 
     async def test_the_sights_withhold_what_they_do_not_see(
@@ -1881,9 +1892,12 @@ class PersonModelStoreContract:
         """Each sight's held set, read off the pins' privacies, not off the predicate.
 
         The owner's work and a run hold the owner's model, but the pin scored the entity's
-        alone (§9:4, §14's row A4); every other sight holds nothing, an anyone bound, an
-        entity's and a work with an unidentified sender beside the owner among them, the
-        pin scored anyone included (§9:3).
+        alone (§9:4, §14's row A4); the owner's work in a default chat, whose ``covers``
+        bound holds the owner and the entity, and the same work unminted, hold the owner
+        and of their records those scored anyone alone, every other being the owner's
+        alone (ADR-0455 §3:4; ADR-0442 §9:1, §9:3); every other sight holds nothing, an
+        anyone bound, an entity's and a work with an unidentified sender beside the owner
+        among them, the pin scored anyone included (§9:3).
         """
         store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
         everything = await store.export()
@@ -1907,6 +1921,15 @@ class PersonModelStoreContract:
                 assert model.profile.language is None, name
                 held = {one.field for one in model.profile.parts}
                 assert ProfileField.LANGUAGE not in held, name
+            elif name in _DEFAULT_CHATS:
+                assert exported == _seen_by(everything, (OWNER_PERSON_ID, AN_ENTITY)), name
+                model = await store.bound(sight).read(OWNER_PERSON_ID)
+                assert model is not None, name
+                assert {one.id for one in model.pins} == anyones, name
+                assert model.profile.parts == (), name
+                assert model.changes == (), name
+                assert model.style_marks == (), name
+                assert model.suggestions == (), name
             else:
                 assert exported == type(exported)(), name
                 assert await store.bound(sight).read(OWNER_PERSON_ID) is None, name
@@ -2547,9 +2570,27 @@ def _seen_by_the_owner(exported: PersonModelExport) -> PersonModelExport:
     profile without its parts that name neither the owner nor anyone, and the changes, pins,
     marks and suggestions alike (ADR-0442 §9:4, ADR-0454 §2:1).
     """
+    return _seen_by(exported, (OWNER_PERSON_ID,))
+
+
+#: The sights of :data:`SIGHTS` that carry a ``covers`` bound of the owner and the entity.
+_DEFAULT_CHATS: Final = frozenset(
+    {"owners-work-in-a-default-chat", "unminted-owners-work-in-a-default-chat"}
+)
+
+
+def _carries_covers(sight: Sight) -> bool:
+    return any(one.kind is SightBoundKind.COVERS for one in sight.bounds)
+
+
+def _seen_by(exported: PersonModelExport, viewers: tuple[str, ...]) -> PersonModelExport:
+    """``exported`` less every record whose privacy does not let all of ``viewers`` see it.
+
+    Read off each record's privacy (:func:`_names`), not off a sight's predicate.
+    """
 
     def held(score: Score) -> bool:
-        return OWNER_PERSON_ID in _names(score)
+        return set(viewers) <= set(_names(score))
 
     return exported.model_copy(
         update={
@@ -2580,6 +2621,73 @@ def _numbered() -> Callable[[str], str]:
     """An id source minting ``<kind>-1``, ``<kind>-2`` and on, one count for every kind."""
     numbers = count(1)
     return lambda kind: f"{kind}-{next(numbers)}"
+
+
+class _History(Protocol):
+    """Writes one history into a store, the records ``keeping`` does not keep left out."""
+
+    async def __call__(
+        self, store: PersonModelStore, *, keeping: Callable[[Score], bool] = ...
+    ) -> None: ...
+
+
+#: A score whose privacy is the owner and the entity: the owner's in a default chat with
+#: providers (ADR-0449 §4:1).
+_OWNERS_DEFAULT: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    )
+)
+
+
+async def _covers_history(
+    store: PersonModelStore, *, keeping: Callable[[Score], bool] = lambda _score: True
+) -> None:
+    """A history for a sight carrying a ``covers`` bound of the owner and the entity.
+
+    ADR-0455 §3:4. First every kind of record scored the owner's in a default chat, which
+    such a bound sees, and a pin scored anyone; last, each written only where ``keeping``
+    keeps its score, every kind of record scored the owner's alone and a pin scored the
+    entity's alone, which it leaves out, so a store given the history less those is the
+    same store holding only what it sees, every id and instant before them unchanged.
+    """
+    assert (
+        await store.set_field(
+            OWNER_PERSON_ID, ProfileField.NAME, "Sam", act=PANEL, score=_OWNERS_DEFAULT
+        )
+    ).kind is WRITTEN
+    pinned = await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=_OWNERS_DEFAULT)
+    marked = await store.add_style_mark(OWNER_PERSON_ID, MEMORY, score=_OWNERS_DEFAULT)
+    suggested = await store.record_suggestion(
+        OWNER_PERSON_ID, pin_suggestion("memory:third"), score=_OWNERS_DEFAULT
+    )
+    anyones = await store.add_pin(OWNER_PERSON_ID, "memory:anyones", act=PANEL, score=_ANYONES)
+    assert pinned.kind is marked.kind is suggested.kind is anyones.kind is WRITTEN
+    if keeping(OWNERS_STAMPS):
+        assert (
+            await store.set_field(
+                OWNER_PERSON_ID,
+                ProfileField.TIME_ZONE,
+                "Europe/Rome",
+                act=PANEL,
+                score=OWNERS_STAMPS,
+            )
+        ).kind is WRITTEN
+        written = (
+            await store.add_pin(OWNER_PERSON_ID, OTHER_MEMORY, act=PANEL, score=OWNERS_STAMPS),
+            await store.add_style_mark(OWNER_PERSON_ID, OTHER_MEMORY, score=OWNERS_STAMPS),
+            await store.record_suggestion(
+                OWNER_PERSON_ID,
+                field_suggestion(ProfileField.NAME, "Samuel"),
+                score=OWNERS_STAMPS,
+            ),
+        )
+        assert all(one.kind is WRITTEN for one in written)
+    if keeping(_ENTITYS):
+        entitys = await store.add_pin(OWNER_PERSON_ID, "memory:entitys", act=PANEL, score=_ENTITYS)
+        assert entitys.kind is WRITTEN
 
 
 async def _sight_history(
