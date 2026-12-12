@@ -9254,11 +9254,14 @@ class StoryStore(Protocol):
         text and holds none, are held only where the story is held **and** ``sight``
         sees that note's or version's own score by the same predicate, read with no
         maker (ADR-0452 §2:1; ADR-0420 §6:7, §11:2): a note's write leaves its story's
-        score as it is (ADR-0433 §2:3). A story's current summary is the newest version
-        it holds, and its pending notes are those it holds (ADR-0452 §2:1). No story,
-        note or version is recorded as made by an activation, so each is seen by its
-        stamps alone (§7:4), and one whose score the store cannot read is held by no
-        sight (§5:3).
+        score as it is (ADR-0433 §2:3). Under ``export_domain``'s domain bound a note and a
+        version go with their story, tested against that bound by the story's derived home
+        and against every other bound by their own stamps (ADR-0456 §2:1,
+        :meth:`~ai_assistant.core.types.Sight.sees_carried`). A story's current summary
+        is the newest version it holds, and its pending notes are those it holds (ADR-0452
+        §2:1). No story, note or version is recorded as made by an activation, so each is
+        seen by its stamps alone (§7:4), and one whose score the store cannot read is held
+        by no sight (§5:3).
 
         **Withholding** (§7:2, §7:5, §8). Save a write's own checks, a bound store answers
         every member as this store would if it held only the stories it holds, and a
@@ -14225,8 +14228,12 @@ class AssistantEngine(Protocol):
         effects, observations, tasks and approval requests with no stop record, the
         person model, and the held notifications. Each part is exactly that store's
         export, carrying and omitting what its contract says; no part is filtered against
-        another, and no record is read that the sight does not see, so a record of
-        another home and a record with no home are in no part. Nothing of a store with
+        another, and no record is read that the sight does not see. A record is in the
+        part of the domain its score derives (ADR-0442 §8:4), save a record held with its
+        container, a story's note and summary version and a person's change, pin, mark and
+        suggestion, which goes with its container, by the story's derived home or the
+        person's domain (ADR-0456 §2:1, ``Sight.sees_carried``); a record whose privacy
+        names neither the owner nor anyone is in no part. Nothing of a store with
         no home is carried: the trails, the grants, the identities and the rest (§6:6).
         A domain the stores hold nothing of is ``exported`` with every part empty, and a
         store the hub does not keep (the person model with its switch off) holds nothing,
@@ -16584,7 +16591,10 @@ class PersonModelStore(Protocol):
         """Erase every record the store holds, returning how many went (ADR-0338 §10:5).
 
         Every person, profile, change-log entry, pin, mark and suggestion counts, the
-        owner included: afterwards the store holds nothing.
+        owner included: unbound, afterwards the store holds nothing. Bound, it erases and
+        counts each person its sight holds wholly, with every record of them, and leaves
+        whole and uncounted a person who keeps any record its sight does not hold by its
+        stamps (ADR-0456 §7:1; as ADR-0452 §3:2 leaves a conversation).
 
         Raises:
             PersonModelStoreError: If the store cannot be written.
@@ -16627,12 +16637,15 @@ class PersonModelStore(Protocol):
         :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else (§7:3):
         :meth:`read` gives ``None`` for a person it does not hold, as for one never
         held, and leaves out of a model it gives every change, pin, mark and suggestion
-        it does not hold; :meth:`export` carries only what it holds. :meth:`clear` erases,
-        and counts, each person it holds wholly, with every change, pin, mark and
-        suggestion of them; a person keeping one it does not hold by its stamps is left
-        whole and uncounted, as a person never written, since erasing it would change a
-        record it does not give back (§7:2, §7:5, §8:1; as ADR-0452 §3:2 leaves a
-        conversation keeping a message its sight does not hold).
+        it does not hold; :meth:`export` carries only what it holds. Under ``export_domain``'s
+        domain bound a change, pin, mark and suggestion goes with its person, tested
+        against that bound by the person's domain and against every other bound by its own
+        stamps (ADR-0456 §2:1, :meth:`~ai_assistant.core.types.Sight.sees_carried`).
+        :meth:`clear` erases, and counts, each person it holds wholly, with every change,
+        pin, mark and suggestion of them; a person keeping one it does not hold by its
+        stamps is left whole and uncounted, as a person never written, since erasing it
+        would change a record it does not give back (ADR-0456 §7:1; §7:2, §7:5, §8:1; as
+        ADR-0452 §3:2 leaves a conversation keeping a message its sight does not hold).
         Every write naming a person it does not hold is refused ``unknown_person``,
         writing nothing, as for a person the store never held: it creates no second model
         beside the one withheld; one naming a pin, a mark or a suggestion it does not hold

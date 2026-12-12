@@ -81,6 +81,10 @@ CONVERSATION_HELD: Final = "conversation_held"
 #: binds holds the person a column names (:func:`held_person_sql`).
 PERSON_HELD: Final = "person_held"
 
+#: The SQL function :func:`register_score_home` adds: ``1`` where the sight a statement
+#: binds sees a record held with its container (:func:`carried_by_score_sql`).
+SCORE_CARRIED: Final = "score_carried"
+
 #: How many distinct sights a process keeps decoded for its statements.
 _SIGHTS_KEPT: Final = 64
 
@@ -268,6 +272,20 @@ def _person_held(key: object, person_id: object) -> int:
     return int(sight.holds_person(str(person_id)))
 
 
+def _score_carried(key: object, stored: object, kind: object, home_id: object) -> int:
+    """``score_carried``: :meth:`~ai_assistant.core.types.Sight.sees_carried` over a row.
+
+    The record's stored score, and the container's home its two columns or expressions
+    give; either that does not read is seen by none.
+    """
+    if type(stored) is not str:
+        return 0
+    sight = bound_sight(key)
+    return int(
+        sight is not None and sight.sees_carried(_read_text(stored), stored_home(kind, home_id))
+    )
+
+
 def register_score_home(conn: sqlite3.Connection) -> None:
     """Add this module's SQL functions to ``conn``, each deterministic.
 
@@ -275,8 +293,8 @@ def register_score_home(conn: sqlite3.Connection) -> None:
     which writes judge a record's home by; :data:`SCORE_SEEN`, the sight's predicate over
     a stored score; :data:`SCORE_READS`, whether a stored score reads; and
     :data:`CONVERSATION_HELD` and :data:`PERSON_HELD`, the sight's holding of a record with
-    no stamp (ADR-0442 §9:2, §9:3). Each reads nothing but its arguments and never
-    raises.
+    no stamp (ADR-0442 §9:2, §9:3); and :data:`SCORE_CARRIED`, a record held with its
+    container (ADR-0456 §1:3). Each reads nothing but its arguments and never raises.
     """
     conn.create_function(SCORE_HOME_KIND, 1, _score_home_kind, deterministic=True)
     conn.create_function(SCORE_HOME_ID, 1, _score_home_id, deterministic=True)
@@ -284,6 +302,7 @@ def register_score_home(conn: sqlite3.Connection) -> None:
     conn.create_function(SCORE_READS, 1, _score_reads, deterministic=True)
     conn.create_function(CONVERSATION_HELD, 3, _conversation_held, deterministic=True)
     conn.create_function(PERSON_HELD, 2, _person_held, deterministic=True)
+    conn.create_function(SCORE_CARRIED, 4, _score_carried, deterministic=True)
 
 
 def seen_by_score_sql(sight: Sight, *, column: str = "score") -> tuple[str, list[object]]:
@@ -307,3 +326,26 @@ def seen_by_score_sql(sight: Sight, *, column: str = "score") -> tuple[str, list
         The SQL condition and its parameters, in order.
     """
     return f"{SCORE_SEEN}(?, {column})", [sight_key(sight)]
+
+
+def carried_by_score_sql(
+    sight: Sight, *, column: str, kind: str, home_id: str
+) -> tuple[str, list[object]]:
+    """``sight`` over a row held with its container (ADR-0456 §1:3, §2:1; ADR-0383 §7:3).
+
+    The call of :data:`SCORE_CARRIED` over the row's score ``column`` and the container's
+    home, given by the SQL expressions ``kind`` and ``home_id``, so a row is matched
+    exactly where :meth:`~ai_assistant.core.types.Sight.sees_carried` sees it. With no
+    ``domain`` bound in the sight it matches exactly where :func:`seen_by_score_sql` does.
+    Never ``NULL``. Only placeholders and the expressions given are written into the text.
+
+    Args:
+        sight: The sight the store is bound to.
+        column: The record's score column, qualified where the statement joins.
+        kind: The SQL expression for the container's home kind.
+        home_id: The SQL expression for the container's home id.
+
+    Returns:
+        The SQL condition and its parameters, in order.
+    """
+    return f"{SCORE_CARRIED}(?, {column}, {kind}, {home_id})", [sight_key(sight)]

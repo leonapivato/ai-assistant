@@ -140,6 +140,7 @@ from ai_assistant.core.types import (
     RecordHomeKind,
     SayField,
     Score,
+    SightBoundKind,
     SightMode,
     StoryActor,
     StoryChange,
@@ -188,6 +189,9 @@ from ai_assistant.core.types import (
     story_note_ids,
 )
 from ai_assistant.memory._home_columns import (
+    SCORE_HOME_ID,
+    SCORE_HOME_KIND,
+    carried_by_score_sql,
     register_score_home,
     seen_by_score_sql,
     stored_home,
@@ -1225,6 +1229,11 @@ def _summary_size(draft: StorySummaryDraft) -> int:
     return sum(len(line.text) for line in draft.lines)
 
 
+def _by_domain(sight: Sight) -> bool:
+    """Whether ``sight`` holds a ``domain`` bound: ``export_domain``'s (ADR-0442 §8:4)."""
+    return any(bound.kind is SightBoundKind.DOMAIN for bound in sight.bounds)
+
+
 class SqliteStoryStore:
     """A persistent ``StoryStore`` backed by ``sqlite3`` (ADR-0289 §1, ADR-0300 §3)."""
 
@@ -1407,7 +1416,9 @@ class SqliteStoryStore:
         A note carries a score of its own (ADR-0417 §6), which no write to it narrows its
         story's to (ADR-0433 §2:3), so a held story's note is held only where the sight
         also sees it by its stamps (ADR-0420 §6:7, §11:2). No store records a note as made
-        by an activation (ADR-0383 §7:4). ADR-0452 §2:1, §2:2.
+        by an activation (ADR-0383 §7:4). ADR-0452 §2:1, §2:2. Under ``export_domain``'s
+        domain bound it goes with its story, tested against that bound by its story's
+        derived home (ADR-0456 §2:1, :meth:`~ai_assistant.core.types.Sight.sees_carried`).
 
         Args:
             table: The alias the statement gives ``notes``, where it joins.
@@ -1415,7 +1426,15 @@ class SqliteStoryStore:
         if self._sight is None:
             return "1", []
         prefix = f"{table}." if table else ""
-        return seen_by_score_sql(self._sight, column=f"{prefix}score")
+        if not _by_domain(self._sight):
+            return seen_by_score_sql(self._sight, column=f"{prefix}score")
+        story = f"(SELECT st.score FROM stories st WHERE st.id = {prefix or 'notes.'}story_id)"  # noqa: S608 — module text; values bound
+        return carried_by_score_sql(
+            self._sight,
+            column=f"{prefix}score",
+            kind=f"{SCORE_HOME_KIND}({story})",
+            home_id=f"{SCORE_HOME_ID}({story})",
+        )
 
     def _version_seen(self, version: str) -> tuple[str, list[object]]:
         """The sight's condition on the version ``version`` names, by its record's score.
@@ -1431,7 +1450,19 @@ class SqliteStoryStore:
         """
         if self._sight is None:
             return "1", []
-        stamps, params = seen_by_score_sql(self._sight, column="json_extract(sv.record, '$.score')")
+        if _by_domain(self._sight):
+            # ADR-0456 §2:1: under the export's domain bound, by its story's derived home.
+            story = "(SELECT st.score FROM stories st WHERE st.id = sv.story_id)"
+            stamps, params = carried_by_score_sql(
+                self._sight,
+                column="json_extract(sv.record, '$.score')",
+                kind=f"{SCORE_HOME_KIND}({story})",
+                home_id=f"{SCORE_HOME_ID}({story})",
+            )
+        else:
+            stamps, params = seen_by_score_sql(
+                self._sight, column="json_extract(sv.record, '$.score')"
+            )
         return (
             f"EXISTS (SELECT 1 FROM versions sv WHERE sv.version = {version} AND {stamps})",  # noqa: S608 — module text; values bound
             params,

@@ -531,3 +531,27 @@ def test_export_domain_reads_by_the_owner_and_the_domain_it_names() -> None:
     assert shared.sees(_ANYONES)
     assert not shared.sees(_OWNERS_ALONE)
     assert not shared.sees(_NEITHERS)
+
+
+def test_a_carried_record_is_seen_by_its_containers_home_under_the_domain_bound() -> None:
+    """ADR-0456 §1:3, §2:1: ``sees_carried`` reads a ``domain`` bound by the container's home
+    and every other bound by the record's own stamps; with no ``domain`` bound it answers as
+    ``sees``."""
+    other_home = Score.of(
+        Stamp(speaker=UNKNOWN, viewers=_ANYONE),
+        Stamp(speaker=UNKNOWN, viewers=_THE_OWNER),
+    )
+    owners_export = Sight.of_owners_act(RecordHome.owners())
+    shared_export = Sight.of_owners_act(RecordHome.shared())
+    assert not owners_export.sees(other_home)
+    assert owners_export.sees_carried(other_home, RecordHome.owners())
+    assert not shared_export.sees_carried(other_home, RecordHome.owners())
+    assert not owners_export.sees_carried(other_home, None)
+    assert not owners_export.sees_carried(None, RecordHome.owners())
+    # The person bound still reads the record's own stamps.
+    assert not owners_export.sees_carried(
+        Score.of(Stamp(speaker=UNKNOWN, viewers=_THE_ENTITY)), RecordHome.owners()
+    )
+    for sight in (Sight.of_owners_act(None), Sight.of_work((UNKNOWN,), (), activation="a")):
+        for home in (RecordHome.owners(), RecordHome.shared(), None):
+            assert sight.sees_carried(other_home, home) == sight.sees(other_home)

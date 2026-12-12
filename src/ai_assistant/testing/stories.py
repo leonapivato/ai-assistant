@@ -607,27 +607,42 @@ class FakeStoryStore:
             return True
         return self._sight.sees(story.score)
 
-    def _sees_note(self, note: StoryNote) -> bool:
+    def _sees_note(self, note: StoryNote, story_id: str) -> bool:
         """Whether this fake, as bound, sees a held story's note by its own stamps.
 
         A note carries a score of its own (ADR-0417 §6), seen as every stamped record is
         (ADR-0452 §2:1; ADR-0420 §6:7, §11:2); no store records a note as made by an
-        activation (ADR-0383 §7:4).
+        activation (ADR-0383 §7:4). Under ``export_domain``'s domain bound it goes with
+        its story, by the story's derived home (ADR-0456 §2:1, ``Sight.sees_carried``).
         """
-        return self._sight is None or self._sight.sees(note.score)
+        if self._sight is None:
+            return True
+        return self._sight.sees_carried(note.score, self._story_home(story_id))
+
+    def _story_home(self, story_id: str) -> RecordHome | None:
+        """The home a story's score derives, which a carried record is placed by."""
+        story = self._state.stories.get(story_id)
+        if story is None:
+            return None
+        try:
+            return derived_home(story.score)
+        except ValueError:
+            return None
 
     def _sees_version(self, story_id: str, version: int) -> bool:
         """Whether this fake, as bound, sees a held story's version, and the summary it wrote.
 
         By the version's own score (ADR-0417 §6, ADR-0420 §6:7); a summary is its version's
         text and holds none. A summary no version records is held by no bound fake
-        (ADR-0452 §2:1).
+        (ADR-0452 §2:1). Under ``export_domain``'s domain bound, by its story's derived
+        home (ADR-0456 §2:1).
         """
         if self._sight is None:
             return True
         sight = self._sight
+        home = self._story_home(story_id)
         return any(
-            sid == story_id and one.version == version and sight.sees(one.score)
+            sid == story_id and one.version == version and sight.sees_carried(one.score, home)
             for sid, one in self._state.versions
         )
 
@@ -927,7 +942,7 @@ class FakeStoryStore:
             for note_id in set(named)
             if (held := state.notes.get(note_id)) is not None
             and held.story_id == story_id
-            and self._sees_note(held.note)
+            and self._sees_note(held.note, held.story_id)
         )
 
     def _unheld_notes_refusal(self, state: _State, absorbed: str) -> StoryRefusal | None:
@@ -937,7 +952,7 @@ class FakeStoryStore:
         bound fake does not give back (ADR-0452 §2:4), as the durable store refuses it.
         """
         if any(
-            held.story_id == absorbed and not self._sees_note(held.note)
+            held.story_id == absorbed and not self._sees_note(held.note, held.story_id)
             for held in state.notes.values()
         ):
             return StoryRefusal(reason=StoryRefusalReason.UNKNOWN_STORY, story_id=absorbed)
@@ -1444,7 +1459,7 @@ class FakeStoryStore:
                 raise ValueError(msg)
         if refused := (
             _draft_home_refusal(state, story_id, draft)
-            or _not_held(state, story_id, draft, self._sees_note)
+            or _not_held(state, story_id, draft, lambda note: self._sees_note(note, story_id))
         ):
             return refused
         if _summary_size(draft) > STORY_SUMMARY_CAP_CHARS:
@@ -1603,7 +1618,7 @@ class FakeStoryStore:
                 for held in state.notes.values()
                 if held.story_id == target
                 and held.pending_since is not None
-                and self._sees_note(held.note)
+                and self._sees_note(held.note, held.story_id)
             ),
             key=lambda note: note.note_id,
         )
@@ -1646,7 +1661,7 @@ class FakeStoryStore:
                 for held in self._state.notes.values()
                 if held.story_id == target
                 and held.note.note_id > after
-                and self._sees_note(held.note)
+                and self._sees_note(held.note, held.story_id)
             ),
             key=lambda note: note.note_id,
         )
@@ -1744,7 +1759,7 @@ class FakeStoryStore:
                     (
                         held.note
                         for held in state.notes.values()
-                        if held.story_id == story_id and self._sees_note(held.note)
+                        if held.story_id == story_id and self._sees_note(held.note, held.story_id)
                     ),
                     key=lambda note: note.note_id,
                 )

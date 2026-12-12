@@ -329,9 +329,13 @@ class FakePersonModelStore:
             return True
         return _home_of(person_id) is not None and self._sight.holds_person(person_id)
 
-    def _sees_own(self, score: Score) -> bool:
-        """Whether this fake, as bound, sees a change, pin, mark or suggestion (§9:4)."""
-        return self._sight is None or self._sight.sees(score)
+    def _sees_own(self, score: Score, person_id: str) -> bool:
+        """Whether this fake, as bound, sees a change, pin, mark or suggestion (§9:4).
+
+        Under ``export_domain``'s domain bound it goes with its person, by the person's
+        domain (ADR-0456 §2:1, ``Sight.sees_carried``).
+        """
+        return self._sight is None or self._sight.sees_carried(score, RecordHome.person(person_id))
 
     def _held(self, person_id: str) -> _Held | None:
         """The person's records, where this fake, as bound, holds them."""
@@ -372,13 +376,15 @@ class FakePersonModelStore:
         return PersonModel(
             person=held.person,
             profile=held.profile,
-            changes=tuple(one for one in held.changes if self._sees_own(one.score)),
-            pins=tuple(one for one in held.pins if self._sees_own(one.score)),
-            style_marks=tuple(one for one in held.marks if self._sees_own(one.score)),
+            changes=tuple(one for one in held.changes if self._sees_own(one.score, one.person_id)),
+            pins=tuple(one for one in held.pins if self._sees_own(one.score, one.person_id)),
+            style_marks=tuple(
+                one for one in held.marks if self._sees_own(one.score, one.person_id)
+            ),
             suggestions=tuple(
                 one
                 for one in held.suggestions
-                if one.state is SuggestionState.PENDING and self._sees_own(one.score)
+                if one.state is SuggestionState.PENDING and self._sees_own(one.score, one.person_id)
             ),
         )
 
@@ -390,14 +396,21 @@ class FakePersonModelStore:
         return PersonModelExport(
             persons=tuple(one.person for one in people),
             profiles=tuple((one.person.id, one.profile) for one in people),
-            changes=tuple(change for one in people for change in one.changes if sees(change.score)),
-            pins=tuple(pin for one in people for pin in one.pins if sees(pin.score)),
-            style_marks=tuple(mark for one in people for mark in one.marks if sees(mark.score)),
+            changes=tuple(
+                change
+                for one in people
+                for change in one.changes
+                if sees(change.score, change.person_id)
+            ),
+            pins=tuple(pin for one in people for pin in one.pins if sees(pin.score, pin.person_id)),
+            style_marks=tuple(
+                mark for one in people for mark in one.marks if sees(mark.score, mark.person_id)
+            ),
             suggestions=tuple(
                 suggestion
                 for one in people
                 for suggestion in one.suggestions
-                if sees(suggestion.score)
+                if sees(suggestion.score, suggestion.person_id)
             ),
         )
 
@@ -405,13 +418,13 @@ class FakePersonModelStore:
         """Erase every record, the owner included (ADR-0338 §10:5)."""
         self._fault()
         # Bound, a person keeping a record this fake does not see by its stamps is left
-        # whole, uncounted (ADR-0383 §7:2, §7:5; as ADR-0452 §3:2 leaves a conversation).
+        # whole, uncounted (ADR-0456 §7:1; as ADR-0452 §3:2 leaves a conversation).
         sees = self._sees_own
         held = [
             one
             for one in self._holding()
             if all(
-                sees(record.score)
+                sees(record.score, one.person.id)
                 for record in (*one.changes, *one.pins, *one.marks, *one.suggestions)
             )
         ]
@@ -508,7 +521,7 @@ class FakePersonModelStore:
             if (
                 one.state is SuggestionState.PENDING
                 and matches(one.proposed)
-                and self._sees_own(one.score)
+                and self._sees_own(one.score, one.person_id)
             ):
                 held.suggestions[index] = one.model_copy(
                     update={
@@ -545,7 +558,7 @@ class FakePersonModelStore:
                 for pin in held.pins
                 if pin.memory_id == memory_id
                 and pin.removed_at is None
-                and self._sees_own(pin.score)
+                and self._sees_own(pin.score, pin.person_id)
             ),
             None,
         )
@@ -582,7 +595,7 @@ class FakePersonModelStore:
         if held is None:
             return _refused(PersonModelRefusal.UNKNOWN_PERSON)
         for index, pin in enumerate(held.pins):
-            if pin.id == pin_id and self._sees_own(pin.score):
+            if pin.id == pin_id and self._sees_own(pin.score, pin.person_id):
                 if pin.removed_at is not None:
                     return PersonModelWrite(kind=_UNCHANGED, record_id=pin.id)
                 held.pins[index] = pin.model_copy(
@@ -608,7 +621,7 @@ class FakePersonModelStore:
             (
                 mark
                 for mark in held.marks
-                if mark.memory_id == memory_id and self._sees_own(mark.score)
+                if mark.memory_id == memory_id and self._sees_own(mark.score, mark.person_id)
             ),
             None,
         )
@@ -636,7 +649,7 @@ class FakePersonModelStore:
         if held is None:
             return _refused(PersonModelRefusal.UNKNOWN_PERSON)
         for index, mark in enumerate(held.marks):
-            if mark.id == mark_id and self._sees_own(mark.score):
+            if mark.id == mark_id and self._sees_own(mark.score, mark.person_id):
                 if mark.removed_at is not None:
                     return PersonModelWrite(kind=_UNCHANGED, record_id=mark.id)
                 held.marks[index] = mark.model_copy(
@@ -671,7 +684,7 @@ class FakePersonModelStore:
         elif any(
             pin.memory_id == suggestion.memory_id
             and pin.removed_at is None
-            and self._sees_own(pin.score)
+            and self._sees_own(pin.score, pin.person_id)
             for pin in held.pins
         ):
             return PersonModelWrite(kind=_UNCHANGED)
@@ -681,7 +694,7 @@ class FakePersonModelStore:
                 for one in held.suggestions
                 if one.state is not SuggestionState.ACCEPTED
                 and one.proposed.equals(suggestion)
-                and self._sees_own(one.score)
+                and self._sees_own(one.score, one.person_id)
             ),
             None,
         )
@@ -702,7 +715,7 @@ class FakePersonModelStore:
             (
                 one
                 for one in held.suggestions
-                if one.id == suggestion_id and self._sees_own(one.score)
+                if one.id == suggestion_id and self._sees_own(one.score, one.person_id)
             ),
             None,
         )
