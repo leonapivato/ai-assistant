@@ -62,16 +62,22 @@ _THE_ENTITY = InputSender(speaker=AN_ENTITY)
 #: from PI-a: ``person``, ``entity`` and ``anyone`` (ADR-0420 §6:8, ADR-0442 §3:2).
 SIGHTS: Final[dict[str, Sight]] = {
     # The owner's message: what the owner may see (ADR-0420 §6:7).
-    "owners-work": Sight.of_work((OWNER_PERSON_ID,), (_OWNER,), activation=OWN_ACTIVATION),
+    "owners-work": Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER,), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
+    ),
     # An unidentified sender's: what anyone may see, and its own records (§14's row A1).
     "unidentified-senders-work": Sight.of_work(
-        (UNKNOWN,), (_UNIDENTIFIED,), activation=OWN_ACTIVATION
+        (UNKNOWN,), (_UNIDENTIFIED,), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
     ),
     # A work with no sender whose requesters are Unknown, an event's: an anyone bound
     # alone (§14's row A2).
-    "unknowns-work-with-no-sender": Sight.of_work((UNKNOWN,), (), activation=OWN_ACTIVATION),
+    "unknowns-work-with-no-sender": Sight.of_work(
+        (UNKNOWN,), (), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
+    ),
     # An entity's message: what anyone may see or names that entity (§14's row A3).
-    "entitys-work": Sight.of_work((AN_ENTITY,), (_THE_ENTITY,), activation=OWN_ACTIVATION),
+    "entitys-work": Sight.of_work(
+        (AN_ENTITY,), (_THE_ENTITY,), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
+    ),
     # A producer for an episode that records no requesters: an anyone bound alone (§8:2).
     "producer-with-no-facts": Sight.of_producer(None, ()),
     # A run tending the shared things, and one tending the owner's domain: the owner's
@@ -80,7 +86,11 @@ SIGHTS: Final[dict[str, Sight]] = {
     "run-over-the-owners-domain": Sight.of_run(RecordHome.owners()),
     # The owner's message joined by an unidentified sender's: both bounds, met (§6:6).
     "owners-work-with-an-unidentified-sender": Sight.of_work(
-        (OWNER_PERSON_ID,), (_OWNER, _UNIDENTIFIED), activation=OWN_ACTIVATION
+        (OWNER_PERSON_ID,),
+        (_OWNER, _UNIDENTIFIED),
+        activation=OWN_ACTIVATION,
+        privacy=None,
+        ask_answered=False,
     ),
 }
 

@@ -173,7 +173,13 @@ async def test_row_a3_an_entitys_work_holds_a_record_of_anyone_or_naming_it() ->
     held neither. Now: an ``entity`` bound (ADR-0420 §6:7, §6:8), seeing a record whose
     privacy is anyone or names that entity.
     """
-    sight = Sight.of_work((_ENTITY,), (InputSender(speaker=_ENTITY),), activation="a")
+    sight = Sight.of_work(
+        (_ENTITY,),
+        (InputSender(speaker=_ENTITY),),
+        activation="a",
+        privacy=None,
+        ask_answered=False,
+    )
     assert sight.bounds == (SightBound.entity(_ENTITY),)
     assert await _held(sight, _ANYONES, _ENTITYS, _OWNERS_ALONE) == [True, True, False]
 

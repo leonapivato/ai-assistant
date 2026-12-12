@@ -183,7 +183,9 @@ def test_the_owners_sight_meets_no_other_readers() -> None:
     """``Sight.meet`` refuses a sight of another reader, so no binding mixes the two."""
     sender = InputSender(speaker=OWNER_PERSON_ID)
     others = (
-        Sight.of_work((OWNER_PERSON_ID,), (sender,), activation="a"),
+        Sight.of_work(
+            (OWNER_PERSON_ID,), (sender,), activation="a", privacy=None, ask_answered=False
+        ),
         Sight.of_producer((OWNER_PERSON_ID,), (sender,)),
         Sight.of_run(_OWNERS),
     )

@@ -5671,9 +5671,10 @@ class SightBoundKind(StrEnum):
     entity (ADR-0420 §6:7)."""
     COVERS = "covers"
     """A privacy, held as viewers: a record whose privacy covers it (ADR-0420 §6:7,
-    :func:`viewers_cover`). Defined as a kind and made by no sight until PI-b, which builds
-    the work's ``covers`` bound (ADR-0442 §3:2, §3:3). A record with no stamp is never
-    tested against it (ADR-0442 §9:1)."""
+    :func:`viewers_cover`). Made by :meth:`Sight.of_work` and :meth:`Sight.of_unminted_work`
+    alone, where each is handed a privacy and understanding's ask has not answered
+    (ADR-0455 §3:1, §3:2), and never kept from a sight they are remade from. A record with
+    no stamp is never tested against it (ADR-0442 §9:1)."""
 
 
 #: The kinds a bound names an identity's id for.
@@ -5744,7 +5745,7 @@ class SightBound(BaseModel):
 
     @classmethod
     def covers(cls, viewers: Viewers) -> SightBound:
-        """A ``covers`` bound, holding ``viewers`` (ADR-0420 §6:7); made by no sight in PI-a."""
+        """A ``covers`` bound, holding ``viewers`` (ADR-0420 §6:7; ADR-0455 §3:1, §3:2)."""
         return cls(kind=SightBoundKind.COVERS, viewers=viewers)
 
     @classmethod
@@ -6033,9 +6034,11 @@ class Sight(BaseModel):
     level, a bar or a sureness (§6:9), and no value of it sees every record.
 
     Made by the constructors below, from recorded facts alone (§6:10): :meth:`of_work`,
-    :meth:`of_producer`, :meth:`of_run`, :meth:`of_tidy_up` and, for an owner's own act,
-    :meth:`of_owners_act` (ADR-0385 §3:3). ``reader`` records which of them made it and
-    decides nothing a sight sees.
+    :meth:`of_unminted_work` for a live work whose activation's identifier was not minted
+    (ADR-0455 §3:1), :meth:`of_producer`, :meth:`of_run`, :meth:`of_tidy_up` and, for an
+    owner's own act, :meth:`of_owners_act` (ADR-0385 §3:3). ``reader`` records which of
+    them made it and decides nothing a sight sees. A ``covers`` bound is made by
+    :meth:`of_work` and :meth:`of_unminted_work` alone (ADR-0455 §3:1, §3:2).
 
     Attributes:
         reader: Who reads by it.
@@ -6215,8 +6218,11 @@ class Sight(BaseModel):
     def meet(self, other: Sight) -> Sight:
         """The sight that sees what both see: every bound of both (§6:6).
 
-        It never sees more than either, so a work's sight remade as the meet of the one
-        it had and the one its requesters and senders now give never widens.
+        It never sees more than either, and keeps every bound of both, a ``covers`` bound
+        of each among them, so binding a bound store never widens what it gives back. A
+        work's sight is remade by :meth:`of_work` or :meth:`of_unminted_work`, which meet
+        the sight it had in its bounds by requester and by sender alone (ADR-0455 §3:1,
+        §3:2).
 
         Raises:
             ValueError: If the two are not of one reader and one activation.
@@ -6251,14 +6257,27 @@ class Sight(BaseModel):
         bounds.extend(_bound_of(one.speaker, hub_is_anyone=False) for one in senders)
         return tuple(bounds)
 
+    @staticmethod
+    def _covering(privacy: Viewers | None, *, ask_answered: bool) -> tuple[SightBound, ...]:
+        """The ``covers`` bound ADR-0420 §6:8 makes, as ADR-0455 §3:1 and §3:2 have it.
+
+        One holding ``privacy`` where one is given and understanding's ask has not
+        answered; none otherwise.
+        """
+        if privacy is None or ask_answered:
+            return ()
+        return (SightBound.covers(privacy),)
+
     @classmethod
-    def of_work(
+    def of_work(  # noqa: PLR0913 — the requesters, the senders, the activation, the sight it had, and ADR-0455 §3:2's two required inputs
         cls,
         requesters: Iterable[Speaker] | None,
         senders: Iterable[InputSender],
         *,
         activation: str,
         had: Sight | None = None,
+        privacy: Viewers | None,
+        ask_answered: bool,
     ) -> Sight:
         """A work's sight, from its requesters and its inputs' senders (ADR-0420 §6:8).
 
@@ -6266,21 +6285,28 @@ class Sight(BaseModel):
         per sender of every input it holds, its joined inputs among them, a ``person`` or
         an ``entity`` bound for a sender identified as that person or entity and an
         ``anyone`` bound for one not identified; met as ADR-0383 §6:6 has them: made again
-        each time its inputs join, as the meet of the sight it ``had`` and the one these
-        give, so it never widens within a work. A work's sight sees a record where every
-        bound does or the activation made it (ADR-0383 §7:4). It takes no bound from whom
-        the work is for (:class:`WorkFor`), from an author in advance apart from the
-        requesters a task records, or from the work's voices (ADR-0407 §7:2).
+        each time its inputs join, with every bound by requester and by sender of the
+        sight it ``had``, so those never widen within a work. A work's sight sees a record
+        where every bound does or the activation made it (ADR-0383 §7:4). It takes no
+        bound from whom the work is for (:class:`WorkFor`), from an author in advance
+        apart from the requesters a task records, or from the work's voices (ADR-0407
+        §7:2).
 
-        **The ``covers`` bound is not made here** (ADR-0442 §3:2, §3:5): ADR-0420 §6:8's
-        bound of the present privacy, and its leaving out once understanding's ask has
-        answered, are PI-b's, which adds what it needs to read them.
+        **Its ``covers`` bound** (ADR-0420 §6:8; ADR-0455 §3:2): one, holding ``privacy``,
+        where a privacy is given and understanding's ask has not answered, and none
+        otherwise. A ``covers`` bound the sight it ``had`` carried is never kept: each
+        time the sight is made its bound is the one made then (ADR-0442 §5:1 as ADR-0449
+        superseded it; ADR-0455 §4's note), so a narrower privacy is never met with a
+        wider one and a bound can be left out. Both inputs are required, and every
+        caller states them: a caller that left the privacy out would make a work's sight
+        with no ``covers`` bound before the ask, and nothing would show it.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4) is given ``None``: its
-        sight is an ``anyone`` bound alone and ``activation``, so it sees its own records
-        and what anyone may see, and ``senders`` is not read (ADR-0388 §5:1, §5:3; ADR-0452
-        §5:1). Remade once its facts are recorded, the meet keeps the ``anyone`` bound, so
-        it never widens (ADR-0388 §5:2, ADR-0452 §5:2).
+        sight is an ``anyone`` bound alone and ``activation``, with its ``covers`` bound
+        as above, so it sees its own records and what anyone may see, and ``senders`` is
+        not read (ADR-0388 §5:1, §5:3; ADR-0452 §5:1). Remade once its facts are
+        recorded, it keeps the ``anyone`` bound, so it never widens (ADR-0388 §5:2,
+        ADR-0452 §5:2).
 
         Args:
             requesters: The work's requesters (ADR-0418 §5:1), as it stores them, or
@@ -6291,6 +6317,10 @@ class Sight(BaseModel):
                 ``requesters`` is ``None``.
             activation: The work's activation.
             had: The sight it had, where its sight was made before.
+            privacy: The privacy its ``covers`` bound holds, ADR-0449 §4:1's, or ``None``
+                where it is handed none.
+            ask_answered: Whether understanding's ask has answered (ADR-0455 §4:1); where
+                it has, no ``covers`` bound is made.
 
         Returns:
             The work's sight.
@@ -6302,8 +6332,69 @@ class Sight(BaseModel):
             bounds: tuple[SightBound, ...] = (SightBound.anyone(),)
         else:
             bounds = cls._of_whom(requesters, senders)
-        made = cls(reader=SightReader.WORK, bounds=bounds, activation=activation)
-        return made if had is None else had.meet(made)
+        if had is not None:
+            if had.reader is not SightReader.WORK or had.activation != activation:
+                msg = "only two sights of one reader and one activation meet"
+                raise ValueError(msg)
+            # ADR-0383 §6:6, ADR-0455 §3:2: met in its bounds by requester and by sender
+            # alone, never in a ``covers`` bound it had.
+            bounds = (*had._by_whom, *bounds)
+        return cls(
+            reader=SightReader.WORK,
+            bounds=(*bounds, *cls._covering(privacy, ask_answered=ask_answered)),
+            activation=activation,
+        )
+
+    @classmethod
+    def of_unminted_work(
+        cls,
+        requesters: Iterable[Speaker] | None,
+        senders: Iterable[InputSender],
+        *,
+        had: Sight | None = None,
+        privacy: Viewers | None,
+        ask_answered: bool,
+    ) -> Sight:
+        """The sight of a live work whose activation's identifier was not minted (ADR-0455 §3:1).
+
+        Such a work cannot have a work's sight, which names its activation, so nothing is
+        its own (ADR-0442 §8:2, ADR-0449 §7:1): :meth:`of_producer`'s bounds from the same
+        requesters and senders, an ``anyone`` bound alone where it records no requesters,
+        met with every bound by requester and by sender of the sight it ``had`` and never
+        with a ``covers`` bound it had, and one ``covers`` bound holding ``privacy`` where
+        one is given and understanding's ask has not answered, as :meth:`of_work` makes
+        it. Its reader is :attr:`SightReader.PRODUCER` and it names no activation.
+        :meth:`of_producer` is unchanged, so a producer's own sight carries no ``covers``
+        bound. Both of ADR-0455 §3:2's inputs are required, as :meth:`of_work`'s are.
+
+        Args:
+            requesters: The work's requesters, or ``None`` where its facts were not
+                recorded.
+            senders: Every sender of every input it holds. Not read where ``requesters``
+                is ``None``.
+            had: The sight it had, where its sight was made before.
+            privacy: The privacy its ``covers`` bound holds, or ``None`` where it is
+                handed none.
+            ask_answered: Whether understanding's ask has answered; where it has, no
+                ``covers`` bound is made.
+
+        Returns:
+            The live work's sight.
+
+        Raises:
+            ValueError: If ``had`` is not of the producer's reader, or names an
+                activation.
+        """
+        bounds = cls.of_producer(requesters, senders).bounds
+        if had is not None:
+            if had.reader is not SightReader.PRODUCER or had.activation is not None:
+                msg = "only two sights of one reader and one activation meet"
+                raise ValueError(msg)
+            bounds = (*had._by_whom, *bounds)
+        return cls(
+            reader=SightReader.PRODUCER,
+            bounds=(*bounds, *cls._covering(privacy, ask_answered=ask_answered)),
+        )
 
     @classmethod
     def of_producer(

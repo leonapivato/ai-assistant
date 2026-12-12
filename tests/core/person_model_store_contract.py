@@ -1940,6 +1940,8 @@ class PersonModelStoreContract:
             (OWNER_PERSON_ID,),
             (InputSender(speaker=OWNER_PERSON_ID), InputSender(speaker=UNKNOWN)),
             activation=OWN_ACTIVATION,
+            privacy=None,
+            ask_answered=False,
         )
         for sight in (
             owner_beside_a_stranger,

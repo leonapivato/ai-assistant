@@ -261,7 +261,11 @@ async def stranger_in_the_owners_own_chat(
             # The premise: an ordinary chat of the owner's, never set wider (ADR-0412 §3:1).
             assert record.trigger.labels == (PeopleSet.owner(),)
         sight = Sight.of_work(
-            record.requesters, record.trigger.senders, activation=turn.activation_id
+            record.requesters,
+            record.trigger.senders,
+            activation=turn.activation_id,
+            privacy=None,
+            ask_answered=False,
         )
         page = await phased.conversations.bound(sight).transcript(chat, limit=100)
         sight_memory = await phased.memory.bound(sight).get("m-kept")

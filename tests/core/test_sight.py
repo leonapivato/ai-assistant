@@ -241,14 +241,18 @@ def test_a_sight_sees_a_record_exactly_where_every_bound_does(score: Score) -> N
 
 def test_a_record_whose_score_does_not_read_is_seen_by_no_sight() -> None:
     """§5:3: a score the store cannot read is withheld, its own activation's included."""
-    sight = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a")
+    sight = Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     assert not sight.sees(None)
     assert not sight.sees(None, made_by="a")
 
 
 def test_a_works_own_records_are_seen_whatever_their_stamps() -> None:
     """§7:4: a record the store records as made by the work's activation is its own."""
-    sight = Sight.of_work((UNKNOWN,), (_NO_ONE_SENDS,), activation="a")
+    sight = Sight.of_work(
+        (UNKNOWN,), (_NO_ONE_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     assert not sight.sees(_OWNERS_ALONE)
     assert sight.sees(_OWNERS_ALONE, made_by="a")
     assert not sight.sees(_OWNERS_ALONE, made_by="b")
@@ -261,7 +265,9 @@ def test_a_works_own_records_are_seen_whatever_their_stamps() -> None:
     "sight",
     [
         Sight.of_owners_act(None),
-        Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a"),
+        Sight.of_work(
+            (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+        ),
         Sight.of_run(RecordHome.shared()),
     ],
     ids=["owners-act", "owners-work", "run"],
@@ -276,13 +282,29 @@ def test_the_owners_sights_hold_every_conversation_an_empty_one_among_them(sight
 @pytest.mark.parametrize(
     "sight",
     [
-        Sight.of_work((UNKNOWN,), (_NO_ONE_SENDS,), activation="a"),
-        Sight.of_work((UNKNOWN,), (), activation="a"),
-        Sight.of_work((_ENTITY,), (_ENTITY_SENDS,), activation="a"),
-        Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS, _NO_ONE_SENDS), activation="a"),
+        Sight.of_work(
+            (UNKNOWN,), (_NO_ONE_SENDS,), activation="a", privacy=None, ask_answered=False
+        ),
+        Sight.of_work((UNKNOWN,), (), activation="a", privacy=None, ask_answered=False),
+        Sight.of_work(
+            (_ENTITY,), (_ENTITY_SENDS,), activation="a", privacy=None, ask_answered=False
+        ),
+        Sight.of_work(
+            (OWNER_PERSON_ID,),
+            (_OWNER_SENDS, _NO_ONE_SENDS),
+            activation="a",
+            privacy=None,
+            ask_answered=False,
+        ),
         Sight.of_producer(None, ()),
         # A person bound for anyone but the owner: §9:2's limb is the owner's alone.
-        Sight.of_work((_ANOTHER_PERSON,), (InputSender(speaker=_ANOTHER_PERSON),), activation="a"),
+        Sight.of_work(
+            (_ANOTHER_PERSON,),
+            (InputSender(speaker=_ANOTHER_PERSON),),
+            activation="a",
+            privacy=None,
+            ask_answered=False,
+        ),
     ],
     ids=[
         "unidentified",
@@ -314,14 +336,26 @@ def test_export_domain_holds_a_conversation_by_its_stored_home_alone() -> None:
 
 def test_a_person_is_held_where_every_bound_is_that_persons_own() -> None:
     """§9:3: a ``Person`` where every bound by requester and by sender is its person's."""
-    owners_work = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a")
+    owners_work = Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     assert owners_work.holds_person(OWNER_PERSON_ID)
     assert not owners_work.holds_person(_OTHER)
     assert Sight.of_owners_act(None).holds_person(OWNER_PERSON_ID)
     for other in (
-        Sight.of_work((UNKNOWN,), (_NO_ONE_SENDS,), activation="a"),
-        Sight.of_work((_ENTITY,), (_ENTITY_SENDS,), activation="a"),
-        Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS, _NO_ONE_SENDS), activation="a"),
+        Sight.of_work(
+            (UNKNOWN,), (_NO_ONE_SENDS,), activation="a", privacy=None, ask_answered=False
+        ),
+        Sight.of_work(
+            (_ENTITY,), (_ENTITY_SENDS,), activation="a", privacy=None, ask_answered=False
+        ),
+        Sight.of_work(
+            (OWNER_PERSON_ID,),
+            (_OWNER_SENDS, _NO_ONE_SENDS),
+            activation="a",
+            privacy=None,
+            ask_answered=False,
+        ),
     ):
         assert not other.holds_person(OWNER_PERSON_ID)
 
@@ -369,7 +403,9 @@ def test_a_sight_with_no_bound_by_whom_holds_no_record_without_a_stamp() -> None
 
 def test_the_owners_message_reads_what_the_owner_may_see() -> None:
     """§6:8: the owner's ``person`` bound, by requester and by sender."""
-    sight = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a")
+    sight = Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     assert sight.reader is SightReader.WORK
     assert sight.bounds == (SightBound.person(OWNER_PERSON_ID),)
     assert sight.sees(_ANYONES)
@@ -381,7 +417,7 @@ def test_the_owners_message_reads_what_the_owner_may_see() -> None:
 @pytest.mark.parametrize("requester", [UNKNOWN, HUB_ENTITY_ID], ids=["unknown", "the-hub"])
 def test_unknown_or_the_hub_as_requester_is_an_anyone_bound(requester: Speaker) -> None:
     """§6:8: "one bound per requester, ``anyone`` for Unknown or the hub" (§14's row A2)."""
-    sight = Sight.of_work((requester,), (), activation="a")
+    sight = Sight.of_work((requester,), (), activation="a", privacy=None, ask_answered=False)
     assert sight.bounds == (SightBound.anyone(),)
     assert sight.sees(_ANYONES)
     assert not sight.sees(_OWNERS_ALONE)
@@ -389,7 +425,9 @@ def test_unknown_or_the_hub_as_requester_is_an_anyone_bound(requester: Speaker) 
 
 def test_an_unidentified_sender_is_an_anyone_bound() -> None:
     """§6:8: an ``anyone`` bound for a sender not identified (§14's row A1)."""
-    sight = Sight.of_work((UNKNOWN,), (_NO_ONE_SENDS,), activation="a")
+    sight = Sight.of_work(
+        (UNKNOWN,), (_NO_ONE_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     assert sight.bounds == (SightBound.anyone(),)
     assert sight.sees(_ANYONES)
     assert not sight.sees(_OWNERS_DEFAULT)
@@ -397,7 +435,9 @@ def test_an_unidentified_sender_is_an_anyone_bound() -> None:
 
 def test_a_sender_or_requester_identified_as_an_entity_is_an_entity_bound() -> None:
     """§6:8: an ``entity`` bound for a sender or a requester identified as one (row A3)."""
-    sight = Sight.of_work((_ENTITY,), (_ENTITY_SENDS,), activation="a")
+    sight = Sight.of_work(
+        (_ENTITY,), (_ENTITY_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     assert sight.bounds == (SightBound.entity(_ENTITY),)
     assert sight.sees(_ANYONES)
     assert sight.sees(_ENTITYS)
@@ -408,7 +448,11 @@ def test_a_sender_or_requester_identified_as_an_entity_is_an_entity_bound() -> N
 def test_every_sender_bounds_the_work_a_joined_ones_among_them() -> None:
     """§6:8: one bound per sender of every input it holds, met with the requesters'."""
     sight = Sight.of_work(
-        (OWNER_PERSON_ID,), (_OWNER_SENDS, _ENTITY_SENDS, _NO_ONE_SENDS), activation="a"
+        (OWNER_PERSON_ID,),
+        (_OWNER_SENDS, _ENTITY_SENDS, _NO_ONE_SENDS),
+        activation="a",
+        privacy=None,
+        ask_answered=False,
     )
     assert set(sight.bounds) == {
         SightBound.person(OWNER_PERSON_ID),
@@ -421,14 +465,20 @@ def test_every_sender_bounds_the_work_a_joined_ones_among_them() -> None:
 
 def test_a_work_with_no_requester_recorded_is_unknowns() -> None:
     """A state built without requesters is read as Unknown's, as the episode stores it."""
-    assert Sight.of_work((), (), activation="a").bounds == (SightBound.anyone(),)
+    assert Sight.of_work((), (), activation="a", privacy=None, ask_answered=False).bounds == (
+        SightBound.anyone(),
+    )
 
 
 def test_a_works_sight_takes_no_covers_bound_in_pi_a() -> None:
     """ADR-0442 §3:2, §3:5: ``of_work`` makes no ``covers`` bound in this lane."""
     for sight in (
-        Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a"),
-        Sight.of_work((UNKNOWN,), (_NO_ONE_SENDS,), activation="a"),
+        Sight.of_work(
+            (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+        ),
+        Sight.of_work(
+            (UNKNOWN,), (_NO_ONE_SENDS,), activation="a", privacy=None, ask_answered=False
+        ),
         Sight.of_producer((OWNER_PERSON_ID,), (_OWNER_SENDS,)),
     ):
         assert all(bound.kind is not SightBoundKind.COVERS for bound in sight.bounds)
@@ -436,32 +486,63 @@ def test_a_works_sight_takes_no_covers_bound_in_pi_a() -> None:
 
 def test_a_work_remade_meets_the_sight_it_had_so_it_never_widens() -> None:
     """ADR-0383 §6:6: the bounds by requester and by sender are met, never dropped."""
-    had = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a")
+    had = Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     joined = Sight.of_work(
-        (OWNER_PERSON_ID,), (_OWNER_SENDS, _NO_ONE_SENDS), activation="a", had=had
+        (OWNER_PERSON_ID,),
+        (_OWNER_SENDS, _NO_ONE_SENDS),
+        activation="a",
+        had=had,
+        privacy=None,
+        ask_answered=False,
     )
     assert SightBound.anyone() in joined.bounds
-    again = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", had=joined)
+    again = Sight.of_work(
+        (OWNER_PERSON_ID,),
+        (_OWNER_SENDS,),
+        activation="a",
+        had=joined,
+        privacy=None,
+        ask_answered=False,
+    )
     assert again == joined
 
 
 def test_a_work_with_no_facts_is_an_anyone_bound_alone_and_its_activation() -> None:
     """ADR-0388 §5:1: given none, an ``anyone`` bound and its activation, no sender read."""
-    sight = Sight.of_work(None, (_OWNER_SENDS,), activation="a")
+    sight = Sight.of_work(None, (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False)
     assert sight.bounds == (SightBound.anyone(),)
     assert sight.activation == "a"
     assert sight.sees(_ANYONES)
     assert not sight.sees(_OWNERS_ALONE)
     assert sight.sees(_OWNERS_ALONE, made_by="a")
-    later = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", had=sight)
+    later = Sight.of_work(
+        (OWNER_PERSON_ID,),
+        (_OWNER_SENDS,),
+        activation="a",
+        had=sight,
+        privacy=None,
+        ask_answered=False,
+    )
     assert SightBound.anyone() in later.bounds
 
 
 def test_two_sights_of_other_readers_or_activations_do_not_meet() -> None:
     """ADR-0383 §6:6: a meet is of one reader and one activation."""
-    one = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a")
+    one = Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     with pytest.raises(ValueError, match="meet"):
-        one.meet(Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="b"))
+        one.meet(
+            Sight.of_work(
+                (OWNER_PERSON_ID,),
+                (_OWNER_SENDS,),
+                activation="b",
+                privacy=None,
+                ask_answered=False,
+            )
+        )
     with pytest.raises(ValueError, match="meet"):
         one.meet(Sight.of_run(RecordHome.owners()))
 
@@ -503,7 +584,9 @@ def test_a_run_tends_no_groups_domain() -> None:
 
 def test_a_tidy_up_reads_by_its_works_sight_whole() -> None:
     """§8:1 (ADR-0416 §4:5): no one-domain bound for its story's home (§14's row A5)."""
-    work = Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a")
+    work = Sight.of_work(
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), activation="a", privacy=None, ask_answered=False
+    )
     assert Sight.of_tidy_up(work) == work
     with pytest.raises(ValueError, match="tidy-up"):
         Sight.of_tidy_up(Sight.of_run(RecordHome.owners()))
@@ -552,6 +635,9 @@ def test_a_carried_record_is_seen_by_its_containers_home_under_the_domain_bound(
     assert not owners_export.sees_carried(
         Score.of(Stamp(speaker=UNKNOWN, viewers=_THE_ENTITY)), RecordHome.owners()
     )
-    for sight in (Sight.of_owners_act(None), Sight.of_work((UNKNOWN,), (), activation="a")):
+    for sight in (
+        Sight.of_owners_act(None),
+        Sight.of_work((UNKNOWN,), (), activation="a", privacy=None, ask_answered=False),
+    ):
         for home in (RecordHome.owners(), RecordHome.shared(), None):
             assert sight.sees_carried(other_home, home) == sight.sees(other_home)

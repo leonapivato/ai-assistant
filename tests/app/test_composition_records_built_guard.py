@@ -81,7 +81,11 @@ async def test_an_owners_work_using_the_records_built_tools_still_sees_what_it_w
     written = [episode.score, *(one.score for one in effects), *(one.score for one in tasks)]
     assert tasks, "the premise: the spawn wrote its task"
     owners_work = Sight.of_work(
-        (OWNER_PERSON_ID,), (InputSender(speaker=OWNER_PERSON_ID),), activation="later"
+        (OWNER_PERSON_ID,),
+        (InputSender(speaker=OWNER_PERSON_ID),),
+        activation="later",
+        privacy=None,
+        ask_answered=False,
     )
     # What each call showed is kept on its entry with the score it was read at; a task
     # listing keeps no entry part (``planning._SHOWN_KINDS``), so the listing a call's

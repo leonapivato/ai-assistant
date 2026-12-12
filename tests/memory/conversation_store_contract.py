@@ -4292,7 +4292,13 @@ class ConversationStoreContract:
             SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["empty", "open"])
         )
         another = "person:another"
-        sight = Sight.of_work((another,), (InputSender(speaker=another),), activation="a-1")
+        sight = Sight.of_work(
+            (another,),
+            (InputSender(speaker=another),),
+            activation="a-1",
+            privacy=None,
+            ask_answered=False,
+        )
         empty = (await store.start(score=OWNERS_STAMPS)).id
         opened = (await store.start(score=OWNERS_STAMPS)).id
         await store.append_message(opened, rescored(_answered("open"), placement=_ANYONE_SCORE))
