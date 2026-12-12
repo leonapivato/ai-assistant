@@ -14232,9 +14232,9 @@ class AssistantEngine(Protocol):
         names neither the owner nor anyone among them. A record held with a container is in
         the part of the domain its container is placed in (ADR-0456 §2:1,
         ``Sight.sees_carried``): a story's note and summary version with their story, by
-        its derived home; a person's change, pin, mark and suggestion with their person, by
-        the person's domain; and, until the lane that builds a profile's parts, a profile's
-        fields with their person, the hub's seeded time zone among them. A conversation is
+        its derived home; and a person's change, pin, mark and suggestion, and each part of
+        their profile, held on its own score (ADR-0454 §2:1), with their person, by the
+        person's domain, the hub's seeded time zone and its change among them. A conversation is
         placed by its stored home and a message by the home its own score derives (ADR-0442
         §9:1, §8:4), so a hub chat message whose derived home differs from its
         conversation's is in no part (#4161). Every other record is in the part of the
@@ -16600,7 +16600,8 @@ class PersonModelStore(Protocol):
         owner included: unbound, afterwards the store holds nothing. Bound, it erases and
         counts each person its sight holds wholly, with every record of them, and leaves
         whole and uncounted a person who keeps any record its sight does not hold by its
-        stamps (ADR-0456 §7:1; as ADR-0452 §3:2 leaves a conversation).
+        stamps, a part of their profile among them (ADR-0456 §7:1, ADR-0454 §2:1; as
+        ADR-0452 §3:2 leaves a conversation).
 
         Raises:
             PersonModelStoreError: If the store cannot be written.
@@ -16642,19 +16643,21 @@ class PersonModelStore(Protocol):
         answers every member as this store would answer it if it held only the people
         ``sight`` holds and, of their records, those it holds as above, decided by
         :meth:`~ai_assistant.core.types.Sight.holds_person` and
-        :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else (§7:3):
-        :meth:`read` gives ``None`` for a person it does not hold, as for one never
+        :meth:`~ai_assistant.core.types.Sight.sees` (under ``export_domain``'s domain
+        bound, :meth:`~ai_assistant.core.types.Sight.sees_carried`) and by nothing else
+        (§7:3): :meth:`read` gives ``None`` for a person it does not hold, as for one never
         held, and leaves out of a model it gives every part, change, pin, mark and
         suggestion it does not hold, a profile without a part it does not hold being one
         whose field is not set and whose score is the parts it holds and the hub's stamp
         (:meth:`~ai_assistant.core.types.Profile.without`); :meth:`export` carries only
         what it holds. Under ``export_domain``'s
-        domain bound a change, pin, mark and suggestion goes with its person, tested
+        domain bound a part, change, pin, mark and suggestion goes with its person, tested
         against that bound by the person's domain and against every other bound by its own
-        stamps (ADR-0456 §2:1, :meth:`~ai_assistant.core.types.Sight.sees_carried`).
-        :meth:`clear` erases, and counts, each person it holds wholly, with every change,
-        pin, mark and suggestion of them; a person keeping one it does not hold by its
-        stamps is left whole and uncounted, as a person never written, since erasing it
+        stamps (ADR-0456 §2:1, :meth:`~ai_assistant.core.types.Sight.sees_carried`); under
+        every other sight a part is held by its own score as above. :meth:`clear` erases,
+        and counts, each person it holds wholly, with every part, change, pin, mark and
+        suggestion of them; a person keeping one it does not hold by its stamps is left
+        whole and uncounted, as a person never written, since erasing it
         would change a record it does not give back (ADR-0456 §7:1; §7:2, §7:5, §8:1; as
         ADR-0452 §3:2 leaves a conversation keeping a message its sight does not hold).
         Every write naming a person it does not hold is refused ``unknown_person``,

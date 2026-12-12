@@ -228,6 +228,17 @@ def _checked(value: object, *, name: str) -> str:
     return value
 
 
+def _scores_of(held: _Held) -> tuple[Score, ...]:
+    """The score of each part, change, pin, mark and suggestion of one person's records."""
+    return (
+        *(one.score for one in held.profile.parts),
+        *(one.score for one in held.changes),
+        *(one.score for one in held.pins),
+        *(one.score for one in held.marks),
+        *(one.score for one in held.suggestions),
+    )
+
+
 @dataclass
 class _Held:
     """One person's records, in the order written."""
@@ -345,13 +356,15 @@ class FakePersonModelStore:
         """The person's profile as this fake, as bound, holds it (ADR-0454 §2:1).
 
         Without each part the sight does not see by its score, the score then the parts it
-        sees and the hub's stamp (:meth:`~ai_assistant.core.types.Profile.without`).
+        sees and the hub's stamp (:meth:`~ai_assistant.core.types.Profile.without`); under
+        ``export_domain``'s domain bound a part goes with its person, by the person's domain
+        (ADR-0456 §2:1, as :meth:`_sees_own` has it).
         """
         profile = held.profile
         if self._sight is None:
             return profile
         return profile.without(
-            one.field for one in profile.parts if not self._sight.sees(one.score)
+            one.field for one in profile.parts if not self._sees_own(one.score, held.person.id)
         )
 
     def _held(self, person_id: str) -> _Held | None:
@@ -434,16 +447,14 @@ class FakePersonModelStore:
     async def clear(self) -> int:
         """Erase every record, the owner included (ADR-0338 §10:5)."""
         self._fault()
-        # Bound, a person keeping a record this fake does not see by its stamps is left
-        # whole, uncounted (ADR-0456 §7:1; as ADR-0452 §3:2 leaves a conversation).
+        # Bound, a person keeping a record this fake does not see by its stamps, a part of
+        # their profile among them from PI-b2, is left whole, uncounted (ADR-0456 §7:1; as
+        # ADR-0452 §3:2 leaves a conversation).
         sees = self._sees_own
         held = [
             one
             for one in self._holding()
-            if all(
-                sees(record.score, one.person.id)
-                for record in (*one.changes, *one.pins, *one.marks, *one.suggestions)
-            )
+            if all(sees(score, one.person.id) for score in _scores_of(one))
         ]
         erased = sum(
             2 + len(one.changes) + len(one.pins) + len(one.marks) + len(one.suggestions)

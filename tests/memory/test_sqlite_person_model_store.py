@@ -47,13 +47,18 @@ from ai_assistant.core.types import (
     PersonModelWriteKind,
     PersonRole,
     ProfileField,
+    ProfilePart,
+    RecordHome,
     Say,
     Score,
+    Sight,
     SightMode,
     Stamp,
     Sureness,
     Viewers,
     converted_score,
+    derived_home,
+    profile_score,
 )
 from ai_assistant.memory.person_model_store import (
     PERSON_MODEL_SCHEMA_VERSION,
@@ -192,6 +197,75 @@ async def test_the_seed_sets_the_owners_zone_and_is_logged_as_the_hubs(tmp_path:
     # nothing.
     assert (change.say, change.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
     assert (model.profile.say, model.profile.level) == (ADDS_NO_ONE, LOWERS_NOTHING)
+
+
+async def test_the_seeded_zone_s_part_is_in_the_owners_export_alone(tmp_path: Path) -> None:
+    """ADR-0456 §2:1's limb for a part, from PI-b2: the part the hub's seed writes when the
+    store is first created, at the hub's stamp alone (its derived home the shared things),
+    goes with its person under ``export_domain``'s domain bound, so it is in the owner's
+    domain's export and not the shared things', and the two miss no part."""
+    store = _open(tmp_path / "person_model.db", seed_time_zone="Europe/Lisbon")
+    try:
+        owners = await store.bound(Sight.of_owners_act(RecordHome.owners())).export()
+        shared = await store.bound(Sight.of_owners_act(RecordHome.shared())).export()
+        everything = await store.export()
+    finally:
+        store.close()
+
+    ((_, whole),) = everything.profiles
+    part = whole.part(ProfileField.TIME_ZONE)
+    assert part is not None
+    assert derived_home(part.score) == RecordHome.shared(), "the premise"
+    ((_, held),) = owners.profiles
+    assert held.time_zone == "Europe/Lisbon"
+    assert held == whole
+    assert shared.profiles == ()
+
+
+async def test_a_bound_clear_leaves_whole_a_person_keeping_a_part_it_does_not_hold(
+    tmp_path: Path,
+) -> None:
+    """ADR-0456 §7:1, its "any record of them" reaching a part from PI-b2 (ADR-0454 §2:1):
+    a person every change of whom the bound store holds, but one of whose parts it does not
+    hold by its score, is left whole and uncounted. A part's score is its change's as
+    written, so only a row written otherwise tells the part's limb from the change's: here
+    the part's score is moved in place to the entity's alone, the person's stored score
+    with it, so the row still reads."""
+    path = tmp_path / "person_model.db"
+    store = _open(path)
+    entitys = Score.of(
+        Stamp(
+            speaker="entity:a-provider",
+            viewers=Viewers.named(("entity:a-provider",)),
+            sureness=Sureness.NORMAL,
+        )
+    )
+    try:
+        written = await store.set_field(
+            OWNER_PERSON_ID, ProfileField.NAME, "Sam", act=PANEL, score=OWNERS_STAMPS
+        )
+        assert written.kind is PersonModelWriteKind.WRITTEN
+        with contextlib.closing(sqlite3.connect(path)) as raw, raw:
+            raw.execute(
+                "UPDATE fields SET score = ? WHERE person_id = ? AND field = ?",
+                (entitys.model_dump_json(), OWNER_PERSON_ID, ProfileField.NAME.value),
+            )
+            moved = profile_score((ProfilePart(field=ProfileField.NAME, score=entitys),))
+            raw.execute(
+                "UPDATE persons SET score = ? WHERE id = ?",
+                (moved.model_dump_json(), OWNER_PERSON_ID),
+            )
+        bound = store.bound(Sight.of_owners_act(None))
+        model = await bound.read(OWNER_PERSON_ID)
+        assert model is not None
+        assert model.profile.name is None, "the premise: the part is not held"
+        assert [one.new for one in model.changes] == ["Sam"], "the premise: its change is"
+        before = await store.export()
+
+        assert await bound.clear() == 0
+        assert await store.export() == before
+    finally:
+        store.close()
 
 
 async def test_no_seed_leaves_the_zone_empty_and_logs_nothing(tmp_path: Path) -> None:
