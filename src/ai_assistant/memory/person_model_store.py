@@ -1496,25 +1496,45 @@ class SqlitePersonModelStore:
         return await self._run(self._clear_sync)
 
     def _clear_sync(self) -> int:
-        # ADR-0442 §9:3, §9:4: each person it holds is erased whole, with every record of
-        # them; a record of a person never outlives them (the change log's trigger).
-        own, own_params = self._seen("person_id")
+        # ADR-0442 §9:3, §9:4: a person it holds is erased whole, with every record of
+        # them; a record of a person never outlives them (the change log's trigger). Bound,
+        # a person who keeps a change, pin, mark or suggestion its sight does not hold is
+        # left whole, uncounted, as one never written (ADR-0383 §7:2, §7:5, §8:1), as the
+        # owner's delete leaves a conversation keeping a message it does not hold (ADR-0452
+        # §3:2).
         person, person_params = self._seen("id")
+        own, own_params = self._seen_own()
         with self._transaction("clear the person model") as conn:
-            # The persons first: the change log's trigger lets a person's entries go
-            # only once the person has. Bound, only the people it holds go, each with
-            # every record of them, held by its stamps or not, and each one is counted.
-            persons = conn.execute(
-                f"DELETE FROM persons WHERE {person}",  # noqa: S608 — module text; values bound
-                person_params,
-            ).rowcount
-            conn.execute(f"DELETE FROM fields WHERE {own}", own_params)  # noqa: S608 — module text; values bound
-            erased = 2 * persons
-            for table in ("changes", "pins", "marks", "suggestions"):
-                erased += conn.execute(
-                    f"DELETE FROM {table} WHERE {own}",  # noqa: S608 — module text; values bound
-                    own_params,
-                ).rowcount
+            held = [
+                str(row[0])
+                for row in conn.execute(
+                    f"SELECT id FROM persons WHERE {person}",  # noqa: S608 — module text; values bound
+                    person_params,
+                ).fetchall()
+            ]
+            whole = [
+                person_id
+                for person_id in held
+                if not any(
+                    conn.execute(
+                        f"SELECT 1 FROM {table} WHERE person_id = ? AND NOT {own} LIMIT 1",  # noqa: S608 — module text; values bound
+                        (person_id, *own_params),
+                    ).fetchone()
+                    for table in ("changes", "pins", "marks", "suggestions")
+                )
+            ]
+            erased = 0
+            for person_id in whole:
+                # The person first: the change log's trigger lets a person's entries go
+                # only once the person has.
+                conn.execute("DELETE FROM persons WHERE id = ?", (person_id,))
+                conn.execute("DELETE FROM fields WHERE person_id = ?", (person_id,))
+                erased += 2
+                for table in ("changes", "pins", "marks", "suggestions"):
+                    erased += conn.execute(
+                        f"DELETE FROM {table} WHERE person_id = ?",  # noqa: S608 — only constants are interpolated
+                        (person_id,),
+                    ).rowcount
             return erased
 
     # --- the profile (§3) ----------------------------------------------------------

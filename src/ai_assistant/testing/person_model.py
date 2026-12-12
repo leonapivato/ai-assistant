@@ -404,7 +404,17 @@ class FakePersonModelStore:
     async def clear(self) -> int:
         """Erase every record, the owner included (ADR-0338 §10:5)."""
         self._fault()
-        held = self._holding()
+        # Bound, a person keeping a record this fake does not see by its stamps is left
+        # whole, uncounted (ADR-0383 §7:2, §7:5; as ADR-0452 §3:2 leaves a conversation).
+        sees = self._sees_own
+        held = [
+            one
+            for one in self._holding()
+            if all(
+                sees(record.score)
+                for record in (*one.changes, *one.pins, *one.marks, *one.suggestions)
+            )
+        ]
         erased = sum(
             2 + len(one.changes) + len(one.pins) + len(one.marks) + len(one.suggestions)
             for one in held

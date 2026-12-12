@@ -2076,22 +2076,34 @@ class PersonModelStoreContract:
         )
         assert written.kind is WRITTEN
 
-    async def test_a_bound_stores_clear_erases_each_person_it_holds_with_every_record_of_them(
+    async def test_a_bound_stores_clear_leaves_whole_a_person_keeping_a_record_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
-        """A binding that holds the owner clears and counts them as the unbound store does.
+        """ADR-0383 §7:2, §7:5, §8:1, as ADR-0452 §3:2 leaves a conversation.
 
-        Each person it holds is erased whole, with every record of them, and each is
-        counted: the pin it does not hold by its stamps among them, since no record of a
-        person outlives them. This is the one member that reaches past what the bound
-        store holds; no decision records it, and no production caller binds ``clear``.
+        A person keeping a pin the bound store does not hold by its stamps is left whole:
+        nothing of theirs is erased or counted, and the answer is a clear that held no one.
+        A person every record of whom it holds is erased whole and counted, as the unbound
+        store counts them. No production caller binds ``clear``.
         """
-        store, twin = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
-        assert await store.bound(SIGHTS["run-over-the-owners-domain"]).clear() == (
-            await twin.clear()
-        )
-        assert await store.read(OWNER_PERSON_ID) is None
-        exported = await store.export()
+        store, _ = await self._sight_pair(sight_store_factory, SightMode.WITHHOLD)
+        before = await store.export()
+        assert await store.bound(SIGHTS["run-over-the-owners-domain"]).clear() == 0
+        assert await store.export() == before
+
+        async def held_wholly() -> PersonModelStore:
+            built = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+            await built.set_field(
+                OWNER_PERSON_ID, ProfileField.NAME, "Later", act=PANEL, score=OWNERS_STAMPS
+            )
+            await built.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
+            return built
+
+        bound_store, twin = await held_wholly(), await held_wholly()
+        cleared = await bound_store.bound(SIGHTS["run-over-the-owners-domain"]).clear()
+        assert cleared == await twin.clear()
+        assert cleared > 2
+        exported = await bound_store.export()
         assert exported == type(exported)()
 
     async def test_a_store_built_to_count_withholds_all_the_same(

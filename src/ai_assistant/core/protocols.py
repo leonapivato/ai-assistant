@@ -16627,10 +16627,12 @@ class PersonModelStore(Protocol):
         :meth:`~ai_assistant.core.types.Sight.sees` and by nothing else (§7:3):
         :meth:`read` gives ``None`` for a person it does not hold, as for one never
         held, and leaves out of a model it gives every change, pin, mark and suggestion
-        it does not hold; :meth:`export` carries only what it holds. :meth:`clear` is the
-        one member that reaches past what it holds: it erases each person it holds whole,
-        with every change, pin, mark and suggestion of them, those it does not hold by
-        their stamps included, and counts each one it erased.
+        it does not hold; :meth:`export` carries only what it holds. :meth:`clear` erases,
+        and counts, each person it holds wholly, with every change, pin, mark and
+        suggestion of them; a person keeping one it does not hold by its stamps is left
+        whole and uncounted, as a person never written, since erasing it would change a
+        record it does not give back (§7:2, §7:5, §8:1; as ADR-0452 §3:2 leaves a
+        conversation keeping a message its sight does not hold).
         Every write naming a person it does not hold is refused ``unknown_person``,
         writing nothing, as for a person the store never held: it creates no second model
         beside the one withheld; one naming a pin, a mark or a suggestion it does not hold
