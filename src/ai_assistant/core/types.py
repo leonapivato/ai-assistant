@@ -6113,7 +6113,8 @@ class Sight(BaseModel):
 
         **The one predicate** a store decides such a record by under ``export_domain``'s
         sight: a story's note or summary version, held with its story, and a person's
-        change, pin, mark or suggestion, held with their ``Person``. Every bound but a
+        change, pin, mark or suggestion, and from PI-b2 a part of their profile on its own
+        score (ADR-0454 §2:1), held with their ``Person``. Every bound but a
         ``domain`` bound sees it by its own stamps (:meth:`SightBound.sees_record`), and a
         ``domain`` bound where its domain is ``home``, the home the sight holds the
         container by: the story's derived home, or the person's domain. With no

@@ -2395,6 +2395,28 @@ class PersonModelStoreContract:
         assert exported == type(exported)()
         assert await shared.read(OWNER_PERSON_ID) is None
 
+    async def test_under_the_exports_domain_bound_a_write_reads_a_part_carried_with_its_person(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0456 §2:1 with ADR-0454 §5:1: the value a write decides on is the one the store,
+        as bound, holds, by the same predicate its reads take. Under ``export_domain``'s
+        domain bound the seeded zone's part, at the hub's stamp alone, goes with its person,
+        so a set of the same value through that sight answers ``unchanged`` and logs nothing,
+        as for a value held. No production writer is bound to that sight."""
+        store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        seeded = await store.set_field(
+            OWNER_PERSON_ID, ProfileField.TIME_ZONE, "UTC", act=PANEL, score=HUB_SCORE
+        )
+        assert seeded.kind is WRITTEN
+        before = await store.export()
+
+        again = await store.bound(_OWNERS_ACTS["from-the-owners-domain"]).set_field(
+            OWNER_PERSON_ID, ProfileField.TIME_ZONE, "UTC", act=PANEL, score=OWNERS_STAMPS
+        )
+
+        assert again.kind is UNCHANGED
+        assert await store.export() == before
+
     async def test_an_export_carries_a_persons_records_with_their_person(
         self, sight_store_factory: SightStoreFactory
     ) -> None:

@@ -344,8 +344,9 @@ async def test_a_fresh_candidate_ruled_in_the_owners_zone_is_written_at_its_home
 
     Under ADR-0420's PI-a the run's sight, the owner's ``person`` bound (ADR-0442 §8:3),
     sees no profile narrower than the home's people, the owner alone, so the profile's
-    narrowing of the record cannot be seen here: it is pinned where the profile is narrowed
-    to no one, which the store then refuses (the next case).
+    narrowing of the record cannot be seen here; and from PI-b2 a part narrowed to no one is
+    not read at all, so the zone it holds is left out and the record written (the next
+    case).
     """
     store = await _store(NotificationReach.INTERRUPT)
     stage = _stage(

@@ -1159,7 +1159,9 @@ class SqlitePersonModelStore:
         return held_person_sql(sight, column=column)
 
     def _seen_own(self) -> tuple[str, list[object]]:
-        """Whether the sight holds a change, pin, mark or suggestion row (ADR-0442 §9:4).
+        """Whether the sight holds a part's, change's, pin's, mark's or suggestion's row.
+
+        ADR-0442 §9:4, ADR-0454 §2:1: a profile's part, a ``fields`` row, among them.
 
         Held with its person (:meth:`_seen` over ``person_id``) and also by its own
         stamps, its ``score`` column's
@@ -1182,7 +1184,7 @@ class SqlitePersonModelStore:
         return f"({person} AND {stamps})", [*person_params, *stamps_params]
 
     def _sees_own(self, score: object, person_id: str) -> bool:
-        """Whether this store, as bound, sees a change, pin, mark or suggestion's stamps.
+        """Whether this store, as bound, sees a part, change, pin, mark or suggestion's stamps.
 
         Its person being held is the caller's (:meth:`_holds`). Unbound, every one. As
         :meth:`_seen_own`, by ``Sight.sees_carried`` with the person's domain (ADR-0456
@@ -1537,9 +1539,10 @@ class SqlitePersonModelStore:
         """Erase every record the store holds, the owner included (§10:5).
 
         Person by person, each with every record of them. Bound, a person who keeps a
-        change, pin, mark or suggestion its sight does not hold is left whole and not
-        counted (ADR-0456 §7:1). A change, pin, mark or suggestion whose person row
-        is missing, which only a file breaking the store's invariant holds, is not erased.
+        part of their profile, a change, pin, mark or suggestion its sight does not hold is
+        left whole and not counted (ADR-0456 §7:1, a part reached from PI-b2). A change,
+        pin, mark or suggestion whose person row is missing, which only a file breaking the
+        store's invariant holds, is not erased.
 
         Returns:
             How many records went: each person and their profile, and every change-log
