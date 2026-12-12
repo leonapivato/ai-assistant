@@ -17,10 +17,14 @@ annotation, by its own name or as an attribute (``Sight(...)``, ``Sight.of_work`
 ``types.Sight.of_work``, ``ai_assistant.core.types.SightBound.person``, a reference kept
 to call later), since naming the type at run time is how one is made; any call of
 ``meet`` or ``of_tidy_up``, which make a sight from one held; any import of either name
-under another; and any assignment to a ``_sight`` attribute, the field the work's sight is
-held in. A stage reads the sight its pass carries (``ActivationState.sight``,
-``activation_state.work_sight()``) and makes none. Reaching the type by a string
-(``getattr(types, "Sight")``) is not read.
+under another; and any assignment to a ``_sight`` or a ``_writing_sight`` attribute, the
+fields the work's sight and its writing sight are held in (ADR-0455 §3:3). A stage reads
+the sight its pass carries (``ActivationState.sight``, ``activation_state.work_sight()``)
+and makes none. Reaching the type by a string (``getattr(types, "Sight")``) is not read.
+
+**The unminted work's constructor** (ADR-0455 §3:4): :meth:`Sight.of_unminted_work
+<ai_assistant.core.types.Sight.of_unminted_work>` is admitted at
+:meth:`ActivationState._see` alone, anywhere in the package.
 """
 
 from __future__ import annotations
@@ -35,8 +39,11 @@ import ai_assistant.orchestration
 _SIGHT_TYPES: Final = frozenset({"Sight", "SightBound"})
 #: The members that make a sight from one held.
 _MAKING_MEMBERS: Final = frozenset({"meet", "of_tidy_up"})
-#: The attribute the work's sight is held in.
-_HELD_IN: Final = "_sight"
+#: The attributes the work's sight and its writing sight are held in (ADR-0455 §3:3).
+_HELD_IN: Final = frozenset({"_sight", "_writing_sight"})
+#: ADR-0455 §3:1's constructor, and the one place that may call it (§3:4).
+_UNMINTED: Final = "of_unminted_work"
+_UNMINTED_AT: Final = frozenset({"orchestration/activation_state.py:ActivationState._see"})
 
 #: The places that hold one by §6:4 to §6:8, as ``<module path>:<qualified name>``.
 PLACES: Final = frozenset(
@@ -54,6 +61,7 @@ PLACES: Final = frozenset(
 )
 
 _ROOT: Final = Path(ai_assistant.orchestration.__file__).parent
+_PACKAGE: Final = _ROOT.parent
 
 
 def _annotations_of(tree: ast.Module) -> list[ast.expr]:
@@ -120,7 +128,7 @@ class _Makers(ast.NodeVisitor):
     def _assigned(self, targets: list[ast.expr]) -> None:
         for target in targets:
             for one in ast.walk(target):
-                if isinstance(one, ast.Attribute) and one.attr == _HELD_IN:
+                if isinstance(one, ast.Attribute) and one.attr in _HELD_IN:
                     self.found.add(self._here())
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -184,3 +192,76 @@ def kept() -> None:
         "stage.py:qualified",
         "stage.py:kept",
     }
+
+
+class _Unminted(ast.NodeVisitor):
+    """Each place in one module that names :data:`_UNMINTED`, by its qualified name."""
+
+    def __init__(self, module: str) -> None:
+        self._module = module
+        self._scope: list[str] = []
+        self.found: set[str] = set()
+
+    def _scoped(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> None:
+        if node.name == _UNMINTED:
+            # Its own definition names it, and is no call of it.
+            return
+        self._scope.append(node.name)
+        self.generic_visit(node)
+        self._scope.pop()
+
+    visit_FunctionDef = _scoped  # noqa: N815 — the visitor's protocol names them
+    visit_AsyncFunctionDef = _scoped  # noqa: N815
+    visit_ClassDef = _scoped  # noqa: N815
+
+    def _here(self) -> str:
+        return f"{self._module}:{'.'.join(self._scope) or '<module>'}"
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if node.attr == _UNMINTED:
+            self.found.add(self._here())
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if node.id == _UNMINTED:
+            self.found.add(self._here())
+
+
+def unminted_makers(root: Path = _PACKAGE) -> frozenset[str]:
+    """Every place under ``root`` that names ``Sight.of_unminted_work``, its definition aside."""
+    found: set[str] = set()
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        named = _Unminted(path.relative_to(root).as_posix())
+        named.visit(tree)
+        found |= named.found
+    return frozenset(found)
+
+
+def test_the_unminted_works_constructor_is_admitted_at_the_works_sight_alone() -> None:
+    """ADR-0455 §3:4: §3:1's constructor is called by ``ActivationState._see`` alone."""
+    assert unminted_makers() == _UNMINTED_AT
+
+
+def test_the_reading_finds_the_unminted_works_constructor_anywhere(tmp_path: Path) -> None:
+    source = """
+from ai_assistant.core import types
+class Sight:
+    @classmethod
+    def of_unminted_work(cls) -> None:
+        return None
+def stage() -> None:
+    types.Sight.of_unminted_work((), (), privacy=None, ask_answered=False)
+def kept() -> None:
+    make = of_unminted_work
+"""
+    (tmp_path / "stage.py").write_text(source, encoding="utf-8")
+    assert unminted_makers(tmp_path) == {"stage.py:stage", "stage.py:kept"}
+
+
+def test_the_reading_sees_the_writing_sight_assigned(tmp_path: Path) -> None:
+    """ADR-0455 §3:3: no stage makes the writing sight either."""
+    (tmp_path / "stage.py").write_text(
+        "def written(state) -> None:\n    state._writing_sight = None\n", encoding="utf-8"
+    )
+    assert sight_makers(tmp_path) == {"stage.py:written"}

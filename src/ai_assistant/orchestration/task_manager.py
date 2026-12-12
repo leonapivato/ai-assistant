@@ -94,7 +94,12 @@ from ai_assistant.core.types import (
     with_hubs_stamp,
 )
 from ai_assistant.orchestration.acting import TICKET_CLAIM_TEXT, Unwritten
-from ai_assistant.orchestration.activation_state import WriteScore, active_state, work_sight
+from ai_assistant.orchestration.activation_state import (
+    WriteScore,
+    active_state,
+    work_sight,
+    writing_sight,
+)
 from ai_assistant.orchestration.channel_kinds import place_channel, place_of, takes_text
 from ai_assistant.orchestration.cut import entry_built_from
 from ai_assistant.orchestration.disclosure import admitted_to_understanding
@@ -1337,7 +1342,10 @@ class TaskManager:
         (ADR-0438 §3:1, §4:1). ``None``, the default, is the setting work's own when acting
         runs it (ADR-0395 §4:3, ``ActivationState.written_now``).
 
-        A work's write, through the plan store bound to its sight (ADR-0383 §7:5).
+        A work's write, through the plan store bound to its writing sight (ADR-0383 §7:5),
+        its bounds by requester and by sender alone (ADR-0452 §4:3, ADR-0455 §3:3,
+        :func:`~ai_assistant.orchestration.activation_state.writing_sight`), which equals
+        its sight until PI-b3b.
 
         **Made only where that sight, as it stands at the write, sees the task it writes**
         (ADR-0388 §6:2): the store checks the write against the chain and pending limits,
@@ -1363,7 +1371,9 @@ class TaskManager:
         state = _setting_work()
         if persons_work(state.work_facts, state.held_senders) != spawner.person:
             raise _NotOffered
-        sight = self._sight()
+        # ADR-0452 §4:3, ADR-0455 §3:3: the write check and the store it writes through read
+        # the writing sight, which equals the work's sight until PI-b3b.
+        sight = writing_sight()
         return await self._spawned(
             self._stores.plans(sight),
             spawner,
