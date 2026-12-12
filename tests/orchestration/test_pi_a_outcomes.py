@@ -49,6 +49,7 @@ from ai_assistant.core.types import (
     ChannelInput,
     InputSender,
     MessageAuthor,
+    NewConversation,
     NewMessage,
     RecordHome,
     RoundResponse,
@@ -79,6 +80,7 @@ from ai_assistant.orchestration.channel_kinds import place_of
 from ai_assistant.orchestration.chat import ChatWriter
 from ai_assistant.orchestration.cut import CutMode
 from ai_assistant.orchestration.send_check import SendCheckMode
+from ai_assistant.orchestration.work_facts import ReadSender, persons_work
 from ai_assistant.testing import (
     FakeConversationStore,
     FakeMemoryStore,
@@ -173,6 +175,29 @@ async def test_row_a3_an_entitys_work_holds_a_record_of_anyone_or_naming_it() ->
     """
     sight = Sight.of_work((_ENTITY,), (InputSender(speaker=_ENTITY),), activation="a")
     assert sight.bounds == (SightBound.entity(_ENTITY),)
+    assert await _held(sight, _ANYONES, _ENTITYS, _OWNERS_ALONE) == [True, True, False]
+
+
+async def test_row_a3_an_entity_linked_sender_admitted_as_the_engine_admits_one() -> None:
+    """A3 through ``admit_channel``, as the engine admits an entity-linked sender's input.
+
+    Its requesters are the entity alone (ADR-0418 §5:2), its sight one ``entity`` bound,
+    and it is no person's work (``persons_work``), so it holds a record of anyone or naming
+    the entity and none of the owner's alone.
+    """
+    state = admit_channel(
+        ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
+        None,
+        clock=lambda: AT,
+        id_factory=lambda: "0f8fad5b-d9cb-469f-a165-70867728950e",
+        senders=(ReadSender(InputSender(speaker=_ENTITY), Sureness.NORMAL),),
+        check_decides=True,
+        records_mark=True,
+    )
+    assert state.requesters == (_ENTITY,)
+    sight = _sight_of(state)
+    assert sight.bounds == (SightBound.entity(_ENTITY),)
+    assert persons_work(state.work_facts, state.held_senders) is None
     assert await _held(sight, _ANYONES, _ENTITYS, _OWNERS_ALONE) == [True, True, False]
 
 

@@ -17,8 +17,8 @@ count and built to withhold:
   ADR-0383 §8:2); another person's conversation itself is held, as ADR-0442 §9:2 holds
   every conversation for the owner's sight, a case that cannot occur with one person
   admitted (ADR-0425 §2:2);
-- no owner's act writes a ``sight_counted`` event in either build (§3:5), while a work's
-  read of the very same store still writes its count (ADR-0383 §11:1).
+- no owner's act writes a ``sight_counted`` event in either build (§3:5); from PI-a no
+  store counts at all (ADR-0420 §6:10).
 
 **Not here**: a device's listing (``recent_conversations`` from a device other than the
 hub's own machine), ``chat_changes`` and the change stream's pages, which ADR-0389 has read

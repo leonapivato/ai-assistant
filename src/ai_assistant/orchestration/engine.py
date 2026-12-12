@@ -3287,7 +3287,8 @@ class Engine:
                 seeing member and the item deletes (§4:1, §5:2).
 
         Returns:
-            The owner's sight: from none, the owner's domain and the hub's shared things.
+            The owner's sight: its one ``person`` bound (ADR-0420 §6:9), and for a domain
+            ``export_domain``'s one-domain bound beside it (ADR-0442 §8:4).
 
         Raises:
             ValueError: If ``domain`` is not one an owner's act may name (§2:2).

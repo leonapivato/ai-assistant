@@ -1296,11 +1296,11 @@ def build_composition(  # noqa: PLR0915 — one statement per resource this root
         # set it, several of them structurally zero since ADR-0128 §1 and kept
         # rather than dropped by §3. This is the wiring point that arms the emitter.
         #
-        # **A store bound to a sight withholds, in this build** (ADR-0383 §7:10, §7:2):
-        # every read through a binding answers as the store would if it held only what
-        # the sight sees. The mode is :data:`SIGHT_MODE`, the one value each of the six
-        # stores below is built with, read from no setting. The store the root holds is
-        # never bound itself: every reader binds it through the one holder.
+        # **A store bound to a sight withholds** (ADR-0383 §7:2; ADR-0420 §6:10): every
+        # read through a binding answers as the store would if it held only what the
+        # sight sees, whatever :data:`SIGHT_MODE` each of the six stores below is built
+        # with, which none reads. The store the root holds is never bound itself: every
+        # reader binds it through the one holder.
         memory = SqliteMemoryStore(
             path=directory / "memory.db",
             embedder=embedder,
