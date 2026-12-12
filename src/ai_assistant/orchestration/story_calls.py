@@ -1652,7 +1652,9 @@ def _writes_nothing() -> bool:
     story writes only a new story of the work's own episode, as ``main`` let it.
     """
     state = active_state()
-    return state is not None and links_nothing(state.held_senders)
+    return state is not None and links_nothing(
+        state.held_senders, state.requesters or (), facts_recorded=state.work_facts is not None
+    )
 
 
 #: What planning is told of a call refused for naming an episode of another home than the

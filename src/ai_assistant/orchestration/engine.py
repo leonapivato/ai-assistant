@@ -10071,6 +10071,8 @@ class Engine:
                         carried=state.carried_score(),
                         # The guard of an A1 or A3 work's links (``links_nothing``).
                         senders=state.held_senders,
+                        requesters=state.requesters or (),
+                        facts_recorded=state.work_facts is not None,
                     )
             except TimeoutError:
                 late = _story_links_expired(working)

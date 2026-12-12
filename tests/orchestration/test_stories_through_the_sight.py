@@ -32,6 +32,7 @@ from structlog.testing import capture_logs
 from understanding_support import bound_stores
 
 from ai_assistant.core.types import (
+    HUB_ENTITY_ID,
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
     UNKNOWN,
@@ -100,7 +101,7 @@ from ai_assistant.testing.scores import placed_home_stamps, rescored
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from ai_assistant.core.types import FrozenJson, Sight, ToolDefinition, ToolResult
+    from ai_assistant.core.types import FrozenJson, Sight, Speaker, ToolDefinition, ToolResult
     from ai_assistant.orchestration.activation_state import ActivationState
 
 _BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
@@ -294,6 +295,8 @@ async def test_an_unidentified_senders_work_links_to_nothing() -> None:
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
             senders=(),
+            requesters=(),
+            facts_recorded=True,
         )
         never = await world.links.record(
             [story(_NEVER)],
@@ -303,6 +306,8 @@ async def test_an_unidentified_senders_work_links_to_nothing() -> None:
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
             senders=(),
+            requesters=(),
+            facts_recorded=True,
         )
     assert (owners.linked, owners.started) == (never.linked, never.started) == ((), None)
     assert [one.reason for one in owners.refused] == [one.reason for one in never.refused]
@@ -337,6 +342,8 @@ async def test_a_start_holding_an_episode_the_work_does_not_see_writes_nothing(
                 placement=OWNERS_SCORE,
                 said=(OWNERS_SAY, Sureness.NORMAL),
                 senders=(),
+                requesters=(),
+                facts_recorded=True,
             )
             for world in (seen, unwritten)
         ]
@@ -368,6 +375,8 @@ async def test_the_owners_work_still_refuses_a_start_holding_a_shared_episode(
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
             senders=(),
+            requesters=(),
+            facts_recorded=True,
         )
     assert decision.started is None
     assert [one.reason for one in decision.refused] == [StoryRefusalReason.ANOTHER_HOME]
@@ -489,6 +498,8 @@ async def test_the_owners_work_links_and_writes_as_today(sender: ReadSender) -> 
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
             senders=(),
+            requesters=(),
+            facts_recorded=True,
         )
         noted = await world.calls.run(
             _call(
@@ -593,6 +604,8 @@ async def test_a_work_of_row_a1_or_a3_links_into_no_story(sender: ReadSender) ->
             placement=OWNERS_SCORE,
             said=work.said_now(),
             senders=work.held_senders,
+            requesters=work.requesters or (),
+            facts_recorded=work.work_facts is not None,
         )
     assert [(one.reason, one.story_id) for one in decision.refused] == [
         (StoryRefusalReason.UNKNOWN_STORY, owners),
@@ -634,6 +647,8 @@ async def test_a_work_of_row_a1_or_a3_starts_no_story_of_an_earlier_episode(
             placement=Placement(),
             said=work.said_now(),
             senders=work.held_senders,
+            requesters=work.requesters or (),
+            facts_recorded=work.work_facts is not None,
         )
     assert decision.started is None
     assert [(one.reason, one.member) for one in decision.refused] == [
@@ -678,6 +693,44 @@ async def test_a_work_with_an_unidentified_or_entity_sender_makes_no_story_call_
     assert named == never
     assert all(one.outcome is ToolOutcome.FAILED for one in named)
     assert await world.stories.export() == before
+
+
+@pytest.mark.parametrize(
+    ("senders", "own_home"),
+    [
+        ((_UNIDENTIFIED,), RecordHome.shared()),
+        ((ReadSender(InputSender(speaker=_AN_ENTITY)),), RecordHome.shared()),
+        ((_OWNER, _UNIDENTIFIED), RecordHome.shared()),
+    ],
+    ids=["unidentified-row-a1", "entitys-row-a3", "owner-and-an-unidentified-sender"],
+)
+async def test_such_a_work_still_starts_a_story_of_its_own_episode_alone(
+    senders: tuple[ReadSender, ...], own_home: RecordHome | None
+) -> None:
+    """The one write that stays: a ``start_matter`` holding the work's own episode alone,
+    naming no earlier episode and placed inside no larger story, which ``main`` wrote, its
+    episode one its activation made (ADR-0383 §7:4). The work's own episode is seeded in
+    the home its say derives, so the start's own home check passes."""
+    world = await _world(SightMode.WITHHOLD, own_home=own_home)
+    with work_of(*senders):
+        started = await world.calls.run(
+            _call(START_STORY, {NOTES_ARGUMENT: ["A trip."]}, decision="d-start")
+        )
+    assert started.outcome is ToolOutcome.SUCCEEDED, started
+
+
+def test_who_writes_to_no_story() -> None:
+    """``links_nothing``: an unidentified or an entity sender, an entity requester, the hub
+    among them, or facts not recorded; never Unknown requesting alone (an event's work,
+    row A2, as ADR-0448 §2 records it), nor a person's work."""
+    owner = InputSender(speaker=OWNER_PERSON_ID)
+    assert links_nothing((InputSender(speaker=UNKNOWN),), (OWNER_PERSON_ID,), facts_recorded=True)
+    assert links_nothing((InputSender(speaker=_AN_ENTITY),), (_AN_ENTITY,), facts_recorded=True)
+    assert links_nothing((), (_AN_ENTITY,), facts_recorded=True)
+    assert links_nothing((), (HUB_ENTITY_ID,), facts_recorded=True)
+    assert links_nothing((owner,), (OWNER_PERSON_ID,), facts_recorded=False)
+    assert not links_nothing((), (UNKNOWN,), facts_recorded=True)
+    assert not links_nothing((owner,), (OWNER_PERSON_ID,), facts_recorded=True)
 
 
 @_LEVELS
@@ -730,6 +783,8 @@ async def test_a_link_is_judged_against_the_home_the_works_episode_derives() -> 
             placement=OWNERS_SCORE,
             said=work.said_now(),
             senders=(),
+            requesters=(),
+            facts_recorded=True,
         )
     assert [(one.reason, one.story_id) for one in decision.refused] == [
         (StoryRefusalReason.ANOTHER_HOME, owners)
@@ -754,11 +809,13 @@ async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> Non
 
     handed: list[RecordHome] = []
     senders: list[tuple[InputSender, ...]] = []
+    whom: list[tuple[tuple[Speaker, ...], bool]] = []
 
     class _Handed(StoryLinksStage):
         async def record(self, *args: Any, **kwargs: Any) -> Any:
             handed.append(kwargs["home"])
             senders.append(tuple(kwargs["senders"]))
+            whom.append((tuple(kwargs["requesters"]), kwargs["facts_recorded"]))
             return await super().record(*args, **kwargs)
 
     memory = await _seeded()
@@ -782,8 +839,10 @@ async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> Non
     # ``links_nothing``'s wiring: the engine hands the stage the work's held senders, an
     # unidentified one among them, so the guard reads what the work's sight is made from.
     (given,) = senders
+    ((requesters, facts_recorded),) = whom
     assert given
-    assert links_nothing(given)
+    assert facts_recorded
+    assert links_nothing(given, requesters, facts_recorded=facts_recorded)
 
 
 async def test_a_storys_changes_count_no_pending_episode_the_sight_does_not_hold() -> None:
