@@ -1277,8 +1277,7 @@ class SqlitePersonModelStore:
             "SELECT value, score FROM fields WHERE person_id = ? AND field = ?",
             (person_id, field.value),
         ).fetchone()
-        sight = self._withholding()
-        if row is None or (sight is not None and not sight.sees(stored_score(row[1]))):
+        if row is None or not self._sees_own(row[1], person_id):
             return None
         return str(row[0])
 
@@ -1288,13 +1287,19 @@ class SqlitePersonModelStore:
         Every field's row is read and checked against the person's stored score, which is
         every row's (:func:`_profile_from`, :meth:`_profile_score_now`); each part the sight
         does not hold by its score is then left out, the profile's score with it
-        (:meth:`~ai_assistant.core.types.Profile.without`). Unbound, every part.
+        (:meth:`~ai_assistant.core.types.Profile.without`). Under ``export_domain``'s domain
+        bound a part goes with its person, tested against that bound by the person's domain
+        and against every other bound by its own score (ADR-0456 §2:1, as :meth:`_sees_own`
+        tests a change, pin, mark or suggestion). Unbound, every part.
         """
         profile = _profile_from(rows, person)
         sight = self._withholding()
         if sight is None:
             return profile
-        return profile.without(one.field for one in profile.parts if not sight.sees(one.score))
+        home = RecordHome.person(str(person[0]))
+        return profile.without(
+            one.field for one in profile.parts if not sight.sees_carried(one.score, home)
+        )
 
     @staticmethod
     def _insert_change(conn: sqlite3.Connection, change: ProfileChange) -> None:
@@ -1548,10 +1553,10 @@ class SqlitePersonModelStore:
     def _clear_sync(self) -> int:
         # ADR-0442 §9:3, §9:4: a person it holds is erased whole, with every record of
         # them; a record of a person never outlives them (the change log's trigger). Bound,
-        # a person who keeps a change, pin, mark or suggestion its sight does not hold is
-        # left whole, uncounted, as one never written (ADR-0456 §7:1; ADR-0383 §7:2, §7:5,
-        # §8:1), as the owner's delete leaves a conversation keeping a message it does not
-        # hold (ADR-0452 §3:2).
+        # a person who keeps a part, change, pin, mark or suggestion its sight does not hold
+        # is left whole, uncounted, as one never written (ADR-0456 §7:1, a part reached from
+        # PI-b2; ADR-0383 §7:2, §7:5, §8:1), as the owner's delete leaves a conversation
+        # keeping a message it does not hold (ADR-0452 §3:2).
         person, person_params = self._seen("id")
         own, own_params = self._seen_own()
         with self._transaction("clear the person model") as conn:
@@ -1570,7 +1575,7 @@ class SqlitePersonModelStore:
                         f"SELECT 1 FROM {table} WHERE person_id = ? AND NOT {own} LIMIT 1",  # noqa: S608 — module text; values bound
                         (person_id, *own_params),
                     ).fetchone()
-                    for table in ("changes", "pins", "marks", "suggestions")
+                    for table in ("fields", "changes", "pins", "marks", "suggestions")
                 )
             ]
             erased = 0

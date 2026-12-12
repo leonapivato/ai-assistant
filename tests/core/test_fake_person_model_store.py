@@ -30,7 +30,12 @@ from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     PersonModelWriteKind,
     ProfileField,
+    Score,
+    Sight,
     SightMode,
+    Stamp,
+    Sureness,
+    Viewers,
 )
 from ai_assistant.testing import DEFAULT_PROFILE_FIELD_CHARS, FakePersonModelStore
 from ai_assistant.testing.scores import OWNERS_STAMPS
@@ -204,4 +209,35 @@ async def test_an_id_a_held_record_carries_is_never_minted_again(
     with pytest.raises(PersonModelStoreError, match="already carries"):
         await _writes(store)[write]()
 
+    assert await store.export() == before
+
+
+async def test_a_bound_clear_leaves_whole_a_person_keeping_a_part_it_does_not_see() -> None:
+    """ADR-0456 §7:1, its "any record of them" reaching a part from PI-b2 (ADR-0454 §2:1):
+    a person every change of whom the bound fake sees, but one of whose parts it does not see
+    by its score, is left whole and uncounted. A part's score is its change's as written, so
+    only a part held otherwise tells the part's limb from the change's: here the held part's
+    score is moved in place to the entity's alone."""
+    store = FakePersonModelStore()
+    written = await store.set_field(
+        OWNER_PERSON_ID, ProfileField.NAME, "Sam", act=PANEL, score=OWNERS_STAMPS
+    )
+    assert written.kind is PersonModelWriteKind.WRITTEN
+    entitys = Score.of(
+        Stamp(
+            speaker="entity:a-provider",
+            viewers=Viewers.named(("entity:a-provider",)),
+            sureness=Sureness.NORMAL,
+        )
+    )
+    held = store._people[OWNER_PERSON_ID]
+    held.profile = held.profile.with_value(ProfileField.NAME, "Sam", entitys)
+    bound = store.bound(Sight.of_owners_act(None))
+    model = await bound.read(OWNER_PERSON_ID)
+    assert model is not None
+    assert model.profile.name is None, "the premise: the part is not seen"
+    assert [one.new for one in model.changes] == ["Sam"], "the premise: its change is"
+    before = await store.export()
+
+    assert await bound.clear() == 0
     assert await store.export() == before

@@ -2254,14 +2254,16 @@ class PersonModelStoreContract:
         )
         assert written.kind is WRITTEN
 
-    @pytest.mark.parametrize("unheld", ["change", "pin", "mark", "suggestion"])
+    @pytest.mark.parametrize("unheld", ["change", "part", "pin", "mark", "suggestion"])
     async def test_a_bound_stores_clear_leaves_whole_a_person_keeping_a_record_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory, unheld: str
     ) -> None:
         """ADR-0383 §7:2, §7:5, §8:1, as ADR-0452 §3:2 leaves a conversation.
 
-        A person keeping a change, a pin, a mark or a suggestion the bound store does not
-        hold by its stamps, written last beside records it holds, is left whole: nothing
+        A person keeping a change, a part of their profile (from PI-b2, ADR-0454 §2:1: a
+        field the sight never held, its part and its change both unheld), a pin, a mark or
+        a suggestion the bound store does not hold by its stamps, written last beside records
+        it holds, is left whole (ADR-0456 §7:1): nothing
         of theirs is erased or counted, and the answer is a clear that held no one. A
         person every record of whom it holds is erased whole and counted, as the unbound
         store counts them. No production caller binds ``clear``.
@@ -2280,6 +2282,10 @@ class PersonModelStoreContract:
         if unheld == "change":
             written = await store.set_field(
                 OWNER_PERSON_ID, ProfileField.NAME, "Elsewhere", act=PANEL, score=_ENTITYS
+            )
+        elif unheld == "part":
+            written = await store.set_field(
+                OWNER_PERSON_ID, ProfileField.LANGUAGE, _HIDDEN, act=PANEL, score=_NO_ONES_PART
             )
         elif unheld == "pin":
             written = await store.add_pin(
@@ -2398,7 +2404,9 @@ class PersonModelStoreContract:
 
         The hub's seed of the time zone, a change at the hub's stamp alone whose score
         derives the shared things, is in the owner's domain's export and not the shared
-        things'; the two exports together miss nothing the owner's model holds.
+        things'; and so, from PI-b2, is its part, the seeded zone, held on its own score
+        (ADR-0454 §2:1) and carried with its person (§2:1's limb for a part). The two exports
+        together miss nothing the owner's model holds, a part included, and hold each once.
         """
         store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
         seeded = await store.set_field(
@@ -2427,6 +2435,20 @@ class PersonModelStoreContract:
         for part in ("changes", "pins", "style_marks", "suggestions"):
             union = {*getattr(owners, part), *getattr(shared, part)}
             assert union == set(getattr(everything, part)), part
+        # ADR-0456 §2:1 from PI-b2: the seeded zone's part goes with its person.
+        ((_, whole),) = everything.profiles
+        seeded_part = whole.part(ProfileField.TIME_ZONE)
+        assert seeded_part is not None
+        assert seeded_part.score == HUB_SCORE, "the premise: a part at the hub's stamp alone"
+        ((_, owners_profile),) = owners.profiles
+        assert owners_profile == whole
+        assert shared.profiles == ()
+        exported_parts = [
+            one for _, profile in (*owners.profiles, *shared.profiles) for one in profile.parts
+        ]
+        assert sorted(exported_parts, key=lambda one: one.field.value) == sorted(
+            whole.parts, key=lambda one: one.field.value
+        )
 
     @pytest.mark.parametrize("mode", list(SightMode))
     async def test_the_owners_sight_refuses_a_write_naming_a_person_it_does_not_see(
