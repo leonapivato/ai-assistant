@@ -253,6 +253,7 @@ async def test_a_story_the_links_stage_starts_takes_the_lowering_in(doubt: Reque
             placement=state.score_for(OWNERS_HOME),
             said=state.said_now(),
             carried=state.carried_score(),
+            senders=(),
         )
         assert decision.started is not None
         header = await stories.header(decision.started)

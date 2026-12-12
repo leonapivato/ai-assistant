@@ -759,6 +759,7 @@ async def test_a_story_the_links_stage_starts_takes_the_activations_score() -> N
         placement=placement,
         said=state.said_now(),
         carried=state.carried_score(),
+        senders=(),
     )
     assert decision.started is not None
     header = await stories.header(decision.started)
