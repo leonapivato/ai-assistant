@@ -758,18 +758,18 @@ async def test_a_guarded_works_move_is_answered_at_planning_as_main_answered_it(
 
 
 @pytest.mark.parametrize(
-    "facts_recorded", [True, False], ids=["entity-requester", "facts-not-recorded"]
+    "by_its_requester", [True, False], ids=["entity-requester", "facts-not-recorded"]
 )
 async def test_a_work_guarded_by_its_requester_or_its_facts_makes_no_story_call_write(
     monkeypatch: pytest.MonkeyPatch,
-    facts_recorded: bool,
+    by_its_requester: bool,
 ) -> None:
     """ADR-0456 §4:1's other two limbs, read by the story calls from the running work: an
     owner's work whose requester is an entity, or whose facts were not recorded, writes to
     no story, each call answered as on a story never written."""
     world = await _world(SightMode.WITHHOLD)
     with work_of(_OWNER) as work:
-        if facts_recorded:
+        if by_its_requester:
             monkeypatch.setattr(work, "requesters", (_AN_ENTITY,))
         else:
             monkeypatch.setattr(type(work), "work_facts", property(lambda _state: None))

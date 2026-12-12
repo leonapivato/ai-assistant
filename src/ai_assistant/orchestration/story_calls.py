@@ -243,6 +243,7 @@ __all__ = [
     "StartUnfinishedError",
     "StoryCalls",
     "tidy_up_asked_by",
+    "work_writes_to_no_story",
 ]
 
 _log = structlog.get_logger(__name__)
@@ -277,8 +278,9 @@ def tidy_up_asked_by(
     The phases' glue starts a round's tidy-ups in a task of its own, in a fresh context,
     so no work's state reaches them (ADR-0307 §7:2); it carries the asking work's sight,
     as that work held it when the tidy-ups started, into that task by this, and the
-    tidy-up call reads it (ADR-0384 §6:1). It carries the sight and nothing else, and
-    makes none (ADR-0383 §9:2).
+    tidy-up call reads it (ADR-0384 §6:1). It carries the sight, how the work's score is
+    read and whether the work may write to a story, nothing else, and makes no sight
+    (ADR-0383 §9:2).
 
     It carries beside it ``carried``, how the asking work's activation's score is read as
     a write the work makes takes it in, which the summary the tidy-up writes carries, as

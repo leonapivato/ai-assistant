@@ -25,9 +25,11 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import json
+from dataclasses import dataclass
 from datetime import timedelta
 from itertools import count
-from typing import TYPE_CHECKING, Any, Final
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import pytest
 from story_support import AT, WORK_ACTIVATION, activation, address, episode, work_of
@@ -66,7 +68,9 @@ from ai_assistant.core.types import (
     converted_score,
     scores_together,
 )
+from ai_assistant.orchestration import phase_path
 from ai_assistant.orchestration.bound_stores import BoundStores
+from ai_assistant.orchestration.phase_path import PhasePath
 from ai_assistant.orchestration.remembering import EPISODE_ARGUMENT
 from ai_assistant.orchestration.story_calls import (
     STORY_ARGUMENT,
@@ -472,11 +476,12 @@ _GUARDED: Final = pytest.mark.parametrize(
 async def test_a_guarded_work_s_tidy_up_in_its_own_task_is_told_the_story_is_not_there(
     sender: InputSender,
 ) -> None:
-    """ADR-0456 §4:1, the path production runs: the phases' glue reads the guard in the work
-    when it starts the tidy-ups (``work_writes_to_no_story``) and carries it, with the
-    sight, into a task with a fresh context (``tidy_up_asked_by``). The story of anyone the
-    work holds is then answered as one never written, the model is not called and nothing
-    is written, as on ``main``."""
+    """ADR-0456 §4:1, the carrying alone: the guard read in the work, as the phases' glue
+    reads it (``work_writes_to_no_story``), and carried with the sight into a task with a
+    fresh context (``tidy_up_asked_by``), re-enacted here. The story of anyone the work
+    holds is then answered as one never written, the model is not called and nothing is
+    written, as on ``main``. The glue itself is driven by
+    ``test_the_phases_glue_carries_the_guard_it_reads_in_the_work``."""
     world, story_id, model, calls = await _anyones_story()
     with work_of(sender) as work:
         sight = work.sight
@@ -522,6 +527,78 @@ async def test_a_guarded_work_s_tidy_up_inside_the_work_is_told_the_story_is_not
         never.failure.message,
     )
     assert model.messages == []
+
+
+@dataclass(frozen=True)
+class _Decided:
+    """A round's authorization as the glue reads it: the calls it allowed."""
+
+    allowed: tuple[Any, ...]
+
+
+class _Acting:
+    """Acting as the glue hands it a round's tidy-ups: each call to the story calls."""
+
+    def __init__(self, calls: StoryCalls) -> None:
+        self.calls = calls
+        self.results: list[ToolResult] = []
+
+    async def act(self, tidies: _Decided, **_: object) -> None:
+        for one in tidies.allowed:
+            self.results.append(await self.calls.run(one))
+
+
+@pytest.mark.parametrize("guarded", [True, False], ids=["unidentified-row-a1", "owners-work"])
+async def test_the_phases_glue_carries_the_guard_it_reads_in_the_work(
+    monkeypatch: pytest.MonkeyPatch,
+    guarded: bool,
+) -> None:
+    """ADR-0456 §4:1 through the glue itself: ``PhasePath._start_tidies`` reads the guard in
+    the work, ``_spawn_held`` starts the tidy-up in a fresh context, and ``_tidy`` carries
+    the guard into it; only ``self``'s acting, closing and holding stand in.
+
+    An unidentified sender's work on a story of anyone is handed ``writes=False`` and told
+    the story is not there, with no model call and no summary; the owner's work on its
+    story is handed ``writes=True`` and its summary is written."""
+    world, story_id, model, calls = await (
+        _anyones_story() if guarded else _asked(SightMode.WITHHOLD)
+    )
+    acting = _Acting(calls)
+    handed: list[bool] = []
+    path = SimpleNamespace(_closing=lambda: False, _acting=acting, _held=set())
+
+    async def tidy(*args: Any, **kwargs: Any) -> None:
+        handed.append(kwargs["writes"])
+        await PhasePath._tidy(cast("PhasePath", path), *args, **kwargs)
+
+    path._spawn = lambda work: PhasePath._spawn_held(cast("PhasePath", path), work)
+    path._tidy = tidy
+    monkeypatch.setattr(phase_path, "authorized_round", lambda decided: decided)
+    with work_of(_UNIDENTIFIED if guarded else _OWNER):
+        PhasePath._start_tidies(
+            cast("PhasePath", path),
+            cast("Any", SimpleNamespace(held=None)),
+            cast("Any", _Decided(())),
+            cast("Any", (_tidy_call(story_id),)),
+        )
+        started = tuple(path._held)
+    await asyncio.gather(*started)
+
+    assert handed == [not guarded]
+    (result,) = acting.results
+    state = await world.stories.current_summary(story_id)
+    assert state is not None
+    if guarded:
+        assert result.failure is not None
+        assert (result.failure.kind, result.failure.message) == (
+            ToolFailureKind.INVALID_REQUEST,
+            "the story named is not there",
+        )
+        assert model.messages == []
+        assert state.summary is None
+    else:
+        assert result.outcome is ToolOutcome.SUCCEEDED, result
+        assert state.summary is not None
 
 
 async def test_a_persons_work_s_tidy_up_in_its_own_task_still_runs() -> None:
