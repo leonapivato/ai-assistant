@@ -1245,12 +1245,13 @@ class ConversationLifecycle:
 
         Walked and forgotten through ``memory``, the store the engine bound to the
         owner's sight from none for the call: for the length of the build an episode's
-        home is derived from its score, so the act reaches each episode on the place in
-        every home the owner's sight sees, the owner's domain and the shared things
-        (ADR-0431 §2:5). The mark on the captures in flight from the conversation is set
-        by its id before any read (ADR-0293 §2:6), on those of both homes alike, by the
-        home each capture recorded as it was tracked, since a capture tracked as the
-        shared things may write an episode deriving the owner's domain (§2:1).
+        home is derived from its score, so the act reaches each episode on the place the
+        owner's sight holds by its stamps, whichever home it derives (ADR-0431 §2:5;
+        ADR-0452 §3:2: the others are left). The mark on the captures in flight from the
+        conversation is set by its id before any read (ADR-0293 §2:6), on those of both
+        homes alike, by the home each capture recorded as it was tracked, since a capture
+        tracked as the shared things may write an episode deriving the owner's domain
+        (§2:1).
 
         Returns:
             Whether an episode was forgotten.

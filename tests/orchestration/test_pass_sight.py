@@ -253,10 +253,13 @@ def test_a_join_narrows_the_sight_and_a_later_one_never_widens_it() -> None:
     assert _sight(state) == narrowed
 
 
-def test_a_work_whose_facts_were_not_recorded_sees_nothing(
+def test_a_work_whose_facts_were_not_recorded_sees_what_anyone_may_see(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A defect deciding the facts: §6:7's anyone bound alone, and the log says so."""
+    """A defect deciding the facts: §6:7's anyone bound alone, and the log says so.
+
+    Such a work sees its own records and what anyone may see (ADR-0452 §5).
+    """
 
     def _raises(*_: object, **__: object) -> None:
         raise RuntimeError("a defect")

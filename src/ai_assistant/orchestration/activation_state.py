@@ -2014,8 +2014,9 @@ class ActivationState:
     def sight(self) -> Sight | None:
         """The work's sight, what every read its stages make is bound by (ADR-0383 §6, §7:7).
 
-        Made from its recorded facts and every sender of every input it holds, by code
-        alone (§6:4, §6:10), and read here by every stage that reads a store for the work;
+        Made from its requesters and every sender of every input it holds, by code alone
+        (ADR-0420 §6:8; an ``anyone`` bound where its facts were not recorded, ADR-0452
+        §5), and read here by every stage that reads a store for the work;
         none makes or changes it (§9:2). ``None`` only for a state :func:`admit_channel`
         did not build, which records no facts.
         """
