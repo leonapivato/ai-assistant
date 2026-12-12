@@ -1347,12 +1347,22 @@ class TaskManager:
         the domain of its person, so it is judged once that score is made
         (:meth:`_spawned`). The sight is read here, at the write, not at the offer.
 
+        **And only where the work is still the spawner's person's** (ADR-0452 §7: spawning
+        is a person's work's, ``Engine._scheduling``): the offer is fixed at the pass's
+        start, so a work that became no person's since, one a join gave an unidentified
+        or an entity sender, is refused here, read at the write as ``_asker`` reads it
+        each round; on ``main`` the guard by home refused it alike.
+
         Raises:
             ClaimStopped: If the store holds a stop record for the spawner.
             PlanningError: If the spawn does not validate or the store fails.
-            _NotOffered: If the work's sight does not see the task: nothing is written,
-                and the call is answered as one not offered to the work.
+            _NotOffered: If the work's sight does not see the task, or the work is no
+                longer the spawner's person's: nothing is written, and the call is
+                answered as one not offered to the work.
         """
+        state = _setting_work()
+        if persons_work(state.work_facts, state.held_senders) != spawner.person:
+            raise _NotOffered
         sight = self._sight()
         return await self._spawned(
             self._stores.plans(sight),
