@@ -42,6 +42,8 @@ _OWNER_SENDS: Final = InputSender(speaker=OWNER_PERSON_ID)
 _NO_ONE_SENDS: Final = InputSender(speaker=UNKNOWN)
 _ENTITY_SENDS: Final = InputSender(speaker=_ENTITY)
 
+#: A person the hub could name, not the owner (``create_person``).
+_ANOTHER_PERSON: Final = "person:another"
 _ANYONE: Final = Viewers.anyone()
 _NO_ONE: Final = Viewers.no_one()
 _THE_OWNER: Final = Viewers.named((OWNER_PERSON_ID,))
@@ -279,8 +281,17 @@ def test_the_owners_sights_hold_every_conversation_an_empty_one_among_them(sight
         Sight.of_work((_ENTITY,), (_ENTITY_SENDS,), activation="a"),
         Sight.of_work((OWNER_PERSON_ID,), (_OWNER_SENDS, _NO_ONE_SENDS), activation="a"),
         Sight.of_producer(None, ()),
+        # A person bound for anyone but the owner: §9:2's limb is the owner's alone.
+        Sight.of_work((_ANOTHER_PERSON,), (InputSender(speaker=_ANOTHER_PERSON),), activation="a"),
     ],
-    ids=["unidentified", "unknowns-event", "entitys", "owner-and-unidentified", "producer"],
+    ids=[
+        "unidentified",
+        "unknowns-event",
+        "entitys",
+        "owner-and-unidentified",
+        "producer",
+        "another-persons",
+    ],
 )
 def test_any_other_sight_holds_a_conversation_through_a_message_alone(sight: Sight) -> None:
     """§9:2: a work whose bounds are not all the owner's holds one only through a message."""

@@ -462,7 +462,12 @@ def _written_from(
     return held
 
 
-def _not_held(state: _State, story_id: str, draft: StorySummaryDraft) -> StorySummaryRefusal | None:
+def _not_held(
+    state: _State,
+    story_id: str,
+    draft: StorySummaryDraft,
+    sees: Callable[[StoryNote], bool] = lambda _note: True,
+) -> StorySummaryRefusal | None:
     """The first thing a draft takes in that its story does not hold (ADR-0302 §7).
 
     The episodes taken in, then the notes taken in, each against what the story holds
@@ -476,7 +481,9 @@ def _not_held(state: _State, story_id: str, draft: StorySummaryDraft) -> StorySu
             )
     for note_id in draft.took_in_notes:
         held = state.notes.get(note_id)
-        if held is None or held.story_id != story_id:
+        # ADR-0452 §2:3: a note ``sees`` does not see is not held, in the same one pass,
+        # so the note named is the first not held, as the durable store names it.
+        if held is None or held.story_id != story_id or not sees(held.note):
             return StorySummaryRefusal(
                 reason=StorySummaryRefusalReason.NOT_HELD, story_id=story_id, note=note_id
             )
@@ -1437,26 +1444,11 @@ class FakeStoryStore:
                 raise ValueError(msg)
         if refused := (
             _draft_home_refusal(state, story_id, draft)
-            or _not_held(state, story_id, draft)
-            or self._unseen_note(state, story_id, draft)
+            or _not_held(state, story_id, draft, self._sees_note)
         ):
             return refused
         if _summary_size(draft) > STORY_SUMMARY_CAP_CHARS:
             return StorySummaryRefusal(reason=StorySummaryRefusalReason.OVER_CAP, story_id=story_id)
-        return None
-
-    def _unseen_note(
-        self, state: _State, story_id: str, draft: StorySummaryDraft
-    ) -> StorySummaryRefusal | None:
-        """The first note a draft takes in that this fake, as bound, does not see.
-
-        ADR-0452 §2:3: a note not seen by its own stamps is not held (:meth:`_sees_note`).
-        """
-        for note_id in draft.took_in_notes:
-            if not self._sees_note(state.notes[note_id].note):
-                return StorySummaryRefusal(
-                    reason=StorySummaryRefusalReason.NOT_HELD, story_id=story_id, note=note_id
-                )
         return None
 
     @staticmethod

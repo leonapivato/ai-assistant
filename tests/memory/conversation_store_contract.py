@@ -56,6 +56,7 @@ from ai_assistant.core.types import (
     DeviceConversation,
     DevicesChangedChange,
     ExportedMessage,
+    InputSender,
     MessageAddedChange,
     MessageAuthor,
     MessageDeletedChange,
@@ -4276,6 +4277,29 @@ class ConversationStoreContract:
             await unidentified.append_message("empty", _answered("into a place not held"))
         await store.append_message("other", rescored(_answered("open"), placement=_ANYONE_SCORE))
         assert await unidentified.get("other") is not None
+
+    async def test_only_the_owners_person_bound_holds_a_conversation_by_itself(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0442 §9:2: the limb is the owner's ``person`` bound, not any person's.
+
+        A work of another person (one ``create_person`` could name) holds an empty
+        conversation not by itself, as the owner's work does, but only through a message it
+        sees: an empty one it does not hold, and one keeping a message anyone may see it
+        does.
+        """
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["empty", "open"])
+        )
+        another = "person:another"
+        sight = Sight.of_work((another,), (InputSender(speaker=another),), activation="a-1")
+        empty = (await store.start(score=OWNERS_STAMPS)).id
+        opened = (await store.start(score=OWNERS_STAMPS)).id
+        await store.append_message(opened, rescored(_answered("open"), placement=_ANYONE_SCORE))
+        bound = store.bound(sight)
+        assert await bound.get(empty) is None
+        assert await store.bound(SIGHTS["owners-work"]).get(empty) is not None
+        assert await bound.get(opened) is not None
 
     async def test_a_bound_store_gives_back_no_device_row(
         self, sight_store_factory: SightStoreFactory
