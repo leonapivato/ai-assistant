@@ -105,7 +105,6 @@ from ai_assistant.testing._approvals import due as approvals_due
 from ai_assistant.testing._approvals import pushed as pushed_outcomes
 from ai_assistant.testing._scheduled_tasks import (
     Schedule,
-    below,
     by_person,
     checked_id,
     checked_instant,
@@ -1048,10 +1047,7 @@ class FakePlanStore:
         named = checked_id(task_id, "scheduled task")
         async with self._resource.held():
             held = self._held_tasks()
-            answer = live_below(held, named)
-            task = held.get(named)
-            () if task is None else (task, *below(held, task))
-        return answer
+            return live_below(held, named)
 
     async def due_occurrences(self, at: datetime, /) -> ScheduledDue:
         """Return the occurrences due at or before ``at``, and the next due after (§7:3).

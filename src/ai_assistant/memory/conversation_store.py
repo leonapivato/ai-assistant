@@ -2747,10 +2747,12 @@ class SqliteConversationStore:
         """The sight's condition over a change, ``1`` where nothing is held back.
 
         Over a statement whose change is ``c``, the conversation it names ``v`` and, for
-        a message's addition or deletion, the message or marker it names ``m``. Bound and
-        withholding, a conversation's deletion is held where the sight sees the home the
-        deletion carries, whether or not the conversation's row stands, and never by the
-        row's (ADR-0389 §3:2, §3:4); a conversation's start where the store holds the
+        a message's addition or deletion, the message or marker it names ``m``. Bound, a
+        conversation's deletion is held where the sight holds a conversation of the home
+        the deletion carries by itself (:meth:`~ai_assistant.core.types.Sight.holds_conversation`,
+        ADR-0442 §9:2, §9:5): the owner's sights and ``export_domain``'s, never another's,
+        whether or not the conversation's row stands, and never by the row's (ADR-0389
+        §3:2, §3:4); a conversation's start where the store holds the
         conversation; a message's addition or deletion where it holds the conversation
         and the message or marker. A change of a set of devices is held only where the
         store holds device rows (:meth:`_holds_device_rows`): a change to "my devices",
