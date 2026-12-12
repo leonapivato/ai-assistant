@@ -61,7 +61,7 @@ from ai_assistant.core.types import (
     ToolResult,
 )
 from ai_assistant.orchestration.acting import Unwritten
-from ai_assistant.orchestration.activation_state import active_state, work_sight
+from ai_assistant.orchestration.activation_state import active_state, writing_sight
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL_CAPABILITY, WHY_ARGUMENT
 from ai_assistant.orchestration.person_calls import NotDone, recorded_wording
 from ai_assistant.orchestration.planning import exact_line
@@ -427,10 +427,13 @@ class ApprovalCalls:
     def _writing(self, request: ApprovalRequest) -> Bound[PlanStore] | None:
         """The plan store ``request`` is written through, or ``None`` where it is not made.
 
-        ADR-0383 §7:7: read after the clock, through the store bound to the work's sight.
+        ADR-0383 §7:7: read after the clock, through the store bound to the work's writing
+        sight, its bounds by requester and by sender alone (ADR-0452 §4:3, ADR-0455 §3:3,
+        :func:`~ai_assistant.orchestration.activation_state.writing_sight`), which equals
+        the work's sight until PI-b3b.
         ADR-0388 §6:2: the store checks the write for an equal request already waiting, a
-        figure of the requests it holds (§6:1), so it is made only where the work's
-        sight, as it stands at the write, sees the request, which from ADR-0420's PI-a it
+        figure of the requests it holds (§6:1), so it is made only where that sight, as
+        it stands at the write, sees the request, which from ADR-0420's PI-a it
         does by the request's score's stamps (§6:7), in place of the domain of its person;
         ``None`` otherwise, and the call is answered as where it is not offered. Read with
         no maker: every request a work writes is its own activation's (ADR-0383 §7:4), so
@@ -438,7 +441,7 @@ class ApprovalCalls:
         requests, would write a duplicate of one the owner's already waits on (ADR-0452
         §4:1, §4:2).
         """
-        sight = work_sight()
+        sight = writing_sight()
         if not sight.sees(request.score):
             return None
         return self._stores.plans(sight)

@@ -584,6 +584,11 @@ class ActivationState:
     #: recorded and made again each time they are recorded again, never wider. Read through
     #: :attr:`sight`; made by :meth:`_see` alone, and by no stage (§9:2).
     _sight: Sight | None = field(default=None, init=False, repr=False)
+    #: ADR-0455 §3:3: the writing sight, the work's bounds by requester and by sender alone
+    #: (ADR-0452 §4:3), made by :meth:`_see` beside the work's sight each time it makes that
+    #: one, and by no stage (ADR-0383 §9:2). Read through :func:`writing_sight` alone, by
+    #: the write checks ADR-0452 §4:3 names and the plan store they write through.
+    _writing_sight: Sight | None = field(default=None, init=False, repr=False)
     #: Every memory of the person block the activation was given, to understanding or to
     #: a planning round, kept whatever is dropped from the block later (§7:10): what
     #: capture's placement inherits from (ADR-0309 §5:10, ADR-0217 §3), even where no
@@ -2155,7 +2160,7 @@ class ActivationState:
         return self._sight
 
     def _see(self, *, at: str) -> None:
-        """Make the work's sight from its requesters and senders (ADR-0420 §6:8).
+        """Make the work's sight, and its writing sight, from its requesters and senders.
 
         :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`requesters`,
         :attr:`held_senders` and the activation, met with the sight it had in that sight's
@@ -2163,6 +2168,12 @@ class ActivationState:
         §6:6, ADR-0420 §6:8). It is handed no privacy, and so makes no ``covers`` bound,
         until PI-b3b (ADR-0455 §2:2, §3:2): the floor keeping goes on holding reads back as
         before.
+
+        **The writing sight** (ADR-0455 §3:3) is made beside it each time, from the same
+        requesters, senders and sight it had, by the same constructor handed no privacy:
+        the work's bounds by requester and by sender alone, which ADR-0452 §4:3's write
+        checks read through :func:`writing_sight`. Handed no privacy either, the work's
+        sight equals it until PI-b3b.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4, a defect already logged
         as ``work_facts_unrecorded``) has a work's sight all the same (ADR-0388 §5:1):
@@ -2202,16 +2213,29 @@ class ActivationState:
                 privacy=None,
                 ask_answered=False,
             )
+            # ADR-0455 §3:3: the writing sight, handed no privacy, ever.
+            self._writing_sight = Sight.of_work(
+                requesters,
+                self.held_senders,
+                activation=self.activation_id,
+                had=had,
+                privacy=None,
+                ask_answered=False,
+            )
             return
         if facts is not None:
             _log.warning("work_sight_degraded", at=at, reason="identifier")
         if had is not None and had.reader is not SightReader.PRODUCER:
-            # A work's sight it had stands: reading facts it no longer holds never widens
-            # it (§6:6).
+            # A work's sight it had stands, and its writing sight with it: reading facts
+            # it no longer holds never widens it (§6:6).
             return
         senders = () if facts is None else self.held_senders
         # ADR-0455 §2:2, §3:1: no privacy is handed until PI-b3b, so no ``covers`` bound.
         self._sight = Sight.of_unminted_work(
+            requesters, senders, had=had, privacy=None, ask_answered=False
+        )
+        # ADR-0455 §3:3: the writing sight, handed no privacy, ever.
+        self._writing_sight = Sight.of_unminted_work(
             requesters, senders, had=had, privacy=None, ask_answered=False
         )
 
@@ -2359,6 +2383,27 @@ def work_sight() -> Sight:
     sight = None if state is None else state.sight
     if sight is None:
         msg = "a stage reads a store only by its work's sight (ADR-0383 §7:7)"
+        raise RuntimeError(msg)
+    return sight
+
+
+def writing_sight() -> Sight:
+    """The writing sight this worker's work carries (ADR-0455 §3:3, ADR-0452 §4:3).
+
+    **The one accessor** for it, read by the write checks ADR-0452 §4:3 names, a request's
+    (``ApprovalCalls._writing``) and a task's (``TaskManager.spawn``), and by the plan
+    store they write through, and by no other code: it is the work's bounds by requester
+    and by sender alone, which from PI-b3b sees more than the work's sight. Made by
+    :meth:`ActivationState._see` alone and read, never made (ADR-0383 §9:2). Until PI-b3b
+    it equals :func:`work_sight`.
+
+    Raises:
+        RuntimeError: Where no admitted work is running here, which has no sight.
+    """
+    state = active_state()
+    sight = None if state is None else state._writing_sight
+    if sight is None:
+        msg = "a work's write is checked only by its writing sight (ADR-0455 §3:3)"
         raise RuntimeError(msg)
     return sight
 
