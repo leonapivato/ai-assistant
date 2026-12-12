@@ -16654,10 +16654,11 @@ class PersonModelStore(Protocol):
         domain bound a part, change, pin, mark and suggestion goes with its person, tested
         against that bound by the person's domain and against every other bound by its own
         stamps (ADR-0456 §2:1, :meth:`~ai_assistant.core.types.Sight.sees_carried`); under
-        every other sight a part is held by its own score as above. :meth:`clear` erases,
-        and counts, each person it holds wholly, with every part, change, pin, mark and
-        suggestion of them; a person keeping one it does not hold by its stamps is left
-        whole and uncounted, as a person never written, since erasing it
+        every other sight a part is held by its own score as above. :meth:`clear` erases
+        each person it holds wholly, with every part, change, pin, mark and suggestion of
+        them, and counts them as :meth:`clear` says, a profile once with its person; a
+        person keeping one it does not hold by its stamps is left whole and uncounted, as a
+        person never written, since erasing it
         would change a record it does not give back (ADR-0456 §7:1; §7:2, §7:5, §8:1; as
         ADR-0452 §3:2 leaves a conversation keeping a message its sight does not hold).
         Every write naming a person it does not hold is refused ``unknown_person``,
