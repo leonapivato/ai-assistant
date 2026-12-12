@@ -71,6 +71,7 @@ from ai_assistant.core.errors import MemoryStoreError, StoryStoreError
 from ai_assistant.core.types import (
     MAX_STORY_PAGE,
     EpisodicMemory,
+    IdentityKind,
     PeopleSet,
     StageOutcome,
     StoryActor,
@@ -78,8 +79,10 @@ from ai_assistant.core.types import (
     StoryMemberKind,
     StoryRefusal,
     StoryRefusalReason,
+    Unknown,
     converted_score,
     derived_home,
+    identity_kind,
     rule_score,
     scores_together,
 )
@@ -103,6 +106,7 @@ if TYPE_CHECKING:
 
     from ai_assistant.core.protocols import MemoryStore, StoryStore
     from ai_assistant.core.types import (
+        InputSender,
         LevelField,
         Placement,
         RecordHome,
@@ -707,6 +711,7 @@ class StoryLinksStage:
         placement: Placement,
         said: tuple[SayField, LevelField],
         carried: Score | None = None,
+        senders: Sequence[InputSender] = (),
     ) -> StoryLinksDecision:
         """Write the links of one activation's latest recorded understanding.
 
@@ -728,6 +733,9 @@ class StoryLinksStage:
                 with ``said`` (``ActivationState.carried_score``): a story the run starts
                 and its note carry it beside the work's score (ADR-0438 §3:1). ``None``
                 for a caller holding no work, whose writes are scored as built.
+            senders: Every sender of every input the work holds (``held_senders``).
+                Where one is unidentified or an entity, a work of ADR-0442 §14's row A1
+                or A3, the run links into no story (:func:`links_nothing`).
 
         Returns:
             The decision: ``done`` with what was linked, started and refused, or
@@ -742,6 +750,7 @@ class StoryLinksStage:
             home,
             _started_score(converted_score(*said, placement), carried),
             rule_score(placement),
+            links=not links_nothing(senders),
         )
         try:
             async with self._serial:
@@ -771,6 +780,30 @@ class StoryLinksStage:
         return writes.decision(StageOutcome.DONE)
 
 
+def links_nothing(senders: Iterable[InputSender]) -> bool:
+    """Whether a work's run of this stage links into no story: an A1 or an A3 work's.
+
+    Where any sender is unidentified (ADR-0442 §14's row A1) or an entity (row A3). Rows
+    A1 and A3 record what such a work now **holds**, a story of anyone among it
+    (ADR-0452 §2:1), and no row records that it may also **write** a member into such a
+    story, which would add to it and could narrow it (ADR-0433 §2:2): ``main``'s
+    withholding store refused that link, the story held by no home its sight saw. So
+    this guard keeps that unlisted outcome at ``main``'s, the coordinator's ruling, until
+    a decision lists it. A work with no sender, an event's (row A2), is not guarded and
+    stays as ADR-0448 §2 records it.
+
+    Args:
+        senders: Every sender of every input the work holds.
+
+    Returns:
+        Whether its run links nothing.
+    """
+    return any(
+        isinstance(one.speaker, Unknown) or identity_kind(one.speaker) is not IdentityKind.PERSON
+        for one in senders
+    )
+
+
 class _Writes:
     """One stage run's writes, and what they did."""
 
@@ -782,8 +815,11 @@ class _Writes:
         home: RecordHome,
         minting: Score,
         changing: Score,
+        *,
+        links: bool = True,
     ) -> None:
         self._stories = stories
+        self._links = links
         self._memory = memory
         self._trigger = activation_id
         self._home = home
@@ -802,6 +838,13 @@ class _Writes:
         target named twice is a store contradicting itself, and its refusal is recorded
         rather than followed for ever.
         """
+        if not self._links:
+            # :func:`links_nothing`: refused as a link to a story never written, as the
+            # withholding store refused it on ``main``.
+            self.refused.append(
+                StoryRefusal(reason=StoryRefusalReason.UNKNOWN_STORY, story_id=story_id)
+            )
+            return
         target = story_id
         followed: set[str] = set()
         refusal: StoryRefusal | None = None
