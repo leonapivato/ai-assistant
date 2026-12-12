@@ -1645,11 +1645,11 @@ class StoryCalls:
 
 
 def _writes_nothing() -> bool:
-    """Whether the running work writes to no story: an A1 or an A3 work's.
+    """Whether the running work writes to no story (ADR-0456 §4:1).
 
-    ``story_links.links_nothing`` over the senders it holds, the coordinator's ruling that
-    keeps the outcome at ``main``'s until a decision lists it. A start naming no larger
-    story writes only a new story of the work's own episode, as ``main`` let it.
+    ``story_links.links_nothing`` over the senders it holds, its requesters and whether
+    its facts were recorded. A start naming no larger story writes only a new story of
+    the work's own episode, which ``main`` wrote and ADR-0456 §4:2 leaves as built.
     """
     state = active_state()
     return state is not None and links_nothing(
