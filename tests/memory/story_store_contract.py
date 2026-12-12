@@ -136,6 +136,7 @@ from ai_assistant.core.types import (
     Sureness,
     Viewers,
     converted_score,
+    derived_home,
     derived_level,
     derived_say,
     narrowed_to,
@@ -382,15 +383,22 @@ def line(text: str) -> StorySummaryLine:
 async def _unseen_parts(store: StoryStore, sight: Sight) -> tuple[list[int], list[int]]:
     """The notes, by id, and the versions, by number, of ``store`` that ``sight`` does not see.
 
-    Each by its own score (ADR-0420 §6:7), read off the unbound export.
+    Each by its own score (ADR-0420 §6:7), and under ``export_domain``'s domain bound by
+    its story's derived home (ADR-0456 §2:1, ``Sight.sees_carried``), read off the unbound
+    export.
     """
     exported = (await store.export()).stories
-    notes = [note.note_id for one in exported for note in one.notes if not sight.sees(note.score)]
+    notes = [
+        note.note_id
+        for one in exported
+        for note in one.notes
+        if not sight.sees_carried(note.score, derived_home(one.story.score))
+    ]
     versions = [
         version.version
         for one in exported
         for version in one.versions
-        if not sight.sees(version.score)
+        if not sight.sees_carried(version.score, derived_home(one.story.score))
     ]
     return notes, versions
 
@@ -4124,6 +4132,46 @@ class StoryStoreContract:
                 as_of=await store.position(),
             )
         assert await everything(store) == before
+
+    async def test_an_export_carries_a_storys_notes_and_versions_with_their_story(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0456 §2:1: under ``export_domain``'s domain bound a note and a version go
+        with their story, by its derived home, whatever home their own score derives.
+
+        A story of the owner's domain carries a note and a version whose scores derive the
+        shared things, the owner's own act's privacy: both are in the owner's domain's
+        export, with their story, and in neither part of the shared things'; the two
+        exports together miss nothing the store holds of the owner's sight.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        story = await scored(store, _OWNERS_ANYONE, act("a1"))
+        other_home = Score.of(
+            Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()),
+            Stamp(speaker=UNKNOWN, viewers=Viewers.named((OWNER_PERSON_ID,))),
+        )
+        assert derived_home(other_home) == RecordHome.shared()
+        assert derived_home(_OWNERS_ANYONE) == RecordHome.owners()
+        noted = await store.append_note(
+            story, "Of the other home.", author=_PLANNING, written_during="a1", score=other_home
+        )
+        assert noted.note is not None
+        read = await store.current_summary(story)
+        assert read is not None
+        version = await written(
+            store,
+            story,
+            draft(line("Line."), score=other_home, took_in_notes=(noted.note.note_id,)),
+            as_of=read.as_of,
+        )
+        (owners,) = (await store.bound(_OWNERS_ACTS["from-the-owners-domain"]).export()).stories
+        assert [one.note_id for one in owners.notes] == [noted.note.note_id]
+        assert [one.version for one in owners.versions] == [version.version]
+        assert [one.version for one in owners.summaries] == [version.version]
+        shared = (await store.bound(_OWNERS_ACTS["from-the-shared-things"]).export()).stories
+        assert shared == ()
+        (whole,) = (await store.bound(_OWNERS_ACTS["from-none"]).export()).stories
+        assert whole == owners
 
     @pytest.fixture
     def remove_parts(self) -> Callable[[StoryStore, Collection[int], Collection[int]], None]:

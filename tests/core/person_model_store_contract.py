@@ -2217,6 +2217,35 @@ class PersonModelStoreContract:
         assert exported == type(exported)()
         assert await shared.read(OWNER_PERSON_ID) is None
 
+    async def test_an_export_carries_a_persons_records_with_their_person(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0456 §2:1: under ``export_domain``'s domain bound, a change, pin, mark or
+        suggestion goes with its ``Person``, by the person's domain, whatever home its own
+        score derives.
+
+        The hub's seed of the time zone, a change at the hub's stamp alone whose score
+        derives the shared things, is in the owner's domain's export and not the shared
+        things'; the two exports together miss nothing the owner's model holds.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD, now=ticking(), new_id=_numbered())
+        seeded = await store.set_field(
+            OWNER_PERSON_ID, ProfileField.TIME_ZONE, "UTC", act=PANEL, score=HUB_SCORE
+        )
+        assert seeded.kind is WRITTEN
+        await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
+        everything = await store.export()
+        hubs = [one for one in everything.changes if one.score == HUB_SCORE]
+        assert hubs
+        assert derived_home(HUB_SCORE) == RecordHome.shared()
+        owners = await store.bound(_OWNERS_ACTS["from-the-owners-domain"]).export()
+        shared = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).export()
+        assert all(one in owners.changes for one in hubs)
+        assert not set(hubs) & set(shared.changes)
+        for part in ("changes", "pins", "style_marks", "suggestions"):
+            union = {*getattr(owners, part), *getattr(shared, part)}
+            assert union == set(getattr(everything, part)), part
+
     @pytest.mark.parametrize("mode", list(SightMode))
     async def test_the_owners_sight_refuses_a_write_naming_a_person_it_does_not_see(
         self, sight_store_factory: SightStoreFactory, mode: SightMode

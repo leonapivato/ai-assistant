@@ -6108,6 +6108,36 @@ class Sight(BaseModel):
         privacy = privacy_of(score)
         return all(bound.sees_record(score, privacy) for bound in self.bounds)
 
+    def sees_carried(self, score: Score | None, home: RecordHome | None) -> bool:
+        """Whether this sight sees a record held with its container (ADR-0456 §1:3, §2:1).
+
+        **The one predicate** a store decides such a record by under ``export_domain``'s
+        sight: a story's note or summary version, held with its story, and a person's
+        change, pin, mark or suggestion, held with their ``Person``. Every bound but a
+        ``domain`` bound sees it by its own stamps (:meth:`SightBound.sees_record`), and a
+        ``domain`` bound where its domain is ``home``, the home the sight holds the
+        container by: the story's derived home, or the person's domain. With no
+        ``domain`` bound it answers as :meth:`sees` with no maker. A record whose score
+        the store cannot read, or whose container's home it cannot read, is seen by none.
+
+        Args:
+            score: The record's own score, or ``None`` where the store cannot read one.
+            home: The home the sight holds the record's container by, or ``None``.
+
+        Returns:
+            Whether the sight sees the record.
+        """
+        if score is None:
+            return False
+        privacy = privacy_of(score)
+        for bound in self.bounds:
+            if bound.kind is SightBoundKind.DOMAIN:
+                if home is None or bound.domain != home:
+                    return False
+            elif not bound.sees_record(score, privacy):
+                return False
+        return True
+
     @property
     def _by_whom(self) -> tuple[SightBound, ...]:
         """Its bounds a record with no stamp is tested against: all but a ``covers`` bound.
@@ -6151,7 +6181,8 @@ class Sight(BaseModel):
 
         Every sight but one holding a ``domain`` bound, ``export_domain``'s, which holds a
         conversation by its stored home alone, as ``main`` holds it (ADR-0442 §9:1's last
-        limb, §8:4).
+        limb, §8:4). A work that holds an owner's hub chat conversation so is listed it and
+        writes a text into it where the checks pass the call (ADR-0456 §5:1).
         """
         return all(one.kind is not SightBoundKind.DOMAIN for one in self.bounds)
 
