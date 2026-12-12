@@ -264,7 +264,7 @@ async def stranger_in_the_owners_own_chat(
             record.requesters,
             record.trigger.senders,
             activation=turn.activation_id,
-            privacy=None,
+            covers=None,
             ask_answered=False,
         )
         page = await phased.conversations.bound(sight).transcript(chat, limit=100)

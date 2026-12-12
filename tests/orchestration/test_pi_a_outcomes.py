@@ -177,7 +177,7 @@ async def test_row_a3_an_entitys_work_holds_a_record_of_anyone_or_naming_it() ->
         (_ENTITY,),
         (InputSender(speaker=_ENTITY),),
         activation="a",
-        privacy=None,
+        covers=None,
         ask_answered=False,
     )
     assert sight.bounds == (SightBound.entity(_ENTITY),)

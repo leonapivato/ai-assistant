@@ -2210,7 +2210,7 @@ class ActivationState:
                 self.held_senders,
                 activation=self.activation_id,
                 had=had,
-                privacy=None,
+                covers=None,
                 ask_answered=False,
             )
             # ADR-0455 §3:3: the writing sight, handed no privacy, ever.
@@ -2219,7 +2219,7 @@ class ActivationState:
                 self.held_senders,
                 activation=self.activation_id,
                 had=had,
-                privacy=None,
+                covers=None,
                 ask_answered=False,
             )
             return
@@ -2232,11 +2232,11 @@ class ActivationState:
         senders = () if facts is None else self.held_senders
         # ADR-0455 §2:2, §3:1: no privacy is handed until PI-b3b, so no ``covers`` bound.
         self._sight = Sight.of_unminted_work(
-            requesters, senders, had=had, privacy=None, ask_answered=False
+            requesters, senders, had=had, covers=None, ask_answered=False
         )
         # ADR-0455 §3:3: the writing sight, handed no privacy, ever.
         self._writing_sight = Sight.of_unminted_work(
-            requesters, senders, had=had, privacy=None, ask_answered=False
+            requesters, senders, had=had, covers=None, ask_answered=False
         )
 
     @property

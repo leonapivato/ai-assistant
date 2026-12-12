@@ -1963,7 +1963,7 @@ class PersonModelStoreContract:
             (OWNER_PERSON_ID,),
             (InputSender(speaker=OWNER_PERSON_ID), InputSender(speaker=UNKNOWN)),
             activation=OWN_ACTIVATION,
-            privacy=None,
+            covers=None,
             ask_answered=False,
         )
         for sight in (

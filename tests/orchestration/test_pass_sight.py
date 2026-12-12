@@ -221,7 +221,7 @@ def test_admission_makes_the_works_sight_from_its_facts_and_every_sender() -> No
     state = _admitted(_OWNER)
     assert state.work_facts is not None
     assert state.sight == Sight.of_work(
-        state.requesters, (_OWNER,), activation=_ID, privacy=None, ask_answered=False
+        state.requesters, (_OWNER,), activation=_ID, covers=None, ask_answered=False
     )
     assert _sight(state).reader is SightReader.WORK
     assert _sight(state).activation == _ID

@@ -84,7 +84,7 @@ async def test_an_owners_work_using_the_records_built_tools_still_sees_what_it_w
         (OWNER_PERSON_ID,),
         (InputSender(speaker=OWNER_PERSON_ID),),
         activation="later",
-        privacy=None,
+        covers=None,
         ask_answered=False,
     )
     # What each call showed is kept on its entry with the score it was read at; a task
