@@ -792,22 +792,19 @@ class StoryLinksStage:
 def links_nothing(
     senders: Iterable[InputSender], requesters: Iterable[Speaker], *, facts_recorded: bool
 ) -> bool:
-    """Whether a work writes to no stored story: an A1 or an A3 work's, or one with no facts.
+    """Whether a work writes to no stored story (ADR-0456 §4:1).
 
-    Where any sender is unidentified (ADR-0442 §14's row A1) or an entity (row A3), any
+    Where any sender is unidentified or no person (ADR-0442 §14's rows A1 and A3), any
     requester is an entity, the hub among them, or the work's facts were not recorded
-    (ADR-0452 §5): the decision that records it. A requester that is Unknown, an event's
-    or a task's whose stored requesters are Unknown (row A2), is not by itself one. Rows
-    A1 and A3 record what such a work now **holds**, a story of anyone among it
-    (ADR-0452 §2:1), and no row records that it may also **write** to such a story, a
-    member, a start or a note, which would add to it and could narrow it (ADR-0433 §2:2):
-    ``main``'s withholding store refused each, the story held by no home its sight saw.
-    So this guard keeps that unlisted outcome at ``main``'s, the coordinator's ruling,
-    until a decision lists it, at this stage (a link and a start naming an earlier
-    episode) and at planning's writing story calls (``StoryCalls``), each answered in
-    the words ``main`` answered it. A start holding the work's own episode alone, which
-    ``main`` wrote (ADR-0383 §7:4), stays. An event's work (row A2) is not guarded and
-    stays as ADR-0448 §2 records it.
+    (ADR-0452 §5). A requester that is Unknown does not by itself bring a work under it.
+    Rows A1 and A3 record what such a work now **holds**, a story of anyone among it
+    (ADR-0452 §2:1); ADR-0456 §4:1 rules that it writes to no stored story and names in
+    no story's write a record of another work, each such write answered in the words
+    ``main`` answered it with: here, at this stage, a link and a start naming an earlier
+    episode, and at planning's writing story calls (``StoryCalls``). ADR-0456 §4:2 leaves
+    as built a start holding the work's own episode alone, which ``main`` wrote (ADR-0383
+    §7:4), every read such a work makes, and every work of row A2, an event's among
+    them, as ADR-0448 §2 records it. §4:1 holds for the length of the build (§4:3).
 
     Args:
         senders: Every sender of every input the work holds.

@@ -10319,7 +10319,9 @@ class Engine:
 
         Both stores are read bound to ``sight``, the owner's sight of the act that shows
         the memories (ADR-0385 §3:1): a support pointing into an episode, an effect record
-        or a request that sight does not see reads as gone.
+        or a request that sight does not see reads as gone. From PI-a a held memory may
+        name an episode its sight does not hold, shown so as gone, for the length of the
+        build (ADR-0456 §3:1, which must end before any deploy, §3:3).
         """
         store = self._stores.memory(sight)
         plans = self._stores.plans(sight)
