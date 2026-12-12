@@ -6118,7 +6118,8 @@ class Sight(BaseModel):
         ``domain`` bound where its domain is ``home``, the home the sight holds the
         container by: the story's derived home, or the person's domain. With no
         ``domain`` bound it answers as :meth:`sees` with no maker. A record whose score
-        the store cannot read, or whose container's home it cannot read, is seen by none.
+        the store cannot read is seen by none; one whose container's home it cannot read
+        is seen by none under a ``domain`` bound.
 
         Args:
             score: The record's own score, or ``None`` where the store cannot read one.

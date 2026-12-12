@@ -2234,14 +2234,24 @@ class PersonModelStoreContract:
         )
         assert seeded.kind is WRITTEN
         await store.add_pin(OWNER_PERSON_ID, MEMORY, act=PANEL, score=OWNERS_STAMPS)
+        # A pin, a mark and a suggestion of the other home, each at the hub's stamp alone.
+        for written in (
+            await store.add_pin(OWNER_PERSON_ID, "memory:hubs", act=PANEL, score=HUB_SCORE),
+            await store.add_style_mark(OWNER_PERSON_ID, "memory:hubs", score=HUB_SCORE),
+            await store.record_suggestion(
+                OWNER_PERSON_ID, pin_suggestion("memory:later"), score=HUB_SCORE
+            ),
+        ):
+            assert written.kind is WRITTEN
         everything = await store.export()
-        hubs = [one for one in everything.changes if one.score == HUB_SCORE]
-        assert hubs
         assert derived_home(HUB_SCORE) == RecordHome.shared()
         owners = await store.bound(_OWNERS_ACTS["from-the-owners-domain"]).export()
         shared = await store.bound(_OWNERS_ACTS["from-the-shared-things"]).export()
-        assert all(one in owners.changes for one in hubs)
-        assert not set(hubs) & set(shared.changes)
+        for part in ("changes", "pins", "style_marks", "suggestions"):
+            hubs = [one for one in getattr(everything, part) if one.score == HUB_SCORE]
+            assert hubs, part
+            assert all(one in getattr(owners, part) for one in hubs), part
+            assert not set(hubs) & set(getattr(shared, part)), part
         for part in ("changes", "pins", "style_marks", "suggestions"):
             union = {*getattr(owners, part), *getattr(shared, part)}
             assert union == set(getattr(everything, part)), part

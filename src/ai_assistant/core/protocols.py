@@ -14228,12 +14228,17 @@ class AssistantEngine(Protocol):
         effects, observations, tasks and approval requests with no stop record, the
         person model, and the held notifications. Each part is exactly that store's
         export, carrying and omitting what its contract says; no part is filtered against
-        another, and no record is read that the sight does not see. A record is in the
-        part of the domain its score derives (ADR-0442 §8:4), save a record held with its
-        container, a story's note and summary version and a person's change, pin, mark and
-        suggestion, which goes with its container, by the story's derived home or the
-        person's domain (ADR-0456 §2:1, ``Sight.sees_carried``); a record whose privacy
-        names neither the owner nor anyone is in no part. Nothing of a store with
+        another, and no record is read that the sight does not see, a record whose privacy
+        names neither the owner nor anyone among them. A record held with a container is in
+        the part of the domain its container is placed in (ADR-0456 §2:1,
+        ``Sight.sees_carried``): a story's note and summary version with their story, by
+        its derived home; a person's change, pin, mark and suggestion with their person, by
+        the person's domain; and, until the lane that builds a profile's parts, a profile's
+        fields with their person, the hub's seeded time zone among them. A conversation is
+        placed by its stored home and a message by the home its own score derives (ADR-0442
+        §9:1, §8:4), so a hub chat message whose derived home differs from its
+        conversation's is in no part (#4161). Every other record is in the part of the
+        domain its score derives (ADR-0442 §8:4). Nothing of a store with
         no home is carried: the trails, the grants, the identities and the rest (§6:6).
         A domain the stores hold nothing of is ``exported`` with every part empty, and a
         store the hub does not keep (the person model with its switch off) holds nothing,
