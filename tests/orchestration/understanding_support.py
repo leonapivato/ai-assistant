@@ -70,6 +70,8 @@ OWNERS_SIGHT: Final = Sight.of_work(
     (OWNER_PERSON_ID,),
     (InputSender(speaker=OWNER_PERSON_ID),),
     activation="00000000-0000-4000-8000-000000000000",
+    privacy=None,
+    ask_answered=False,
 )
 
 

@@ -45,6 +45,7 @@ from ai_assistant.core.types import (
     Say,
     Score,
     Sight,
+    SightReader,
     SpeechChannelPayload,
     Stamp,
     Sureness,
@@ -2157,26 +2158,28 @@ class ActivationState:
         """Make the work's sight from its requesters and senders (ADR-0420 §6:8).
 
         :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`requesters`,
-        :attr:`held_senders` and the activation, as the meet of the sight it had, so its
-        bounds by requester and by sender never widen within the work (ADR-0383 §6:6). It
-        takes no ``covers`` bound in PI-a (ADR-0442 §3:2): the floor keeping goes on
-        holding reads back as before.
+        :attr:`held_senders` and the activation, met with the sight it had in that sight's
+        bounds by requester and by sender, so those never widen within the work (ADR-0383
+        §6:6, ADR-0420 §6:8). It is handed no privacy, and so makes no ``covers`` bound,
+        until PI-b3b (ADR-0455 §2:2, §3:2): the floor keeping goes on holding reads back as
+        before.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4, a defect already logged
         as ``work_facts_unrecorded``) has a work's sight all the same (ADR-0388 §5:1):
         ``of_work`` given no requesters makes an anyone bound alone and its activation, so
         it holds its own records, its episode, its effects and the requests it asked
         (ADR-0383 §7:4), and what anyone may see (ADR-0420 §6:7; ADR-0452 §5:1). Made again
-        once its facts are recorded, it is the meet of the two, so it never widens (ADR-0388
+        once its facts are recorded, it keeps that bound, so it never widens (ADR-0388
         §5:2, ADR-0452 §5:2).
         ``work_sight_degraded`` still says so, with the reason ``facts``.
 
         **A work whose activation id was not minted** (``activation_capture_degraded``)
         has no work's sight, since nothing can be its own: it reads by
-        :meth:`~ai_assistant.core.types.Sight.of_producer`'s sight, the bounds its
-        requesters and senders give, or an anyone bound alone where it has no facts
-        either, with nothing its own (ADR-0442 §8:2), and ``work_sight_degraded`` says so,
-        with the reason ``identifier``, or ``facts`` where it has no facts either.
+        :meth:`~ai_assistant.core.types.Sight.of_unminted_work`'s sight, the bounds
+        :meth:`~ai_assistant.core.types.Sight.of_producer` makes from its requesters and
+        senders, or an anyone bound alone where it has no facts either, with nothing its
+        own (ADR-0442 §8:2, ADR-0449 §7:1, ADR-0455 §3:1), and ``work_sight_degraded`` says
+        so, with the reason ``identifier``, or ``facts`` where it has no facts either.
 
         Args:
             at: The step it is made at, as ``work_sight_degraded`` names it.
@@ -2190,19 +2193,27 @@ class ActivationState:
         requesters = None if facts is None else (self.requesters or (UNKNOWN,))
         if self.activation_id is not None:
             # ADR-0388 §5:1, §5:3: given no facts, a work's sight of an anyone bound alone.
+            # ADR-0455 §2:2, §3:2: no privacy is handed until PI-b3b, so no ``covers`` bound.
             self._sight = Sight.of_work(
-                requesters, self.held_senders, activation=self.activation_id, had=had
+                requesters,
+                self.held_senders,
+                activation=self.activation_id,
+                had=had,
+                privacy=None,
+                ask_answered=False,
             )
             return
         if facts is not None:
             _log.warning("work_sight_degraded", at=at, reason="identifier")
-        made = Sight.of_producer(requesters, () if facts is None else self.held_senders)
-        if had is None:
-            self._sight = made
-        elif had.reader is made.reader:
-            self._sight = had.meet(made)
-        # Otherwise the work's sight it had stands: reading facts it no longer holds never
-        # widens it (§6:6).
+        if had is not None and had.reader is not SightReader.PRODUCER:
+            # A work's sight it had stands: reading facts it no longer holds never widens
+            # it (§6:6).
+            return
+        senders = () if facts is None else self.held_senders
+        # ADR-0455 §2:2, §3:1: no privacy is handed until PI-b3b, so no ``covers`` bound.
+        self._sight = Sight.of_unminted_work(
+            requesters, senders, had=had, privacy=None, ask_answered=False
+        )
 
     @property
     def home(self) -> RecordHome:

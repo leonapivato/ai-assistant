@@ -5498,7 +5498,7 @@ class PlanStoreContract:
         no stop record, as an unidentified sender's work holds (ADR-0383 §7:4); and it
         answers every call in the battery as the same store holding only those (§9:3).
         """
-        sight = Sight.of_work(None, (), activation=OWN_ACTIVATION)
+        sight = Sight.of_work(None, (), activation=OWN_ACTIVATION, privacy=None, ask_answered=False)
         bound_store = sight_store_factory(SightMode.WITHHOLD)
         holding_only = sight_store_factory(SightMode.WITHHOLD)
         await _sight_history(bound_store)
