@@ -71,20 +71,20 @@ _THE_OWNER_AND_THE_ENTITY = Viewers.named((OWNER_PERSON_ID, AN_ENTITY))
 SIGHTS: Final[dict[str, Sight]] = {
     # The owner's message: what the owner may see (ADR-0420 §6:7).
     "owners-work": Sight.of_work(
-        (OWNER_PERSON_ID,), (_OWNER,), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
+        (OWNER_PERSON_ID,), (_OWNER,), activation=OWN_ACTIVATION, covers=None, ask_answered=False
     ),
     # An unidentified sender's: what anyone may see, and its own records (§14's row A1).
     "unidentified-senders-work": Sight.of_work(
-        (UNKNOWN,), (_UNIDENTIFIED,), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
+        (UNKNOWN,), (_UNIDENTIFIED,), activation=OWN_ACTIVATION, covers=None, ask_answered=False
     ),
     # A work with no sender whose requesters are Unknown, an event's: an anyone bound
     # alone (§14's row A2).
     "unknowns-work-with-no-sender": Sight.of_work(
-        (UNKNOWN,), (), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
+        (UNKNOWN,), (), activation=OWN_ACTIVATION, covers=None, ask_answered=False
     ),
     # An entity's message: what anyone may see or names that entity (§14's row A3).
     "entitys-work": Sight.of_work(
-        (AN_ENTITY,), (_THE_ENTITY,), activation=OWN_ACTIVATION, privacy=None, ask_answered=False
+        (AN_ENTITY,), (_THE_ENTITY,), activation=OWN_ACTIVATION, covers=None, ask_answered=False
     ),
     # A producer for an episode that records no requesters: an anyone bound alone (§8:2).
     "producer-with-no-facts": Sight.of_producer(None, ()),
@@ -97,7 +97,7 @@ SIGHTS: Final[dict[str, Sight]] = {
         (OWNER_PERSON_ID,),
         (_OWNER, _UNIDENTIFIED),
         activation=OWN_ACTIVATION,
-        privacy=None,
+        covers=None,
         ask_answered=False,
     ),
     # The owner's message in a default chat with providers, before the ask answers: the
@@ -106,13 +106,13 @@ SIGHTS: Final[dict[str, Sight]] = {
         (OWNER_PERSON_ID,),
         (_OWNER,),
         activation=OWN_ACTIVATION,
-        privacy=_THE_OWNER_AND_THE_ENTITY,
+        covers=_THE_OWNER_AND_THE_ENTITY,
         ask_answered=False,
     ),
     # The same, where the work's activation's identifier was not minted: the producer's
     # reader, nothing its own, and the same ``covers`` bound (ADR-0455 §3:1).
     "unminted-owners-work-in-a-default-chat": Sight.of_unminted_work(
-        (OWNER_PERSON_ID,), (_OWNER,), privacy=_THE_OWNER_AND_THE_ENTITY, ask_answered=False
+        (OWNER_PERSON_ID,), (_OWNER,), covers=_THE_OWNER_AND_THE_ENTITY, ask_answered=False
     ),
 }
 

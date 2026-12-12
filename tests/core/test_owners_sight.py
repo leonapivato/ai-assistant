@@ -184,7 +184,7 @@ def test_the_owners_sight_meets_no_other_readers() -> None:
     sender = InputSender(speaker=OWNER_PERSON_ID)
     others = (
         Sight.of_work(
-            (OWNER_PERSON_ID,), (sender,), activation="a", privacy=None, ask_answered=False
+            (OWNER_PERSON_ID,), (sender,), activation="a", covers=None, ask_answered=False
         ),
         Sight.of_producer((OWNER_PERSON_ID,), (sender,)),
         Sight.of_run(_OWNERS),

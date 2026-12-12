@@ -251,7 +251,7 @@ class Sight:
     def of_unminted_work(cls) -> None:
         return None
 def stage() -> None:
-    types.Sight.of_unminted_work((), (), privacy=None, ask_answered=False)
+    types.Sight.of_unminted_work((), (), covers=None, ask_answered=False)
 def kept() -> None:
     make = of_unminted_work
 """

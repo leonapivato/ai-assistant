@@ -79,7 +79,7 @@ def test_a_works_sight_makes_the_bound_where_a_privacy_is_given_and_the_ask_has_
         (OWNER_PERSON_ID,),
         (_OWNER_SENDS,),
         activation="a",
-        privacy=privacy,
+        covers=privacy,
         ask_answered=ask_answered,
     )
     assert sight.reader is SightReader.WORK
@@ -100,7 +100,7 @@ def test_a_work_with_no_facts_takes_the_bound_beside_its_anyone_bound(
     privacy: Viewers | None, *, ask_answered: bool, made: bool
 ) -> None:
     sight = Sight.of_work(
-        None, (_OWNER_SENDS,), activation="a", privacy=privacy, ask_answered=ask_answered
+        None, (_OWNER_SENDS,), activation="a", covers=privacy, ask_answered=ask_answered
     )
     assert _by_whom(sight) == (SightBound.anyone(),)
     assert bool(_covers(sight)) is made
@@ -112,7 +112,7 @@ def test_a_work_remade_never_keeps_the_covers_bound_it_had() -> None:
         (OWNER_PERSON_ID,),
         (_OWNER_SENDS, _NO_ONE_SENDS),
         activation="a",
-        privacy=_THE_OWNER_AND_THE_ENTITY,
+        covers=_THE_OWNER_AND_THE_ENTITY,
         ask_answered=False,
     )
     narrower = Sight.of_work(
@@ -120,7 +120,7 @@ def test_a_work_remade_never_keeps_the_covers_bound_it_had() -> None:
         (_OWNER_SENDS,),
         activation="a",
         had=had,
-        privacy=_THE_OWNER,
+        covers=_THE_OWNER,
         ask_answered=False,
     )
     assert _covers(narrower) == (SightBound.covers(_THE_OWNER),)
@@ -131,7 +131,7 @@ def test_a_work_remade_never_keeps_the_covers_bound_it_had() -> None:
         (_OWNER_SENDS,),
         activation="a",
         had=narrower,
-        privacy=_THE_OWNER,
+        covers=_THE_OWNER,
         ask_answered=True,
     )
     assert _covers(answered) == ()
@@ -141,7 +141,7 @@ def test_a_work_remade_never_keeps_the_covers_bound_it_had() -> None:
         (_OWNER_SENDS,),
         activation="a",
         had=had,
-        privacy=None,
+        covers=None,
         ask_answered=False,
     )
     assert _covers(none_handed) == ()
@@ -153,7 +153,7 @@ def test_a_narrower_privacy_remade_sees_what_the_earlier_bound_left_out() -> Non
         (OWNER_PERSON_ID,),
         (_OWNER_SENDS,),
         activation="a",
-        privacy=_THE_OWNER_AND_THE_ENTITY,
+        covers=_THE_OWNER_AND_THE_ENTITY,
         ask_answered=False,
     )
     assert not had.sees(_OWNERS_ALONE)
@@ -162,7 +162,7 @@ def test_a_narrower_privacy_remade_sees_what_the_earlier_bound_left_out() -> Non
         (_OWNER_SENDS,),
         activation="a",
         had=had,
-        privacy=_THE_OWNER,
+        covers=_THE_OWNER,
         ask_answered=False,
     )
     assert remade.sees(_OWNERS_ALONE)
@@ -171,13 +171,13 @@ def test_a_narrower_privacy_remade_sees_what_the_earlier_bound_left_out() -> Non
 def test_the_meet_itself_keeps_both_covers_bounds() -> None:
     """``Sight.meet`` is unchanged: binding a bound store keeps every bound of both."""
     wider = Sight.of_work(
-        (OWNER_PERSON_ID,), (), activation="a", privacy=_THE_OWNER, ask_answered=False
+        (OWNER_PERSON_ID,), (), activation="a", covers=_THE_OWNER, ask_answered=False
     )
     narrower = Sight.of_work(
         (OWNER_PERSON_ID,),
         (),
         activation="a",
-        privacy=_THE_OWNER_AND_THE_ENTITY,
+        covers=_THE_OWNER_AND_THE_ENTITY,
         ask_answered=False,
     )
     assert set(_covers(wider.meet(narrower))) == {
@@ -189,12 +189,12 @@ def test_the_meet_itself_keeps_both_covers_bounds() -> None:
 def test_a_works_sight_is_refused_a_sight_it_did_not_have() -> None:
     """The validator's refusal: ``had`` is of this work's reader and activation."""
     other_work = Sight.of_work(
-        (OWNER_PERSON_ID,), (), activation="b", privacy=None, ask_answered=False
+        (OWNER_PERSON_ID,), (), activation="b", covers=None, ask_answered=False
     )
     for had in (other_work, Sight.of_producer((OWNER_PERSON_ID,), ()), Sight.of_owners_act(None)):
         with pytest.raises(ValueError, match="meet"):
             Sight.of_work(
-                (OWNER_PERSON_ID,), (), activation="a", had=had, privacy=None, ask_answered=False
+                (OWNER_PERSON_ID,), (), activation="a", had=had, covers=None, ask_answered=False
             )
 
 
@@ -202,7 +202,7 @@ def test_a_works_sight_is_refused_a_sight_it_did_not_have() -> None:
 def test_the_two_inputs_are_required_and_defaulted_by_none(constructor: object) -> None:
     """§3:2: every caller states both; none is defaulted."""
     parameters = inspect.signature(constructor).parameters  # type: ignore[arg-type]
-    for name in ("privacy", "ask_answered"):
+    for name in ("covers", "ask_answered"):
         assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
         assert parameters[name].default is inspect.Parameter.empty
 
@@ -215,7 +215,7 @@ def test_an_unminted_works_sight_is_the_producers_with_the_bound(
     privacy: Viewers | None, *, ask_answered: bool, made: bool
 ) -> None:
     sight = Sight.of_unminted_work(
-        (OWNER_PERSON_ID,), (_OWNER_SENDS,), privacy=privacy, ask_answered=ask_answered
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), covers=privacy, ask_answered=ask_answered
     )
     assert sight.reader is SightReader.PRODUCER
     assert sight.activation is None
@@ -231,9 +231,7 @@ def test_an_unminted_works_sight_is_the_producers_with_the_bound(
 def test_an_unminted_work_with_no_facts_is_an_anyone_bound_and_the_bound(
     privacy: Viewers | None, *, ask_answered: bool, made: bool
 ) -> None:
-    sight = Sight.of_unminted_work(
-        None, (_OWNER_SENDS,), privacy=privacy, ask_answered=ask_answered
-    )
+    sight = Sight.of_unminted_work(None, (_OWNER_SENDS,), covers=privacy, ask_answered=ask_answered)
     assert _by_whom(sight) == (SightBound.anyone(),)
     assert bool(_covers(sight)) is made
 
@@ -245,17 +243,17 @@ def test_handed_no_privacy_an_unminted_works_sight_equals_the_producers() -> Non
         ((UNKNOWN,), ()),
         (None, (_OWNER_SENDS,)),
     ):
-        made = Sight.of_unminted_work(requesters, senders, privacy=None, ask_answered=False)
+        made = Sight.of_unminted_work(requesters, senders, covers=None, ask_answered=False)
         assert made == Sight.of_producer(requesters, senders)
         had = Sight.of_producer((OWNER_PERSON_ID,), (_NO_ONE_SENDS,))
         assert Sight.of_unminted_work(
-            requesters, senders, had=had, privacy=None, ask_answered=False
+            requesters, senders, had=had, covers=None, ask_answered=False
         ) == had.meet(Sight.of_producer(requesters, senders))
 
 
 def test_a_producers_own_sight_carries_no_covers_bound() -> None:
     """ADR-0442 §8:2, ADR-0449 §7:1: ``of_producer`` takes no privacy at all."""
-    assert "privacy" not in inspect.signature(Sight.of_producer).parameters
+    assert "covers" not in inspect.signature(Sight.of_producer).parameters
     assert _covers(Sight.of_producer((OWNER_PERSON_ID,), (_OWNER_SENDS,))) == ()
 
 
@@ -263,16 +261,16 @@ def test_an_unminted_work_remade_never_keeps_the_covers_bound_it_had() -> None:
     had = Sight.of_unminted_work(
         (OWNER_PERSON_ID,),
         (_OWNER_SENDS, _NO_ONE_SENDS),
-        privacy=_THE_OWNER_AND_THE_ENTITY,
+        covers=_THE_OWNER_AND_THE_ENTITY,
         ask_answered=False,
     )
     remade = Sight.of_unminted_work(
-        (OWNER_PERSON_ID,), (_OWNER_SENDS,), had=had, privacy=_THE_OWNER, ask_answered=False
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), had=had, covers=_THE_OWNER, ask_answered=False
     )
     assert _covers(remade) == (SightBound.covers(_THE_OWNER),)
     assert set(_by_whom(remade)) == {SightBound.person(OWNER_PERSON_ID), SightBound.anyone()}
     answered = Sight.of_unminted_work(
-        (OWNER_PERSON_ID,), (_OWNER_SENDS,), had=remade, privacy=_THE_OWNER, ask_answered=True
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), had=remade, covers=_THE_OWNER, ask_answered=True
     )
     assert _covers(answered) == ()
 
@@ -280,14 +278,12 @@ def test_an_unminted_work_remade_never_keeps_the_covers_bound_it_had() -> None:
 def test_an_unminted_works_sight_is_refused_a_sight_of_another_reader() -> None:
     """The validator's refusal: ``had`` is a producer's reader's, naming no activation."""
     for had in (
-        Sight.of_work((OWNER_PERSON_ID,), (), activation="a", privacy=None, ask_answered=False),
+        Sight.of_work((OWNER_PERSON_ID,), (), activation="a", covers=None, ask_answered=False),
         Sight.of_run(RecordHome.owners()),
         Sight.of_owners_act(None),
     ):
         with pytest.raises(ValueError, match="meet"):
-            Sight.of_unminted_work(
-                (OWNER_PERSON_ID,), (), had=had, privacy=None, ask_answered=False
-            )
+            Sight.of_unminted_work((OWNER_PERSON_ID,), (), had=had, covers=None, ask_answered=False)
 
 
 # --- the bound's own refusals and holdings (ADR-0420 §6:7, ADR-0442 §9:1) -----------
@@ -316,12 +312,12 @@ def test_a_record_with_no_stamp_is_held_by_the_bounds_by_whom_alone() -> None:
         (OWNER_PERSON_ID,),
         (_OWNER_SENDS,),
         activation="a",
-        privacy=_THE_OWNER_AND_THE_ENTITY,
+        covers=_THE_OWNER_AND_THE_ENTITY,
         ask_answered=False,
     )
     assert work.holds_conversation(RecordHome.owners())
     assert work.holds_person(OWNER_PERSON_ID)
     unminted = Sight.of_unminted_work(
-        (OWNER_PERSON_ID,), (_OWNER_SENDS,), privacy=_THE_OWNER_AND_THE_ENTITY, ask_answered=False
+        (OWNER_PERSON_ID,), (_OWNER_SENDS,), covers=_THE_OWNER_AND_THE_ENTITY, ask_answered=False
     )
     assert unminted.holds_person(OWNER_PERSON_ID)

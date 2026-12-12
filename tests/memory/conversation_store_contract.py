@@ -4296,7 +4296,7 @@ class ConversationStoreContract:
             (another,),
             (InputSender(speaker=another),),
             activation="a-1",
-            privacy=None,
+            covers=None,
             ask_answered=False,
         )
         empty = (await store.start(score=OWNERS_STAMPS)).id

@@ -1726,7 +1726,7 @@ class MemoryStoreContract:
         the battery as the same store holding only those (ADR-0383 §9:3); the producer's
         sight of the same history holds what anyone may see alone (ADR-0442 §8:2).
         """
-        sight = Sight.of_work(None, (), activation=OWN_ACTIVATION, privacy=None, ask_answered=False)
+        sight = Sight.of_work(None, (), activation=OWN_ACTIVATION, covers=None, ask_answered=False)
         bound_store = sight_store_factory(SightMode.WITHHOLD)
         holding_only = sight_store_factory(SightMode.WITHHOLD)
         history = _sight_history()
