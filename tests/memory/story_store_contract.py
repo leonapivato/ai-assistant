@@ -4038,6 +4038,17 @@ class StoryStoreContract:
             as_of=await store.position(),
         )
         summary_refused(refused, StorySummaryRefusalReason.NOT_HELD)
+        # A held note, then one not held, then one never written: the refusal names the
+        # first not held, as for a note never written (ADR-0452 §2:3, ADR-0383 §8:2).
+        named = (ids["anyone"], ids["entity"], max(ids.values()) + 1000)
+        named_first = await unseen.write_summary(
+            story,
+            draft(line("Again."), score=_ANYONES, took_in_notes=named),
+            as_of=await store.position(),
+        )
+        summary_refused(named_first, StorySummaryRefusalReason.NOT_HELD)
+        assert named_first.refusal is not None
+        assert named_first.refusal.note == ids["entity"]
         assert {one.note_id for one in await notes_of(store, story)} == set(ids.values())
         assert [one.version for one in await versions_of(store, story)] == [
             first.version,
