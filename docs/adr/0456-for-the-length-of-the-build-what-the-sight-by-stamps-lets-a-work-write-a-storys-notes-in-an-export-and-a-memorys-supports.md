@@ -1,6 +1,6 @@
 # 456. For the length of the build, what the sight by stamps lets a work write, a story's notes in an export, and a memory's supports
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Scope: lane PI-a, the sight by stamps (ADR-0442 §3:2; draft PR #4115), and what its change does
   that ADR-0442 §14's rows, ADR-0448 §5's and ADR-0452 §9's do not name. Each point holds until the
