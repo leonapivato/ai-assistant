@@ -1436,9 +1436,9 @@ class ActivationState:
         For the length of the build a joined input whose score the build converted at a
         people set, which names no entity, an approval's tap outcome among them, narrows it
         with every entity left out, as ADR-0449 §8 records of the build's conversions and
-        ADR-0452 §8:1 accepts for the length of the build (its table's routes). It
-        keeps meeting joins after the cut is taken, so a reader that wants the cut's privacy
-        as taken reads it at the cut.
+        ADR-0452 §8:1 accepts for the length of the build (its table's routes). It keeps
+        meeting joins after the cut is taken, and the privacy ground reads it as it stands
+        when the ground is read (ADR-0455 §6:4).
 
         Built by PI-b1 and read by nothing (ADR-0449 §2:2): PI-b3 makes the ``covers`` bound
         from it (§4:1). Derived each time from what was kept; never stored.
