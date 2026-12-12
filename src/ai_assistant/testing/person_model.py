@@ -51,7 +51,10 @@ does not see, its score then the parts it sees with the hub's stamp. It refuses 
 naming another person ``unknown_person``, and one naming a pin, a mark or a suggestion it
 does not see ``unknown_record``; a write naming a field whose part it does not see is
 decided as for a field holding no value, replacing that part where it sets one and
-changing nothing where it clears it (ADR-0454 §5:1 to §5:3).
+changing nothing where it clears it (ADR-0454 §5:1 to §5:3). A ``covers`` bound among the
+sight's bounds is decided for each part, change, pin, mark and suggestion by its own
+stamps, as every other bound is, and never read for a person, who carries no stamp
+(ADR-0442 §9:1, §10:2; ADR-0455 §3:4).
 """
 
 from __future__ import annotations

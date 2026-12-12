@@ -40,7 +40,8 @@ records, settings, spend ledger and lock by reference, with the sight set; it wi
 whatever mode it was built in (ADR-0420 §6:10). A record is held where its sight sees it by
 its score's stamps (ADR-0420 §6:7), and every read, every write naming a record and the
 duplicate lookup and cap count an admission is ruled against read the held records alone,
-as the durable store does.
+as the durable store does. A ``covers`` bound among the sight's bounds is decided by the
+same predicate as every other (ADR-0442 §10:2; ADR-0455 §3:4).
 """
 
 from __future__ import annotations

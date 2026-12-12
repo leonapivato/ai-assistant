@@ -42,7 +42,9 @@ deletion's row, and is held with its conversation (ADR-0389 §3:1, §3:2; ADR-04
 It withholds, whatever mode it was built in (ADR-0420 §6:10), and sees as the store does:
 a message, or a marker by the score kept beside it, by its stamps (ADR-0420 §6:7), and a
 conversation as ADR-0442 §9:2 places it, by itself where the sight holds every
-conversation, or with a message of it the sight sees.
+conversation, or with a message of it the sight sees. A ``covers`` bound among the sight's
+bounds is decided for a message or a marker as every other bound is, and never read for a
+conversation, which carries no stamp (ADR-0442 §9:1, §10:2; ADR-0455 §3:4).
 
 It holds ADR-0293's chat space as the store does: each conversation's transcript,
 "my devices" and each conversation's devices, the change stream as one list of

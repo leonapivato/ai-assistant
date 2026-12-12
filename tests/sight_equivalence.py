@@ -19,7 +19,11 @@ ask both every call in a battery covering each read member:
 :func:`assert_answers_alike` compares the outcomes, a raised error by its class.
 
 From ADR-0420's PI-a every sight sees by stamps (ADR-0420 §6:7, ADR-0442 §10:1), and a
-store bound to a sight withholds whatever mode it was built in (ADR-0420 §6:10).
+store bound to a sight withholds whatever mode it was built in (ADR-0420 §6:10). From
+PI-b3a the sights read beside them a work's sight that carries a ``covers`` bound and the
+sight ``Sight.of_unminted_work`` makes with one (ADR-0455 §3:4, ADR-0442 §10:2): a store
+decides that bound by :meth:`~ai_assistant.core.types.Sight.sees` as every other, and
+never reads it for a record with no stamp (ADR-0442 §9:1).
 
 Each conformance suite owns its history and its battery; this module owns the
 comparison and the sights every suite proves, so the seven bound stores are held to one
@@ -38,6 +42,7 @@ from ai_assistant.core.types import (
     InputSender,
     RecordHome,
     Sight,
+    Viewers,
 )
 
 if TYPE_CHECKING:
@@ -54,12 +59,15 @@ AN_ENTITY: Final = "entity:a-provider"
 _OWNER = InputSender(speaker=OWNER_PERSON_ID)
 _UNIDENTIFIED = InputSender(speaker=UNKNOWN)
 _THE_ENTITY = InputSender(speaker=AN_ENTITY)
+#: An owner's default chat with providers: its ``covers`` bound's privacy (ADR-0449 §4:1).
+_THE_OWNER_AND_THE_ENTITY = Viewers.named((OWNER_PERSON_ID, AN_ENTITY))
 
 
 #: The sights every bound store's suite proves its obligation under, by name. Each is
 #: made by a ``core`` constructor from recorded requesters and senders, as ADR-0383 §6:10
 #: has every sight made, and together they reach every bound kind a sight is made of
-#: from PI-a: ``person``, ``entity`` and ``anyone`` (ADR-0420 §6:8, ADR-0442 §3:2).
+#: from PI-a: ``person``, ``entity`` and ``anyone`` (ADR-0420 §6:8, ADR-0442 §3:2), and
+#: the ``covers`` bound ADR-0455 §3:1 and §3:2 make (§3:4).
 SIGHTS: Final[dict[str, Sight]] = {
     # The owner's message: what the owner may see (ADR-0420 §6:7).
     "owners-work": Sight.of_work(
@@ -91,6 +99,20 @@ SIGHTS: Final[dict[str, Sight]] = {
         activation=OWN_ACTIVATION,
         privacy=None,
         ask_answered=False,
+    ),
+    # The owner's message in a default chat with providers, before the ask answers: the
+    # owner's bound and a ``covers`` bound of the owner and the providers (ADR-0455 §3:2).
+    "owners-work-in-a-default-chat": Sight.of_work(
+        (OWNER_PERSON_ID,),
+        (_OWNER,),
+        activation=OWN_ACTIVATION,
+        privacy=_THE_OWNER_AND_THE_ENTITY,
+        ask_answered=False,
+    ),
+    # The same, where the work's activation's identifier was not minted: the producer's
+    # reader, nothing its own, and the same ``covers`` bound (ADR-0455 §3:1).
+    "unminted-owners-work-in-a-default-chat": Sight.of_unminted_work(
+        (OWNER_PERSON_ID,), (_OWNER,), privacy=_THE_OWNER_AND_THE_ENTITY, ask_answered=False
     ),
 }
 

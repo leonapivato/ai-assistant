@@ -30,8 +30,9 @@ was built in (ADR-0420 §6:10): it holds a record its sight sees by its score's 
 (ADR-0420 §6:7) or, for an effect or an approval request, as made by its sight's
 activation (§7:4), and every read and every decision a write rests on reads the held
 records alone, as the durable store does; a write's own checks read every record (§7:11),
-and no stop record is given back (§3:3). A test stand-in that subclasses it is bound
-as itself, so its overrides run on the binding too.
+and no stop record is given back (§3:3). A ``covers`` bound among the sight's bounds is
+decided by the same predicate as every other (ADR-0442 §10:2; ADR-0455 §3:4). A test
+stand-in that subclasses it is bound as itself, so its overrides run on the binding too.
 """
 
 from __future__ import annotations

@@ -2539,7 +2539,9 @@ class NotificationStoreContract(ABC):
         owner; an unidentified sender's, the owner's beside an unidentified sender's, an
         event's with Unknown requesting and a producer with no requesters, what anyone may
         see; the entity's, what anyone may see or names
-        it. No record here is recorded as made by an activation (§7:4).
+        it; the owner's work in a default chat, whose ``covers`` bound holds the owner and
+        the entity, and the same work unminted, what anyone may see or names both
+        (ADR-0455 §3:4). No record here is recorded as made by an activation (§7:4).
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
@@ -2549,6 +2551,13 @@ class NotificationStoreContract(ABC):
         anyones = {name for name, one in privacies.items() if one.is_anyone}
         owners = anyones | {name for name, one in privacies.items() if OWNER_PERSON_ID in one.names}
         entitys = anyones | {name for name, one in privacies.items() if AN_ENTITY in one.names}
+        # ADR-0455 §3:4: what a ``covers`` bound of the owner and the entity sees beside the
+        # owner's bound, read off the privacies: anyone, or naming both.
+        defaults = anyones | {
+            name
+            for name, one in privacies.items()
+            if {OWNER_PERSON_ID, AN_ENTITY} <= set(one.names)
+        }
         assert anyones
         assert owners - anyones
         assert entitys - owners
@@ -2565,6 +2574,8 @@ class NotificationStoreContract(ABC):
             "run-over-the-shared-things": owners,
             "run-over-the-owners-domain": owners,
             "owners-work-with-an-unidentified-sender": anyones,
+            "owners-work-in-a-default-chat": defaults,
+            "unminted-owners-work-in-a-default-chat": defaults,
         }
 
     async def test_a_record_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(

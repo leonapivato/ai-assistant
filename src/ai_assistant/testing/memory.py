@@ -380,7 +380,10 @@ class FakeMemoryStore:
 
     **A fake bound to a sight** (ADR-0383 §7) is a copy of this one sharing its
     records, keys, counters, walk positions and modelled resource by reference, with
-    the sight set, as the memory stores' are.
+    the sight set, as the memory stores' are. A ``covers`` bound among the sight's bounds
+    is decided by :meth:`~ai_assistant.core.types.Sight.sees` as every other is, so it
+    holds a record only where its privacy also covers the viewers that bound holds, its
+    activation's episode aside (ADR-0442 §10:2; ADR-0455 §3:4).
     """
 
     def __init__(
