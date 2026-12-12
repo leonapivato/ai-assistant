@@ -668,16 +668,21 @@ _MAIN_ROW_5: Final = {
 }
 
 
-async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn() -> None:
+@pytest.mark.parametrize("records_mark", [False, True], ids=["harness", "mark-recorded"])
+async def test_row_5_the_task_manager_refuses_a_mixed_works_spawn(records_mark: bool) -> None:
     """ADR-0440 §3:1 (ADR-0439 §7:3): a work a sender's input starts whose requesters are
     the owner and Unknown is decided as ``main`` decides it (its facts, its runs and its
     outcome under every table as ``main``'s), and the Task Manager refuses its spawn before
-    anything is written: the work's sight, bounded by anyone for its unidentified sender,
-    does not see the owner's home (ADR-0388 §6:2, ``_NotOffered``). No work a sender's
-    input starts with Unknown among its requesters sets a task through the Task Manager, so
-    the row's author is reached by no production path."""
+    anything is written: such a work is no person's (``persons_work``, an unidentified
+    sender among its inputs), and spawning is a person's work's (ADR-0452 §7), read at the
+    write (``_NotOffered``). Alike where the mark is recorded, as production records it,
+    where the task would be scored at the mark, privacy anyone, which the work's sight sees
+    by its stamps, so only the person's-work check refuses it. No work a sender's input
+    starts with Unknown among its requesters sets a task through the Task Manager, so the
+    row's author is reached by no production path."""
     world = _World()
     state = _hub_chat(OWNER_READ, NO_LINK)
+    state.records_mark = records_mark
     assert state.requesters == (OWNER_PERSON_ID, UNKNOWN)
     assert state.work_facts == WorkFacts(
         for_whom=FOR_THE_OWNER,
