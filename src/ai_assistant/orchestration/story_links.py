@@ -113,6 +113,7 @@ if TYPE_CHECKING:
         SayField,
         Score,
         Sight,
+        Speaker,
         StoryNote,
         StorySummaryLine,
         StorySummaryState,
@@ -711,6 +712,8 @@ class StoryLinksStage:
         placement: Placement,
         said: tuple[SayField, LevelField],
         senders: Sequence[InputSender],
+        requesters: Sequence[Speaker],
+        facts_recorded: bool,
         carried: Score | None = None,
     ) -> StoryLinksDecision:
         """Write the links of one activation's latest recorded understanding.
@@ -733,9 +736,11 @@ class StoryLinksStage:
                 with ``said`` (``ActivationState.carried_score``): a story the run starts
                 and its note carry it beside the work's score (ADR-0438 §3:1). ``None``
                 for a caller holding no work, whose writes are scored as built.
-            senders: Every sender of every input the work holds (``held_senders``),
-                required: where one is unidentified or an entity, a work of ADR-0442
-                §14's row A1 or A3, the run writes to no story (:func:`links_nothing`).
+            senders: Every sender of every input the work holds (``held_senders``).
+            requesters: The work's requesters (``ActivationState.requesters``).
+            facts_recorded: Whether the work's facts were recorded. With ``senders``
+                and ``requesters``, required: they decide whether the run writes to no
+                story (:func:`links_nothing`).
 
         Returns:
             The decision: ``done`` with what was linked, started and refused, or
@@ -750,7 +755,9 @@ class StoryLinksStage:
             home,
             _started_score(converted_score(*said, placement), carried),
             rule_score(placement),
-            links=not (guarded := links_nothing(senders)),
+            links=not (
+                guarded := links_nothing(senders, requesters, facts_recorded=facts_recorded)
+            ),
         )
         try:
             async with self._serial:
@@ -782,31 +789,44 @@ class StoryLinksStage:
         return writes.decision(StageOutcome.DONE)
 
 
-def links_nothing(senders: Iterable[InputSender]) -> bool:
-    """Whether a work writes to no story: an A1 or an A3 work's.
+def links_nothing(
+    senders: Iterable[InputSender], requesters: Iterable[Speaker], *, facts_recorded: bool
+) -> bool:
+    """Whether a work writes to no stored story: an A1 or an A3 work's, or one with no facts.
 
-    Where any sender is unidentified (ADR-0442 §14's row A1) or an entity (row A3). Rows
+    Where any sender is unidentified (ADR-0442 §14's row A1) or an entity (row A3), any
+    requester is an entity, the hub among them, or the work's facts were not recorded
+    (ADR-0452 §5): the decision that records it. A requester that is Unknown, an event's
+    or a task's whose stored requesters are Unknown (row A2), is not by itself one. Rows
     A1 and A3 record what such a work now **holds**, a story of anyone among it
     (ADR-0452 §2:1), and no row records that it may also **write** to such a story, a
     member, a start or a note, which would add to it and could narrow it (ADR-0433 §2:2):
     ``main``'s withholding store refused each, the story held by no home its sight saw.
     So this guard keeps that unlisted outcome at ``main``'s, the coordinator's ruling,
-    until a decision lists it, at this stage (a link and a start) and at planning's
-    writing story calls (``StoryCalls``), each answered in the words ``main`` answered
-    it. It keys on the senders alone: no production work has an entity requester and no
-    entity sender (ADR-0452 §7 as ADR-0453 amends it), and a work whose facts were not
-    recorded (ADR-0452 §5), reached only through a defect, is not guarded. A work with
-    no sender, an event's (row A2), is not guarded and stays as ADR-0448 §2 records it.
+    until a decision lists it, at this stage (a link and a start naming an earlier
+    episode) and at planning's writing story calls (``StoryCalls``), each answered in
+    the words ``main`` answered it. A start holding the work's own episode alone, which
+    ``main`` wrote (ADR-0383 §7:4), stays. An event's work (row A2) is not guarded and
+    stays as ADR-0448 §2 records it.
 
     Args:
         senders: Every sender of every input the work holds.
+        requesters: The work's requesters.
+        facts_recorded: Whether the work's facts were recorded.
 
     Returns:
         Whether its run links nothing.
     """
-    return any(
+    if not facts_recorded:
+        return True
+    if any(
         isinstance(one.speaker, Unknown) or identity_kind(one.speaker) is not IdentityKind.PERSON
         for one in senders
+    ):
+        return True
+    return any(
+        not isinstance(one, Unknown) and identity_kind(one) is not IdentityKind.PERSON
+        for one in requesters
     )
 
 

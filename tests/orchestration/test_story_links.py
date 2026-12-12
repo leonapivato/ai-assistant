@@ -678,6 +678,8 @@ async def test_a_story_the_run_links_into_is_met_with_the_work_s_score() -> None
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.linked == (created.story_id,)
@@ -698,6 +700,8 @@ async def test_a_story_link_links_the_activation_with_the_understanding_actor() 
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert (decision.outcome, decision.linked, decision.started) == (
@@ -732,6 +736,8 @@ async def test_a_link_to_a_merged_story_follows_it_to_where_it_went() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.linked == (last,)
@@ -752,6 +758,8 @@ async def test_every_merge_is_followed_however_long_the_chain() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert (decision.linked, decision.refused) == ((chain[-1],), ())
@@ -782,6 +790,8 @@ async def test_two_activations_linking_one_unstoried_episode_start_one_story() -
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
             senders=(),
+            requesters=(),
+            facts_recorded=True,
         ),
         stage.record(
             [activation("e-1")],
@@ -791,6 +801,8 @@ async def test_two_activations_linking_one_unstoried_episode_start_one_story() -
             placement=OWNERS_SCORE,
             said=(OWNERS_SAY, Sureness.NORMAL),
             senders=(),
+            requesters=(),
+            facts_recorded=True,
         ),
     )
 
@@ -816,6 +828,8 @@ async def test_an_earlier_episode_s_stories_take_the_activation() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.linked == (second, first)
@@ -835,6 +849,8 @@ async def test_earlier_episodes_in_no_story_start_one_story_with_the_activation(
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.started is not None
@@ -868,6 +884,8 @@ async def test_a_story_the_run_starts_takes_the_home_it_is_handed(home: RecordHo
         placement=OWNERS_SCORE,
         said=said,
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.started is not None
@@ -887,6 +905,8 @@ async def test_no_links_write_nothing() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert (decision.outcome, decision.linked, decision.started) == (StageOutcome.DONE, (), None)
@@ -905,6 +925,8 @@ async def test_a_refused_link_is_recorded_and_the_rest_goes_on() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -930,6 +952,8 @@ async def test_a_story_store_error_is_a_failed_decision_carrying_it() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.FAILED
@@ -956,6 +980,8 @@ async def test_a_link_into_a_story_of_another_home_is_refused_and_the_rest_goes_
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -982,6 +1008,8 @@ async def test_a_link_to_a_merged_story_is_judged_where_it_went() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert [(one.reason, one.story_id) for one in decision.refused] == [
@@ -1006,6 +1034,8 @@ async def test_a_start_holding_an_earlier_episode_of_another_home_starts_nothing
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -1044,6 +1074,8 @@ async def test_a_start_judges_its_episodes_against_the_home_its_minting_score_de
         placement=OWNERS_SCORE,
         said=(Say.a_stranger(), Sureness.NONE),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -1079,6 +1111,8 @@ async def test_a_start_judges_the_activation_s_own_episode_against_the_story_s_h
         placement=OWNERS_SCORE,
         said=(Say.a_stranger(), Sureness.NONE),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -1101,6 +1135,8 @@ async def test_a_start_of_earlier_episodes_of_its_own_home_starts_as_before() ->
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.started is not None
@@ -1125,6 +1161,8 @@ async def test_a_start_holding_an_episode_with_no_record_is_refused_and_writes_n
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.DONE
@@ -1146,6 +1184,8 @@ async def test_a_memory_store_error_is_a_failed_decision_carrying_it() -> None:
         placement=OWNERS_SCORE,
         said=(OWNERS_SAY, Sureness.NORMAL),
         senders=(),
+        requesters=(),
+        facts_recorded=True,
     )
 
     assert decision.outcome is StageOutcome.FAILED
