@@ -706,7 +706,11 @@ class TaskManager:
     work's task calls reach, and the stop call's read of what it set up, reads and writes
     through the stores the holder binds to the calling work's sight
     (:func:`~ai_assistant.orchestration.activation_state.work_sight`), read as each store
-    is reached, and fails where no work runs. The same operations from outside (§10:1,
+    is reached, and fails where no work runs; save :meth:`spawn`, whose check and write
+    are made through the plan store bound to the calling work's writing sight, its bounds
+    by requester and by sender alone
+    (:func:`~ai_assistant.orchestration.activation_state.writing_sight`; ADR-0452 §4:3,
+    ADR-0455 §3:3). The same operations from outside (§10:1,
     §10:2), :meth:`scheduled_outside_a_work`, :meth:`recent_outside_a_work`,
     :meth:`cancel_outside_a_work` and :meth:`replace`, are the owner's own acts and no
     work's (§10:5): they run with one implementation each, shared with a work's (§10:4),
@@ -1364,8 +1368,8 @@ class TaskManager:
         Raises:
             ClaimStopped: If the store holds a stop record for the spawner.
             PlanningError: If the spawn does not validate or the store fails.
-            _NotOffered: If the work's sight does not see the task, or the work is no
-                longer the spawner's person's: nothing is written, and the call is
+            _NotOffered: If the work's writing sight does not see the task, or the work
+                is no longer the spawner's person's: nothing is written, and the call is
                 answered as one not offered to the work.
         """
         state = _setting_work()

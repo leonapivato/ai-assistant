@@ -5880,7 +5880,9 @@ class SightReader(StrEnum):
     WORK = "work"
     """A work's stages, the tidy-up a work asks for included (§6:4 to §6:6, §6:8)."""
     PRODUCER = "producer"
-    """A producer reading for a work that has ended (§6:7)."""
+    """A producer reading for a work that has ended (§6:7), and a live work whose
+    activation's identifier was not minted (:meth:`Sight.of_unminted_work`, ADR-0455 §3:1),
+    with nothing its own."""
     RUN = "run"
     """An ADR-0384 run tending one domain (§6:8)."""
     OWNERS_ACT = "owners_act"
@@ -6036,8 +6038,9 @@ class Sight(BaseModel):
     Made by the constructors below, from recorded facts alone (§6:10): :meth:`of_work`,
     :meth:`of_unminted_work` for a live work whose activation's identifier was not minted
     (ADR-0455 §3:1), :meth:`of_producer`, :meth:`of_run`, :meth:`of_tidy_up` and, for an
-    owner's own act, :meth:`of_owners_act` (ADR-0385 §3:3). ``reader`` records which of
-    them made it and decides nothing a sight sees. A ``covers`` bound is made by
+    owner's own act, :meth:`of_owners_act` (ADR-0385 §3:3). ``reader`` records who reads
+    by it, :meth:`of_producer` and :meth:`of_unminted_work` both making a producer's reader
+    (ADR-0455 §3:1), and decides nothing a sight sees. A ``covers`` bound is made by
     :meth:`of_work` and :meth:`of_unminted_work` alone (ADR-0455 §3:1, §3:2).
 
     Attributes:
@@ -6374,8 +6377,8 @@ class Sight(BaseModel):
             senders: Every sender of every input it holds. Not read where ``requesters``
                 is ``None``.
             had: The sight it had, where its sight was made before.
-            covers: The privacy its ``covers`` bound holds, or ``None`` where it is handed
-                none.
+            covers: The privacy its ``covers`` bound holds, ADR-0449 §4:1's, or ``None``
+                where it is handed none.
             ask_answered: Whether understanding's ask has answered; where it has, no
                 ``covers`` bound is made.
 
