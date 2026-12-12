@@ -199,8 +199,8 @@ def test_a_works_sight_is_refused_a_sight_it_did_not_have() -> None:
 
 
 @pytest.mark.parametrize("constructor", [Sight.of_work, Sight.of_unminted_work])
-def test_the_two_inputs_are_required_and_defaulted_by_none(constructor: object) -> None:
-    """§3:2: every caller states both; none is defaulted."""
+def test_the_two_inputs_are_required_with_no_default(constructor: object) -> None:
+    """§3:2: every caller states both; neither has a default."""
     parameters = inspect.signature(constructor).parameters  # type: ignore[arg-type]
     for name in ("covers", "ask_answered"):
         assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY

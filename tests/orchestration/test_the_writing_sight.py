@@ -8,6 +8,8 @@ accessor, :func:`~ai_assistant.orchestration.activation_state.writing_sight`, an
 one field, ``ActivationState._writing_sight``, made by ``ActivationState._see`` alone. Any
 reference to either name in the package, by its own name, as an attribute or in an import,
 is read as reading it; its name in a docstring is not, nor a string passed to ``getattr``.
+An import is placed in a scope of its own, ``<import>``, so the two modules may import the
+accessor and no other module-level code of theirs may name it.
 
 **Equal to the work's sight until PI-b3b** (ADR-0455 §2:2): both are made handed no
 privacy, so neither carries a ``covers`` bound, and the second half pins that.
@@ -65,10 +67,10 @@ READERS: Final = frozenset(
         # The one accessor (§3:3).
         "orchestration/activation_state.py:writing_sight",
         # ADR-0452 §4:3's request check and the plan store it writes through.
-        "orchestration/approval_calls.py:<module>",
+        "orchestration/approval_calls.py:<import>",
         "orchestration/approval_calls.py:ApprovalCalls._writing",
         # ADR-0452 §4:3's task check and the plan store it writes through.
-        "orchestration/task_manager.py:<module>",
+        "orchestration/task_manager.py:<import>",
         "orchestration/task_manager.py:TaskManager.spawn",
     }
 )
@@ -105,13 +107,17 @@ class _Readers(ast.NodeVisitor):
             self.found.add(self._here())
         self.generic_visit(node)
 
+    def _imported(self) -> str:
+        """An import's own scope, apart from the code beside it at module level."""
+        return f"{self._module}:{'.'.join(self._scope) or '<import>'}"
+
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if any(one.name in _NAMES for one in node.names):
-            self.found.add(self._here())
+            self.found.add(self._imported())
 
     def visit_Import(self, node: ast.Import) -> None:
         if any(one.name.rsplit(".", 1)[-1] in _NAMES for one in node.names):
-            self.found.add(self._here())
+            self.found.add(self._imported())
 
 
 def writing_sight_readers(root: Path = _PACKAGE) -> frozenset[str]:
@@ -146,9 +152,11 @@ class Stage:
         self.make = activation_state.writing_sight
 def by_string(state) -> None:
     getattr(state, "_writing_sight")
+_ALIAS = writing_sight
 '''
     (tmp_path / "stage.py").write_text(source, encoding="utf-8")
     assert writing_sight_readers(tmp_path) == {
+        "stage.py:<import>",
         "stage.py:<module>",
         "stage.py:called",
         "stage.py:qualified",

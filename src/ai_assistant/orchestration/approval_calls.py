@@ -275,7 +275,8 @@ class ApprovalCalls:
         Args:
             stores: The holder that binds stores for a pass (ADR-0383 §9:1): the plan
                 store, which holds the Approvals channel's content, is read and written
-                bound to the asking work's sight.
+                bound to the asking work's writing sight, its bounds by requester and by
+                sender alone (ADR-0452 §4:3, ADR-0455 §3:3).
             expiry: How long a request waits on its person: the composition root's
                 constant (§3:5).
             now: The clock a request's write is stamped by.
