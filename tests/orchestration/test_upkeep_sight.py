@@ -46,10 +46,12 @@ from ai_assistant.core.types import (
     PermissionOutcome,
     PermissionRuling,
     RecordHome,
+    Score,
     Sight,
     SightBound,
     SightMode,
     SightReader,
+    Stamp,
     StoryActor,
     StoryFlag,
     StoryFlagKind,
@@ -60,6 +62,7 @@ from ai_assistant.core.types import (
     ToolCall,
     ToolFailureKind,
     ToolOutcome,
+    Viewers,
     converted_score,
     scores_together,
 )
@@ -70,6 +73,7 @@ from ai_assistant.orchestration.story_calls import (
     TIDY_STORY,
     StoryCalls,
     tidy_up_asked_by,
+    work_writes_to_no_story,
 )
 from ai_assistant.orchestration.story_tidy_up import (
     STORY_TIDY_UP_PROMPT,
@@ -410,7 +414,7 @@ async def test_the_asking_work_s_sight_is_carried_into_the_task_the_tidy_up_runs
         sight = work.sight
 
     async def tidy(carried: Sight | None) -> ToolResult:
-        with tidy_up_asked_by(carried):
+        with tidy_up_asked_by(carried, writes=True):
             return await calls.run(_tidy_call(trip))
 
     loop = asyncio.get_running_loop()
@@ -422,6 +426,119 @@ async def test_the_asking_work_s_sight_is_carried_into_the_task_the_tidy_up_runs
     assert unasked.failure.kind is ToolFailureKind.INTERNAL
     assert asked.outcome is ToolOutcome.SUCCEEDED
     assert list(model.shown) == ["trip"]
+    state = await world.stories.current_summary(trip)
+    assert state is not None
+    assert state.summary is not None
+
+
+async def _anyones_story() -> tuple[_World, str, _Model, StoryCalls]:
+    """A story of anyone of the shared things, an earlier episode of anyone and a note in it,
+    the running work's own episode in the same home: one an A1 or an A3 work holds."""
+    world = _World(SightMode.WITHHOLD)
+    await world.hold(
+        _of(_SHARED, episode("s-1", text="The boiler.")),
+        _of(_SHARED, episode(WORK_ACTIVATION, open_=True)),
+    )
+    made = await world.stories.create(
+        [activation("s-1")],
+        actor=StoryActor.UNDERSTANDING,
+        score=Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())),
+    )
+    assert made.story_id is not None
+    await world.stories.append_note(
+        made.story_id,
+        "boiler",
+        author=StoryNoteAuthor.PLANNING,
+        written_during="s-1",
+        score=Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())),
+    )
+    model = _Model(_TIDIED, key="note")
+    return (
+        world,
+        made.story_id,
+        model,
+        StoryCalls(stores=world.stores, tidy_up=world.tidy_up(model)),
+    )
+
+
+_GUARDED: Final = pytest.mark.parametrize(
+    "sender",
+    [_UNIDENTIFIED, InputSender(speaker="entity:a-provider")],
+    ids=["unidentified-row-a1", "entitys-row-a3"],
+)
+
+
+@_GUARDED
+async def test_a_guarded_work_s_tidy_up_in_its_own_task_is_told_the_story_is_not_there(
+    sender: InputSender,
+) -> None:
+    """ADR-0456 §4:1, the path production runs: the phases' glue reads the guard in the work
+    when it starts the tidy-ups (``work_writes_to_no_story``) and carries it, with the
+    sight, into a task with a fresh context (``tidy_up_asked_by``). The story of anyone the
+    work holds is then answered as one never written, the model is not called and nothing
+    is written, as on ``main``."""
+    world, story_id, model, calls = await _anyones_story()
+    with work_of(sender) as work:
+        sight = work.sight
+        writes = not work_writes_to_no_story()
+    assert sight is not None
+    assert await world.stories.bound(sight).header(story_id) is not None
+    assert not writes
+
+    async def tidy(named: str) -> ToolResult:
+        with tidy_up_asked_by(sight, writes=writes):
+            return await calls.run(_tidy_call(named))
+
+    loop = asyncio.get_running_loop()
+    held = await loop.create_task(tidy(story_id), context=contextvars.Context())
+    never = await loop.create_task(tidy("story:never"), context=contextvars.Context())
+
+    assert held.outcome is ToolOutcome.FAILED
+    assert held.failure is not None
+    assert never.failure is not None
+    assert (held.failure.kind, held.failure.message) == (
+        never.failure.kind,
+        never.failure.message,
+    )
+    assert model.messages == []
+    state = await world.stories.current_summary(story_id)
+    assert state is not None
+    assert state.summary is None
+
+
+@_GUARDED
+async def test_a_guarded_work_s_tidy_up_inside_the_work_is_told_the_story_is_not_there(
+    sender: InputSender,
+) -> None:
+    """ADR-0456 §4:1, the inline path: read in the work where it runs inside it."""
+    _, story_id, model, calls = await _anyones_story()
+    with work_of(sender):
+        held = await calls.run(_tidy_call(story_id))
+        never = await calls.run(_tidy_call("story:never"))
+    assert held.failure is not None
+    assert never.failure is not None
+    assert (held.failure.kind, held.failure.message) == (
+        never.failure.kind,
+        never.failure.message,
+    )
+    assert model.messages == []
+
+
+async def test_a_persons_work_s_tidy_up_in_its_own_task_still_runs() -> None:
+    """The guard refuses nothing ``main`` allows: the owner's work's tidy-up, carried into
+    its own task with the guard it read, writes the summary as before."""
+    world, trip, _, calls = await _asked(SightMode.WITHHOLD)
+    with work_of(_OWNER) as work:
+        sight = work.sight
+        writes = not work_writes_to_no_story()
+    assert writes
+
+    async def tidy() -> ToolResult:
+        with tidy_up_asked_by(sight, writes=writes):
+            return await calls.run(_tidy_call(trip))
+
+    result = await asyncio.get_running_loop().create_task(tidy(), context=contextvars.Context())
+    assert result.outcome is ToolOutcome.SUCCEEDED, result
     state = await world.stories.current_summary(trip)
     assert state is not None
     assert state.summary is not None

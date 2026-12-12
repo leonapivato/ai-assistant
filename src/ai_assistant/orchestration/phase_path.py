@@ -505,6 +505,7 @@ from ai_assistant.orchestration.story_calls import (
     STORY_CALL_CAPABILITIES,
     TIDY_STORY_CAPABILITY,
     tidy_up_asked_by,
+    work_writes_to_no_story,
 )
 from ai_assistant.orchestration.story_links import admitted_episodes, summary_score
 from ai_assistant.orchestration.story_privacy import StoryVisibility, story_visibility
@@ -7884,6 +7885,8 @@ class PhasePath:
                 sight=_running_sight(),
                 scores=_running_scores(),
                 carried=_running_carried(),
+                # ADR-0456 §4:1, read here in the work and carried into the task.
+                writes=not work_writes_to_no_story(),
             )
         )
 
@@ -7895,6 +7898,7 @@ class PhasePath:
         home: RecordHome | None,
         sight: Sight | None,
         scores: Callable[[ToolCall, RecordHome, datetime], Score] | None,
+        writes: bool,
         carried: Callable[[], Score] | None = None,
     ) -> None:
         """Run the tidy-ups through acting, logging rather than raising what escapes.
@@ -7910,7 +7914,7 @@ class PhasePath:
         its activation's score is read for the summary each writes (ADR-0438 §6:1).
         """
         try:
-            with tidy_up_asked_by(sight, carried):
+            with tidy_up_asked_by(sight, carried, writes=writes):
                 await self._acting.act(
                     tidies, held=working.held, home=home, sight=sight, scores=scores
                 )

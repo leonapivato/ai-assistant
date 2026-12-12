@@ -876,7 +876,7 @@ def test_the_tidy_ups_task_reads_the_works_carried_score_beside_its_sight() -> N
     assert StoryCalls._asking_score() is None, "no work, no score"
     sight = state.sight
     assert sight is not None
-    with tidy_up_asked_by(sight, carried):
+    with tidy_up_asked_by(sight, carried, writes=True):
         assert StoryCalls._asking_score() is carried
 
 

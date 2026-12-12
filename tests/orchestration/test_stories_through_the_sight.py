@@ -733,6 +733,99 @@ def test_who_writes_to_no_story() -> None:
     assert not links_nothing((owner,), (OWNER_PERSON_ID,), facts_recorded=True)
 
 
+@_A1_A3_AND_JOINED
+async def test_a_guarded_works_move_is_answered_at_planning_as_main_answered_it(
+    senders: tuple[ReadSender, ...],
+) -> None:
+    """ADR-0456 §4:1 at planning's check (``StoryCalls.refusal``): a guarded work's move
+    naming a note, on a story of anyone it holds, is answered "the story named is not
+    there", as the same move on a story never written, before it is authorized."""
+    world = await _world(SightMode.WITHHOLD)
+    anyones = (
+        await world.stories.create(
+            [activation(_EARLIER)],
+            actor=StoryActor.OWNER,
+            score=Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone())),
+        )
+    ).story_id
+    assert anyones is not None
+    with work_of(*senders) as work:
+        reasons = [
+            await world.calls.refusal(_proposed(story_id), sight=_sight(work), owner_records=True)
+            for story_id in (anyones, _NEVER)
+        ]
+    assert reasons[0] == reasons[1] == "the story named is not there"
+
+
+@pytest.mark.parametrize(
+    "facts_recorded", [True, False], ids=["entity-requester", "facts-not-recorded"]
+)
+async def test_a_work_guarded_by_its_requester_or_its_facts_makes_no_story_call_write(
+    monkeypatch: pytest.MonkeyPatch,
+    facts_recorded: bool,
+) -> None:
+    """ADR-0456 §4:1's other two limbs, read by the story calls from the running work: an
+    owner's work whose requester is an entity, or whose facts were not recorded, writes to
+    no story, each call answered as on a story never written."""
+    world = await _world(SightMode.WITHHOLD)
+    with work_of(_OWNER) as work:
+        if facts_recorded:
+            monkeypatch.setattr(work, "requesters", (_AN_ENTITY,))
+        else:
+            monkeypatch.setattr(type(work), "work_facts", property(lambda _state: None))
+        noted = await world.calls.run(
+            _call(
+                NOTE_STORY, {STORY_ARGUMENT: world.trip, NOTE_ARGUMENT: "Pack light."}, decision="d"
+            )
+        )
+        never = await world.calls.run(
+            _call(NOTE_STORY, {STORY_ARGUMENT: _NEVER, NOTE_ARGUMENT: "Pack light."}, decision="e")
+        )
+    assert noted == never
+    assert noted.outcome is ToolOutcome.FAILED
+
+
+@pytest.mark.parametrize(
+    "sender",
+    [_UNIDENTIFIED, ReadSender(InputSender(speaker=_AN_ENTITY))],
+    ids=["unidentified-row-a1", "entitys-row-a3"],
+)
+async def test_a_guarded_works_earlier_episode_in_a_story_is_taken_as_in_none(
+    sender: ReadSender,
+) -> None:
+    """ADR-0456 §4:1 at the links stage: a guarded work's earlier episode that sits in a
+    story of anyone is taken as in none, so the run goes to the start and is refused
+    ``unknown_activation`` naming it, as ``main``, where such a work held no story, answered;
+    not ``unknown_story`` naming the story."""
+    world = await _world(SightMode.WITHHOLD)
+    anyones = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+    earlier = episode("a-in").model_copy(update={"score": anyones})
+    await world.memory.write_atomic(
+        [MemoryWrite(record=earlier, mode=MemoryWriteMode.INSERT_IF_ABSENT)]
+    )
+    held = (
+        await world.stories.create([activation("a-in")], actor=StoryActor.OWNER, score=anyones)
+    ).story_id
+    assert held is not None
+    with work_of(sender) as work:
+        assert await world.stories.bound(_sight(work)).stories_of(activation("a-in"))
+        decision = await world.links.record(
+            [activation("a-in")],
+            sight=_sight(work),
+            activation_id=WORK_ACTIVATION,
+            home=RecordHome.shared(),
+            placement=Placement(),
+            said=work.said_now(),
+            senders=work.held_senders,
+            requesters=work.requesters or (),
+            facts_recorded=work.work_facts is not None,
+        )
+    assert decision.linked == ()
+    assert [(one.reason, one.member) for one in decision.refused] == [
+        (StoryRefusalReason.UNKNOWN_ACTIVATION, activation("a-in"))
+    ]
+
+
 @_LEVELS
 async def test_a_persons_work_with_no_such_sender_is_refused_no_story_write(
     sender: ReadSender,
@@ -842,6 +935,9 @@ async def test_the_engines_pass_hands_the_links_stage_its_episodes_home() -> Non
     ((requesters, facts_recorded),) = whom
     assert given
     assert facts_recorded
+    record = captured.processing_record
+    assert record is not None
+    assert requesters == tuple(record.requesters)
     assert links_nothing(given, requesters, facts_recorded=facts_recorded)
 
 
