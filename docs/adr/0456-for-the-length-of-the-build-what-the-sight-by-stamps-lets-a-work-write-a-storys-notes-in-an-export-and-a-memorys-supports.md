@@ -1,6 +1,6 @@
 # 456. For the length of the build, what the sight by stamps lets a work write, a story's notes in an export, and a memory's supports
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0460 (§5:1, in *and the send's check*, from the merge of PO-d2, the way out's swap, for the length of the build: the privacy check, `check_privacy` against the call's audience, in its place)
 - Date: 2026-12-12
 - Scope: lane PI-a, the sight by stamps (ADR-0442 §3:2; draft PR #4115), and what its change does
   that ADR-0442 §14's rows, ADR-0448 §5's and ADR-0452 §9's do not name. Each point holds until the
@@ -37,6 +37,7 @@
   note on a `Conversation`) and ADR-0448 (§4's note on a person-model record with no stamp of the
   owner's, §5's row on it, §7's item on a bound `clear`, and a Consequence on what is lost) (§10). It
   amends nothing else.
+- Partially superseded: 2026-12-15 by [ADR-0460](0460-for-the-length-of-the-build-how-the-authorizers-swap-is-read-and-what-it-changes-that-adr-0451s-rows-do-not-list.md) — for the length of the build alone, from the merge of PO-d2, the way out's swap. §5:1, in *and the send's check*: from that merge the hub runs no check of a send against the mark, so a work whose sight holds an owner's hub chat conversation through a message of it writes a text into it where the authority check and the privacy check, `check_privacy` against the call's audience (ADR-0420 §3, §4), pass the call (ADR-0460 §4:1); the row on a work of row A3 and such a conversation, *where the authority check and the send's check pass it*, reads the same. Every other limb of §5:1, and §5:2, stand. This replacement takes effect on ratification of ADR-0460. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
 
 ## Context
 
