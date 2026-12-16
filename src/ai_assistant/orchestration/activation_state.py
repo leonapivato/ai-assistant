@@ -1448,8 +1448,9 @@ class ActivationState:
         meeting joins after the cut is taken, and the privacy ground reads it as it stands
         when the ground is read (ADR-0455 §6:4).
 
-        Built by PI-b1 and read by nothing (ADR-0449 §2:2): PI-b3 makes the ``covers`` bound
-        from it (§4:1). Derived each time from what was kept; never stored.
+        Built by PI-b1 (ADR-0449 §2:2); read by :meth:`_see`, which makes the work's
+        ``covers`` bound from it as it stands each time the sight is made, from PI-b3b (§4:1,
+        ADR-0455 §4). Derived each time from what was kept; never stored.
         """
         privacy = self.starting_privacy
         for one in self.joined:
@@ -1974,9 +1975,10 @@ class ActivationState:
         Every understanding version recorded by now, elided ones counted, is its first
         pass's, replaced by the re-run; and the mark is met afresh from the floor, nothing
         kept so far counting toward it (:meth:`rerun_mark`). No recorded version changes.
-        Its sight is left as its inputs made it: it takes no bound from its say, so nothing
-        in it is made again (ADR-0407 §7:2). Nothing of the grounds it re-runs on is
-        recorded (ADR-0398 §4:7).
+        Its sight is made again (ADR-0449 §4:1, ADR-0455 §4:1): from its inputs, as at a
+        join, with its ``covers`` bound made from :attr:`cut_privacy` as it stands, and none
+        where understanding's ask answered; it takes no bound from its say (ADR-0407 §7:2).
+        Nothing of the grounds it re-runs on is recorded (ADR-0398 §4:7).
 
         Returns:
             How many versions it replaced.
@@ -1994,6 +1996,8 @@ class ActivationState:
         self.rerun_pending = False
         self._arrivals_at_rerun = len(self._arrivals)
         self.rerun_mark()
+        # ADR-0449 §4:1, ADR-0455 §4:1: made again at the re-run's start.
+        self._see(at="rerun")
         return replaced
 
     def asked_narrower(self) -> None:
@@ -2003,9 +2007,14 @@ class ActivationState:
         cut is taken, only where :func:`~ai_assistant.orchestration.cut.ask_answers` says
         the ask answers; the re-run is then owed on it (:attr:`rerun_grounds`). Once, and
         never after the cut is taken: understanding asks on its first run alone (§4:4).
+
+        **The moment the ask answers** (ADR-0455 §4:1, ADR-0449 §4:1): the work's sight is
+        made again here, without its ``covers`` bound, so the cut's reads of its links are
+        made through it, and is made again, still without it, at the re-run's start.
         """
         if self.taken_cut is None:
             self.narrower_asked = True
+            self._see(at="ask")
 
     def rerun_recalled(self, recall: ActivationRecall) -> None:
         """Record the re-run once its run of recall ends (ADR-0394 §4:6): set once.
@@ -2165,15 +2174,17 @@ class ActivationState:
         :meth:`~ai_assistant.core.types.Sight.of_work` from :attr:`requesters`,
         :attr:`held_senders` and the activation, met with the sight it had in that sight's
         bounds by requester and by sender, so those never widen within the work (ADR-0383
-        §6:6, ADR-0420 §6:8). It is handed no privacy, and so makes no ``covers`` bound,
-        until PI-b3b (ADR-0455 §2:2, §3:2): the floor keeping goes on holding reads back as
-        before.
+        §6:6, ADR-0420 §6:8). **Its ``covers`` bound** (ADR-0449 §4:1, ADR-0455 §4) is made
+        each time from :attr:`cut_privacy` as it stands, the starting privacy met with each
+        join's, never from a present privacy a shown block has narrowed and never met with
+        an earlier bound; and none is made from the moment understanding's ask answers
+        (:attr:`narrower_asked`). It is made at the work's start, at each join, at the ask
+        (:meth:`asked_narrower`) and at the re-run's start (:meth:`rerun_begins`).
 
         **The writing sight** (ADR-0455 §3:3) is made beside it each time, from the same
         requesters, senders and sight it had, by the same constructor handed no privacy:
         the work's bounds by requester and by sender alone, which ADR-0452 §4:3's write
-        checks read through :func:`writing_sight`. Handed no privacy either, the work's
-        sight equals it until PI-b3b.
+        checks read through :func:`writing_sight`.
 
         **A work whose facts were not recorded** (ADR-0368 §2:4, a defect already logged
         as ``work_facts_unrecorded``) has a work's sight all the same (ADR-0388 §5:1):
@@ -2190,13 +2201,18 @@ class ActivationState:
         :meth:`~ai_assistant.core.types.Sight.of_producer` makes from its requesters and
         senders, or an anyone bound alone where it has no facts either, with nothing its
         own (ADR-0442 §8:2, ADR-0449 §7:1, ADR-0455 §3:1), and ``work_sight_degraded`` says
-        so, with the reason ``identifier``, or ``facts`` where it has no facts either.
+        so, with the reason ``identifier``, or ``facts`` where it has no facts either. That
+        sight carries the ``covers`` bound as a work's does (ADR-0449 §7:1); its writing
+        sight none.
 
         Args:
             at: The step it is made at, as ``work_sight_degraded`` names it.
         """
         facts = self.work_facts
         had = self._sight
+        # ADR-0449 §4:1, ADR-0455 §3:2, §4: the ``covers`` bound's privacy and the ask.
+        covers = self.cut_privacy
+        asked = self.narrower_asked
         if facts is None:
             _log.warning("work_sight_degraded", at=at, reason="facts")
         # ADR-0418 §5:1: the requesters found once at its start; a state built without
@@ -2204,14 +2220,13 @@ class ActivationState:
         requesters = None if facts is None else (self.requesters or (UNKNOWN,))
         if self.activation_id is not None:
             # ADR-0388 §5:1, §5:3: given no facts, a work's sight of an anyone bound alone.
-            # ADR-0455 §2:2, §3:2: no privacy is handed until PI-b3b, so no ``covers`` bound.
             self._sight = Sight.of_work(
                 requesters,
                 self.held_senders,
                 activation=self.activation_id,
                 had=had,
-                covers=None,
-                ask_answered=False,
+                covers=covers,
+                ask_answered=asked,
             )
             # ADR-0455 §3:3: the writing sight, handed no privacy, ever.
             self._writing_sight = Sight.of_work(
@@ -2230,9 +2245,9 @@ class ActivationState:
             # it no longer holds never widens it (§6:6).
             return
         senders = () if facts is None else self.held_senders
-        # ADR-0455 §2:2, §3:1: no privacy is handed until PI-b3b, so no ``covers`` bound.
+        # ADR-0449 §7:1, ADR-0455 §3:1: the borrowed sight carries the ``covers`` bound.
         self._sight = Sight.of_unminted_work(
-            requesters, senders, had=had, covers=None, ask_answered=False
+            requesters, senders, had=had, covers=covers, ask_answered=asked
         )
         # ADR-0455 §3:3: the writing sight, handed no privacy, ever.
         self._writing_sight = Sight.of_unminted_work(
@@ -2392,10 +2407,10 @@ def writing_sight() -> Sight:
 
     **The one accessor** for it, read by the write checks ADR-0452 §4:3 names, a request's
     (``ApprovalCalls._writing``) and a task's (``TaskManager.spawn``), and by the plan
-    store they write through, and by no other code: it is the work's bounds by requester
-    and by sender alone, which from PI-b3b sees more than the work's sight. Made by
-    :meth:`ActivationState._see` alone and read, never made (ADR-0383 §9:2). Until PI-b3b
-    it equals :func:`work_sight`.
+    store they write through, and by no other code, save the Task Manager's read of the
+    person's zone (ADR-0457 §5:4): it is the work's bounds by requester and by sender
+    alone, which sees more than the work's sight where that carries a ``covers`` bound.
+    Made by :meth:`ActivationState._see` alone and read, never made (ADR-0383 §9:2).
 
     Raises:
         RuntimeError: Where no admitted work is running here, which has no sight.
