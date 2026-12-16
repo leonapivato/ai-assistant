@@ -23,6 +23,7 @@ from ai_assistant.core.types import (
     Say,
     Sureness,
     TextChannelPayload,
+    Viewers,
     WholeTextReply,
     converted_score,
     home_say,
@@ -73,16 +74,31 @@ def read_sender(sender: InputSender | ReadSender) -> ReadSender:
     return ReadSender.of(sender.person, Sureness.NORMAL, links_unread=sender.links_unread)
 
 
+#: The starting privacy of the owner's default hub chat while the common providers' group
+#: holds no member, every fixture's: the owner alone (ADR-0420 §8:5, ADR-0455 §8). From
+#: PI-b3b a work's ``covers`` bound is made from it (ADR-0449 §4:1), so a case's work starts
+#: there as a hub chat conversation does, not at anyone.
+OWNERS_DEFAULT_CHAT: Final = Viewers.named([OWNER_PERSON_ID])
+
+
 def admitted(
-    *senders: InputSender | ReadSender, at: datetime, activation_id: str = WORK_ID
+    *senders: InputSender | ReadSender,
+    at: datetime,
+    activation_id: str = WORK_ID,
+    starting_privacy: Viewers = OWNERS_DEFAULT_CHAT,
 ) -> ActivationState:
-    """A hub chat message from ``senders``, admitted as the chat's reader's input is."""
+    """A hub chat message from ``senders``, admitted as the chat's reader's input is.
+
+    At the owner's default hub chat's starting privacy (:data:`OWNERS_DEFAULT_CHAT`), or
+    ``starting_privacy``.
+    """
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
         WholeTextReply(),
         clock=lambda: at,
         id_factory=lambda: activation_id,
         senders=tuple(read_sender(one) for one in senders),
+        starting_privacy=starting_privacy,
     )
 
 

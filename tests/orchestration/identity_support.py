@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from functools import reduce
 from typing import TYPE_CHECKING, Final
 
+from sight_support import OWNERS_DEFAULT_CHAT
 from telegram_support import CHAT
 
 from ai_assistant.core.channel_validation import (
@@ -121,6 +122,7 @@ def admitted(
         clock=lambda: datetime(2026, 11, 23, 9, tzinfo=UTC),
         id_factory=lambda: "0b8f8f0e-2a5c-4c55-9a6c-6a2c1f0b0d99",
         senders=senders,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
     token = CURRENT_ACTIVATION.set(ActivationScope(state))
     try:

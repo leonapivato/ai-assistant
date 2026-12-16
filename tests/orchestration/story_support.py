@@ -6,6 +6,8 @@ import contextlib
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, NoReturn
 
+from sight_support import OWNERS_DEFAULT_CHAT
+
 from ai_assistant.core.channel_validation import declared_input
 from ai_assistant.core.episode_encoding import episode_content
 from ai_assistant.core.errors import StoryStoreError
@@ -85,6 +87,7 @@ def work_of(*senders: InputSender | ReadSender) -> Iterator[ActivationState]:
         clock=lambda: AT,
         id_factory=lambda: WORK_ACTIVATION,
         senders=tuple(_read(one) for one in senders),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
     token = CURRENT_ACTIVATION.set(ActivationScope(state))
     try:

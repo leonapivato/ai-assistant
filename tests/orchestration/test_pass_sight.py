@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from phases_support import chat_turn
+from sight_support import OWNERS_DEFAULT_CHAT
 from story_support import AT, activation, address, episode
 from structlog.testing import capture_logs
 from understanding_support import FAKE_RECALL_THRESHOLD, RECALL_BUDGET, RECALL_LIMIT
@@ -103,13 +104,15 @@ def _read(sender: InputSender | ReadSender) -> ReadSender:
 
 
 def _admitted(*senders: InputSender | ReadSender, id_factory: str = _ID) -> ActivationState:
-    """A hub chat message from ``senders``, admitted as the chat's reader admits one."""
+    """A hub chat message from ``senders``, admitted as the chat's reader admits one, at the
+    owner's default hub chat's starting privacy (``OWNERS_DEFAULT_CHAT``, ADR-0449 §4:1)."""
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text=_CUE)),
         WholeTextReply(),
         clock=lambda: AT,
         id_factory=lambda: id_factory,
         senders=tuple(_read(one) for one in senders),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 

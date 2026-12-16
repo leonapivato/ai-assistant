@@ -30,7 +30,7 @@ from channel_receiver_contract import event_input
 from exchange_support import labels as shown_labels
 from exchange_support import reported, says, section, shown_text, tag, tags, text_call
 from remember_support import RememberRunner
-from sight_support import sight_of
+from sight_support import OWNERS_DEFAULT_CHAT, sight_of
 from story_support import episode, owners_work
 from structlog.testing import capture_logs
 from structured_support import structured
@@ -344,6 +344,7 @@ def _admitted() -> ActivationState:
         clock=lambda: AT,
         id_factory=lambda: str(unsent.activation_id),
         senders=(OWNER_READ,),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 
