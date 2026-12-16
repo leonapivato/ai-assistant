@@ -1,6 +1,6 @@
 # 458. For the length of the build, widening and vouching are cut in seven and read what ADR-0420's widening and vouching leave open
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Scope: the readings lane PW, ADR-0420's widening and vouching (ADR-0420 §11, the rows of its
   §15 marked PW, its §17:5), is built on, holding for the length of the build alone, each ending
