@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from phases_support import chat_turn
-from sight_support import OWNERS_DEFAULT_CHAT
+from sight_support import OWNERS_DEFAULT_CHAT, by_whom, covers_of
 from story_support import AT, activation, address, episode
 from structlog.testing import capture_logs
 from understanding_support import FAKE_RECALL_THRESHOLD, RECALL_BUDGET, RECALL_LIMIT
@@ -223,12 +223,18 @@ async def _seeded(mode: SightMode) -> _Reads:
 def test_admission_makes_the_works_sight_from_its_facts_and_every_sender() -> None:
     state = _admitted(_OWNER)
     assert state.work_facts is not None
+    # ADR-0449 §4:1, ADR-0455 §4: from PI-b3b its ``covers`` bound is its cut's privacy.
     assert state.sight == Sight.of_work(
-        state.requesters, (_OWNER,), activation=_ID, covers=None, ask_answered=False
+        state.requesters,
+        (_OWNER,),
+        activation=_ID,
+        covers=state.cut_privacy,
+        ask_answered=False,
     )
     assert _sight(state).reader is SightReader.WORK
     assert _sight(state).activation == _ID
-    assert _sight(state).bounds == (SightBound.person(OWNER_PERSON_ID),)
+    assert by_whom(_sight(state)) == (SightBound.person(OWNER_PERSON_ID),)
+    assert covers_of(_sight(state)) == (state.cut_privacy,)
 
 
 @pytest.mark.parametrize("sender", [_OWNER, _OWNER_WEAK], ids=["normal", "weak"])
@@ -236,13 +242,13 @@ def test_the_owners_work_sees_the_owners_domain_at_every_level(
     sender: InputSender | ReadSender,
 ) -> None:
     """§6:9 and §6's first row: no level enters a sight."""
-    assert _sight(_admitted(sender)).bounds == (SightBound.person(OWNER_PERSON_ID),)
+    assert by_whom(_sight(_admitted(sender))) == (SightBound.person(OWNER_PERSON_ID),)
 
 
 def test_an_unidentified_senders_work_carries_an_anyone_bound_alone() -> None:
     """ADR-0420 §6:8: Unknown requests it and sends it, so an ``anyone`` bound alone."""
     sight = _sight(_admitted(_UNIDENTIFIED))
-    assert sight.bounds == (SightBound.anyone(),)
+    assert by_whom(sight) == (SightBound.anyone(),)
 
 
 def test_a_join_narrows_the_sight_and_a_later_one_never_widens_it() -> None:
@@ -252,7 +258,7 @@ def test_a_join_narrows_the_sight_and_a_later_one_never_widens_it() -> None:
     before = _sight(state)
     state.take_inputs((_joining(_UNIDENTIFIED),), merged=("act-other",))
     narrowed = _sight(state)
-    assert set(narrowed.bounds) == {SightBound.person(OWNER_PERSON_ID), SightBound.anyone()}
+    assert set(by_whom(narrowed)) == {SightBound.person(OWNER_PERSON_ID), SightBound.anyone()}
     assert narrowed.activation == before.activation
     state.take_inputs((_joining(_OWNER),), merged=("act-third",))
     assert _sight(state) == narrowed
@@ -273,7 +279,7 @@ def test_a_work_whose_facts_were_not_recorded_sees_what_anyone_may_see(
     with capture_logs() as logs:
         state = _admitted(_OWNER)
     assert state.work_facts is None
-    assert _sight(state).bounds == (SightBound.anyone(),)
+    assert by_whom(_sight(state)) == (SightBound.anyone(),)
     assert {"event": "work_sight_degraded", "at": "start", "reason": "facts"} in [
         {key: one[key] for key in ("event", "at", "reason") if key in one} for one in logs
     ]
@@ -282,7 +288,8 @@ def test_a_work_whose_facts_were_not_recorded_sees_what_anyone_may_see(
 def test_a_work_whose_activation_was_not_minted_reads_by_its_facts_with_nothing_its_own() -> None:
     state = _admitted(_OWNER, id_factory="not-a-uuid")
     assert state.activation_id is None
-    assert _sight(state).bounds == (SightBound.person(OWNER_PERSON_ID),)
+    assert by_whom(_sight(state)) == (SightBound.person(OWNER_PERSON_ID),)
+    assert covers_of(_sight(state)) == (state.cut_privacy,), "ADR-0449 §7:1"
     assert _sight(state).activation is None
 
 
@@ -348,7 +355,7 @@ async def test_the_engines_pass_reads_by_its_admitted_works_sight() -> None:
         await chat_turn(harness, "book the campsite at Pine Flat")
     works = [one for one in memory.sights if one.reader is SightReader.WORK]
     assert works
-    assert all(one.bounds == (SightBound.person(OWNER_PERSON_ID),) for one in works)
+    assert all(by_whom(one) == (SightBound.person(OWNER_PERSON_ID),) for one in works)
     assert not [one for one in logs if one["event"] == "sight_counted"]
 
 

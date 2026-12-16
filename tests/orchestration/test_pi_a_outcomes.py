@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 from channel_receiver_contract import event_input
 from exchange_support import reported
+from sight_support import by_whom
 from story_support import AT, activation
 from test_activation_state import _admitted as _admitted_with_no_sender
 from test_engine import AT as ENGINE_AT
@@ -146,7 +147,7 @@ async def test_row_a1_an_unidentified_senders_work_holds_a_record_of_anyone() ->
     §6:8), which sees a record of anyone (§6:7); the owner's alone stays withheld.
     """
     sight = _sight_of(_admitted(_UNIDENTIFIED))
-    assert sight.bounds == (SightBound.anyone(),)
+    assert by_whom(sight) == (SightBound.anyone(),)
     assert await _held(sight, _ANYONES, _OWNERS_ALONE) == [True, False]
 
 
@@ -162,7 +163,7 @@ async def test_row_a2_an_events_work_with_unknown_requesting_holds_no_record_of_
     state = _admitted_with_no_sender()
     assert state.requesters == (UNKNOWN,)
     sight = _sight_of(state)
-    assert sight.bounds == (SightBound.anyone(),)
+    assert by_whom(sight) == (SightBound.anyone(),)
     assert await _held(sight, _OWNERS_ALONE, _ANYONES) == [False, True]
 
 
@@ -180,7 +181,7 @@ async def test_row_a3_an_entitys_work_holds_a_record_of_anyone_or_naming_it() ->
         covers=None,
         ask_answered=False,
     )
-    assert sight.bounds == (SightBound.entity(_ENTITY),)
+    assert by_whom(sight) == (SightBound.entity(_ENTITY),)
     assert await _held(sight, _ANYONES, _ENTITYS, _OWNERS_ALONE) == [True, True, False]
 
 
@@ -202,7 +203,7 @@ async def test_row_a3_an_entity_linked_sender_admitted_as_the_engine_admits_one(
     )
     assert state.requesters == (_ENTITY,)
     sight = _sight_of(state)
-    assert sight.bounds == (SightBound.entity(_ENTITY),)
+    assert by_whom(sight) == (SightBound.entity(_ENTITY),)
     assert persons_work(state.work_facts, state.held_senders) is None
     assert await _held(sight, _ANYONES, _ENTITYS, _OWNERS_ALONE) == [True, True, False]
 
@@ -395,7 +396,7 @@ async def test_ruled_an_events_work_is_not_listed_or_written_the_owners_conversa
     )
     assert state.requesters == (UNKNOWN,)
     sight = _sight_of(state)
-    assert sight.bounds == (SightBound.anyone(),)
+    assert by_whom(sight) == (SightBound.anyone(),)
     bound = store.bound(sight)
     assert await bound.get(owners) is None
     assert [one.id for one in await bound.recent()] == []

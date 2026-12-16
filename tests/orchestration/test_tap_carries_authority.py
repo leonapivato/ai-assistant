@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
 import pytest
+from sight_support import by_whom
 from test_approval_calls import _request
 from test_authorizer_check import (
     _LINE,
@@ -374,9 +375,9 @@ def test_the_tapper_is_no_sender(*, decides: bool) -> None:
     # ``person`` bound, as the build's bound for whom it was for gave it; an expiry,
     # Unknown requesting it, an ``anyone`` bound alone (ADR-0442 §14's row A2).
     assert tapped.sight is not None
-    assert tapped.sight.bounds == (SightBound.person(OWNER_PERSON_ID),)
+    assert by_whom(tapped.sight) == (SightBound.person(OWNER_PERSON_ID),)
     assert untapped.sight is not None
-    assert untapped.sight.bounds == (SightBound.anyone(),)
+    assert by_whom(untapped.sight) == (SightBound.anyone(),)
     for cut in CutMode:
         for check in SayCheckMode:
             assert not has_a_sender(tapped, cut=cut, say_check=check)

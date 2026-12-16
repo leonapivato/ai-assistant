@@ -21,6 +21,8 @@ from ai_assistant.core.types import (
     NewConversation,
     RecordHome,
     Say,
+    SightBound,
+    SightBoundKind,
     Sureness,
     TextChannelPayload,
     Viewers,
@@ -124,6 +126,23 @@ def in_a_work(
         yield state
     finally:
         CURRENT_ACTIVATION.reset(token)
+
+
+def by_whom(sight: Sight) -> tuple[SightBound, ...]:
+    """``sight``'s bounds by requester and by sender, in order: every bound but its
+    ``covers`` bound, which from PI-b3b a work's sight carries beside them, made from its
+    cut's privacy (ADR-0449 §4:1, ADR-0455 §4) and read by :func:`covers_of`."""
+    return tuple(one for one in sight.bounds if one.kind is not SightBoundKind.COVERS)
+
+
+def covers_of(sight: Sight) -> tuple[Viewers, ...]:
+    """The privacy each ``covers`` bound of ``sight`` holds: one for a work's sight before
+    understanding's ask answers (ADR-0449 §4:1), none after it or for any other sight."""
+    return tuple(
+        one.viewers
+        for one in sight.bounds
+        if one.kind is SightBoundKind.COVERS and one.viewers is not None
+    )
 
 
 def holder(
