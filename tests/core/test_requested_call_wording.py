@@ -89,9 +89,15 @@ def test_the_worded_capabilities_are_a_pin_and_an_unpin() -> None:
     """§8:6 names the two whose exact line shows a memory by its wording.
 
     Under their names since ADR-0364 §8:1, and under the names a stored request was
-    written with (§8:5).
+    written with (§8:5); and, from ADR-0458 §9:4, the widening's and the vouching's, whose
+    line shows the named record's exact text and which no tool declares yet.
     """
-    assert frozenset({"pin", "unpin", "pin_memory", "unpin_memory"}) == WORDED_CAPABILITIES
+    assert (
+        frozenset(
+            {"pin", "unpin", "pin_memory", "unpin_memory", "widen_record", "vouch_for_record"}
+        )
+        == WORDED_CAPABILITIES
+    )
 
 
 @pytest.mark.parametrize("capability", ["pin", "unpin", "pin_memory", "unpin_memory"])

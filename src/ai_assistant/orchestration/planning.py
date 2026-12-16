@@ -491,6 +491,8 @@ _THINGS: Final = {
     LabelKind.SCHEDULED_TASK: ("a scheduled task", "scheduled tasks"),
     LabelKind.PLACE: ("a connection", "connections"),
     LabelKind.PERSON: ("a person", "people"),
+    # ADR-0458 §3, §5:7: no label of this kind is minted before the widening tool's change.
+    LabelKind.HUB_CHAT_MESSAGE: ("a message", "messages"),
 }
 
 

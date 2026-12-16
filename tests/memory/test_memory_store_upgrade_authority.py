@@ -45,8 +45,8 @@ _BEFORE: Final = 36
 #: The label the file is at once opened: §6:16's step takes it to 37, ADR-0418 §8:2's
 #: step, by the label alone too, on to 38, and ADR-0417 §6:2's channel items' scores, which
 #: carry no record this file holds, on to 39, and ADR-0420 §4:7's step, by the label alone,
-#: on to 40 (ADR-0326 §4:5's chain).
-_AFTER: Final = 40
+#: on to 40, and ADR-0458 §7:7's, by the label alone, on to 41 (ADR-0326 §4:5's chain).
+_AFTER: Final = 41
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _BASE_FILE: Final = _LEGACY / "memory-before-authority.db"

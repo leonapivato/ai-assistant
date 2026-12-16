@@ -6043,30 +6043,57 @@ class Sight(BaseModel):
     (ADR-0455 §3:1), and decides nothing a sight sees. A ``covers`` bound is made by
     :meth:`of_work` and :meth:`of_unminted_work` alone (ADR-0455 §3:1, §3:2).
 
+    **Its person requesters** (ADR-0458 §8:2): the persons among the requesters it is made
+    from, set by :meth:`of_work` and :meth:`of_unminted_work` alone, from the requesters
+    the work records, and carried by :meth:`of_tidy_up`'s sight, which is the work's own;
+    empty on every other sight. A sight made again holds every person the sight it had
+    held and those it is made from, and a :meth:`meet` every person either side holds.
+    They decide nothing a sight sees: :meth:`takes_vouch` reads them, and **no store reads
+    either** before the change that has a vouch stand in for its original (ADR-0458 §2:4,
+    §8:3). A dump leaves them out where there are none.
+
     Attributes:
         reader: Who reads by it.
         bounds: Its bounds, distinct and in :meth:`SightBound.order_key`'s order.
         activation: The work's activation, for a work's sight; ``None`` for any other.
+        person_requesters: The persons among the requesters it is made from, distinct and
+            in code-point order; none on a sight :meth:`of_work` or
+            :meth:`of_unminted_work` did not make.
 
     Raises:
         ValueError: If it has no bound, or a work's sight names no activation, or any
-            other's names one.
+            other's names one, or a person requester is no person, or a run's or an
+            owner's act's sight holds one.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     reader: SightReader
     bounds: tuple[SightBound, ...] = Field(min_length=1)
     activation: Identifier | None = None
+    # ADR-0458 §8:2. Left out of a dump where there are none, so every sight but a work's
+    # is written as it was before them.
+    person_requesters: tuple[Identifier, ...] = Field(default=(), exclude_if=lambda held: not held)
 
     @field_validator("bounds", mode="after")
     @classmethod
     def _held_once_in_order(cls, bounds: tuple[SightBound, ...]) -> tuple[SightBound, ...]:
         return tuple(sorted(set(bounds), key=SightBound.order_key))
 
+    @field_validator("person_requesters", mode="after")
+    @classmethod
+    def _persons_once_in_order(cls, persons: tuple[str, ...]) -> tuple[str, ...]:
+        if any(identity_kind(one) is not IdentityKind.PERSON for one in persons):
+            msg = "a sight's person requesters are persons (ADR-0458 §8:2)"
+            raise ValueError(msg)
+        return tuple(sorted(set(persons)))
+
     @model_validator(mode="after")
     def _a_work_names_its_activation(self) -> Self:
         if (self.activation is None) == (self.reader is SightReader.WORK):
             msg = "a work's sight names its activation, and no other sight names one"
+            raise ValueError(msg)
+        if self.person_requesters and self.reader in {SightReader.RUN, SightReader.OWNERS_ACT}:
+            msg = "only a work's sight and a live work's carry person requesters (ADR-0458 §8:2)"
             raise ValueError(msg)
         return self
 
@@ -6113,6 +6140,30 @@ class Sight(BaseModel):
             return True
         privacy = privacy_of(score)
         return all(bound.sees_record(score, privacy) for bound in self.bounds)
+
+    def takes_vouch(self, score: Score) -> bool:
+        """Whether a vouch whose score is ``score`` stands in for its original (§8:4).
+
+        ADR-0458 §3, §8:4: where the vouch's one speaker is among this sight's
+        :attr:`person_requesters`. A vouch's every stamp is its voucher's (:func:`vouched`),
+        so a score of more than one speaker, or of Unknown, is taken by no sight. **No
+        store calls it** before the change that has a vouch stand in for its original
+        (ADR-0458 §2:4, §8:3); from then the three stores decide by it and by nothing else.
+
+        Args:
+            score: The vouch's score.
+
+        Returns:
+            Whether the vouch stands in for its original for this sight.
+
+        Raises:
+            TypeError: If ``score`` is not a score.
+        """
+        speakers = holders_of(score)
+        if len(speakers) != 1:
+            return False
+        (speaker,) = speakers
+        return not isinstance(speaker, Unknown) and speaker in self.person_requesters
 
     def sees_carried(self, score: Score | None, home: RecordHome | None) -> bool:
         """Whether this sight sees a record held with its container (ADR-0456 §1:3, §2:1).
@@ -6225,7 +6276,7 @@ class Sight(BaseModel):
         of each among them, so binding a bound store never widens what it gives back. A
         work's sight is remade by :meth:`of_work` or :meth:`of_unminted_work`, which meet
         the sight it had in its bounds by requester and by sender alone (ADR-0455 §3:1,
-        §3:2).
+        §3:2). It holds every person requester either side holds (ADR-0458 §8:2).
 
         Raises:
             ValueError: If the two are not of one reader and one activation.
@@ -6237,6 +6288,8 @@ class Sight(BaseModel):
             reader=self.reader,
             bounds=(*self.bounds, *other.bounds),
             activation=self.activation,
+            # ADR-0458 §8:2: every person either side holds.
+            person_requesters=(*self.person_requesters, *other.person_requesters),
         )
 
     @property
@@ -6259,6 +6312,21 @@ class Sight(BaseModel):
         bounds = [_bound_of(one, hub_is_anyone=True) for one in requesters] or [SightBound.anyone()]
         bounds.extend(_bound_of(one.speaker, hub_is_anyone=False) for one in senders)
         return tuple(bounds)
+
+    @staticmethod
+    def _persons_among(requesters: Sequence[Speaker] | None, had: Sight | None) -> tuple[str, ...]:
+        """The person requesters ADR-0458 §8:2 has a work's sight hold.
+
+        The persons among the requesters it is made from, none where its facts were not
+        recorded, and every person the sight it ``had`` held.
+        """
+        held = () if had is None else had.person_requesters
+        made = (
+            ()
+            if requesters is None
+            else tuple(one for one in requesters if isinstance(one, str) and _is_person(one))
+        )
+        return (*held, *made)
 
     @staticmethod
     def _covering(covers: Viewers | None, *, ask_answered: bool) -> tuple[SightBound, ...]:
@@ -6311,6 +6379,10 @@ class Sight(BaseModel):
         recorded, it keeps the ``anyone`` bound, so it never widens (ADR-0388 §5:2,
         ADR-0452 §5:2).
 
+        **Its person requesters** (ADR-0458 §8:2): the persons among ``requesters``, none
+        where they are ``None``, and every person the sight it ``had`` held. No input is
+        added for them.
+
         Args:
             requesters: The work's requesters (ADR-0418 §5:1), as it stores them, or
                 ``None`` where its facts were not recorded.
@@ -6331,10 +6403,11 @@ class Sight(BaseModel):
         Raises:
             ValueError: If ``had`` is not this work's: another reader or activation.
         """
-        if requesters is None:
+        recorded = None if requesters is None else tuple(requesters)
+        if recorded is None:
             bounds: tuple[SightBound, ...] = (SightBound.anyone(),)
         else:
-            bounds = cls._of_whom(requesters, senders)
+            bounds = cls._of_whom(recorded, senders)
         if had is not None:
             if had.reader is not SightReader.WORK or had.activation != activation:
                 msg = "only two sights of one reader and one activation meet"
@@ -6346,6 +6419,7 @@ class Sight(BaseModel):
             reader=SightReader.WORK,
             bounds=(*bounds, *cls._covering(covers, ask_answered=ask_answered)),
             activation=activation,
+            person_requesters=cls._persons_among(recorded, had),
         )
 
     @classmethod
@@ -6369,7 +6443,8 @@ class Sight(BaseModel):
         :meth:`of_work` makes it. Its reader is :attr:`SightReader.PRODUCER` and it names
         no activation. :meth:`of_producer` is unchanged, so a producer's own sight carries
         no ``covers`` bound. Both of ADR-0455 §3:2's inputs are required, as
-        :meth:`of_work`'s are.
+        :meth:`of_work`'s are. Its person requesters are made as :meth:`of_work` makes
+        them (ADR-0458 §8:2); a producer's own sight holds none.
 
         Args:
             requesters: The work's requesters, or ``None`` where its facts were not
@@ -6389,7 +6464,8 @@ class Sight(BaseModel):
             ValueError: If ``had`` is not of the producer's reader, or names an
                 activation.
         """
-        bounds = cls.of_producer(requesters, senders).bounds
+        recorded = None if requesters is None else tuple(requesters)
+        bounds = cls.of_producer(recorded, senders).bounds
         if had is not None:
             if had.reader is not SightReader.PRODUCER or had.activation is not None:
                 msg = "only two sights of one reader and one activation meet"
@@ -6398,6 +6474,7 @@ class Sight(BaseModel):
         return cls(
             reader=SightReader.PRODUCER,
             bounds=(*bounds, *cls._covering(covers, ask_answered=ask_answered)),
+            person_requesters=cls._persons_among(recorded, had),
         )
 
     @classmethod
@@ -6453,6 +6530,7 @@ class Sight(BaseModel):
 
         That work's sight, whole: the tidy-up is that activation's work and reads what the
         activation may read, and from PI-a adds no one-domain bound for its story's home.
+        It carries that sight's person requesters (ADR-0458 §8:1, §8:2).
 
         Args:
             work: The work's sight.
@@ -8419,10 +8497,15 @@ class LabelKind(StrEnum):
     """A person, a label over their stored identifier that holds for one work, as every
     other kind does (ADR-0366 §8:1): only the identifier is stable, and no person's label
     is the same in every work by rule (§8:4), the owner's included."""
+    HUB_CHAT_MESSAGE = "hub_chat_message"
+    """A hub chat message, a stored ``TranscriptMessage`` a work is shown in its place's
+    window or older history, which a widening or a vouch names (ADR-0458 §3, §5:7). A
+    line message takes none. **Nothing mints one yet**: the change that builds the
+    widening tool gives the window and its history these labels (ADR-0458 §2:5)."""
 
 
-#: Each kind's label prefix (ADR-0307 §5:1, ADR-0321 §4:2, ADR-0350 §12:2, ADR-0364 §4:1):
-#: S1…, E1…, N1…, M1…, R1…, A1…, T1…, L1… and P1….
+#: Each kind's label prefix (ADR-0307 §5:1, ADR-0321 §4:2, ADR-0350 §12:2, ADR-0364 §4:1,
+#: ADR-0458 §3): S1…, E1…, N1…, M1…, R1…, A1…, T1…, L1…, P1… and C1….
 _LABEL_PREFIXES: Final[dict[LabelKind, str]] = {
     LabelKind.STORY: "S",
     LabelKind.EPISODE: "E",
@@ -8433,9 +8516,10 @@ _LABEL_PREFIXES: Final[dict[LabelKind, str]] = {
     LabelKind.SCHEDULED_TASK: "T",
     LabelKind.PLACE: "L",
     LabelKind.PERSON: "P",
+    LabelKind.HUB_CHAT_MESSAGE: "C",
 }
 
-_LABEL_SHAPE: Final = re.compile(r"[SENMRATLP][1-9][0-9]{0,8}")
+_LABEL_SHAPE: Final = re.compile(r"[SENMRATLPC][1-9][0-9]{0,8}")
 
 
 def label_prefix(kind: LabelKind) -> str:
@@ -8445,7 +8529,7 @@ def label_prefix(kind: LabelKind) -> str:
         kind: What the label names.
 
     Returns:
-        ``S``, ``E``, ``N``, ``M``, ``R``, ``A``, ``T``, ``L`` or ``P``.
+        ``S``, ``E``, ``N``, ``M``, ``R``, ``A``, ``T``, ``L``, ``P`` or ``C``.
     """
     return _LABEL_PREFIXES[kind]
 
@@ -21572,12 +21656,16 @@ class TicketState(StrEnum):
     VOID = "void"
 
 
-#: The capabilities whose exact line shows, in place of the memory the call names, that
-#: memory's wording as the store held it when the round was recorded (ADR-0338 §8:3,
-#: §8:6): ``pin`` and ``unpin``. A request's call carries a :attr:`RequestedCall.wording`
-#: only for one of these.
+#: The capabilities whose exact line shows, in place of the record the call names, that
+#: record's text as its store held it when the round was recorded: ``pin`` and ``unpin``,
+#: a memory's wording (ADR-0338 §8:3, §8:6), under their names before and since ADR-0364
+#: §8:1; and the widening's and the vouching's, ``widen_record`` and ``vouch_for_record``,
+#: the named record's exact text (ADR-0458 §9:4, ADR-0420 §5:3, ADR-0414 §11:1). A
+#: request's call carries a :attr:`RequestedCall.wording` only for one of these. No tool
+#: declares either of the last two before the changes that build them (ADR-0458 §2:5), so
+#: nothing can ask with them yet.
 WORDED_CAPABILITIES: Final[frozenset[str]] = frozenset(
-    {"pin", "unpin", "pin_memory", "unpin_memory"}
+    {"pin", "unpin", "pin_memory", "unpin_memory", "widen_record", "vouch_for_record"}
 )
 
 #: The capability a text is sent by, ``send_text`` (ADR-0408 §3:1, §3:3, §6:4): the one
@@ -21600,11 +21688,12 @@ class RequestedCall(BaseModel):
     the card shows (§2:11) and the call a ticket runs (§5:2): code fills in these values
     and rebinds this binding, and nothing planning sends changes them.
 
-    ``wording`` is, for a call of :data:`WORDED_CAPABILITIES`, the wording of the memory
-    it names as the memory store held it in the asking round: what its exact line shows
-    in place of the memory, wherever the request is shown (ADR-0338 §8:6, ADR-0361
-    §2:11). It is recorded with the request, never read again at a render, so every card,
-    every edit of one and the panel show what the person was first shown (ADR-0362 §4:2).
+    ``wording`` is, for a call of :data:`WORDED_CAPABILITIES`, the text of the record it
+    names as its store held it in the asking round, a memory's wording for a ``pin`` or an
+    ``unpin``: what its exact line shows in place of the record, wherever the request is
+    shown (ADR-0338 §8:6, ADR-0361 §2:11, ADR-0458 §9:4). It is recorded with the
+    request, never read again at a render, so every card, every edit of one and the panel
+    show what the person was first shown (ADR-0362 §4:2).
     It is ``None`` for any other call, and for a request written before it was recorded,
     and a dump leaves it out where it is ``None``. It is shown, never sent: it is no part
     of the call a ticket runs, of :attr:`request`, or of :meth:`same_call`'s sameness.
@@ -21635,8 +21724,8 @@ class RequestedCall(BaseModel):
         ValueError: If the values or the binding would not make an
             :class:`ActionRequest`, a call to a capability safe to repeat is marked a
             deliberate repeat, an assertion is named twice in ``replaces``, a
-            ``wording`` is carried by a call whose exact line shows no memory's wording,
-            or a ``place`` by a call of any capability but :data:`PLACED_CAPABILITY`.
+            ``wording`` is carried by a call whose exact line shows no record's text, or a
+            ``place`` by a call of any capability but :data:`PLACED_CAPABILITY`.
     """
 
     # The values are the person's Tier 1 arguments, kept out of validation errors as
@@ -21716,8 +21805,8 @@ class RequestedCall(BaseModel):
         if self.wording is not None and self.tool.capability not in WORDED_CAPABILITIES:
             # The message names no capability and no wording: both are the call's own.
             msg = (
-                "only a call whose exact line shows a memory's wording, a pin's or an "
-                "unpin's, carries one (ADR-0338 §8:6)"
+                "only a call whose exact line shows the text of the record it names "
+                "carries a wording (ADR-0338 §8:6, ADR-0458 §9:4)"
             )
             raise ValueError(msg)
         if self.place is not None and self.tool.capability != PLACED_CAPABILITY:
@@ -32839,6 +32928,52 @@ def narrowed_to_the_meet(score: Score, viewers: Viewers) -> Score:
     return scores_together(narrowed, Score.of(hubs))
 
 
+def vouched(score: Score, voucher: str) -> Score:
+    """``score`` vouched for by ``voucher``: every stamp made the voucher's (ADR-0414 §11:3).
+
+    ADR-0458 §3, §6:1. Every stamp of ``score`` that is not the voucher's becomes the
+    voucher's, at ``normal``, with its viewers unchanged, and the voucher's own stamps are
+    made ``normal`` too, their lowered ones among them: "a person may vouch for their own
+    lowered words". The result names the voucher alone, no other speaker and the hub none
+    among them (ADR-0420 §11:8), and is what a vouch's record carries in place of the
+    activation's score (ADR-0414 §11:6). So (a second person, {the owner, the second
+    person}, normal) becomes (the owner, {the owner, the second person}, normal), and
+    (Unknown, anyone) or (the owner, anyone, weak) becomes (the owner, anyone, normal).
+
+    A stamp whose named viewers lack the voucher is refused, since a person vouches only
+    for what they may see (ADR-0414 §11:1) and a stamp's named viewers name its speaker
+    (ADR-0417 §4:3). **Nothing calls it** before the change that builds the vouching tool
+    (ADR-0458 §2:2).
+
+    Args:
+        score: The named record's score.
+        voucher: The voucher, a person's identifier (ADR-0420 §11:5).
+
+    Returns:
+        The vouch's score.
+
+    Raises:
+        TypeError: If ``score`` is not a score.
+        ValueError: If ``voucher`` is no person, or a stamp's named viewers lack the
+            voucher.
+    """
+    held = _a_score(score)
+    try:
+        person = isinstance(voucher, str) and _is_person(voucher)
+    except ValueError:  # not of the identifier scheme
+        person = False
+    if not person:
+        msg = "a voucher is a person (ADR-0420 §11:5)"
+        raise ValueError(msg)
+    stamps: list[Stamp] = []
+    for one in held.stamps:
+        if not one.viewers.is_anyone and voucher not in one.viewers.names:
+            msg = "a person vouches only for what they may see (ADR-0414 §11:1)"
+            raise ValueError(msg)
+        stamps.append(Stamp(speaker=voucher, viewers=one.viewers, sureness=Sureness.NORMAL))
+    return Score(stamps=tuple(stamps))
+
+
 def score_taken_in[R: BaseModel](record: R, contribution: Score) -> R:
     """``record`` with ``contribution`` taken into its score (ADR-0417 §4:5, ADR-0414 §5:8).
 
@@ -33426,18 +33561,31 @@ class RowChange(BaseModel):
 
 
 class FixedGround(StrEnum):
-    """A ground on which a call requires ``confirmed`` of every voice it checks (§6:5).
+    """A ground, or a tool's own rule, on which a call asks whatever its row says (§6:5).
 
-    Closed, added to and never renamed (ADR-0418 §6's note). The check reads the grounds
+    Each member makes the call one that requires ``confirmed`` of every voice it checks,
+    whatever its row says, and a ticket answers each (§6:9; ADR-0458 §4:2). Its first two
+    members are ADR-0415 §7:1's two grounds, which reach any call; its third,
+    ``holder_ticket``, is **none of §7:1's grounds**, which stay two, but ADR-0415 §7:3's
+    rule, the widening tool's own (ADR-0458 §4:1).
+
+    Closed, added to and never renamed (ADR-0418 §6's note). The check reads the members
     from its caller alone: the caller finds ``deliberate_repeat`` as the authorizer finds
-    an unmatched repeat (ADR-0321 §6:1), and ``privacy_shortfall`` only as the privacy-in-use
-    decision rules (§6:6). A ticket answers both (§6:9).
+    an unmatched repeat (ADR-0321 §6:1), ``privacy_shortfall`` only as the privacy-in-use
+    decision rules (§6:6), and ``holder_ticket`` only in the widening tool's code.
     """
 
     DELIBERATE_REPEAT = "deliberate_repeat"
-    """A deliberate repeat (ADR-0415 §5:5, §7:1)."""
+    """A deliberate repeat: one of ADR-0415 §7:1's two grounds (ADR-0415 §5:5, §7:1)."""
     PRIVACY_SHORTFALL = "privacy_shortfall"
-    """A shortfall on privacy (ADR-0414 §10a, ADR-0415 §7:1)."""
+    """A shortfall on privacy: one of ADR-0415 §7:1's two grounds (ADR-0414 §10a, ADR-0415
+    §7:1)."""
+    HOLDER_TICKET = "holder_ticket"
+    """ADR-0415 §7:3's rule, the widening tool's tickets from the holders of the record it
+    widens, and **none of ADR-0415 §7:1's grounds** (ADR-0458 §4:1). Found by the widening
+    tool's code alone, wherever the widening needs a ticket of a holder and the call holds
+    none; it is no threshold, and no one lowers it. Nothing hands it to the check before
+    the change that builds the widening tool (ADR-0458 §2:5)."""
 
 
 class CheckVerdict(StrEnum):

@@ -3220,7 +3220,19 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     refuses as extra, so a frame carrying any call's entry is invalid for the older peer;
 #:     an entry recorded before it decodes unchanged as one carrying no such record. No
 #:     export label moves: the memory store's records are exported with none.
-PROTOCOL_VERSION: Final[int] = 172
+#: 173: ADR-0124 §9:2 advances the version, as ADR-0420 §12:5 and ADR-0458 §2:1 have each
+#:     lane of the widening's and the vouching's build do, once, in PW-a0's change (ADR-0458
+#:     §2:2), on the type limb alone; no member changes its signature. Wherever a frame
+#:     carries an ``EpisodicMemory``'s processing record, on every episode answer and
+#:     ``DomainExport``'s episodes, a ``RecordedCall.authority`` may name ``FixedGround``'s
+#:     new member, ``holder_ticket``, among its fixed grounds, and a ``PlanningLabel`` may
+#:     be of ``LabelKind``'s new member, ``hub_chat_message``, prefix ``C``: members of
+#:     closed enumerations a peer at 172 refuses, so a frame carrying either is invalid for
+#:     the older peer. Nothing writes either before PW-c1 (ADR-0458 §2:5), and an episode
+#:     recorded before decodes unchanged. ``WORDED_CAPABILITIES`` gains two capabilities
+#:     no tool declares yet, so no request can carry a ``RequestedCall.wording`` for one;
+#:     ``Sight`` gains ``person_requesters``, carried by no frame. No export label moves.
+PROTOCOL_VERSION: Final[int] = 173
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client
