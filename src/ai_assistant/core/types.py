@@ -6056,9 +6056,9 @@ class Sight(BaseModel):
         reader: Who reads by it.
         bounds: Its bounds, distinct and in :meth:`SightBound.order_key`'s order.
         activation: The work's activation, for a work's sight; ``None`` for any other.
-        person_requesters: The persons among the requesters it is made from, distinct and
-            in code-point order; none on a sight :meth:`of_work` or
-            :meth:`of_unminted_work` did not make.
+        person_requesters: The persons among the requesters it is made from, each held
+            verbatim as a speaker is, distinct and in code-point order; none on a sight
+            :meth:`of_work` or :meth:`of_unminted_work` did not make.
 
     Raises:
         ValueError: If it has no bound, or a work's sight names no activation, or any
@@ -6070,9 +6070,12 @@ class Sight(BaseModel):
     reader: SightReader
     bounds: tuple[SightBound, ...] = Field(min_length=1)
     activation: Identifier | None = None
-    # ADR-0458 §8:2. Left out of a dump where there are none, so every sight but a work's
-    # is written as it was before them.
-    person_requesters: tuple[Identifier, ...] = Field(default=(), exclude_if=lambda held: not held)
+    # ADR-0458 §8:2. Held verbatim, as a speaker is, so the person a stamp names is the
+    # one a requester names. Left out of a dump where there are none, so every sight but
+    # a work's is written as it was before them.
+    person_requesters: tuple[SpeakerIdentifier, ...] = Field(
+        default=(), exclude_if=lambda held: not held
+    )
 
     @field_validator("bounds", mode="after")
     @classmethod
