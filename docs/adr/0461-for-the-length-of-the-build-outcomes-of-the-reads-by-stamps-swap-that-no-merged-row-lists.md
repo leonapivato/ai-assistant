@@ -140,8 +140,9 @@ mending of #4182; and what the coordinator owes and when each point ends.
 > outcome, that where a work with a sender (`has_a_sender`), before understanding's ask answers,
 > makes a look-up that on `main` returns a record left out, the look-up returns nothing, the mark
 > is not met with the record, and every reply, card and call of the work is checked against that
-> mark as the check then finds it: so a call `main`'s check asked about because the record
-> narrowed the mark runs unasked where the mark not met with it covers the call's audience.
+> mark as the check then finds it: so the check of a send is no longer a ground for asking about a
+> call whose audience the mark not met with the record covers, and such a call runs unasked where no
+> other check asks about it.
 
 > **Normative.** A reply, card or call §2:1 sends holds no text of the record left out, and no
 > count, label or name of it, save what the four merged routes give a work that holds the memory,
@@ -155,9 +156,10 @@ mending of #4182; and what the coordinator owes and when each point ends.
 > whose starting viewers the owner set to anyone, on a fixture holding no memory, story, request or
 > task that names the record, looks up a record at the owner alone: the look-up returns nothing,
 > the mark is not narrowed, and the reply is sent on both trees and holds nothing of the record;
-> and by a test named for row T5a, in which such a work then makes a call naming a recipient
-> through a connection that reaches named addresses: asked about on `main`, and run unasked from
-> PI-b3b.
+> and by a test named for row T5a, in which such a work then makes a `send_email` naming a
+> recipient: with the email's row as the hub starts it, asked about on both trees; and with that
+> row set by the owner's command to a level the work's voices meet, asked about on `main` as beyond
+> the mark and run unasked from PI-b3b.
 
 **The condition, and the cases known; this list is not exhaustive** (*read*; *evaluated* on
 `core`; the code lane reports T1's reply driven on both trees through the production root). The
@@ -175,10 +177,11 @@ to the owner, or to the owner and whom the floor names besides; it never narrows
 **Under the audiences the check of a send reads, every place's as its kind declares it, no reply,
 card, `send_text` or ticket's text that `main` holds back goes out on T1's ground**: each such
 audience is the owner's, which a mark of the owner covers, so each is sent on both trees (row T1).
-What moves is what planning is shown; the mark; and what follows from the mark: a call naming a
-recipient through a connection that reaches named addresses (`send_email` among them), whose
-audience is anyone, asked about on `main` and run unasked from PI-b3b where the starting privacy is
-anyone and nothing else narrows the mark (row T5a); and the privacy each write of the work is
+What moves is what planning is shown; the mark; and what follows from the mark: for a call naming
+a recipient through a connection that reaches named addresses (`send_email` alone today), whose
+audience is anyone, the check of a send is no longer a ground for asking where the starting privacy
+is anyone and nothing else narrows the mark; the email's own row still asks on both trees as the
+hub starts it, so the call runs unasked from PI-b3b only where the owner's command has set the email's row below `confirmed`, to a level the work's voices meet (row T5a); and the privacy each write of the work is
 scored at, with what later works start from or are shown (row T5c). An audience the owner's command
 set (`set_audience`) is not read by `main`'s check, so setting one moves nothing here; from PO-d2
 ADR-0420 §8's audience and the score are read instead, and the score never takes the record in
@@ -216,8 +219,9 @@ episode at the owner alone, does not narrow the mark, since its people are anyon
 call to named addresses, go out holding the count wherever no look-up showed the episode itself
 (*read*). T1 adds the case where a look-up also returned that episode on `main`: there the reply,
 into a place whose audience is the owner's, was written by a pass shown the episode and was sent,
-and a call to named addresses was asked about; from PI-b3b the reply is written without it and the
-call runs unasked, each holding at most what the routes give. The first two routes
+and a call to named addresses was asked about on the mark's ground too; from PI-b3b the reply is
+written without it, and that call is asked about on its row's ground alone, running unasked only
+where the owner lowered its row (row T5a), each holding at most what the routes give. The first two routes
 must have ended before any deploy, so at a deploy T1's reply carries neither; the third and fourth
 are a safety refusal and a zone's times the owner's word of 2026-12-15 answered (ADR-0457 §4:7,
 §5's note, §14).
@@ -296,8 +300,8 @@ What stays, and what the mending does not cure:
 - a superseded summary is shown as current, and nothing says a newer one exists, where `main`'s tag
   told the model a summary was withheld (ADR-0304 §4:2, which §9 records superseded in that part);
 - within T1, a reply `main` sent stating the newest summary, which its look-up returned, goes out
-  stating the older one, and a call to named addresses `main` asked about runs unasked stating it
-  (row T5a); in a briefing with no look-up, a reply `main` sent knowing a summary was withheld goes
+  stating the older one, and a call to named addresses whose row the owner lowered runs unasked
+  stating it (row T5a); in a briefing with no look-up, a reply `main` sent knowing a summary was withheld goes
   out stating the older one;
 - a note or a flag may be written against the older version; a flag's decision and a draft naming a
   version not held answer as never written (ADR-0452 §2:5); whether a tidy-up's draft replacing the
@@ -323,13 +327,21 @@ keeping holds back what the starting privacy does not admit (ADR-0412 §3:2), an
 chats no record the bounds hold narrows below the owner (§3). So every case found is §2:1's
 condition, with §2:2's clause:
 
-- **T5a, a call to named addresses.** A call naming a recipient through a connection that reaches
-  named addresses, a `send_email` among them, has an audience of anyone (`email_audience`), which a
-  mark of the owner does not cover: `main`'s check asks about it as beyond the mark, and from PI-b3b
-  it runs unasked where the starting privacy is anyone and nothing else narrows the mark. Where the
-  floor names the owner and another person, the mark does not cover anyone on either tree, and
-  nothing moves. This needs no audience the owner set. A `send_text` and a ticket's text are checked
-  against their place's audience as its kind declares it, the owner's, and do not move.
+- **T5a, a call to named addresses.** The check of a send is one of two grounds on which such a
+  call asks; the call's own row is the other, and where both ask the call is asked about under the
+  row's reason (`AuthorizingStage._call_sent`). A call naming a recipient through a connection that
+  reaches named addresses has an audience of anyone (`email_audience`), which a mark of the owner
+  does not cover. What is no longer a ground for asking, from PI-b3b: the check of a send, where the
+  starting privacy is anyone and nothing else narrows the mark. When the call in fact runs unasked:
+  only where, besides, its row passes it. The one such kind today is `send_email`: only an email
+  account's connection reaches named addresses (`ACCOUNT_KINDS`), `book_stay` goes through no
+  connection and is no send, and a `send_text` is checked as a message into its place. ADR-0415
+  §5:9 starts the email's row at `confirmed`, and no voice is at `confirmed` when a call is
+  authorized (`Sureness`: no stored or sent level holds it), so at the rows a hub starts with the
+  email is asked about on both trees; it runs unasked from PI-b3b only where the owner's command has set the email's row below `confirmed`, to a level the work's voices meet. Where the floor names the owner and another person, the mark does not
+  cover anyone on either tree, and nothing moves. This needs no audience the owner set. A
+  `send_text` and a ticket's text are checked against their place's audience as its kind declares
+  it, the owner's, and do not move.
 - **T5b, the line to planning and the fixed message: no move.** ADR-0412 §4:6's line and the fixed
   "couldn't finish" message, where ADR-0317 §3:2 to §3:4 name a case, read the place's audience as
   its kind declares it (`PhasePath._covers`, `PhasePath._not_covered`), the owner's, which a mark of
@@ -343,8 +355,8 @@ condition, with §2:2's clause:
   the narrowed mark, so a later work in a place set to anyone, or one that starts from such a
   record (a task's firing from its instruction's score, an approve's work from its request's,
   ADR-0449 §8's note), may be shown it; such a work's own replies go to audiences of the owner on
-  both trees, and a call it makes to named addresses runs unasked where `main` would ask, as in row
-  T5a. Routes 1 and 2 end
+  both trees, and a call it makes to named addresses is no longer asked about on the mark's ground,
+  running unasked where its row was lowered, as in row T5a. Routes 1 and 2 end
   before any deploy, so by then no new write carries them; what earlier writes hold stays as
   written. Routes 3 and 4 end, as clauses of the build, at the latest with the last lane; what
   follows them at a deploy is not ruled here.
@@ -367,7 +379,8 @@ Duties, not rules:
 - **Told to the owner**, as outcomes they can overrule: row T1 with §2:2's clause, its four known
   routes and #4179; row T2, that it cannot occur; rows T4, T4b graded as §4's note grades it (a
   superseded summary shown as current, within T1 a reply stating it, and a call to named addresses
-  run unasked stating it), T4c, T5a, T5d and T5e; that under the audiences the check of a send reads,
+  whose row the owner lowered run unasked stating it), T4c, T5a (the check of a send no longer a
+  ground for asking; the email unasked only where its row was lowered), T5d and T5e; that under the audiences the check of a send reads,
   no reply or card `main` holds back goes out on T1's ground; with ADR-0455's row X14, ADR-0457's row Y12, and that what the routes put into a sent reply
   is written into its work's episode at the wider privacy (T5c).
 - **Before PI-b3b merges**: #4182 closed by a change in the story store, dispatched as its own lane
@@ -376,9 +389,11 @@ Duties, not rules:
   T1's reply carries neither; #4179 fixed or ruled with #4145; and what routes 3 and 4 leave in
   writes made before then.
 - **Points for PI-b3b's brief**, not rules: each row of §7 pinned by a test named for it, T1 to T4
-  as §2:4, §3:2, §3:4 and §4:2 have them, §2:4's second test for row T5a among them (a call to
-  named addresses, asked about on `main` and run unasked from PI-b3b), which the code lane's T1 pin
-  at the audiences a hub starts with does not cover; no pin is owed for a place whose audience the
+  as §2:4, §3:2, §3:4 and §4:2 have them, §2:4's second test for row T5a among them (a
+  `send_email` driven with the email's row lowered by the owner's command, asked about on `main` and
+  run unasked from PI-b3b, so the difference is visible; and one case at the starting row, asked
+  about on both trees), which the code lane's T1 pin at the audiences a hub starts with does not
+  cover; no pin is owed for a place whose audience the
   owner set, which `main`'s check does not read; that its pull request names §2:2's four routes as
   routes T1 leaves.
 - **What ADR-0460's lane re-checks**: that row T1 persists under `check_privacy` from PO-d2, the
@@ -405,9 +420,9 @@ composition with one person admitted, against `main` at `3815572e6`. Marked with
 | T4 | A section a keeping emptied of stored records, in a work whose starting privacy is wider than they (a place set to anyone before the ask answers; not exhaustive) | "Nothing is shown." | The section's text for nothing found | Only narrows what is shown: no trace of a record left out | §4:1; ADR-0420 §6:6; ADR-0383 §8:2 | No | Read; the code lane reports it driven |
 | T4b | A matter whose summary's newest version the `covers` bound leaves out | Rendered withheld, the reader told so; within T1, the newest returned by the look-up | Until #4182 is mended, a stop (§2:3); then the newest version the sight holds, older, or none, with every note and episode since it pending; no one told a summary was withheld | Something is now shown that was not: a superseded summary as current; within T1, a reply states it, and a call to named addresses run unasked (row T5a) may | §4:3; ADR-0452 §2:1, §2:2; ADR-0304 §4:2 as §9 records it | ADR-0452's first row of §9, from PI-a, for the newest held | Read, not driven |
 | T4c | A matter's count of changes where `main`'s keeping kept back something of its view | Not shown | Shown, counting what the sight holds | Something is now shown that was not | §4's note; ADR-0452 §6:2 | No | Read |
-| T5a | Within T1, the starting privacy anyone and nothing else narrowing the mark: a call naming a recipient through a connection that reaches named addresses (`send_email` among them), its audience anyone | Asked about as beyond a mark of the owner | Run unasked: a mark of anyone covers it | A send `main` holds back goes out | §2:1; §5; `email_audience` | No | Read; the check evaluated |
+| T5a | Within T1, the starting privacy anyone and nothing else narrowing the mark: a call naming a recipient through a connection that reaches named addresses (`send_email` alone today), its audience anyone | Asked about: beyond a mark of the owner, and on its row where the row asks | The check of a send no longer a ground: asked about on its row where the row asks, as at the starting row (ADR-0415 §5:9); run unasked where the owner's command lowered the row to a level the work's voices meet | At the starting rows, no change against `main`; where the row was lowered, a send `main` holds back goes out | §2:1; §5; `email_audience`; ADR-0415 §5:9 | No | Read; the check evaluated |
 | T5b | Within T1: ADR-0412 §4:6's line, and, where ADR-0317 §3:2 to §3:4 name a case, the fixed message, for a place whose audience, as its kind declares it, is the owner's | Line not given; message written: a mark of the owner covers the owner | The same | No change against `main` | §5; ADR-0317 §3 | ADR-0460's draft K3 for PO-d2 | Read; the check evaluated |
-| T5c | Within T1: the work's writes, and a work starting from one or shown it later | Written at a privacy the record narrowed | Written wider, holding no text of the record and what §2:2's routes put into the reply; a later work's call to named addresses runs unasked as in T5a | A work writes otherwise; a later call `main` would ask about may run unasked | §2:1; §5; ADR-0438 §3:2 | No | Read, not driven |
+| T5c | Within T1: the work's writes, and a work starting from one or shown it later | Written at a privacy the record narrowed | Written wider, holding no text of the record and what §2:2's routes put into the reply; a later work's call to named addresses is no longer asked about on the mark's ground, as in T5a | A work writes otherwise; a later call whose row was lowered may run unasked | §2:1; §5; ADR-0438 §3:2 | No | Read, not driven |
 | T5d | An owner's work in a place set to anyone, and a profile part narrower than anyone | Left out by the start test, rendered said nothing of | Not held, rendered not set | Only narrows what is shown; a set field said to be not set | ADR-0454's W3, §4:1, §4:2 | ADR-0454's W3 for the start test; ADR-0457's Y4 for a default chat | Read, not driven |
 | T5e | An owner's work in a place set to anyone, the zone's part narrower than anyone, and a task's times | The zone named | Bare local times in the person's zone | Only narrows what is shown | ADR-0457 §5:5 | ADR-0457's Y1 for a default chat | Read, not driven |
 
@@ -507,7 +522,9 @@ ADR-0369 §10; ADR-0438 §2, §3.
   condition; and T5c's account of what the routes leave in a work's writes.
 - Of 2026-12-16, on the code lane's driving of row T1: T1 restated by the audience the check of a
   send reads (§2:1, §2's note), row T5a's test (§2:4), and T5b found to move nothing (§5), the lane
-  having established the audiences on `main`'s code and `core`.
+  having established the audiences on `main`'s code and `core`; and, on a further precision, T5a
+  stated by its full condition, the email's own row still asking at the rows a hub starts with
+  (§5, §2:4, §6), verified by the lane on `AuthorizingStage._call_sent` and the starting tables.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
 the notes; the conditions and known cases; §7's rows and marks; §8's endings; and §9's account of
@@ -522,8 +539,9 @@ why each record is owed or not.
   send reads each place's audience as its kind declares it, the owner's for every place a person's
   work replies into, and a mark the record narrows to the owner still covers it (the Context, *The
   audience the check reads*, read and evaluated). What driving changed: row T1 is marked only
-  narrowing what is shown; the one send that moves is a call to named addresses (row T5a), whose
-  test §2:4 adds; row T5b moves nothing; and T4b's and §6's grading follow.
+  narrowing what is shown; the one send that can move is a call to named addresses (row T5a), and
+  only where the owner lowered its row, since its own row still asks as the hub starts it (a
+  further precision, from the coordinator, verified on the code); §2:4 adds its test; row T5b moves nothing; and T4b's and §6's grading follow.
 - **T2's `main` column**, in the code lane's list, had `main` showing a record its bounds do not
   hold (§3's note).
 
@@ -535,7 +553,7 @@ why each record is owed or not.
   §6:1 and ADR-0456 §3:1 (it is not, ADR-0417 §9:5): in a place whose starting viewers the owner set to
   anyone, a reply written without something private a look-up found on `main`, which may carry a
   held memory's count or a held story's member count that takes it in, or an older summary of a
-  matter stated as current, sent as on `main`; an email `main` would have asked about sent unasked; and a briefing there that says the owner has not set a field the owner
+  matter stated as current, sent as on `main`; an email `main` would have asked about sent unasked, where the owner lowered the email's row; and a briefing there that says the owner has not set a field the owner
   set, beside task times with no zone named.
 - **Revisit** if a route is found by which more of a record left out reaches a sent reply (§2:3),
   if #4179 is found reached in production, or if the owner overrules a row.
