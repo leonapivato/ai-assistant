@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from test_engine import Harness
 
     from ai_assistant.core.types import (
+        EpisodicMemory,
         Message,
         OfferedTool,
         PlanningExchange,
@@ -161,9 +162,17 @@ class _ForgetsWhatItChose(WindowsStage):
         self.chosen: list[tuple[str, ...] | None] = []
 
     async def assemble(
-        self, channel: ChannelWindow, *, sight: Sight, audience: TurnSupply, episodes: bool
+        self,
+        channel: ChannelWindow,
+        *,
+        sight: Sight,
+        audience: TurnSupply,
+        episodes: bool,
+        admits: Callable[[EpisodicMemory], bool] | None = None,
     ) -> Windows:
-        windows = await super().assemble(channel, sight=sight, audience=audience, episodes=episodes)
+        windows = await super().assemble(
+            channel, sight=sight, audience=audience, episodes=episodes, admits=admits
+        )
         self.chosen.append(windows.episode_ids)
         for episode_id in windows.episode_ids or ():
             await self._memory.delete(episode_id)

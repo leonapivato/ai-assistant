@@ -80,6 +80,7 @@ from ai_assistant.core.errors import (
     ModelTimeoutError,
     NotificationBudgetError,
     OversizedValueError,
+    PersonModelStoreError,
     PlanningError,
     SpeechError,
     StoryStoreError,
@@ -998,6 +999,57 @@ def conversation_summary(conversation: Conversation) -> ConversationSummary:
     )
 
 
+def _chosen_before(
+    record: EpisodicMemory, chosen_at: datetime | None, first: frozenset[str]
+) -> bool:
+    """Whether the episode window chosen again admits ``record`` (ADR-0457 §7:1).
+
+    One whose processing ended at or before the first choice's moment
+    (``EpisodeProcessingRecord.ended_at``); one with no processing record, or not ended,
+    only where the first choice held its id.
+    """
+    processing = record.processing_record
+    if processing is None or processing.ended_at is None or chosen_at is None:
+        return record.id in first
+    return processing.ended_at <= chosen_at
+
+
+def _chat_window_again(
+    reader: ChatReader, taken: ChatInput, marked: list[int]
+) -> Callable[[Sight], Awaitable[TranscriptWindow]]:
+    """The hub chat's second read of ``taken``'s window (ADR-0455 §5:2, ADR-0457 §7).
+
+    Its reader's ``windowed`` handed the same input again, through the sight it is
+    handed, bounded to the transcript before the input's last position plus one, and
+    narrowed to what was marked taken in, as the first read was.
+    """
+
+    async def again(sight: Sight) -> TranscriptWindow:
+        read = (await reader.windowed(taken, sight=sight, again=True)).narrowed(marked)
+        assert read.window is not None  # noqa: S101 — windowed always sets it
+        return read.window
+
+    return again
+
+
+def _line_window_again(
+    reader: TelegramReader, taken: TelegramInput, marked: list[int], read_at: datetime
+) -> Callable[[Sight], Awaitable[TranscriptWindow]]:
+    """The line's second read of ``taken``'s window (ADR-0455 §5:2, ADR-0457 §7).
+
+    Its reader's ``windowed`` handed the same input and the first read's moment
+    ``read_at``, through the sight it is handed, admitting nothing ended, written or
+    claimed after that moment, and narrowed to what was marked taken in.
+    """
+
+    async def again(sight: Sight) -> TranscriptWindow:
+        read = (await reader.windowed(taken, sight=sight, read_at=read_at)).narrowed(marked)
+        assert read.window is not None  # noqa: S101 — windowed always sets it
+        return read.window
+
+    return again
+
+
 @dataclass(slots=True, kw_only=True)
 class _ActivationPass:
     """What every channel activation's working set holds, whatever its channel (#2598).
@@ -1054,6 +1106,10 @@ class _ActivationPass:
     understood: int = 0
     recalled: Recalled | None = None
     windows: Windows | None = None
+    #: When the windows stage made the first choice of the episode window, by the engine's
+    #: clock: a choice made again after understanding's ask admits no episode that ended
+    #: after it (ADR-0455 §5:1, ADR-0457 §7:1). ``None`` before the windows stage runs.
+    windows_chosen_at: datetime | None = None
     understanding_fetch: Fetched | None = None
     understanding: ActivationUnderstanding | None = None
     story_candidates: Candidates | None = None
@@ -7137,6 +7193,7 @@ class Engine:
                 # ADR-0383 §7:9: the window is read only now, the work's sight made at
                 # its admission, through the stores bound to that sight (§7:7).
                 windowed = await reader.windowed(taken, sight=work_sight())
+                state.window_again = _chat_window_again(reader, taken, marked)
                 # §6:6: the pass runs on what it took in alone. A message read as
                 # waiting and not marked — deleted, or taken in elsewhere, in between —
                 # reaches no stage. The episode keeps the text the activation was
@@ -7283,7 +7340,9 @@ class Engine:
                     raise _NothingTakenInError
                 # ADR-0383 §7:9: the window is read only now, the work's sight made at
                 # its admission, through the stores bound to that sight (§7:7).
+                first_read_at = self._clock()
                 windowed = await reader.windowed(taken, sight=work_sight())
+                state.window_again = _line_window_again(reader, taken, marked, first_read_at)
                 # §5:9: the pass runs on what it took in alone.
                 await self._line_turn(windowed.narrowed(marked), target)
             except Exception:
@@ -9564,6 +9623,7 @@ class Engine:
                 else:
                     assert isinstance(working, _EventPass)  # noqa: S101 — the two pass kinds
                     channel = SuppliedWindow(working.input.context)
+                working.windows_chosen_at = self._clock()
                 windows = await self._windows.assemble(
                     channel, sight=working.sight, audience=working.supply, episodes=True
                 )
@@ -10164,6 +10224,11 @@ class Engine:
             # ADR-0398 §4:7: where its grounds decide, which of them it re-runs on, logged.
             grounds_reran(working.activation)
             working.rerun_begins()
+            # ADR-0455 §5:1, §5:2, ADR-0454 §3:4: after the ask, read again through the
+            # re-run's sight, before its recall searches.
+            await self._read_again(working)
+            windows = working.windows
+            assert windows is not None  # noqa: S101 — read again from the windows held
         recalled = await self._recall.recall(
             working.text,
             sight=working.sight,
@@ -10191,6 +10256,76 @@ class Engine:
         if outcome is StageOutcome.DONE:
             return StageResult(StageOutcome.DONE)
         return StageResult(outcome, recalled.error, tolerated=True)
+
+    async def _read_again(self, working: _ActivationPass) -> None:
+        """The reads a re-run on understanding's ask makes again at its start (ADR-0455 §5).
+
+        Only once the ask has answered (``narrower_asked``), through the sight the re-run
+        carries, which holds no ``covers`` bound (§4:1), and before its recall searches:
+
+        - **The channel window** (§5:2): for a turn, its reader reads the same input's
+          window again, bounded to what its first read could have held
+          (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.
+          window_again`); an event's or a task's window is its channel's, and no read.
+        - **The episode window** (§5:1): chosen again as the windows stage chooses it,
+          admitting no episode that ended after the first choice was made (ADR-0457 §7:1,
+          :func:`_chosen_before`), a task's linked episodes added as there; the decision
+          replaces the first pass's for the re-run and every later stage.
+        - **The person block** (ADR-0454 §3:4, ADR-0457 §7:3): assembled once more through
+          the re-run's sight, with the ``ChosenBy`` the state holds and no start test, and
+          replaces the block the state held.
+
+        A read that fails keeps what the first read made, the narrower, and is logged.
+        """
+        state = working.activation
+        windows = working.windows
+        if state is None or not state.narrower_asked or windows is None:
+            return
+        try:
+            channel = windows.channel
+            if isinstance(working, _TurnPass) and state.window_again is not None:
+                read = await state.window_again(working.sight)
+                if isinstance(read, TranscriptWindow):
+                    working.transcript = read
+                    channel = read
+            assert self._windows is not None  # noqa: S101 — the windows row ran
+            first = frozenset(windows.episode_ids or ())
+            chosen_at = working.windows_chosen_at
+            again = await self._windows.assemble(
+                channel,
+                sight=working.sight,
+                audience=working.supply,
+                episodes=windows.episode_ids is not None,
+                admits=lambda record: _chosen_before(record, chosen_at, first),
+            )
+            if isinstance(working, _TaskPass) and again.episode_ids is not None:
+                # ADR-0350 §6:5: the episodes the input links to, as the windows stage adds.
+                again = replace(
+                    again,
+                    episode_ids=tuple(dict.fromkeys((*working.linked, *again.episode_ids))),
+                )
+            working.windows = again
+            await self._person_block_again(state, working)
+        except ConversationStoreError, MemoryStoreError, PersonModelStoreError, PlanningError:
+            _log.warning("rerun_reread_failed", stage="recall", reason="store_failed")
+
+    async def _person_block_again(self, state: ActivationState, working: _ActivationPass) -> None:
+        """The person block read once more at a re-run's start (ADR-0454 §3:4, ADR-0457 §7:3).
+
+        Through the re-run's sight, with the ``ChosenBy`` the state holds and no start
+        test, so :meth:`~ai_assistant.orchestration.person_block.PersonBlock.lifted` returns
+        it unchanged; it replaces the block the state held. Only where the block was
+        assembled at the start: a join assembles none (ADR-0455 §5:3).
+        """
+        if self._person_blocks is None or not state.person_block_assembled:
+            return
+        state.person_block = await self._person_blocks.assemble(
+            persons_work(state.work_facts, state.held_senders),
+            supply=working.supply,
+            sight=working.sight,
+            chosen_by=shown_chosen_by(state, self._cut_mode),
+            start=None,
+        )
 
     async def _phases_event_understanding_stage(self, event: _EventPass) -> None:
         """ADR-0276 §5's stage for an event the phases run, as a turn's is entered.

@@ -61,6 +61,7 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordHome,
     SightBound,
+    SightBoundKind,
     SightMode,
     TelegramIntakeKind,
     ToolOutcome,
@@ -421,10 +422,14 @@ async def test_the_hub_chats_window_is_read_inside_the_admitted_work_by_its_sigh
     # The second window shows the first reply, so it reads the schedule for its writer.
     assert scheduled, "the Task Scheduler's episodes were read for a writer"
     assert all(bound is not None and bound == working for _, _, bound, working in scheduled)
-    # Each a work's sight, the owner's ``person`` bound alone (ADR-0420 §6:8); no store
-    # writes a count (§6:10).
+    # Each a work's sight, the owner's ``person`` bound alone (ADR-0420 §6:8), and from
+    # PI-b3b one ``covers`` bound, made from the work's cut's privacy (ADR-0449 §4:1,
+    # ADR-0455 §4); no store writes a count (§6:10).
     assert all(
-        bound is not None and bound.bounds == (SightBound.person(OWNER_PERSON_ID),)
+        bound is not None
+        and tuple(one for one in bound.bounds if one.kind is not SightBoundKind.COVERS)
+        == (SightBound.person(OWNER_PERSON_ID),)
+        and sum(one.kind is SightBoundKind.COVERS for one in bound.bounds) == 1
         for bound, _ in reads
     )
     assert not [one for one in logs if one["event"] == "sight_counted"]

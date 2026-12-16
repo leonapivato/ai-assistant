@@ -102,7 +102,7 @@ from ai_assistant.orchestration.work_facts import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
     from datetime import datetime
 
     from ai_assistant.core.clock import Clock
@@ -631,6 +631,16 @@ class ActivationState:
     #: taken its cut and found no re-run owed, or until its re-run begins. A work in this
     #: state is not settled for the waits on it. Set by the engine; never while it counts.
     rerun_pending: bool = field(default=False, init=False)
+    #: ADR-0455 §5:2, ADR-0457 §7: the channel's second read of its window, for the input
+    #: it brought in, bounded to what its first read could have held: its reader's
+    #: ``windowed`` handed again the input and the first read's moment, through the sight it
+    #: is handed, giving its ``TranscriptWindow``. Set by the engine once a channel's reader
+    #: has read the window; read once,
+    #: at a re-run's start after understanding's ask; never stored. ``None`` for a work
+    #: whose window no reader brought in.
+    window_again: Callable[[Sight], Awaitable[object]] | None = field(
+        default=None, init=False, repr=False
+    )
     #: ADR-0394 §4:6: the re-run as the episode records it, unset until the second pass's
     #: run of recall ends and then set once (:meth:`rerun_recalled`).
     rerun: ActivationRerun | None = field(default=None, init=False)

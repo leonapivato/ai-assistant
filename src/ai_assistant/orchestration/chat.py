@@ -796,8 +796,13 @@ class ChatReader:
                 one.cancel()
             await asyncio.gather(napping, closed, return_exceptions=True)
 
-    async def windowed(self, taken: ChatInput, *, sight: Sight) -> ChatInput:
+    async def windowed(self, taken: ChatInput, *, sight: Sight, again: bool = False) -> ChatInput:
         """``taken`` with its window, read for its activation by the work's sight (§6:4).
+
+        With ``again``, the second read ADR-0455 §5:2 makes at a re-run's start once
+        understanding's ask has answered, through the re-run's sight: bounded to what the
+        first read could have held, the transcript read before the input's last position
+        plus one (ADR-0455 §5's note), so nothing written after the input is in it.
 
         Called by the activation once it is admitted, its sight made, and its input
         marked taken in (ADR-0383 §7:9, ADR-0293 §6:8): every read the window needs is
@@ -819,10 +824,15 @@ class ChatReader:
             conversations=self._stores.conversations(sight),
             plans=None if self._written is None else self._stores.plans(sight),
             memory=None if self._writers is None else self._stores.memory(sight),
+            before=(
+                max(one.position for one in taken.messages) + 1
+                if again and taken.messages
+                else None
+            ),
         )
         return replace(taken, window=window)
 
-    async def _window(
+    async def _window(  # noqa: PLR0913 — the conversation, the input, the three stores and the second read's bound
         self,
         conversation_id: str,
         waiting: Sequence[TranscriptMessage],
@@ -830,15 +840,17 @@ class ChatReader:
         conversations: Bound[ConversationStore],
         plans: Bound[PlanStore] | None,
         memory: Bound[MemoryStore] | None,
+        before: int | None = None,
     ) -> TranscriptWindow:
         """The conversation's recent transcript and what the input replies to (§6:4).
 
         The recent messages without the input's own; then each earlier message an
-        input message replies to that they do not show, read by its position.
+        input message replies to that they do not show, read by its position. With
+        ``before``, the recent messages are those below that position (ADR-0455 §5:2).
         """
         positions = {message.position for message in waiting}
         page = await conversations.transcript(
-            conversation_id, limit=self._window_size + len(positions)
+            conversation_id, before=before, limit=self._window_size + len(positions)
         )
         entries = () if page is None else page.entries
         recent = tuple(

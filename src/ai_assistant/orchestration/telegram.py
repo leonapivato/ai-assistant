@@ -978,6 +978,16 @@ _POST_FAILED: Final = {
 }
 
 
+def _ended_by(episode: EpisodicMemory, moment: datetime) -> bool:
+    """Whether ``episode``'s processing ended at or before ``moment`` (ADR-0455 §5:2)."""
+    processing = episode.processing_record
+    return (
+        processing is not None
+        and processing.ended_at is not None
+        and (processing.ended_at <= moment)
+    )
+
+
 class TelegramCards:
     """The line's approval cards: the post, the edits and the tap (ADR-0361 §4).
 
@@ -2288,8 +2298,17 @@ class TelegramReader:
 
     # --- the window (§10) ---
 
-    async def windowed(self, taken: TelegramInput, *, sight: Sight) -> TelegramInput:
+    async def windowed(
+        self, taken: TelegramInput, *, sight: Sight, read_at: datetime | None = None
+    ) -> TelegramInput:
         """``taken`` with its window, read for its activation by the work's sight (§10).
+
+        With ``read_at``, the first read's moment, it is the second read ADR-0455 §5:2
+        makes at a re-run's start once understanding's ask has answered, through the
+        re-run's sight, bounded to what the first read could have held: no episode whose
+        processing ended after that moment (``EpisodeProcessingRecord.ended_at``), no card
+        whose request was written after it (``ApprovalRequest.written_at``), and no hub's
+        line claimed after it (ADR-0455 §5's note).
 
         Called by the activation once it is admitted, its sight made, and its updates
         marked taken in (ADR-0383 §7:9, §5:8): every read the window needs is of a store
@@ -2310,7 +2329,9 @@ class TelegramReader:
         memory = self._stores.memory(sight)
         page = await memory.channel_episodes(self._channel, limit=_WINDOW_EPISODES)
         plans = self._stores.plans(sight)
-        window = await self._window(taken.messages, page, memory=memory, plans=plans)
+        window = await self._window(
+            taken.messages, page, memory=memory, plans=plans, read_at=read_at
+        )
         return replace(taken, window=window)
 
     async def _window(
@@ -2320,6 +2341,7 @@ class TelegramReader:
         *,
         memory: Bound[MemoryStore],
         plans: Bound[PlanStore],
+        read_at: datetime | None = None,
     ) -> TranscriptWindow:
         """The line's window, with what the input replies to (§10, §4:12).
 
@@ -2337,6 +2359,8 @@ class TelegramReader:
                 episodes and the cards' are read through.
             plans: The plan store bound to the work's sight, the hub's lines, the effect
                 records and the cards' requests are read through.
+            read_at: The first read's moment, for a second read (ADR-0455 §5:2): nothing
+                ended, written or claimed after it is admitted. ``None`` for the first.
 
         Raises:
             MemoryStoreError: If the episodes cannot be read.
@@ -2367,6 +2391,20 @@ class TelegramReader:
         carded = (
             {} if self._cards is None else await self._cards.on_line(plans=plans, memory=memory)
         )
+        lines = await self._lines(plans)
+        if read_at is not None:
+            # ADR-0455 §5:2 and its note: what the first read could have held, and nothing
+            # ended, written or claimed since.
+            episodes = [one for one in episodes if _ended_by(one, read_at)]
+            returned = {
+                activation: one for activation, one in returned.items() if _ended_by(one, read_at)
+            }
+            carded = {
+                position: one
+                for position, one in carded.items()
+                if one[0].written_at is not None and one[0].written_at <= read_at
+            }
+            lines = tuple(one for one in lines if one.claimed_at <= read_at)
         inputs = tuple(self._input_message(one) for one in messages)
         taken = {one.position for one in inputs}
         shown: dict[int, LineMessage] = {}
@@ -2374,7 +2412,7 @@ class TelegramReader:
         forwarded: dict[int, ClaimedAuthor] = {}
         for episode in episodes:
             self._episode_items(episode, shown, links, forwarded)
-        for line in await self._lines(plans):
+        for line in lines:
             self._line_item(line, returned, shown, links)
         for position, (card, asked_by) in carded.items():
             shown[position] = card
