@@ -8122,6 +8122,23 @@ class ConversationStore(Protocol):
         hold as one never started (ADR-0383 §7:5, §8:2); whether a vouch is already held
         is a write's own check, decided over every record the store holds (§7:11).
 
+        **So a bound store may answer ``already_vouched`` of a vouch its sight does not
+        hold.** ADR-0383 §7:11 has a bound store decide "a write's own checks over every
+        record the store holds, as the unbound store does: ... whether a record already has
+        its identifier", a vouch's key being its original's conversation and position; and
+        ADR-0458 §6:8 has this member refuse "where that message already has a vouch", with
+        no condition on the sight. The sight holds the original and not its vouch once the
+        original is widened after the vouch, the widening changing no record built from it
+        (ADR-0420 §11:3), as for a work whose sight carries a bound by an unidentified
+        sender or a ``covers`` bound. What the answer tells is that the message already has
+        a vouch, with no text of it, and to whom: the vouching call is made only for a work
+        one of whose requesters is the voucher (ADR-0420 §11:5), so it tells that work of
+        the voucher's own vouch, its every stamp the voucher's and its viewers naming the
+        voucher (§6:1). Through any other sight the store answers alike, but no call of
+        this member is made through one; any other answer would tell as much, a
+        ``no_such_record`` of a message the same sight reads, or a second vouch of one
+        message.
+
         Args:
             conversation_id: The conversation holding the message.
             position: The message's position, an ``int`` of at least 1.

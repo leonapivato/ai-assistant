@@ -5417,6 +5417,42 @@ class ConversationStoreContract:
         keep_only(holding_only, sight)
         await assert_answers_alike(bound, holding_only, _score_battery())
 
+    @pytest.mark.parametrize(
+        "sight_name", ["owners-work-with-an-unidentified-sender", "owners-work-in-a-default-chat"]
+    )
+    async def test_a_bound_store_answers_already_vouched_of_a_vouch_its_sight_does_not_hold(
+        self, sight_store_factory: SightStoreFactory, sight_name: str
+    ) -> None:
+        """ADR-0383 §7:11, ADR-0458 §6:8, as the coordinator ruled on the pre-review's M1:
+        whether a message already has a vouch is a write's own check over every record the
+        store holds. The owner's message vouched for by the owner, then widened to anyone,
+        whose vouch keeps the owner's viewers (ADR-0420 §11:3): a work of the owner's whose
+        sight holds the message and not the vouch, a bound by an unidentified sender's or a
+        ``covers`` bound among its bounds, is answered ``already_vouched``, and nothing is
+        written; the answer carries no text of the vouch."""
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["m1"])
+        )
+        await store.set_my_devices([_PHONE])
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        assert (await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)).vouch
+        await store.add_viewers(
+            conversation, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+        )
+        sight = SIGHTS[sight_name]
+        assert OWNER_PERSON_ID in sight.person_requesters
+        bound = store.bound(sight)
+        held = await bound.export()
+        assert [one.position for one in held.messages] == [1]
+        assert held.vouches == ()
+        before = await store.export()
+
+        answer = await bound.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)
+
+        assert answer == MessageVouch(refusal=VouchRefusal.ALREADY_VOUCHED)
+        assert await store.export() == before
+
     async def test_a_bound_store_writes_nothing_past_a_vouch_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory
     ) -> None:
