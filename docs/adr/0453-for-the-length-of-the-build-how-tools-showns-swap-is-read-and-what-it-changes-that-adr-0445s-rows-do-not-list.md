@@ -1,6 +1,6 @@
 # 453. For the length of the build, how tools shown's swap is read, and what it changes that ADR-0445's rows do not list
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0459 (§2:1, for the length of the build: PT-b is built as three changes, PT-b1, a chat's stamp and its classification read by nothing, which may merge before PI-b3; PT-b2, the swap; and PT-b3, the deletion of the pieces the swap leaves read by nothing but one another)
 - Date: 2026-12-11
 - Scope: lane PT-b, tools shown's swap (ADR-0445 §2:3), and what it does that ADR-0445 leaves
   open or §13's rows do not name, holding for the length of the build alone, each point until the
@@ -31,6 +31,8 @@
   where made* (§9), ADR-0452's unmarked §7, where it says the engine offers spawn only to a
   person's work, and ADR-0454's unmarked §7 lead and Consequence on where its outcomes are listed
   (§11). It amends nothing else.
+- Partially superseded: 2026-12-15 by [ADR-0459](0459-for-the-length-of-the-build-tools-showns-swap-is-cut-in-three-and-what-its-brief-leaves-open-is-read.md) — for the length of the build alone. §2:1: PT-b is built as three changes, each one lane and one pull request leaving `main` working: PT-b1, a chat's own stamp and its classification as functions read by nothing, which merges after PI-b2 and may merge before PI-b3; PT-b2, the swap, every other rule of PT-b with §3 to §7 here, after PI-b3c; and PT-b3, the deletion of the pieces ADR-0445 §11:2 names, which PT-b2 leaves read by nothing but one another, after PT-b2 (ADR-0459 §2:1 to §2:5). §2's note and the alternative *Cutting PT-b into values first and the swap* rested on PI-b1 merging after PI-a; both have merged, so a first piece buys merge order as well as review size. Each "PT-b" of this decision reads as the three changes together, and each "from PT-b" as from the change that builds its clause, PT-b2 for every clause here (ADR-0459 §2:6). This replacement takes effect on ratification of ADR-0459. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Amended: 2026-12-15 by [ADR-0459](0459-for-the-length-of-the-build-tools-showns-swap-is-cut-in-three-and-what-its-brief-leaves-open-is-read.md) — unmarked text a fact makes false. The Consequence *PT-b's reviewers read every outcome of its change in merged text: ADR-0445 §13's rows and §9's*: ADR-0459's row Z1, a chat of the owner's whose viewers, its groups' present members named, do not cover a work's starting privacy in a case neither names, shown by the entry and not found by a search, is an outcome of PT-b2 that neither lists (ADR-0459 §5, §6). The amended text was unmarked and supplied no obligation (ADR-0089 §3:1), so no decision here changes: an amendment under ADR-0070 §1, recorded in this note alone, this line carrying the leading `Partially superseded by` token (ADR-0082 §1, §2). It takes effect on ratification of ADR-0459. The ratified body below is preserved.
 
 ## Context
 
