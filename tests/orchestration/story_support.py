@@ -37,6 +37,7 @@ from ai_assistant.core.types import (
     Sureness,
     TextChannelPayload,
     UnderstandingOmission,
+    Viewers,
     WholeTextReply,
     said_score,
 )
@@ -70,9 +71,12 @@ WORK_ACTIVATION: Final = "60f3c223-6a54-4b06-aab8-4fc397c3d43b"
 
 
 @contextlib.contextmanager
-def work_of(*senders: InputSender | ReadSender) -> Iterator[ActivationState]:
+def work_of(
+    *senders: InputSender | ReadSender, starting_privacy: Viewers = OWNERS_DEFAULT_CHAT
+) -> Iterator[ActivationState]:
     """A work runs here: a hub chat message from ``senders``, admitted as the chat's reader
-    admits one, so it carries the sight its facts and senders give (ADR-0383 §6:4).
+    admits one, so it carries the sight its facts and senders give (ADR-0383 §6:4), at the
+    owner's default hub chat's starting privacy, or ``starting_privacy``.
 
     A sender given as its reader found it carries its link's sureness; one given bare is
     read at normal where it is a person, and as Unknown otherwise (ADR-0418 §5:6).
@@ -87,7 +91,7 @@ def work_of(*senders: InputSender | ReadSender) -> Iterator[ActivationState]:
         clock=lambda: AT,
         id_factory=lambda: WORK_ACTIVATION,
         senders=tuple(_read(one) for one in senders),
-        starting_privacy=OWNERS_DEFAULT_CHAT,
+        starting_privacy=starting_privacy,
     )
     token = CURRENT_ACTIVATION.set(ActivationScope(state))
     try:
