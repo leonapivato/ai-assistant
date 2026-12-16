@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from said_support import parts
 from test_cut import _run, _version
 from test_engine_cut_filter import _Active, _deciding, _episodes, _pass, _shown, _understood
 from test_planning import _call, _inputs, _stage
@@ -45,6 +46,7 @@ from ai_assistant.orchestration.cut import (
     CUT_COUNTED,
     Block,
     BlockKind,
+    BuiltFrom,
     CutMode,
     Keeping,
     TakenCut,
@@ -53,7 +55,7 @@ from ai_assistant.orchestration.cut import (
 )
 from ai_assistant.orchestration.planning import CallOutcome, CallOutcomeKind
 from ai_assistant.orchestration.say_check import SayCheckMode
-from ai_assistant.orchestration.task_scheduler import SCHEDULE
+from ai_assistant.orchestration.task_scheduler import SCHEDULE, ActivationEntry, TaskListing
 from ai_assistant.orchestration.work_facts import carries_in_advance
 from ai_assistant.testing import OWNERS_SCORE
 from ai_assistant.testing.memories import memory
@@ -264,11 +266,10 @@ def test_with_the_cut_counting_nothing_is_kept_back_at_all(
 # --- a view the phases read for a fetch, and a fetch's result -------------------------------
 
 
-async def _search_shown(held: Keeping | None) -> str:
-    """What a round is shown of a memory search that found the owner's record."""
-    records = (memory("m-1", "The door code is 4512.", placement=OWNERS_SCORE),)
+async def _shown_of(held: Keeping | None, capability: str, **done: Any) -> str:
+    """What a round is shown of its one call of ``capability``, done as ``done`` says."""
     stage, completer, _ = _stage(
-        RoundResponse(calls=(_call("c1", "search_memories"),)), RoundResponse(text="done")
+        RoundResponse(calls=(_call("c1", capability),)), RoundResponse(text="done")
     )
     given = _inputs(keeping=held)
     planned = await stage.plan(given)
@@ -277,7 +278,7 @@ async def _search_shown(held: Keeping | None) -> str:
         call_id="c1",
         kind=CallOutcomeKind.DONE,
         result_id="result:1",
-        records=records,
+        **done,
     )
     await stage.plan(
         replace(
@@ -292,15 +293,61 @@ async def _search_shown(held: Keeping | None) -> str:
     return result.text
 
 
+async def _search_shown(held: Keeping | None) -> str:
+    """What a round is shown of a memory search that found the owner's record."""
+    records = (memory("m-1", "The door code is 4512.", placement=OWNERS_SCORE),)
+    return await _shown_of(held, "search_memories", records=records)
+
+
+async def _listing_shown(held: Keeping | None) -> str:
+    """What a round is shown of a listing whose one running work is the owner's.
+
+    Its running entry is its live part, read from the engine's live states, which the
+    keeping as built stays over (ADR-0457 §7:4).
+    """
+    running = ActivationEntry(
+        activation_id="a-running",
+        started="",
+        place="the schedule",
+        status="running",
+        input="The door code is 4512.",
+        outside=False,
+        built_from=parts(OWNER),
+    )
+    listing = TaskListing(listed=True, running=(running,))
+    return await _shown_of(
+        held,
+        "list_tasks",
+        tasks=listing,
+        tasks_from=BuiltFrom(listing.built_from),
+        tasks_live_from=BuiltFrom(listing.live_from),
+    )
+
+
 @pytest.mark.parametrize(("work", "persons"), WORKS, ids=_IDS)
 async def test_a_fetch_returns_what_is_below_the_persons_task_floor(
     work: Callable[[], ActivationState], *, persons: bool
 ) -> None:
-    """§5:1: planning's memory search shows the person's task's work the owner's record,
-    below its floor of anyone; every other work no person sent is not shown it (§5:3)."""
+    """§5:1: planning's listing shows the person's task's work the owner's running work,
+    below its floor of anyone; every other work no person sent is not shown it (§5:3). A
+    listing's live part is one the fetch floor stays over (ADR-0457 §7:4)."""
+    cut, say_check = SWITCHED
+    text = await _listing_shown(keeping(_cut(work()), cut, say_check=say_check))
+    assert ("4512" in text) is persons
+
+
+@pytest.mark.parametrize(("work", "persons"), WORKS, ids=_IDS)
+async def test_a_memory_search_returns_what_is_below_every_work_s_floor(
+    work: Callable[[], ActivationState], *, persons: bool
+) -> None:
+    """ADR-0449 §5:2: the fetch floor is removed over a memory, a kind a bound store
+    returns, so planning's memory search shows every one of the four works the owner's
+    record. On ``main`` the floor keeping's fetch floor kept it back from all but the
+    person's task's work."""
+    del persons
     cut, say_check = SWITCHED
     text = await _search_shown(keeping(_cut(work()), cut, say_check=say_check))
-    assert ("4512" in text) is persons
+    assert "4512" in text
 
 
 # --- through the engine ---------------------------------------------------------------------

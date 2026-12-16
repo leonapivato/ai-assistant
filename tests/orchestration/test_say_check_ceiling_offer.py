@@ -194,7 +194,9 @@ async def test_a_forwards_work_would_be_offered_its_authors_tools() -> None:
         "log_level": "info",
         "stage": "planning",
         "reader": "work",
-        "bounds": ["person_owner"],
+        # ADR-0449 §4:1: from PI-b3b the work's sight carries its ``covers`` bound beside
+        # its bound by requester, and the event codes every bound (ADR-0383 §11:2).
+        "bounds": ["covers", "person_owner"],
         "sureness": "normal",
         "would_add": 2,
         "would_take_away": 0,

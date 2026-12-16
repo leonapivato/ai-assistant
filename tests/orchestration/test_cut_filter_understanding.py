@@ -7,6 +7,11 @@ it hands back as it renders anything. Each kind of block understanding renders i
 here kept and kept back, rendered through the stage: a record kept back is under no label,
 in no count and in no view, and leaves no gap in a numbering. A work's own inputs are never
 kept back, and with no keeping every record is handed as it was, the same object.
+
+From PI-b3b the people limb keeps back only a kind no bound store returns, here another
+work's entry (ADR-0449 §5:1, §5:2; ADR-0457 §2:1): a record of any other kind is shown
+under the cut, and each case of what a record kept back leaves is driven on the voices'
+limb (:data:`VOICES`), which still keeps every kind.
 """
 
 from __future__ import annotations
@@ -45,6 +50,7 @@ from ai_assistant.core.types import (
     StoryNote,
     StoryNoteAuthor,
     StorySummaryLine,
+    Sureness,
     TextChannelPayload,
     TranscriptMessage,
     UnderstandingProducer,
@@ -65,6 +71,7 @@ from ai_assistant.orchestration.cut import (
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.matters import InProgressEntry
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
+from ai_assistant.orchestration.said import Recorded, Said
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.story_links import Candidates, ShortView
 from ai_assistant.orchestration.understanding import (
@@ -82,10 +89,10 @@ from ai_assistant.testing import OWNERS_SCORE, FakeModelProvider, default_prompt
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
+from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS, rescored
 
 if TYPE_CHECKING:
-    from ai_assistant.core.types import EpisodicMemory, Memory
+    from ai_assistant.core.types import EpisodicMemory, LevelField, Memory
     from ai_assistant.orchestration.activation_state import ActivationState
     from ai_assistant.orchestration.work_facts import ReadSender
 
@@ -100,6 +107,11 @@ BOUNDED: Final = BoundedAudienceSupply(speakable_attested_sources=frozenset())
 EMPTY: Final = SuppliedWindow(ChannelContext())
 #: A cut of anyone, as a work in a chat set to anyone linked to nothing narrower takes.
 CUT: Final = Keeping(bound=ANYONE, against="cut")
+#: The same cut where the voices' ground decides, its say and level the owner's at normal:
+#: a record naming the owner at weak is below it on strength (ADR-0409 §2:1, §2:5).
+VOICES: Final = Keeping(
+    bound=ANYONE, against="cut", said=Said(say=OWNERS_SAY, level=Sureness.NORMAL)
+)
 WORK_ID: Final = "0c3b9f4e-7a51-4d1f-8e2a-5b6c7d8e9f01"
 CUES: Final = (RecallCue.ACTIVATION_INPUT,)
 
@@ -130,6 +142,11 @@ def _message(position: int, text: str, *, owner: bool) -> TranscriptMessage:
     )
 
 
+def _weak[M: TranscriptMessage | EpisodicMemory | Memory](record: M) -> M:
+    """``record`` naming the owner at weak: below :data:`VOICES` on strength alone."""
+    return rescored(record, level=Sureness.WEAK)
+
+
 def _item(record: EpisodicMemory | Memory) -> RecalledItem:
     return RecalledItem(
         kind=MemoryKind(record.kind),
@@ -157,7 +174,9 @@ def _fetched(
     return Fetched(episodes=episodes, recalled=recalled, fetched=ids, missing=())
 
 
-def _note(note_id: int, text: str, placement: Placement) -> StoryNote:
+def _note(
+    note_id: int, text: str, placement: Placement, level: LevelField = LOWERS_NOTHING
+) -> StoryNote:
     return StoryNote(
         note_id=note_id,
         text=text,
@@ -165,7 +184,7 @@ def _note(note_id: int, text: str, placement: Placement) -> StoryNote:
         written_during="a-1",
         outside=False,
         written_at=AT,
-        score=converted_score(OWNERS_SAY, LOWERS_NOTHING, placement),
+        score=converted_score(OWNERS_SAY, level, placement),
     )
 
 
@@ -266,12 +285,16 @@ def test_a_work_with_no_labelled_input_is_bounded_by_its_derived_floor() -> None
 
 
 def test_an_input_is_never_kept_back_nor_a_fetch_by_the_cut() -> None:
-    """§2:3's last sentence and §2:4: the cut keeps back neither; a no-sender floor does."""
+    """§2:3's last sentence and §2:4: the cut keeps back neither; a no-sender floor does.
+
+    Set beside another work's entry, a kind no bound store returns, which the same cut
+    keeps back (ADR-0449 §5:1).
+    """
     owners_input = Block(kind=BlockKind.INPUT, people=OWNER)
     owners_result = Block(kind=BlockKind.RESULT, people=OWNER, fetched=True)
     assert CUT.keeps(owners_input)
     assert CUT.keeps(owners_result)
-    assert not CUT.keeps(Block(kind=BlockKind.MEMORY, people=OWNER))
+    assert not CUT.keeps(Block(kind=BlockKind.WORK, people=OWNER))
     floor = Keeping(bound=ANYONE, against="cut", fetch_floor=ANYONE)
     assert not floor.keeps(owners_result)
     assert floor.keeps(owners_input)
@@ -288,16 +311,17 @@ def test_a_cut_that_could_not_be_read_keeps_nothing_back() -> None:
 
 
 async def test_a_window_message_below_the_cut_is_under_no_label() -> None:
-    """The place window's earlier messages, each decided by its score: one kept back is
-    left out, the next takes ``H1``, and a reply to it names nothing."""
+    """The place window's earlier messages, each decided by its score: one kept back, here
+    on the voices' limb, is left out, the next takes ``H1``, and a reply to it names
+    nothing."""
     window = TranscriptWindow(
         conversation=CHAT,
         messages=(
-            _message(1, "Book the surprise for Ada.", owner=True),
+            _weak(_message(1, "Book the surprise for Ada.", owner=True)),
             _message(2, "And the campsite?", owner=False),
         ),
     )
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.window(window)
 
@@ -312,14 +336,20 @@ async def test_a_window_message_below_the_cut_is_under_no_label() -> None:
     assert "surprise" not in rendered.content
 
 
-def test_a_line_message_is_decided_by_the_people_its_window_recorded() -> None:
-    """A line's message by the people its window built; one that came with the input,
-    one it quotes, is the input's and never below."""
+def test_a_line_message_is_decided_by_what_its_window_recorded() -> None:
+    """A line's message by the people, say and level its window built; one that came with
+    the input, one it quotes, is the input's and never below.
+
+    Its people no longer keep it back under the cut (ADR-0449 §5:2, ADR-0457 §2:1); on
+    ``main`` the floor keeping's people limb kept the owner's back. Its say and level do,
+    on the voices' limb.
+    """
+    weak = Recorded(people=OWNER, said=Said(say=OWNERS_SAY, level=Sureness.WEAK))
     window = TranscriptWindow(
         conversation=CHAT,
         messages=(
             LineMessage(
-                position=1, written_at=AT, author=MessageAuthor.USER, text="a", people=scored(OWNER)
+                position=1, written_at=AT, author=MessageAuthor.USER, text="a", people=weak
             ),
             LineMessage(
                 position=2,
@@ -334,7 +364,9 @@ def test_a_line_message_is_decided_by_the_people_its_window_recorded() -> None:
         ),
     )
 
-    kept = Shown(CUT).window(window)
+    assert Shown(CUT).window(window) is window
+
+    kept = Shown(VOICES).window(window)
 
     assert isinstance(kept, TranscriptWindow)
     assert [one.position for one in kept.messages] == [2]
@@ -348,13 +380,13 @@ def test_a_supplied_window_is_the_input_s_and_handed_whole() -> None:
 
 async def test_episodes_and_recalled_records_below_the_cut_leave_no_gap_in_the_labels() -> None:
     """Each stored record by its score: the episode window's and recall's, decided once each,
-    and the labels the stage mints run on over what is kept."""
-    private = episode("a-1", placement=OWNER_ONLY, text="Ada's surprise party")
+    here on the voices' limb, and the labels the stage mints run on over what is kept."""
+    private = _weak(episode("a-1", placement=OWNER_ONLY, text="Ada's surprise party"))
     public = episode("a-2", text="Riverside campsite")
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
     plain = memory("m-2", "The canoe holds two.")
     every = _fetched(episodes=(private, public), recalled=(secret, plain))
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.fetched(every)
     recall = shown.recall(_recall(secret, plain), every, kept)
@@ -373,10 +405,11 @@ async def test_episodes_and_recalled_records_below_the_cut_leave_no_gap_in_the_l
 
 async def test_recall_whose_every_find_was_kept_back_says_only_that_nothing_is_shown() -> None:
     """Handed as a recall that kept nothing, it says only that nothing is shown (ADR-0353
-    §8:2): never that anything was found and not shown, nor that recall found nothing."""
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    §8:2): never that anything was found and not shown, nor that recall found nothing. Kept
+    back on the voices' limb."""
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
     every = _fetched(recalled=(secret,))
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.fetched(every)
     recall = shown.recall(_recall(secret), every, kept)
@@ -389,25 +422,26 @@ async def test_recall_whose_every_find_was_kept_back_says_only_that_nothing_is_s
 
 async def test_a_matter_keeps_what_is_not_below_and_a_kept_back_summary_is_withheld() -> None:
     """Point 6's ruling: a summary kept back renders as today's withheld summary (ADR-0304
-    §4:2); each note and latest episode by its own score, dropped silently."""
+    §4:2); each note and latest episode by its own score, dropped silently. Each kept back
+    on the voices' limb."""
     view = ShortView(
         story_id="s-1",
         header_score=ANYONE,
         lines=(StorySummaryLine(text="Ada's surprise party."),),
         notes=(
-            _note(1, "Keep it from Ada.", OWNERS_SCORE),
+            _note(1, "Keep it from Ada.", OWNERS_SCORE, Sureness.WEAK),
             _note(2, "Bring a cake.", Placement()),
         ),
         episodes=(
-            episode("a-1", placement=OWNER_ONLY, understanding=_meant("Plans Ada's party.")),
+            _weak(episode("a-1", placement=OWNER_ONLY, understanding=_meant("Plans Ada's party."))),
             episode("a-2", understanding=_meant("Orders a cake.")),
         ),
         written=True,
         summary_version=3,
-        summary_score=scored(OWNER),
+        summary_score=Recorded(people=OWNER, said=Said(say=OWNERS_SAY, level=Sureness.WEAK)),
         story_score=OWNERS_STAMPS,
     )
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     stories = shown.stories(Candidates(views=(view,)))
 
@@ -428,7 +462,8 @@ async def test_a_matter_keeps_what_is_not_below_and_a_kept_back_summary_is_withh
 
 
 def test_a_summary_whose_score_was_not_read_is_kept_back() -> None:
-    """A summary version whose score could not be read in time is no one's, never wider."""
+    """A summary version whose score could not be read in time is no one's, never wider:
+    a stranger's say at none (``UNREAD``), below the voices' limb's owner's say."""
     view = ShortView(
         story_id="s-1",
         header_score=ANYONE,
@@ -439,14 +474,16 @@ def test_a_summary_whose_score_was_not_read_is_kept_back() -> None:
         summary_version=1,
         story_score=OWNERS_STAMPS,
     )
-    stories = Shown(CUT).stories(Candidates(views=(view,)))
+    stories = Shown(VOICES).stories(Candidates(views=(view,)))
     assert stories is not None
     assert stories.views[0].withheld
 
 
-async def test_a_matter_whose_own_record_is_kept_back_is_not_shown_at_all() -> None:
-    """The coordinator's ruling: a matter whose header's score is below the bound is not
-    rendered, under no label; one whose header score was not carried is no one's."""
+async def test_a_matter_whose_own_record_is_below_the_cut_is_shown() -> None:
+    """ADR-0449 §5:2, ADR-0457 §2:1: a matter is a kind a bound store returns, so a header
+    below the cut, or one whose score was not carried and is no one's, is no longer kept
+    back: each is rendered under its label, and none is counted. On ``main`` the floor
+    keeping's people limb kept both back, and neither was shown at all."""
     kept = ShortView(
         story_id="s-2",
         header_score=ANYONE,
@@ -463,10 +500,11 @@ async def test_a_matter_whose_own_record_is_kept_back_is_not_shown_at_all() -> N
     stories = shown.stories(Candidates(views=(private, kept, unread)))
 
     assert stories is not None
-    assert [one.story_id for one in stories.views] == ["s-2"]
-    assert shown.kept_back == [BlockKind.MATTER, BlockKind.MATTER]
+    assert [one.story_id for one in stories.views] == ["s-1", "s-2", "s-3"]
+    assert shown.kept_back == []
+    assert shown.kept_from == frozenset()
     rendered = await _render(stories=stories)
-    assert [one.label for one in rendered.containers("Matters")] == ["S1"]
+    assert [one.label for one in rendered.containers("Matters")] == ["S1", "S2", "S3"]
 
 
 def test_a_matter_whose_parts_are_all_kept_is_handed_as_it_was() -> None:
@@ -502,15 +540,17 @@ async def test_another_work_below_the_cut_is_left_out_and_no_count_of_more_is_sh
 
 
 async def test_the_person_block_is_shown_only_where_its_profile_is_kept() -> None:
-    """Every line of always in mind is read from the profile: kept back, the block is not
-    shown, its pinned memories with it."""
+    """Every line of always in mind is read from the profile: kept back, here on the
+    voices' limb, the block is not shown, its pinned memories with it."""
     pinned = memory("m-pin", "Eats no meat.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
-        profile=profile_of(name="Robin Vale", score=OWNERS_STAMPS),
+        profile=profile_of(
+            name="Robin Vale", score=converted_score(OWNERS_SAY, Sureness.WEAK, OWNERS_SCORE)
+        ),
         kept=(KeptInMind(memory=pinned, pinned=True),),
     )
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     assert shown.person(person) is None
     assert shown.kept_back == [BlockKind.PROFILE, BlockKind.MEMORY]
@@ -520,7 +560,8 @@ async def test_the_person_block_is_shown_only_where_its_profile_is_kept() -> Non
 
 
 async def test_a_pinned_memory_below_the_cut_is_left_out_and_the_next_takes_its_label() -> None:
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    """Kept back on the voices' limb."""
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
     plain = memory("m-2", "Eats no meat.")
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
@@ -529,7 +570,7 @@ async def test_a_pinned_memory_below_the_cut_is_left_out_and_the_next_takes_its_
         ),
         kept=(KeptInMind(memory=secret, pinned=True), KeptInMind(memory=plain, pinned=True)),
     )
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.person(person)
 
@@ -542,14 +583,16 @@ async def test_a_pinned_memory_below_the_cut_is_left_out_and_the_next_takes_its_
 
 
 def test_the_place_s_person_is_not_named_from_a_profile_kept_back() -> None:
-    """ADR-0375 §6:3's name, read from a profile: kept back, the place is named in
-    ADR-0353 §4:1's words."""
-    shown = Shown(CUT)
+    """ADR-0375 §6:3's name, read from a profile: kept back, here on the voices' limb, the
+    place is named in ADR-0353 §4:1's words."""
+    shown = Shown(VOICES)
     assert (
         shown.place_named(
             (
                 "Robin",
-                profile_of(name="Robin", score=OWNERS_STAMPS),
+                profile_of(
+                    name="Robin", score=converted_score(OWNERS_SAY, Sureness.WEAK, OWNERS_SCORE)
+                ),
             )
         )
         is None
@@ -594,7 +637,12 @@ async def test_the_work_s_own_inputs_are_never_kept_back() -> None:
 
 async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
     """The blocks listed from what :class:`Shown` hands back are those the run renders, and
-    none is below: the mark meets only what the model was shown (§3:1)."""
+    none is below: the mark meets only what the model was shown (§3:1).
+
+    Another work's entry below the cut is kept back and listed nowhere; every record of a
+    kind a bound store returns is listed, the owner's among them (ADR-0449 §5:2, ADR-0457
+    §2:1). On ``main`` the floor keeping's people limb kept each of the owner's back.
+    """
     window = TranscriptWindow(
         conversation=CHAT,
         messages=(_message(1, "x", owner=True), _message(2, "y", owner=False)),
@@ -639,7 +687,19 @@ async def test_every_block_a_bounded_run_is_handed_is_kept() -> None:
     )
 
     assert all(CUT.keeps(one) for one in blocks)
-    assert len(blocks) == 6  # the input, a message, an episode, a memory, the matter, the profile
+    assert shown.kept_back == [BlockKind.WORK]
+    assert [(one.kind, one.people) for one in blocks] == [
+        (BlockKind.INPUT, ANYONE),
+        (BlockKind.MESSAGE, OWNER),
+        (BlockKind.MESSAGE, ANYONE),
+        (BlockKind.PROFILE, ANYONE),
+        (BlockKind.MEMORY, OWNER),  # the pinned memory
+        (BlockKind.EPISODE, OWNER),
+        (BlockKind.EPISODE, ANYONE),
+        (BlockKind.MEMORY, OWNER),
+        (BlockKind.MEMORY, ANYONE),
+        (BlockKind.MATTER, OWNER),  # its note, summary and latest episode the owner's
+    ]
 
 
 # --- the counting mode -------------------------------------------------------------------

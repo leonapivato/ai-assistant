@@ -6,11 +6,16 @@ rendering a record it kept back would have shown or rested on, and the stage is 
 fact: there, a note that might be untrue is the bare "Nothing is shown.", and a clause or
 line that might be untrue is left out. Each case renders the part emptied by the cut, and
 the same part truly empty, which reads as it does today.
+
+From PI-b3b the people limb keeps back only a kind no bound store returns (ADR-0449 §5:1,
+§5:2; ADR-0457 §2:1), so each record here is kept back on the voices' limb
+(:data:`~test_cut_filter_understanding.VOICES`), which still keeps every kind, or is
+another work's entry, which the people limb still keeps back.
 """
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from identity_support import owners_trigger
@@ -19,11 +24,13 @@ from test_cut_filter_understanding import (
     CHAT,
     CUES,
     CUT,
+    VOICES,
     _entry,
     _fetched,
     _message,
     _recall,
     _render,
+    _weak,
 )
 from understanding_support import Rendered
 
@@ -36,6 +43,7 @@ from ai_assistant.core.types import (
     Placement,
     Profile,
     RecallOutcome,
+    Sureness,
     converted_score,
 )
 from ai_assistant.orchestration.cut import BlockKind
@@ -52,6 +60,9 @@ from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
 from ai_assistant.testing.scores import OWNERS_SAY, OWNERS_STAMPS
 
+if TYPE_CHECKING:
+    from ai_assistant.core.types import LevelField
+
 pytestmark = pytest.mark.anyio
 
 BARE: Final = "Nothing is shown."
@@ -66,8 +77,8 @@ _OWNERS: Final[dict[str, Any]] = {
 }
 
 
-def _profile(placement: Placement) -> Profile:
-    return profile_of(name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, placement))
+def _profile(placement: Placement, level: LevelField = LOWERS_NOTHING) -> Profile:
+    return profile_of(name="Robin", score=converted_score(OWNERS_SAY, level, placement))
 
 
 def _situation(content: str) -> list[str]:
@@ -81,8 +92,10 @@ def _situation(content: str) -> list[str]:
 async def test_a_window_the_cut_emptied_tells_of_no_new_conversation() -> None:
     """The opening's clause, origin knowledge's note and origin memory's note, all read
     from an empty window, say nothing untrue where the cut emptied it."""
-    window = TranscriptWindow(conversation=CHAT, messages=(_message(1, "a secret", owner=True),))
-    shown = Shown(CUT)
+    window = TranscriptWindow(
+        conversation=CHAT, messages=(_weak(_message(1, "a secret", owner=True)),)
+    )
+    shown = Shown(VOICES)
 
     kept = shown.window(window)
 
@@ -108,10 +121,10 @@ async def test_a_window_the_cut_emptied_tells_of_no_new_conversation() -> None:
 
 def test_a_message_the_person_did_not_write_is_no_last_stimulus() -> None:
     """Only a message the person wrote in their own name feeds the last stimulus."""
-    written = _message(1, "a reply", owner=True).model_copy(
+    written = _weak(_message(1, "a reply", owner=True)).model_copy(
         update={"author": MessageAuthor.ASSISTANT}
     )
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     shown.window(TranscriptWindow(conversation=CHAT, messages=(written,)))
 
@@ -121,8 +134,8 @@ def test_a_message_the_person_did_not_write_is_no_last_stimulus() -> None:
 async def test_the_last_stimulus_line_is_left_out_where_the_cut_kept_back_a_later_one() -> None:
     """The line, read from what is shown, would name an older stimulus as the last."""
     older = _message(1, "an older word", owner=False)
-    newer = _message(2, "a secret", owner=True)
-    shown = Shown(CUT)
+    newer = _weak(_message(2, "a secret", owner=True))
+    shown = Shown(VOICES)
 
     kept = shown.window(TranscriptWindow(conversation=CHAT, messages=(older, newer)))
 
@@ -139,9 +152,9 @@ async def test_the_last_stimulus_line_is_left_out_whatever_the_kept_back_one_s_t
     older than the newest shown from a newer one. It leaves the line out for any of the
     kinds that feed it, which says less and never anything untrue; planning, which decides
     its records itself, is exact."""
-    older = _message(1, "a secret", owner=True)
+    older = _weak(_message(1, "a secret", owner=True))
     newer = _message(2, "a newer word", owner=False)
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.window(TranscriptWindow(conversation=CHAT, messages=(older, newer)))
 
@@ -151,9 +164,9 @@ async def test_the_last_stimulus_line_is_left_out_whatever_the_kept_back_one_s_t
 
 
 async def test_no_last_stimulus_is_said_to_be_held_where_the_cut_kept_it_back() -> None:
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
     kept = shown.window(
-        TranscriptWindow(conversation=CHAT, messages=(_message(1, "a secret", owner=True),))
+        TranscriptWindow(conversation=CHAT, messages=(_weak(_message(1, "a secret", owner=True)),))
     )
 
     emptied = await _render(channel=CHAT, window=kept, kept_from=shown.kept_from, **_OWNERS)
@@ -171,9 +184,9 @@ async def test_no_last_stimulus_is_said_to_be_held_where_the_cut_kept_it_back() 
 
 
 def test_an_episode_kept_back_is_one_origin_memory_and_the_last_stimulus_read() -> None:
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
-    shown.fetched(_fetched(episodes=(episode("a-1", placement=OWNERS_SCORE),)))
+    shown.fetched(_fetched(episodes=(_weak(episode("a-1", placement=OWNERS_SCORE)),)))
 
     assert shown.kept_from == {KeptFrom.ORIGIN_MEMORY, KeptFrom.LAST_STIMULUS}
 
@@ -184,8 +197,8 @@ def test_an_episode_kept_back_is_one_origin_memory_and_the_last_stimulus_read() 
 async def test_a_profile_the_cut_kept_back_is_not_said_to_be_missing() -> None:
     """Always in mind says only that nothing is shown, and the zone line leaves out the
     sentence saying the system holds none of the person's."""
-    person = PersonBlock(person_id=OWNER_PERSON_ID, profile=_profile(OWNERS_SCORE))
-    shown = Shown(CUT)
+    person = PersonBlock(person_id=OWNER_PERSON_ID, profile=_profile(OWNERS_SCORE, Sureness.WEAK))
+    shown = Shown(VOICES)
 
     assert shown.person(person) is None
     assert shown.kept_from == {KeptFrom.ALWAYS_IN_MIND, KeptFrom.TIME_ZONE}
@@ -204,13 +217,13 @@ async def test_a_profile_the_cut_kept_back_is_not_said_to_be_missing() -> None:
 
 
 async def test_a_pinned_memory_the_cut_kept_back_is_not_said_to_be_unpinned() -> None:
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
     person = PersonBlock(
         person_id=OWNER_PERSON_ID,
         profile=_profile(Placement()),
         kept=(KeptInMind(memory=secret, pinned=True),),
     )
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.person(person)
 
@@ -230,10 +243,10 @@ async def test_a_pinned_memory_the_cut_kept_back_is_not_said_to_be_unpinned() ->
 
 async def test_recall_with_a_find_kept_back_and_the_rest_shown_above_says_only_that() -> None:
     """Not everything recall found is shown above: one find was kept back."""
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
     public = episode("a-2", text="Riverside campsite")
     every = _fetched(episodes=(public,), recalled=(secret, public))
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.fetched(every)
     recall = shown.recall(_recall(secret, public), every, kept)
@@ -254,10 +267,10 @@ async def test_recall_with_a_find_kept_back_and_the_rest_shown_above_says_only_t
 
 async def test_recall_with_a_find_kept_back_and_the_rest_gone_says_only_that() -> None:
     """Not everything recall found is out of memory: one find was kept back."""
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
     gone = memory("m-9", "forgotten since")
     every = _fetched(recalled=(secret,))
-    shown = Shown(CUT)
+    shown = Shown(VOICES)
 
     kept = shown.fetched(every)
     recall = shown.recall(_recall(secret, gone), every, kept)
@@ -284,7 +297,11 @@ async def test_recall_that_truly_found_nothing_says_so() -> None:
 # --- matters -------------------------------------------------------------------------------
 
 
-async def test_matters_the_cut_kept_back_are_not_said_to_be_unfound() -> None:
+async def test_a_matter_below_the_cut_is_shown_and_no_note_is_told_of_it() -> None:
+    """ADR-0449 §5:2, ADR-0457 §2:1: a matter is a kind a bound store returns, so one
+    below the cut is shown under its label and the section is told of no part emptied. On
+    ``main`` the floor keeping's people limb kept it back, and the section said only
+    "Nothing is shown."; a matters section emptied so still says that alone."""
     private = ShortView(
         story_id="s-1",
         header_score=PeopleSet.owner(),
@@ -298,9 +315,12 @@ async def test_matters_the_cut_kept_back_are_not_said_to_be_unfound() -> None:
     stories = shown.stories(Candidates(views=(private,)))
 
     assert stories is not None
-    assert stories.views == ()
-    assert shown.kept_from == {KeptFrom.MATTERS}
-    emptied = await _render(stories=stories, kept_from=shown.kept_from)
+    assert stories.views == (private,)
+    assert shown.kept_from == frozenset()
+    rendered = await _render(stories=stories, kept_from=shown.kept_from)
+    assert [one.label for one in rendered.containers("Matters")] == ["S1"]
+
+    emptied = await _render(stories=Candidates(views=()), kept_from={KeptFrom.MATTERS})
     assert emptied.section("Matters") == BARE
 
     truly = await _render(stories=Candidates(views=()))
@@ -315,8 +335,10 @@ async def test_matters_the_cut_kept_back_are_not_said_to_be_unfound() -> None:
 async def test_notes_that_stay_true_under_the_cut_are_unchanged() -> None:
     """Short-term memory's and concurrent stimuli's notes say only what is shown here, so a
     record kept back leaves them as they are."""
-    shown = Shown(CUT)
-    kept = shown.fetched(_fetched(episodes=(episode("a-1", channel=CHAT, placement=OWNERS_SCORE),)))
+    shown = Shown(VOICES)
+    kept = shown.fetched(
+        _fetched(episodes=(_weak(episode("a-1", channel=CHAT, placement=OWNERS_SCORE)),))
+    )
     running, _ = shown.running((_entry("a-8", PeopleSet.owner()),), 0)
 
     assert running == ()

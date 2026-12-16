@@ -1,9 +1,14 @@
 """Planning's rendering where the mode decides: only blocks not below the cut (ADR-0394 §2:3).
 
-Each block is decided before it renders: one below the work's cut is left out, with nothing
-said of it and no label taken, save a summary, which is withheld as ADR-0304 §4:2 renders
-one. A work's own input and what a fetch returned are never kept back by the cut (§2:4).
-What is handed over and counted is what was rendered (§3:1).
+Each block is decided before it renders: one kept back is left out, with nothing said of it
+and no label taken, save a summary, which is withheld as ADR-0304 §4:2 renders one. A work's
+own input and what a fetch returned are never kept back by the cut (§2:4). What is handed
+over and counted is what was rendered (§3:1).
+
+From PI-b3b the people limb keeps back only the kinds no bound store returns, and a record a
+bound store returns is shown below the cut's people (ADR-0449 §5:2): the voices' limb, which
+still keeps every kind, carries each mechanism here, through a stranger's words of the
+owner's people (:data:`STRANGERS`).
 """
 
 from __future__ import annotations
@@ -35,10 +40,11 @@ from ai_assistant.core.types import (
     StorySummary,
     StorySummaryLine,
     StorySummaryState,
+    Sureness,
     Viewers,
     converted_score,
 )
-from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, Keeping
+from ai_assistant.orchestration.cut import RUN_DECIDED, Block, BlockKind, BuiltFrom, Keeping
 from ai_assistant.orchestration.planning import (
     CallOutcome,
     CallOutcomeKind,
@@ -48,12 +54,20 @@ from ai_assistant.orchestration.planning import (
     PlanningStories,
     PlanningStory,
 )
+from ai_assistant.orchestration.said import UNRULED, Recorded, Said
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_STAMPS, placed_home_stamps, rescored
+from ai_assistant.testing.scores import (
+    OWNERS_STAMPS,
+    STRANGERS_STAMPS,
+    placed_home_stamps,
+    rescored,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, MutableMapping
+
     from ai_assistant.core.types import EpisodicMemory
     from ai_assistant.orchestration.planning import PlannedRound, PlanningInputs
 
@@ -79,9 +93,28 @@ def _no_ones[R: EpisodicMemory | Memory](record: R) -> R:
 NO_ONES_STAMPS: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.named(())))
 
 
+#: The owner's people in a stranger's words: never below the owner's cut on the people limb,
+#: and below the owner's say on the voices' limb.
+STRANGERS: Final = Recorded(people=OWNER, said=UNRULED)
+
+
+def _strangers[R: EpisodicMemory | Memory | StoryNote](record: R) -> R:
+    """``record`` of the owner's people in a stranger's words (:data:`STRANGERS_STAMPS`)."""
+    copied: object = record.model_copy(update={"score": STRANGERS_STAMPS})
+    return copied  # type: ignore[return-value]  # a copy of ``record``, of its own type
+
+
 def _deciding(cut: PeopleSet = OWNER, **fields: Any) -> PlanningInputs:
     """A round's inputs where the mode decides, against ``cut``."""
     return _inputs(keeping=Keeping(bound=cut, against="cut"), **fields)
+
+
+def _voiced(cut: PeopleSet = OWNER, **fields: Any) -> PlanningInputs:
+    """A round's inputs where the mode and the voices' ground decide, against ``cut`` and the
+    owner's say at normal (ADR-0398 §4:6, ADR-0409 §2:5), the keeping PI-b3b keeps over every
+    kind (ADR-0449 §5:2)."""
+    said = Said(say=OWNERS_SAY, level=Sureness.NORMAL)
+    return _inputs(keeping=Keeping(bound=cut, against="cut", said=said), **fields)
 
 
 async def _planned(given: PlanningInputs) -> tuple[PlannedRound, str, list[tuple[Block, ...]]]:
@@ -141,36 +174,46 @@ def _labels(planned: PlannedRound, kind: LabelKind) -> list[str]:
 # --- what is kept, and what is handed over ---------------------------------------------
 
 
-async def test_a_window_item_below_the_cut_is_left_out_and_the_rest_shown() -> None:
+async def test_a_window_item_kept_back_is_left_out_and_the_rest_shown() -> None:
+    """One below the cut's say is left out (ADR-0398 §4:6); one below its people alone is
+    shown (ADR-0449 §5:2). On ``main`` the floor keeping's people limb kept it back."""
     place = PlaceWindow(
         takes_message=True,
         items=(
             PlaceItem(
                 author=PlaceAuthor.USER, text="the owner's words", at=AT, people=scored(OWNER)
             ),
+            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret reply", at=AT, people=STRANGERS),
             PlaceItem(
-                author=PlaceAuthor.ASSISTANT, text="a secret reply", at=AT, people=scored(NO_ONE)
+                author=PlaceAuthor.ASSISTANT, text="no one's reply", at=AT, people=scored(NO_ONE)
             ),
             PlaceItem(
                 author=PlaceAuthor.USER, text="now", at=AT, is_input=True, people=scored(OWNER)
             ),
         ),
     )
-    planned, briefing, handed = await _planned(_deciding(place=place))
+    planned, briefing, handed = await _planned(_voiced(place=place))
 
     assert "the owner's words" in briefing
     assert "a secret reply" not in briefing
+    assert "no one's reply" in briefing, "below the cut's people alone"
     assert handed == [planned.blocks], "what is handed over is what was rendered"
-    assert all(one.people != NO_ONE for one in planned.blocks)
+    assert NO_ONE in [one.people for one in planned.blocks]
     assert planned.blocks[0].kind is BlockKind.INPUT, "the work's own input, always kept"
 
 
-async def test_a_memory_below_the_cut_takes_no_label_and_is_not_shown() -> None:
+async def test_a_memory_kept_back_takes_no_label_and_is_not_shown() -> None:
+    """One below the cut's say takes no label (ADR-0398 §4:6); one below its people alone is
+    shown and labelled (ADR-0449 §5:2). On ``main`` the floor keeping's people limb kept it
+    back."""
     kept = memory("m-1", "Eats no meat.", placement=OWNERS_SCORE)
-    left = _no_ones(memory("m-2", "The door code is 4512."))
     window = _owners(_episode("activation:a-1"))
     planned, briefing, _ = await _planned(
-        _deciding(episodes=(window,), recalled=(kept, left), understanding=_understanding())
+        _voiced(
+            episodes=(window,),
+            recalled=(kept, _strangers(memory("m-2", "The door code is 4512."))),
+            understanding=_understanding(),
+        )
     )
 
     assert "Eats no meat." in briefing
@@ -178,10 +221,17 @@ async def test_a_memory_below_the_cut_takes_no_label_and_is_not_shown() -> None:
     assert _labels(planned, LabelKind.MEMORY) == ["m-1"], "a kept-back record takes no label"
     assert (BlockKind.EPISODE, OWNER) in [(one.kind, one.people) for one in planned.blocks]
 
+    below = _no_ones(memory("m-3", "The gate code is 7788."))
+    planned, briefing, _ = await _planned(
+        _deciding(recalled=(kept, below), understanding=_understanding())
+    )
+    assert "7788" in briefing
+    assert _labels(planned, LabelKind.MEMORY) == ["m-1", "m-3"]
+
 
 async def test_recall_whose_every_record_is_kept_back_says_nothing_of_it() -> None:
-    left = _no_ones(memory("m-2", "The door code is 4512."))
-    _, briefing, _ = await _planned(_deciding(recalled=(left,)))
+    left = _strangers(memory("m-2", "The door code is 4512."))
+    _, briefing, _ = await _planned(_voiced(recalled=(left,)))
 
     assert "4512" not in briefing
     assert "already shown above" not in briefing
@@ -213,16 +263,26 @@ async def test_the_counting_mode_hands_planning_no_keeping_and_renders_everythin
     assert "4512" in plain
 
 
-async def test_the_deciding_mode_logs_what_its_cut_kept_back_by_kind_alone() -> None:
-    left = _no_ones(memory("m-2", "The door code is 4512."))
+async def _decided(given: PlanningInputs) -> MutableMapping[str, Any]:
+    """The one deciding event a round over ``given`` writes."""
     with capture_logs() as logs:
-        await _planned(_deciding(recalled=(left,)))
-
+        await _planned(given)
     (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
+    return event
+
+
+async def test_the_deciding_mode_logs_what_its_cut_kept_back_by_kind_alone() -> None:
+    """Counted by kind, its content never logged; a memory below the cut's people alone is
+    counted by no limb (ADR-0457 §2's note on the deciding mode's event). On ``main`` the
+    floor keeping's people limb kept it back and counted it."""
+    event = await _decided(_voiced(recalled=(_strangers(memory("m-2", "The door code is 4512.")),)))
     assert event["stage"] == "planning"
     assert dict(event["kept_back"])["memory"] == 1
     assert sum(count for _, count in event["kept_back"]) == 1
     assert "4512" not in repr(event)
+
+    event = await _decided(_deciding(recalled=(_no_ones(memory("m-3", "The gate code.")),)))
+    assert dict(event["kept_back"])["memory"] == 0
 
 
 async def test_the_counting_mode_logs_no_decision() -> None:
@@ -234,10 +294,12 @@ async def test_the_counting_mode_logs_no_decision() -> None:
 # --- a matter (the coordinator's rulings (a) to (d)) ----------------------------------
 
 
-async def test_a_summary_below_the_cut_is_withheld_beside_the_notes_kept() -> None:
-    """Ruling (a): through ADR-0304 §4:2's withheld path; (b): no count of changes."""
-    story = _story(summary_score=scored(NO_ONE))
-    planned, briefing, _ = await _planned(_deciding(stories=PlanningStories(stories=(story,))))
+async def test_a_summary_kept_back_is_withheld_beside_the_notes_kept() -> None:
+    """Ruling (a): through ADR-0304 §4:2's withheld path; (b): no count of changes. Kept
+    back below the cut's say; below its people alone it is shown (ADR-0449 §5:2). On
+    ``main`` the floor keeping's people limb withheld it."""
+    story = _story(summary_score=STRANGERS)
+    planned, briefing, _ = await _planned(_voiced(stories=PlanningStories(stories=(story,))))
 
     assert 'withheld="yes"' in briefing
     assert "A camping trip." not in briefing
@@ -245,10 +307,19 @@ async def test_a_summary_below_the_cut_is_withheld_beside_the_notes_kept() -> No
     assert "changes_since" not in briefing
     assert _shown(planned).matters["story:1"].summary == ()
 
+    below = _story(summary_score=scored(NO_ONE))
+    _, briefing, _ = await _planned(_deciding(stories=PlanningStories(stories=(below,))))
+    assert "A camping trip." in briefing
+    assert 'withheld="yes"' not in briefing
+    assert 'changes_since="3"' in briefing
 
-async def test_a_note_below_the_cut_is_left_out_silently_and_the_count_omitted() -> None:
-    story = _story(notes=(_note(1, OWNERS_SCORE, "bring the tent"), _note(2, NO_ONES, "a gift")))
-    planned, briefing, _ = await _planned(_deciding(stories=PlanningStories(stories=(story,))))
+
+async def test_a_note_kept_back_is_left_out_silently_and_the_count_omitted() -> None:
+    """Kept back below the cut's say; below its people alone it is shown, and the count
+    with it (ADR-0449 §5:2). On ``main`` the floor keeping's people limb kept it back."""
+    tent = _note(1, OWNERS_SCORE, "bring the tent")
+    story = _story(notes=(tent, _strangers(_note(2, OWNERS_SCORE, "a gift"))))
+    planned, briefing, _ = await _planned(_voiced(stories=PlanningStories(stories=(story,))))
 
     assert "A camping trip." in briefing
     assert "a gift" not in briefing
@@ -256,27 +327,47 @@ async def test_a_note_below_the_cut_is_left_out_silently_and_the_count_omitted()
     assert _labels(planned, LabelKind.NOTE) == ["1"]
     assert _shown(planned).matters["story:1"].notes == frozenset({1}), "ruling (d)"
 
+    below = _story(notes=(tent, _note(2, NO_ONES, "a gift")))
+    planned, briefing, _ = await _planned(_deciding(stories=PlanningStories(stories=(below,))))
+    assert "a gift" in briefing
+    assert 'changes_since="3"' in briefing
+    assert _labels(planned, LabelKind.NOTE) == ["1", "2"]
+
 
 async def test_a_matter_kept_whole_shows_its_count_of_changes() -> None:
     _, briefing, _ = await _planned(_deciding(stories=PlanningStories(stories=(_story(),))))
     assert 'changes_since="3"' in briefing
 
 
-async def test_a_matter_whose_own_record_is_below_the_cut_is_not_shown_at_all() -> None:
+async def test_a_matter_whose_own_record_is_below_the_cut_is_shown() -> None:
+    """ADR-0449 §5:2: its own record is a bound store's, and its score, a people set alone,
+    is below no say, so no limb that stays keeps it back. On ``main`` the floor keeping's
+    people limb kept the matter back whole."""
     story = _story(header_score=NO_ONE)
-    planned, briefing, _ = await _planned(_deciding(stories=PlanningStories(stories=(story,))))
+    planned, briefing, _ = await _planned(_voiced(stories=PlanningStories(stories=(story,))))
 
-    assert "A camping trip." not in briefing
-    assert "bring the tent" not in briefing
-    assert _labels(planned, LabelKind.STORY) == [], "no label"
-    assert _shown(planned).matters == {}, "nothing seen"
-    assert _shown(planned).stories == frozenset()
+    assert "A camping trip." in briefing
+    assert "bring the tent" in briefing
+    assert _labels(planned, LabelKind.STORY) == ["story:1"]
+    assert set(_shown(planned).matters) == {"story:1"}
 
 
 async def test_a_matter_s_news_counts_only_the_notes_the_cut_keeps() -> None:
-    """Ruling (b): "it gained N notes" over the kept notes alone."""
+    """Ruling (b): "it gained N notes" over the kept notes alone: two below the cut's say are
+    not counted. Two below its people alone are (ADR-0449 §5:2); on ``main`` the floor
+    keeping's people limb left them out of the count."""
+    voiced = await _notes_news(_voiced, _strangers(_note(3, OWNERS_SCORE, "a gift")))
+    assert "it gained a note" in voiced
+    assert "gained 3 notes" not in voiced
+
+    assert "it gained 3 notes" in await _notes_news(_deciding, _note(3, NO_ONES, "a gift"))
+
+
+async def _notes_news(deciding: Callable[..., PlanningInputs], left: StoryNote) -> str:
+    """The news of a matter that gained a note of the owner's, ``left``, and its copy as
+    note 4, on the round after its briefing, the inputs built by ``deciding``."""
     story = _story(notes=())
-    given = _deciding(stories=PlanningStories(stories=(story,)))
+    given = deciding(stories=PlanningStories(stories=(story,)))
     stage, completer, _ = _stage(
         RoundResponse(calls=(_call("c1", "list_tasks"),)), RoundResponse(text="done")
     )
@@ -296,8 +387,8 @@ async def test_a_matter_s_news_counts_only_the_notes_the_cut_keeps() -> None:
         ),
         pending_notes=(
             _note(2, OWNERS_SCORE, "pack food"),
-            _note(3, NO_ONES, "a gift"),
-            _note(4, NO_ONES, "a second gift"),
+            left,
+            left.model_copy(update={"note_id": 4, "text": "a second gift"}),
         ),
         pending_episodes=(),
         as_of=3,
@@ -316,10 +407,7 @@ async def test_a_matter_s_news_counts_only_the_notes_the_cut_keeps() -> None:
             matters_now_scores={"story:1": scored(OWNER)},
         )
     )
-    news = completer.last_call.exchange.steps[-1].report.news
-
-    assert "it gained a note" in news
-    assert "gained 3 notes" not in news
+    return completer.last_call.exchange.steps[-1].report.news
 
 
 # --- what is never kept back by the cut -----------------------------------------------
@@ -419,7 +507,9 @@ async def test_other_works_below_the_cut_are_not_shown_nor_seen() -> None:
     assert _shown(planned).offers == frozenset()
 
 
-async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
+async def test_a_profile_and_a_suggestion_kept_back_are_not_read() -> None:
+    """Kept back below the cut's say; below its people alone each is read (ADR-0449 §5:2).
+    On ``main`` the floor keeping's people limb kept each back."""
     from ai_assistant.core.types import OWNER_PERSON_ID, SuggestionKind  # noqa: PLC0415
     from ai_assistant.orchestration.person_block import (  # noqa: PLC0415
         KeptInMind,
@@ -427,38 +517,46 @@ async def test_a_profile_and_a_suggestion_below_the_cut_are_not_read() -> None:
         ShownSuggestion,
     )
 
-    person = PersonBlock(
-        person_id=OWNER_PERSON_ID,
-        profile=profile_of(name="Robin", score=OWNERS_STAMPS),
-        kept=(
-            KeptInMind(
-                memory=memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE), pinned=True
+    def person(left: Memory, suggested: Recorded, profile: Score = OWNERS_STAMPS) -> PersonBlock:
+        return PersonBlock(
+            person_id=OWNER_PERSON_ID,
+            profile=profile_of(name="Robin", score=profile),
+            kept=(
+                KeptInMind(
+                    memory=memory("m-pin", "Eats no meat.", placement=OWNERS_SCORE), pinned=True
+                ),
+                KeptInMind(memory=left, pinned=True),
             ),
-            KeptInMind(memory=_no_ones(memory("m-gone", "A secret.")), pinned=True),
-        ),
-        suggestions=(
-            ShownSuggestion(
-                kind=SuggestionKind.FIELD,
-                recorded_at=AT,
-                field=None,
-                value="Rob the Builder",
-                score=scored(NO_ONE),
+            suggestions=(
+                ShownSuggestion(
+                    kind=SuggestionKind.FIELD,
+                    recorded_at=AT,
+                    field=None,
+                    value="Rob the Builder",
+                    score=suggested,
+                ),
             ),
-        ),
-    )
-    planned, briefing, _ = await _planned(_deciding(person=person))
+        )
+
+    voiced = person(_strangers(memory("m-gone", "A secret.")), STRANGERS)
+    planned, briefing, _ = await _planned(_voiced(person=voiced))
     assert "Robin" in briefing
     assert "Eats no meat." in briefing
     assert "A secret." not in briefing
     assert "Rob the Builder" not in briefing
+    assert "A suggestion the system noticed" not in briefing
     assert _shown(planned).kept == frozenset({"m-pin"})
 
-    hidden = replace(
-        person,
-        profile=profile_of(name="Robin", score=NO_ONES_STAMPS),
-    )
-    _, briefing, _ = await _planned(_deciding(person=hidden))
+    hidden = replace(voiced, profile=profile_of(name="Robin", score=STRANGERS_STAMPS))
+    _, briefing, _ = await _planned(_voiced(person=hidden))
     assert "Robin" not in briefing, "a name is read from the profile its block keeps"
+
+    below = person(_no_ones(memory("m-gone", "A secret.")), scored(NO_ONE), NO_ONES_STAMPS)
+    planned, briefing, _ = await _planned(_deciding(person=below))
+    assert "Robin" in briefing
+    assert "A secret." in briefing
+    assert "A suggestion the system noticed" in briefing, "its field unnamed, its value too"
+    assert _shown(planned).kept == frozenset({"m-pin", "m-gone"})
 
 
 async def test_the_place_s_person_is_named_only_where_their_profile_is_kept() -> None:
@@ -472,7 +570,9 @@ async def test_the_place_s_person_is_named_only_where_their_profile_is_kept() ->
     assert "Robin" not in briefing
 
 
-async def test_an_episode_and_a_standing_below_the_cut_are_left_out() -> None:
+async def test_an_episode_and_a_standing_kept_back_are_left_out() -> None:
+    """Kept back below the cut's say; below its people alone each is shown (ADR-0449 §5:2).
+    On ``main`` the floor keeping's people limb kept each back."""
     from ai_assistant.core.types import StoryStanding  # noqa: PLC0415
 
     header = StoryHeader(
@@ -481,16 +581,21 @@ async def test_an_episode_and_a_standing_below_the_cut_are_left_out() -> None:
         merged_into=None,
         score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
     )
-    hidden = _no_ones(_episode("activation:a-2"))
-    story = _story(
-        standing=StoryStanding(story=header),
-        standing_from=built(NO_ONE),
-        latest=(hidden,),
-    )
-    planned, briefing, _ = await _planned(
-        _deciding(episodes=(hidden,), stories=PlanningStories(stories=(story,)))
-    )
 
+    async def planned_with(
+        hidden: EpisodicMemory, standing_from: BuiltFrom, deciding: Callable[..., PlanningInputs]
+    ) -> tuple[PlannedRound, str]:
+        story = _story(
+            standing=StoryStanding(story=header), standing_from=standing_from, latest=(hidden,)
+        )
+        planned, briefing, _ = await _planned(
+            deciding(episodes=(hidden,), stories=PlanningStories(stories=(story,)))
+        )
+        return planned, briefing
+
+    planned, briefing = await planned_with(
+        _strangers(_episode("activation:a-2")), BuiltFrom((STRANGERS,)), _voiced
+    )
     assert "What was done in" not in briefing
     assert _labels(planned, LabelKind.EPISODE) == []
     assert "changes_since" not in briefing
@@ -498,8 +603,20 @@ async def test_an_episode_and_a_standing_below_the_cut_are_left_out() -> None:
     assert BlockKind.STANDING not in kinds
     assert BlockKind.EPISODE not in kinds
 
+    planned, briefing = await planned_with(
+        _no_ones(_episode("activation:a-2")), built(NO_ONE), _deciding
+    )
+    assert "What was done in" in briefing
+    assert _labels(planned, LabelKind.EPISODE) == ["activation:a-2"]
+    kinds = [one.kind for one in planned.blocks]
+    assert BlockKind.STANDING in kinds
+    assert BlockKind.EPISODE in kinds
 
-async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> None:
+
+async def test_a_ticket_below_the_cut_is_shown_under_its_heading() -> None:
+    """ADR-0449 §5:2: a ticket is a bound store's record, and it adds no one and lowers
+    nothing, so no limb that stays keeps it back. On ``main`` the floor keeping's people
+    limb kept it back, and its heading with it."""
     from ai_assistant.core.types import (  # noqa: PLC0415
         ApprovalGiver,
         ApprovalRequest,
@@ -534,10 +651,11 @@ async def test_a_ticket_below_the_cut_is_not_shown_and_its_heading_with_it() -> 
         score=NO_ONES_STAMPS,
     )
     planned, briefing, _ = await _planned(
-        _deciding(tickets=(Ticket(request=request),), approvals=True)
+        _voiced(tickets=(Ticket(request=request),), approvals=True)
     )
-    assert "hotels in rome" not in briefing
-    assert _labels(planned, LabelKind.APPROVED_ACTION) == []
+    assert "Tickets you hold" in briefing
+    assert _labels(planned, LabelKind.APPROVED_ACTION) == ["approval:1"]
+    assert BlockKind.TICKET in [one.kind for one in planned.blocks]
 
 
 # --- review round 1 -----------------------------------------------------------------------
@@ -562,15 +680,20 @@ def _person(profile_score: Score) -> Any:
     )
 
 
-async def test_a_profile_below_the_cut_lends_the_round_no_time_zone() -> None:
-    _, kept, _ = await _planned(_deciding(person=_person(OWNERS_STAMPS)))
-    planned, hidden, _ = await _planned(_deciding(person=_person(NO_ONES_STAMPS)))
+async def test_a_profile_kept_back_lends_the_round_no_time_zone() -> None:
+    """Kept back below the cut's say; below its people alone it lends its zone (ADR-0449
+    §5:2). On ``main`` the floor keeping's people limb kept it back."""
+    _, kept, _ = await _planned(_voiced(person=_person(OWNERS_STAMPS)))
+    planned, hidden, _ = await _planned(_voiced(person=_person(STRANGERS_STAMPS)))
 
     assert "Asia/Tokyo" in kept
     assert "Asia/Tokyo" not in hidden
     assert "Eats no meat." in hidden, "a pinned memory is decided by its own score"
     assert _shown(planned).kept == frozenset({"m-pin"})
     assert _shown(planned).profile == ()
+
+    _, below, _ = await _planned(_deciding(person=_person(NO_ONES_STAMPS)))
+    assert "Asia/Tokyo" in below
 
 
 async def test_an_offer_below_the_cut_is_never_seen_nor_said_to_close() -> None:
@@ -614,6 +737,15 @@ async def test_an_offer_below_the_cut_is_never_seen_nor_said_to_close() -> None:
 
 
 async def test_a_short_view_records_only_the_notes_it_keeps() -> None:
+    """One below the cut's say is not recorded; one below its people alone is (ADR-0449
+    §5:2). On ``main`` the floor keeping's people limb kept it back."""
+    voiced = await _short_view_notes(_voiced, _strangers(_note(2, OWNERS_SCORE, "a gift")))
+    assert voiced == frozenset({1})
+    assert await _short_view_notes(_deciding, _note(2, NO_ONES, "a gift")) == frozenset({1, 2})
+
+
+async def _short_view_notes(deciding: Callable[..., PlanningInputs], left: StoryNote) -> Any:
+    """The notes a cited short view's matter records as seen, ``left`` among those now held."""
     from ai_assistant.orchestration.story_links import ShortView  # noqa: PLC0415
 
     view = ShortView(
@@ -635,23 +767,26 @@ async def test_a_short_view_records_only_the_notes_it_keeps() -> None:
             score=placed_home_stamps(RecordHome.owners(), OWNERS_SCORE),
         ),
         summary=None,
-        pending_notes=(_note(1, OWNERS_SCORE, "book a table"), _note(2, NO_ONES, "a gift")),
+        pending_notes=(_note(1, OWNERS_SCORE, "book a table"), left),
         pending_episodes=(),
         as_of=3,
     )
     planned, briefing, _ = await _planned(
-        _deciding(stories=PlanningStories(cited=(view,)), matters_now={"story:2": now})
+        deciding(stories=PlanningStories(cited=(view,)), matters_now={"story:2": now})
     )
     assert "book a table" in briefing
-    assert _shown(planned).matters["story:2"].notes == frozenset({1})
+    return _shown(planned).matters["story:2"].notes
 
 
 async def test_a_recalled_episode_kept_back_is_counted() -> None:
-    hidden = _no_ones(_episode("activation:a-7"))
-    with capture_logs() as logs:
-        await _planned(_deciding(recalled=(hidden,)))
-    (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
+    """Below the cut's say; one below its people alone is counted by no limb (ADR-0457 §2's
+    note on the deciding mode's event). On ``main`` the floor keeping's people limb counted
+    it."""
+    event = await _decided(_voiced(recalled=(_strangers(_episode("activation:a-7")),)))
     assert dict(event["kept_back"])["episode"] == 1
+
+    event = await _decided(_deciding(recalled=(_no_ones(_episode("activation:a-7")),)))
+    assert dict(event["kept_back"])["episode"] == 0
 
 
 # --- review round 2 -----------------------------------------------------------------------
@@ -659,16 +794,16 @@ async def test_a_recalled_episode_kept_back_is_counted() -> None:
 
 async def test_the_last_stimulus_line_is_left_out_where_the_cut_kept_it_back() -> None:
     """Read from the records kept alone; where the only one was kept back, the line,
-    which would say the system holds none, is left out (ADR-0353 §8:2)."""
+    which would say the system holds none, is left out (ADR-0353 §8:2). Kept back below
+    the cut's say; below its people alone it is shown, and named (ADR-0449 §5:2): on
+    ``main`` the floor keeping's people limb kept it back."""
     earlier = AT - timedelta(hours=3)
     place = PlaceWindow(
         takes_message=True,
-        items=(
-            PlaceItem(author=PlaceAuthor.USER, text="a secret", at=earlier, people=scored(OWNER)),
-        ),
+        items=(PlaceItem(author=PlaceAuthor.USER, text="a secret", at=earlier, people=STRANGERS),),
     )
-    _, shown, _ = await _planned(_deciding(cut=OWNER, place=place))
-    _, hidden, _ = await _planned(_deciding(cut=ANYONE, place=place))
+    _, shown, _ = await _planned(_deciding(cut=ANYONE, place=place))
+    _, hidden, _ = await _planned(_voiced(cut=OWNER, place=place))
 
     assert "last stimulus: the system holds none earlier" not in shown
     assert "last stimulus:" in shown
@@ -696,7 +831,10 @@ async def _second_round(given: PlanningInputs, **changes: Any) -> tuple[PlannedR
     return second, completer.last_call.exchange.steps[-1].report.news
 
 
-async def test_a_matter_whose_own_record_falls_below_the_cut_has_no_news() -> None:
+async def test_a_matter_whose_own_record_falls_below_the_cut_has_its_news() -> None:
+    """ADR-0449 §5:2: its own record is a bound store's, and its score, a people set alone,
+    is below no say, so no limb that stays keeps it back. On ``main`` the floor keeping's
+    people limb kept it back, and its news with it."""
     now = StorySummaryState(
         story=StoryHeader(
             story_id="story:1",
@@ -711,9 +849,9 @@ async def test_a_matter_whose_own_record_falls_below_the_cut_has_no_news() -> No
         as_of=3,
     )
     _, news = await _second_round(
-        _deciding(stories=PlanningStories(stories=(_story(),))), matters_now={"story:1": now}
+        _voiced(stories=PlanningStories(stories=(_story(),))), matters_now={"story:1": now}
     )
-    assert "merged" not in news
+    assert "it was merged into another matter" in news
 
 
 def _running(activation_id: str, score: PeopleSet) -> Any:

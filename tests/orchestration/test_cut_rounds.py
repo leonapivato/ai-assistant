@@ -36,6 +36,8 @@ from ai_assistant.orchestration.cut import (
 pytestmark = pytest.mark.anyio
 
 OWNERS_NOTE: Final = Block(kind=BlockKind.NOTE, people=OWNER)
+OWNERS_WORK: Final = Block(kind=BlockKind.WORK, people=OWNER)
+OWNERS_FINDINGS: Final = Block(kind=BlockKind.EVIDENCE, people=OWNER)
 
 
 def _round(state: Any, run: str, blocks: tuple[Block, ...], *, briefing: bool) -> list[Any]:
@@ -61,19 +63,24 @@ async def test_each_run_s_blocks_are_kept_in_the_order_run() -> None:
 
 
 async def test_the_briefing_is_counted_once_and_a_report_only_for_what_it_adds() -> None:
+    """Counted by kind over another work's entry and a digest's findings alone (ADR-0457
+    §2:1): the owner's episode and note, kinds a bound store returns, are in the blocks and
+    counted as kept by nothing. On ``main`` the count counted them too."""
     state = _work(ANYONE)
     await _run(state, _version(1), ())
 
-    (briefing,) = _round(state, "round:1", (OWNERS_INPUT, OWNERS_EPISODE), briefing=True)
-    (report,) = _round(state, "round:2", (OWNERS_NOTE,), briefing=False)
+    (briefing,) = _round(
+        state, "round:1", (OWNERS_INPUT, OWNERS_EPISODE, OWNERS_WORK), briefing=True
+    )
+    (report,) = _round(state, "round:2", (OWNERS_NOTE, OWNERS_FINDINGS), briefing=False)
 
     assert (briefing["stage"], briefing["against"], briefing["bound"]) == (
         "planning",
         "cut",
         "anyone",
     )
-    assert (briefing["blocks"], briefing["kept"]) == (2, _zeros(episode=1))
-    assert (report["blocks"], report["kept"]) == (1, _zeros(note=1))
+    assert (briefing["blocks"], briefing["kept"]) == (3, _zeros(work=1))
+    assert (report["blocks"], report["kept"]) == (2, _zeros(evidence=1))
 
 
 async def test_a_join_that_narrows_the_cut_counts_the_briefing_again_once() -> None:

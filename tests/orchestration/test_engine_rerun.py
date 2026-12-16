@@ -9,6 +9,11 @@ understanding and its planning shown what its sight admits, the owner's records 
 and its mark the owner; its episode records the re-run beside the first pass's recall, every
 version it recorded unchanged. In the owner's own chat an ask re-runs nothing, and while
 the mode counts no work re-runs, what it is shown unchanged (§6:2).
+
+From PI-b3b what recall's first run is shown in a chat set wider is bounded by the memory
+store bound to the work's sight, its ``covers`` bound from the starting privacy (ADR-0449
+§4:1), and not by the keeping, whose people limb is removed over a memory (§5:2): the store
+leaves the owner's memory out, in either mode.
 """
 
 from __future__ import annotations
@@ -37,7 +42,7 @@ from ai_assistant.core.types import (
     StageOutcome,
     converted_viewers,
 )
-from ai_assistant.orchestration.cut import GROUNDS_RERAN, RUN_DECIDED, BlockKind, CutMode
+from ai_assistant.orchestration.cut import GROUNDS_RERAN, RUN_DECIDED, CutMode
 from ai_assistant.orchestration.planning import PlanningStage
 from ai_assistant.testing import (
     OWNERS_SCORE,
@@ -264,12 +269,16 @@ def _recalled_section(rendered: str) -> str:
     return Rendered(rendered).section("Recalled memories")
 
 
-async def test_a_first_pass_whose_every_find_recall_held_back_says_only_that_nothing_is_shown(
+async def test_a_first_pass_whose_store_leaves_out_every_find_says_recall_found_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ADR-0353 §8:2: recall found the owner's memory, and its first run held it back below
-    the chat's privacy before understanding or planning was handed it. Understanding says
-    only that nothing is shown, never that recall found no memory; planning is told so too."""
+    """ADR-0449 §4:1, §5:2: the memory store bound to the work's sight leaves the owner's
+    memory out below the chat's privacy, so recall finds nothing and holds nothing back:
+    understanding says recall found no memory, and planning is told of nothing held back.
+    On ``main`` the store returned it and the floor keeping's people limb held it back, so
+    understanding said only that nothing is shown. That notice, where the keeping emptied
+    the section, is ``test_understanding_emptied_notes``'s and
+    ``test_cut_filter_understanding``'s."""
     handed: list[PlanningInputs] = []
     plan = PlanningStage.plan
 
@@ -284,10 +293,12 @@ async def test_a_first_pass_whose_every_find_recall_held_back_says_only_that_not
 
     assert _found(record) == []
     assert record.rerun is None
-    assert _recalled_section(chat.understood(0)) == "Nothing is shown."
+    assert _recalled_section(chat.understood(0)) == (
+        "Nothing is shown: recall found no memory for this stimulus."
+    )
     assert "Ada" not in chat.understood(0)
     assert handed
-    assert all(one.recall_held_back == {BlockKind.MEMORY} for one in handed)
+    assert all(one.recall_held_back == frozenset() for one in handed)
 
 
 async def test_a_recall_that_truly_found_nothing_still_says_so() -> None:
@@ -351,8 +362,10 @@ async def test_a_work_re_runs_only_on_an_ask_that_answers(level: PeopleSet, *, a
 
 
 async def test_while_the_mode_counts_no_work_re_runs_and_nothing_shown_changes() -> None:
-    """§6:2: ``rerun_due`` never answers, an ask included; the first pass is the pass,
-    shown everything."""
+    """§6:2: ``rerun_due`` never answers, an ask included; the first pass is the pass, and
+    the keeping keeps nothing back. ADR-0449 §4:1: the memory store bound to the work's
+    sight leaves the owner's memory out below the chat's privacy in this mode too, so it is
+    not shown; on ``main`` the store returned it and the first pass was shown it."""
     chat = await _chat(CutMode.COUNT, asks=True)
 
     with capture_logs() as logs:
@@ -364,10 +377,10 @@ async def test_while_the_mode_counts_no_work_re_runs_and_nothing_shown_changes()
     ]
     assert _ran(record, ControllerStage.UNDERSTANDING) == [ControllerRule.NOT_UNDERSTOOD]
     assert record.rerun is None
-    assert _found(record) == ["m-plain", "m-secret"]
+    assert _found(record) == ["m-plain"]
     assert len(chat.model.calls) == 1
-    assert "Ada" in chat.understood(0)
-    assert "Ada" in chat.planning.calls[0].exchange.briefing
+    assert "Ada" not in chat.understood(0)
+    assert "Ada" not in chat.planning.calls[0].exchange.briefing
     assert not [one for one in logs if one["event"] == RUN_DECIDED]
 
 

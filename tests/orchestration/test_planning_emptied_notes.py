@@ -7,6 +7,10 @@ the bare "Nothing is shown.", and a clause or line that might be untrue is left 
 case renders the part emptied by the cut, and the same part truly empty, which reads as it
 does today; a result a work with no sender's floor kept back is told of as the result
 itself is.
+
+From PI-b3b the people limb keeps back none of the records these sections render, which a
+bound store returns (ADR-0449 §5:2): each part is emptied here on the voices' limb, which
+still keeps every kind, by a stranger's words of the owner's people.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ import pytest
 from identity_support import owners_trigger
 from said_support import scored
 from test_planning import _call, _episode, _inputs, _stage
-from test_planning_decides import AT, _deciding, _planned, _story
+from test_planning_decides import AT, STRANGERS, _deciding, _planned, _voiced
 
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
@@ -28,6 +32,7 @@ from ai_assistant.core.types import (
     PeopleSet,
     Placement,
     RoundResponse,
+    Score,
     converted_score,
 )
 from ai_assistant.orchestration.cut import BlockKind, BuiltFrom, Keeping
@@ -41,9 +46,11 @@ from ai_assistant.orchestration.planning import (
     PlaceWindow,
     PlanningStories,
 )
+from ai_assistant.orchestration.said import Recorded
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.person_model import profile_of
+from ai_assistant.testing.scores import STRANGERS_STAMPS
 
 if TYPE_CHECKING:
     from ai_assistant.orchestration.planning import PlanningInputs
@@ -68,13 +75,15 @@ def _section(briefing: str, heading: str) -> list[str]:
     return lines[start:end]
 
 
-def _person(placement: Placement, *kept: KeptInMind) -> PersonBlock:
+def _person(placement: Placement | Score, *kept: KeptInMind) -> PersonBlock:
+    """The owner's block, its profile scored ``placement``, or converted from it."""
+    score = (
+        placement
+        if isinstance(placement, Score)
+        else converted_score(OWNERS_SAY, LOWERS_NOTHING, placement)
+    )
     return PersonBlock(
-        person_id=OWNER_PERSON_ID,
-        profile=profile_of(
-            name="Robin", score=converted_score(OWNERS_SAY, LOWERS_NOTHING, placement)
-        ),
-        kept=kept,
+        person_id=OWNER_PERSON_ID, profile=profile_of(name="Robin", score=score), kept=kept
     )
 
 
@@ -82,9 +91,12 @@ def _place(*items: PlaceItem) -> PlaceWindow:
     return PlaceWindow(takes_message=True, items=items)
 
 
-def _said(text: str, *, hours: int, people: PeopleSet) -> PlaceItem:
+def _said(text: str, *, hours: int, people: PeopleSet | Recorded) -> PlaceItem:
     return PlaceItem(
-        author=PlaceAuthor.USER, text=text, at=AT - timedelta(hours=hours), people=scored(people)
+        author=PlaceAuthor.USER,
+        text=text,
+        at=AT - timedelta(hours=hours),
+        people=people if isinstance(people, Recorded) else scored(people),
     )
 
 
@@ -97,13 +109,11 @@ async def _briefed(given: PlanningInputs) -> str:
 
 
 async def test_a_place_window_the_cut_emptied_is_not_said_to_supply_nothing() -> None:
-    emptied = await _briefed(
-        _deciding(cut=ANYONE, place=_place(_said("a secret", hours=1, people=OWNER)))
-    )
+    emptied = await _briefed(_voiced(place=_place(_said("a secret", hours=1, people=STRANGERS))))
     assert _section(emptied, "## Stimulus origin knowledge") == [BARE]
     assert "secret" not in emptied
 
-    truly = await _briefed(_deciding(cut=ANYONE, place=_place()))
+    truly = await _briefed(_voiced(place=_place()))
     assert _section(truly, "## Stimulus origin knowledge") == [
         "Nothing is shown: the origin supplied nothing around this stimulus."
     ]
@@ -112,11 +122,11 @@ async def test_a_place_window_the_cut_emptied_is_not_said_to_supply_nothing() ->
 async def test_a_chat_the_cut_emptied_is_not_said_to_hold_nothing() -> None:
     chat = owners_trigger(ChannelIdentity(channel_type="conversation", instance_id="c-1"))
     emptied = await _briefed(
-        _deciding(cut=ANYONE, trigger=chat, place=_place(_said("a secret", hours=1, people=OWNER)))
+        _voiced(trigger=chat, place=_place(_said("a secret", hours=1, people=STRANGERS)))
     )
     assert _section(emptied, "## Stimulus origin knowledge") == [BARE]
 
-    truly = await _briefed(_deciding(cut=ANYONE, trigger=chat, place=_place()))
+    truly = await _briefed(_voiced(trigger=chat, place=_place()))
     assert _section(truly, "## Stimulus origin knowledge") == [
         "Nothing is there: the origin holds nothing around this stimulus."
     ]
@@ -127,22 +137,22 @@ async def test_a_chat_the_cut_emptied_is_not_said_to_hold_nothing() -> None:
 
 async def test_a_profile_the_cut_kept_back_is_not_said_to_set_no_zone() -> None:
     """The sentence saying the person set no zone is left out; the zone named stands."""
-    emptied = await _briefed(_deciding(cut=ANYONE, person=_person(OWNERS_SCORE)))
+    emptied = await _briefed(_voiced(person=_person(STRANGERS_STAMPS)))
     now = _section(emptied, "## The situation")[0]
     assert now.startswith("- Now: ")
     assert now.endswith(", in the system's time zone (UTC).")
     assert "Robin" not in emptied
 
-    truly = await _briefed(_deciding(cut=ANYONE, person=_person(Placement())))
+    truly = await _briefed(_voiced(person=_person(Placement())))
     assert "Robin has not set a time zone" in _section(truly, "## The situation")[0]
 
 
 async def test_the_last_stimulus_is_left_out_where_the_cut_kept_back_a_later_one() -> None:
     """Read from what is shown, the line would name an older stimulus as the last."""
     place = _place(
-        _said("an older word", hours=3, people=ANYONE), _said("a secret", hours=1, people=OWNER)
+        _said("an older word", hours=3, people=ANYONE), _said("a secret", hours=1, people=STRANGERS)
     )
-    emptied = await _briefed(_deciding(cut=ANYONE, place=place))
+    emptied = await _briefed(_voiced(place=place))
     assert not any("last stimulus" in line for line in _section(emptied, "## The situation"))
 
     whole = await _briefed(_deciding(cut=OWNER, place=place))
@@ -152,9 +162,10 @@ async def test_the_last_stimulus_is_left_out_where_the_cut_kept_back_a_later_one
 async def test_an_older_stimulus_kept_back_leaves_the_last_one_named() -> None:
     """Exact where it can tell: one kept back older than the last shown changes nothing."""
     place = _place(
-        _said("a secret", hours=3, people=OWNER), _said("a newer word", hours=1, people=ANYONE)
+        _said("a secret", hours=3, people=STRANGERS), _said("a newer word", hours=1, people=ANYONE)
     )
-    briefing = await _briefed(_deciding(cut=ANYONE, place=place))
+    briefing = await _briefed(_voiced(place=place))
+    assert "a secret" not in briefing, "kept back"
     assert any("'s last stimulus: " in line for line in _section(briefing, "## The situation"))
 
 
@@ -162,14 +173,14 @@ async def test_an_older_stimulus_kept_back_leaves_the_last_one_named() -> None:
 
 
 async def test_a_person_block_the_cut_emptied_says_only_that_nothing_is_shown() -> None:
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    secret = memory("m-1", "Ada's party is a surprise.", score=STRANGERS_STAMPS)
     emptied = await _briefed(
-        _deciding(cut=ANYONE, person=_person(OWNERS_SCORE, KeptInMind(memory=secret, pinned=True)))
+        _voiced(person=_person(STRANGERS_STAMPS, KeptInMind(memory=secret, pinned=True)))
     )
     assert _section(emptied, "## Always in mind") == [BARE]
     assert "Ada" not in emptied
 
-    truly = await _briefed(_deciding(cut=ANYONE))
+    truly = await _briefed(_voiced())
     assert _section(truly, "## Always in mind") == [
         "The system does not have it: no profile or kept memory is read for this stimulus."
     ]
@@ -178,13 +189,12 @@ async def test_a_person_block_the_cut_emptied_says_only_that_nothing_is_shown() 
 # --- matters -------------------------------------------------------------------------------
 
 
-async def test_matters_the_cut_kept_back_are_not_said_to_be_none() -> None:
-    emptied = await _briefed(
-        _deciding(cut=ANYONE, stories=PlanningStories(stories=(_story(header_score=OWNER),)))
-    )
-    assert _section(emptied, "### Matters") == [BARE]
-    assert "camping" not in emptied
-
+async def test_matters_none_held_say_the_empty_sections_text() -> None:
+    """A stimulus belonging to no matter held says so. A matter whose own record is below
+    the cut is no longer kept back by the floor keeping (ADR-0449 §5:2): it is shown, which
+    ``test_planning_decides``'s ``test_a_matter_whose_own_record_is_below_the_cut_is_shown``
+    pins, so no keeping empties this section (on ``main`` the people limb did, and it said
+    only "Nothing is shown.")."""
     truly = await _briefed(_deciding(cut=ANYONE, stories=PlanningStories(stories=())))
     assert _section(truly, "### Matters") == [
         "Nothing is shown: this stimulus belongs to no matter yet, and none was cited."
