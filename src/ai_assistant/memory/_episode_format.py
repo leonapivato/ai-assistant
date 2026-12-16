@@ -350,7 +350,7 @@ LOWERING_RECORD_FORMAT: Final[int] = 38
 #: before. An older build, which serves 12 to 38, refuses a file at 39 (ADR-0326 §5:3).
 CHANNEL_ITEM_SCORES_RECORD_FORMAT: Final[int] = 39
 
-#: The memory store's own label, the one this build writes. It advances to 40 for ADR-0420
+#: The memory store's label for ADR-0420 §4:7's record. It advanced to 40 for ADR-0420
 #: §4:7's record, in a schema change of its own (ADR-0417 §8:9, ADR-0444 §12:3): each
 #: ``RecordedCall`` gains ``privacy``, what ADR-0420 §4's privacy check decided of the call,
 #: a ``PrivacyCheck`` holding the call's ``CallAudience`` and the closed ``PrivacyVerdict``:
@@ -362,7 +362,20 @@ CHANNEL_ITEM_SCORES_RECORD_FORMAT: Final[int] = 39
 #: 38 takes its steps and then this one; a file at any earlier label, 12 to 34, is dropped
 #: by the format step as before. An older build, which serves 12 to 39, refuses a file at
 #: 40, whose episodes it would not read (ADR-0326 §5:3).
-MEMORY_RECORD_FORMAT: Final[int] = 40
+PRIVACY_RECORD_FORMAT: Final[int] = 40
+
+#: The memory store's own label, the one this build writes. It advances to 41 for ADR-0458
+#: §7:7's record, in PW-a0's schema change (ADR-0458 §2:2): ``FixedGround`` gains
+#: ``holder_ticket``, which a stored ``RecordedCall.authority`` may name among its fixed
+#: grounds, and ``LabelKind`` gains ``hub_chat_message``, which a stored processing
+#: record's ``PlanningLabel`` may name: members of closed enumerations a stored episode
+#: names (ADR-0326 §2:3). Nothing writes either before PW-c1 (ADR-0458 §2:5). A file at 40
+#: is upgraded in place by the label alone, since an episode written at 40 validates
+#: unchanged, naming neither; a file at 35 to 39 takes its steps and then this one; a file
+#: at any earlier label, 12 to 34, is dropped by the format step as before. An older build,
+#: which serves 12 to 40, refuses a file at 41, whose episodes it would not read (ADR-0326
+#: §5:3).
+MEMORY_RECORD_FORMAT: Final[int] = 41
 
 #: The two names ADR-0393 §8:1 reserved beside each score and each input's label, the
 #: **say** and the **level**. ADR-0395 §4 fills them in every store its table names: the
@@ -407,6 +420,7 @@ MEMORY_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         AUTHORITY_RECORD_FORMAT,
         LOWERING_RECORD_FORMAT,
         CHANNEL_ITEM_SCORES_RECORD_FORMAT,
+        PRIVACY_RECORD_FORMAT,
         MEMORY_RECORD_FORMAT,
     }
 )

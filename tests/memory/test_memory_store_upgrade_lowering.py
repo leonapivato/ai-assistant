@@ -43,8 +43,9 @@ pytestmark = pytest.mark.integration
 _BEFORE: Final = 37
 #: The label the file is at once opened: §8:2's step takes it to 38, and ADR-0417 §6:2's
 #: channel items' scores, which carry no record this file holds, on to 39, and ADR-0420
-#: §4:7's step, by the label alone, on to 40.
-_AFTER: Final = 40
+#: §4:7's step, by the label alone, on to 40, and ADR-0458 §7:7's, by the label alone, on
+#: to 41.
+_AFTER: Final = 41
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _BASE_FILE: Final = _LEGACY / "memory-before-lowering.db"

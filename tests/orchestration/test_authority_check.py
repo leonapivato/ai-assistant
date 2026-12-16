@@ -186,7 +186,7 @@ def test_trusted_names_each_person_requester_and_no_one_else() -> None:
 
 def test_a_fixed_ground_that_is_none_of_the_enums_is_refused() -> None:
     with pytest.raises(ValueError, match="FixedGround's members"):
-        _check(SEARCH, None, _score(_stamp(OWNER)), grounds=("holder_ticket",))  # type: ignore[arg-type]
+        _check(SEARCH, None, _score(_stamp(OWNER)), grounds=("no_such_ground",))  # type: ignore[arg-type]
 
 
 # --- §6:2: one voice per speaker, at its lowest sureness ------------------------------

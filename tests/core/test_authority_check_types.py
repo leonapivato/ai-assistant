@@ -79,7 +79,7 @@ UNKNOWN_SHORT: Final = _voice(UNKNOWN, VoiceOutcome.SHORT_BY_SPEAKER)
 @pytest.mark.parametrize(
     ("enum", "members"),
     [
-        (FixedGround, ["deliberate_repeat", "privacy_shortfall"]),
+        (FixedGround, ["deliberate_repeat", "privacy_shortfall", "holder_ticket"]),
         (CheckVerdict, ["passes", "asks", "refuses"]),
         (
             VoiceOutcome,

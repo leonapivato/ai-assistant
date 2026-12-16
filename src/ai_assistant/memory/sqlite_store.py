@@ -98,6 +98,7 @@ from ai_assistant.memory._episode_format import (
     LOWERING_RECORD_FORMAT,
     MEMORY_RECORD_FORMAT,
     MEMORY_RECORD_FORMATS,
+    PRIVACY_RECORD_FORMAT,
     REQUESTERS_RECORD_FORMAT,
     inspect_existing,
     stored_format,
@@ -728,12 +729,16 @@ class SqliteMemoryStore:
                 AUTHORITY_RECORD_FORMAT,
                 LOWERING_RECORD_FORMAT,
                 CHANNEL_ITEM_SCORES_RECORD_FORMAT,
+                PRIVACY_RECORD_FORMAT,
             }:
                 if existing_format == FORMATTED_RECORD_FORMAT:
                     # ADR-0418 §5:9: Q's step, each episode's facts to its requesters and
                     # each stored sender to its speaker, every record carried whole.
                     upgrade_requesters(conn)
-                if existing_format != CHANNEL_ITEM_SCORES_RECORD_FORMAT:
+                if existing_format not in {
+                    CHANNEL_ITEM_SCORES_RECORD_FORMAT,
+                    PRIVACY_RECORD_FORMAT,
+                }:
                     # ADR-0418 §6:16's step and §8:2's, each by the label alone: an entry
                     # written at 36 reads unchanged as one carrying no ``authority``, and a
                     # version written at 37 as one doubting nothing (ADR-0417 §8:9). Then
@@ -743,7 +748,9 @@ class SqliteMemoryStore:
                     # (#4081).
                     upgrade_channel_item_scores(conn)
                 # ADR-0420 §4:7's step, by the label alone: an entry written at 39 reads
-                # unchanged as one carrying no ``privacy`` (ADR-0444 §12:3).
+                # unchanged as one carrying no ``privacy`` (ADR-0444 §12:3). Then ADR-0458
+                # §7:7's, by the label alone too: an episode written at 40 names neither
+                # ``holder_ticket`` nor a ``hub_chat_message`` label, and reads unchanged.
                 conn.execute(
                     "UPDATE episode_record_format SET version = ?", (MEMORY_RECORD_FORMAT,)
                 )

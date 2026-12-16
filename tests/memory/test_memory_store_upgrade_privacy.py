@@ -44,9 +44,10 @@ from ai_assistant.testing import FakeTraceSink
 pytestmark = pytest.mark.integration
 
 #: The labels, restated rather than imported: a step taken without this test noticing is
-#: the drift worth failing on.
+#: the drift worth failing on. ADR-0458 §7:7's step, by the label alone, takes the file on
+#: from 40 to 41 (ADR-0326 §4:5's chain).
 _BEFORE: Final = 39
-_AFTER: Final = 40
+_AFTER: Final = 41
 
 _LEGACY: Final = Path(__file__).parent / "legacy"
 _BASE_FILE: Final = _LEGACY / "memory-before-privacy.db"
