@@ -162,8 +162,9 @@ def test_the_export_version_moves_because_its_messages_carry_a_score() -> None:
     and level, and a conversation keeps its home and placement (§9:7).
 
     That is exactly what the version exists to announce (ADR-0039 §10, ADR-0014 §5), so
-    the document reads 11 where it read 10 (and 10 where ADR-0395 §4:1 gave each message
-    its say and level, 8 where ADR-0386 §4 gave each record its home).
+    the document read 11 where it read 10 (and 10 where ADR-0395 §4:1 gave each message
+    its say and level, 8 where ADR-0386 §4 gave each record its home), and reads 12 since
+    it carries the vouches (ADR-0458 §7:5).
     """
     assert ConversationExport(exported_at=_NOW).schema_version == 12
     assert ConversationExport.model_fields["messages"].annotation == tuple[ExportedMessage, ...]

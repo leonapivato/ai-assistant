@@ -64,13 +64,14 @@ def test_the_plan_export_moved_its_label_by_one() -> None:
         PlanExport.model_validate({**base, "schema_version": 39})
 
 
-def test_the_conversation_export_moved_its_label_by_one() -> None:
-    """A base conversation export is 10 and does not validate at 11.
+def test_the_conversation_export_moved_its_label_past_the_base() -> None:
+    """A base conversation export is 10 and does not validate at this build's label, 12.
 
     With its label moved it validates, each message's say, level and placement taken by
-    ADR-0417 §9:3's conversion and its home dropped; but the document this build writes
-    is of another shape, each message carrying a score in place of those four, which is
-    what the label states (ADR-0039 §10), so it moves.
+    ADR-0417 §9:3's conversion and its home dropped, and no vouch carried; but the document
+    this build writes is of another shape, each message carrying a score in place of those
+    four (11) and the document its vouches (12, ADR-0458 §7:5), which is what the label
+    states (ADR-0039 §10), so it moves.
     """
     base = _base_document("memory/legacy/conversations-before-adr-0417.json")["export"]
 
