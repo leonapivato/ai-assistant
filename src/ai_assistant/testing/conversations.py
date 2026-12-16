@@ -149,6 +149,7 @@ from ai_assistant.core.types import (
     privacy_of,
     stamp_may_be_stored,
     stored_record_judged,
+    vouched,
 )
 from ai_assistant.testing.cancellation import SuspendableResource
 
@@ -428,31 +429,43 @@ def _widened(score: Score, speakers: frozenset[Speaker], viewers: Viewers) -> Sc
     return Score(stamps=tuple(stamps))
 
 
-def _checked_vouch_score(score: object) -> Score:
-    """Refuse a vouch's score of another shape than ``vouched``'s, before any I/O.
+def _checked_voucher(voucher: object) -> str:
+    """Refuse a voucher no stored stamp may name, before any I/O (ADR-0420 §11:5).
 
+    A person's identifier a stored stamp may hold as its speaker
+    (:func:`~ai_assistant.core.types.stamp_may_be_stored`), since every stamp of the vouch
+    is the voucher's (ADR-0458 §6:1).
     Duplicated from the production store rather than shared, for :data:`_PAGE_BOUND`'s
-    reason: a score a write may store, every stamp of it one person's at ``normal``
-    (ADR-0458 §6:1, ADR-0420 §11:8).
+    reason.
 
     Raises:
         ValueError: If it is not so.
     """
     try:
-        checked = checked_stamps(score)
-    except TypeError as exc:
-        raise ValueError(str(exc)) from exc
-    speakers = {one.speaker for one in checked.stamps}
-    voucher = next(iter(speakers)) if len(speakers) == 1 else None
-    if (
-        voucher is None
-        or isinstance(voucher, Unknown)
-        or identity_kind(voucher) is not IdentityKind.PERSON
-        or any(one.sureness is not Sureness.NORMAL for one in checked.stamps)
-    ):
-        msg = "a vouch's every stamp is its one voucher's, at normal (ADR-0458 §6:1)"
+        person = type(voucher) is str and identity_kind(voucher) is IdentityKind.PERSON
+        stamp = (
+            Stamp(speaker=cast("str", voucher), viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+            if person
+            else None
+        )
+    except ValueError, ValidationError:
+        stamp = None
+    if stamp is None or not stamp_may_be_stored(stamp):
+        msg = f"a voucher is a person a stored stamp may name: {describe_untrusted(voucher)}"
         raise ValueError(msg)
-    return checked
+    return cast("str", voucher)
+
+
+def _vouched_or_none(score: Score, voucher: str) -> Score | None:
+    """``vouched(score, voucher)``, or ``None`` where the voucher may not see the record.
+
+    ``vouched`` refuses a stamp whose named viewers lack the voucher (ADR-0414 §11:1); the
+    member then answers as for a record never written.
+    """
+    try:
+        return vouched(score, voucher)
+    except ValueError:
+        return None
 
 
 def _utcnow() -> datetime:
@@ -817,10 +830,18 @@ class FakeConversationStore:
         return self._named(entry) if isinstance(entry, TranscriptMessage) else entry
 
     def _keeps_unheld(self, conversation_id: str) -> bool:
-        """Whether the conversation keeps a message or marker this fake, as bound, does not hold."""
+        """Whether the conversation keeps a record this fake, as bound, does not hold.
+
+        A message, a marker or a vouch.
+
+        A vouch by its own score: a widening of its original leaves it as it was (ADR-0420
+        §11:3), so a copy may hold the original and not its vouch.
+        """
         return any(
             not self._holds_message(conversation_id, position)
             for position in self._messages.get(conversation_id, {})
+        ) or any(
+            not self._sees(one.score) for one in self._vouches.get(conversation_id, {}).values()
         )
 
     def _holds_change(self, change: ChatChange) -> bool:
@@ -1467,8 +1488,12 @@ class FakeConversationStore:
             self._live(conversation_id)
             held = self._messages[conversation_id]
             standing = held.get(position)
-            if not isinstance(standing, TranscriptMessage) or not self._holds_message(
-                conversation_id, position
+            vouch = self._vouches[conversation_id].get(position)
+            if (
+                not isinstance(standing, TranscriptMessage)
+                or not self._holds_message(conversation_id, position)
+                # Its vouch would go with it, a record this copy does not hold (§7:5).
+                or (vouch is not None and not self._sees(vouch.score))
             ):
                 return False
             marker = DeletedMessage(conversation_id=conversation_id, position=position)
@@ -1535,25 +1560,27 @@ class FakeConversationStore:
             return ViewersAdded(kind=ViewersAddedKind.CHANGED)
 
     async def vouch_message(
-        self, conversation_id: str, position: int, *, score: Score
+        self, conversation_id: str, position: int, *, voucher: str
     ) -> MessageVouch:
-        """Keep a vouch beside one message, under the exclusion (ADR-0458 §6:2, §7:1).
+        """Keep ``voucher``'s vouch beside one message, under the exclusion (ADR-0458 §6:2).
 
-        Records no change; no read but :meth:`export` gives the vouch back.
+        Its score is ``vouched`` of the stored original's, made inside the step (§6:1).
+        Records no change; no read but :meth:`export` gives the vouch back (§7:1).
 
         Raises:
-            ValueError: If ``position`` or ``score`` is one no write may store.
+            ValueError: If ``position`` or ``voucher`` is one no write may store.
         """
         _check_position("position", position)
-        checked = _checked_vouch_score(score)
+        person = _checked_voucher(voucher)
         async with self._exclusive(conversation_id):
             message = self._standing_message(conversation_id, position)
-            if message is None:
+            score = None if message is None else _vouched_or_none(message.score, person)
+            if message is None or score is None:
                 return MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
             # Decided over every record the fake holds, a write's own check (§7:11).
             if position in self._vouches[conversation_id]:
                 return MessageVouch(refusal=VouchRefusal.ALREADY_VOUCHED)
-            vouch = message.model_copy(update={"score": checked, "vouched_from": position})
+            vouch = message.model_copy(update={"score": score, "vouched_from": position})
             self._vouches[conversation_id][position] = vouch
             # The vouch keeps every name the original carries; the answer, as every read
             # through a bound copy, none of a record the sight does not hold (§7:4).

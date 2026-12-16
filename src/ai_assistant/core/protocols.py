@@ -8078,35 +8078,44 @@ class ConversationStore(Protocol):
         ...
 
     async def vouch_message(
-        self, conversation_id: str, position: int, *, score: Score
+        self, conversation_id: str, position: int, *, voucher: str
     ) -> MessageVouch:
-        """Write a vouch for the message at ``position`` (ADR-0420 §11:6, ADR-0458 §6:2).
+        """Write ``voucher``'s vouch for the message at ``position`` (ADR-0420 §11:6).
+
+        **The store makes the vouch's score**, ``vouched(<the stored original's score>,
+        voucher)`` (:func:`~ai_assistant.core.types.vouched`; ADR-0458 §6:1, ADR-0414
+        §11:3), read inside the step that writes it, so a vouch carries "the named
+        record's score converted as ADR-0414 §11:3 has it" (ADR-0420 §11:6), its viewers
+        unchanged ("Vouching widens nothing", ADR-0414 §11:4), and no other score can be
+        written. No merged text fixes this member's parameters (ADR-0420 §11:6, §15;
+        ADR-0458 §3), so it takes the voucher, not a score.
 
         Under the per-conversation exclusion, in one atomic step, it:
 
         1. answers ``no_such_record`` and writes nothing where the conversation is
            absent or stamped deleted, or holds no standing message at ``position``:
            never held, or a deleted message's marker (ADR-0458 §6:8);
-        2. answers ``already_vouched`` and writes nothing where that message already has
+        2. answers ``no_such_record`` and writes nothing where the voucher may not see
+           the message, a stamp's named viewers lacking the voucher, which ``vouched``
+           refuses: a person vouches only for what they may see (ADR-0414 §11:1), and a
+           record the voucher may not see is, to the voucher, one never written, as a
+           store bound to any of the voucher's sights already answers it (ADR-0383 §8:2);
+           decided before the next answer, so nothing is told of its vouch;
+        3. answers ``already_vouched`` and writes nothing where that message already has
            a vouch;
-        3. otherwise keeps the vouch beside the message (§7:1) and answers with it: every
+        4. otherwise keeps the vouch beside the message (§7:1) and answers with it: every
            field of the original copied, its position, written instant, author, text,
-           reply, options, device fields among them (§6:2), with ``score`` in place of
-           the original's and ``vouched_from`` the original's position. The effect
-           record an assistant's message was claimed under is the original's claim and is
-           not copied. An assistant's message is vouched for as a user's is, ``author``
-           being the transcript's role and no speaker (§6:2).
+           reply, options, device fields among them (§6:2), with the vouched score in
+           place of the original's and ``vouched_from`` the original's position. The
+           effect record an assistant's message was claimed under is the original's claim
+           and is not copied. An assistant's message is vouched for as a user's is,
+           ``author`` being the transcript's role and no speaker (§6:2).
 
         **The vouch is no entry of the transcript**: no change is recorded for it, no
         read but :meth:`export` gives it back, and no read stands it in for its original
         (ADR-0458 §7:1, §8:3). The original stays as it was (ADR-0414 §11:2). Deleting
         the original deletes the vouch (§7:5). **Nothing calls it** before the change
         that builds the vouching tool (ADR-0458 §2:5).
-
-        ``score`` is the caller's, ``vouched(...)``'s of the original's score and the
-        voucher (ADR-0458 §6:1), and is recorded as handed: every stamp of it the one
-        voucher's at ``normal``, naming no other speaker, the hub none among them
-        (ADR-0420 §11:8). A score of another shape is the caller's error.
 
         Bound to a sight, a message the sight does not hold is answered
         ``no_such_record`` exactly as one never written, and a conversation it does not
@@ -8116,17 +8125,19 @@ class ConversationStore(Protocol):
         Args:
             conversation_id: The conversation holding the message.
             position: The message's position, an ``int`` of at least 1.
-            score: The vouch's score.
+            voucher: The person vouching (ADR-0420 §11:5), a person's identifier a stored
+                stamp may name as its speaker.
 
         Returns:
             The vouch written, or why none was.
 
         Raises:
             ValueError: Before any I/O, if ``position`` is not an ``int`` in
-                ``[1, 2**63)``, or ``score`` is one no write may store
-                (:func:`~ai_assistant.core.types.checked_stamps`) or whose stamps are not
-                one person's, each at ``normal``.
-            ConversationStoreError: If the store cannot be written.
+                ``[1, 2**63)``, or ``voucher`` is no person's identifier or one no stored
+                stamp may name as its speaker
+                (:func:`~ai_assistant.core.types.stamp_may_be_stored`).
+            ConversationStoreError: If the store cannot be written, or the message's
+                stored score does not decode.
         """
         ...
 
@@ -8503,9 +8514,15 @@ class ConversationStore(Protocol):
           same store holding only what the sight sees would have no record there to
           name. A message's vouch names its original by its position: the export gives
           a vouch only where it holds the vouch by its own score and its original too.
-          Every other name a message carries is of a record of another store or of
-          none: a ``taken_in`` activation and an effect record are not this store's to
-          judge (golden rule 1), and a conversation id names a conversation held. Since
+          Every other name a message carries is of a record of another store, of a
+          record held or of no record §6:6 speaks of: a ``taken_in`` activation and an
+          effect record are not this store's to judge (golden rule 1); a conversation id
+          names a conversation held; and ``device_id`` and ``came_through`` name devices,
+          whose rows carry no stamp, so no sight sees or leaves one out by its privacy:
+          ADR-0420 §6:6 has a read leave out "a record §6:3 does not return", and §6:3
+          returns or leaves a record by its privacy, while a store bound to a work's sight
+          holds no device row at all (ADR-0383 §3:3) and one bound to the owner's holds
+          those of each conversation it holds (ADR-0389 §2:1). Since
           a reply's score is narrowed to its original's privacy (ADR-0390 §5:5), the
           name is left out only where a deleted message bounded nothing or a widening
           made the reply wider than its original.

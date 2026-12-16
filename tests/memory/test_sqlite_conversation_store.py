@@ -51,7 +51,6 @@ from ai_assistant.core.types import (
     SightMode,
     SightReader,
     converted_score,
-    vouched,
 )
 from ai_assistant.memory import conversation_store
 from ai_assistant.memory._episode_format import CONVERSATION_RECORD_FORMAT
@@ -2222,13 +2221,12 @@ async def test_a_conversations_vouch_rows_go_with_it_and_with_its_message() -> N
     conversation deleted, then dropping it, leaves no vouch row of it behind."""
     clock = MovableClock()
     store = SqliteConversationStore(path=":memory:", now=clock, tombstone_grace=timedelta(hours=1))
-    voucher = vouched(OWNERS_STAMPS, OWNER_PERSON_ID)
     try:
         await store.set_my_devices([_PHONE])
         conversation = (await store.start(score=OWNERS_STAMPS)).id
         for index in (1, 2):
             await store.append_message(conversation, _said(f"m-{index}", f"m-{index}"))
-            assert (await store.vouch_message(conversation, index, score=voucher)).vouch
+            assert (await store.vouch_message(conversation, index, voucher=OWNER_PERSON_ID)).vouch
         rows = "SELECT conversation_id, position FROM message_vouches ORDER BY position"
         assert store._conn.execute(rows).fetchall() == [(conversation, 1), (conversation, 2)]
         assert await store.delete_message(conversation, 1) is True

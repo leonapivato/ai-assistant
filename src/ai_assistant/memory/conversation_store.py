@@ -212,6 +212,7 @@ from ai_assistant.core.types import (
     privacy_of,
     stamp_may_be_stored,
     stored_record_judged,
+    vouched,
 )
 from ai_assistant.memory._episode_format import (
     CONVERSATION_RECORD_FORMAT,
@@ -900,30 +901,41 @@ def _widened(score: Score, speakers: frozenset[Speaker], viewers: Viewers) -> Sc
     return Score(stamps=tuple(stamps))
 
 
-def _checked_vouch_score(score: object) -> Score:
-    """Refuse a vouch's score of another shape than ``vouched``'s, before any I/O.
+def _checked_voucher(voucher: object) -> str:
+    """Refuse a voucher no stored stamp may name, before any I/O (ADR-0420 §11:5).
 
-    A score a write may store, every stamp of it one person's at ``normal`` (ADR-0458
-    §6:1, ADR-0420 §11:8). The canonical fake keeps a copy of its own (golden rule 1).
+    A person's identifier a stored stamp may hold as its speaker
+    (:func:`~ai_assistant.core.types.stamp_may_be_stored`), since every stamp of the vouch
+    is the voucher's (ADR-0458 §6:1). The canonical fake keeps a copy of its own (golden rule 1).
 
     Raises:
         ValueError: If it is not so.
     """
     try:
-        checked = checked_stamps(score)
-    except TypeError as exc:
-        raise ValueError(str(exc)) from exc
-    speakers = {one.speaker for one in checked.stamps}
-    voucher = next(iter(speakers)) if len(speakers) == 1 else None
-    if (
-        voucher is None
-        or isinstance(voucher, Unknown)
-        or identity_kind(voucher) is not IdentityKind.PERSON
-        or any(one.sureness is not Sureness.NORMAL for one in checked.stamps)
-    ):
-        msg = "a vouch's every stamp is its one voucher's, at normal (ADR-0458 §6:1)"
+        person = type(voucher) is str and identity_kind(voucher) is IdentityKind.PERSON
+        stamp = (
+            Stamp(speaker=cast("str", voucher), viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+            if person
+            else None
+        )
+    except ValueError, ValidationError:
+        stamp = None
+    if stamp is None or not stamp_may_be_stored(stamp):
+        msg = f"a voucher is a person a stored stamp may name: {describe_untrusted(voucher)}"
         raise ValueError(msg)
-    return checked
+    return cast("str", voucher)
+
+
+def _vouched_or_none(score: Score, voucher: str) -> Score | None:
+    """``vouched(score, voucher)``, or ``None`` where the voucher may not see the record.
+
+    ``vouched`` refuses a stamp whose named viewers lack the voucher (ADR-0414 §11:1); the
+    member then answers as for a record never written.
+    """
+    try:
+        return vouched(score, voucher)
+    except ValueError:
+        return None
 
 
 def _home_from(kind: Any, home_id: Any) -> RecordHome:
@@ -1672,20 +1684,46 @@ class SqliteConversationStore:
         return row
 
     def _keeps_unheld(self, conn: sqlite3.Connection, conversation_id: str) -> bool:
-        """Whether the conversation keeps a message or marker this store, as bound, does not hold.
+        """Whether the conversation keeps a record this store, as bound, does not hold.
+
+        A message, a marker or a vouch.
 
         A write that would remove it changes a record the bound store does not give
-        back, which is refused (ADR-0383 §7:5).
+        back, which is refused (ADR-0383 §7:5). A vouch is counted by its own score: a
+        widening of its original leaves it as it was (ADR-0420 §11:3), so a sight may
+        hold the original and not its vouch.
         """
         if self._withholding() is None:
             return False
         where, params = self._message_seen()
+        vouch, vouch_params = self._message_seen("v.")
         return bool(
             self._fetch(
                 conn,
-                "read a conversation's messages not held",
-                f"SELECT 1 FROM messages WHERE conversation_id = ? AND NOT {where} LIMIT 1",  # noqa: S608 — module text; values bound
-                [conversation_id, *params],
+                "read a conversation's records not held",
+                f"SELECT 1 FROM messages WHERE conversation_id = ? AND NOT {where} "  # noqa: S608 — module text; values bound
+                "UNION ALL SELECT 1 FROM message_vouches v WHERE v.conversation_id = ? "
+                f"AND NOT {vouch} LIMIT 1",
+                [conversation_id, *params, conversation_id, *vouch_params],
+            )
+        )
+
+    def _vouch_unheld(self, conn: sqlite3.Connection, conversation_id: str, position: int) -> bool:
+        """Whether the message at ``position`` has a vouch this store, as bound, does not hold.
+
+        Deleting the message would delete it, a record the bound store does not give back
+        (ADR-0383 §7:5, ADR-0458 §7:5).
+        """
+        if self._withholding() is None:
+            return False
+        vouch, params = self._message_seen("v.")
+        return bool(
+            self._fetch(
+                conn,
+                "read a message's vouch not held",
+                "SELECT 1 FROM message_vouches v WHERE v.conversation_id = ? "  # noqa: S608 — module text; values bound
+                f"AND v.position = ? AND NOT {vouch}",
+                [conversation_id, position, *params],
             )
         )
 
@@ -2672,6 +2710,8 @@ class SqliteConversationStore:
         with self._transaction("delete a message") as conn:
             if self._standing(conn, conversation_id) is None:
                 raise self._unknown(conversation_id)
+            if self._vouch_unheld(conn, conversation_id, position):
+                return False  # its vouch would go with it, a record not held (§7:5)
             # The marker keeps the position, the device's message id (§4:3, §5:12)
             # and the effect record an assistant's message was claimed under (ADR-0350
             # §12:9), and its row its home and its score (ADR-0383 §4:6, ADR-0393 §4:2);
@@ -2754,29 +2794,32 @@ class SqliteConversationStore:
             return ViewersAdded(kind=ViewersAddedKind.CHANGED)
 
     async def vouch_message(
-        self, conversation_id: str, position: int, *, score: Score
+        self, conversation_id: str, position: int, *, voucher: str
     ) -> MessageVouch:
-        """Keep a vouch beside one message, in one ``IMMEDIATE`` transaction.
+        """Keep ``voucher``'s vouch beside one message, in one ``IMMEDIATE`` transaction.
 
-        ADR-0458 §6:2, §7:1; the Protocol states the rest. The vouch is a row of
+        ADR-0458 §6:1, §6:2, §7:1; the Protocol states the rest. The vouch's score is
+        ``vouched`` of the original's as the transaction reads it; the vouch is a row of
         ``message_vouches``; no change row is written.
 
         Raises:
-            ValueError: If ``position`` or ``score`` is one no write may store.
+            ValueError: If ``position`` or ``voucher`` is one no write may store.
             ConversationStoreError: If the store cannot be written.
         """
         _check_position("position", position)
-        checked = _checked_vouch_score(score)
+        person = _checked_voucher(voucher)
         async with self._lock:
             return await _run_to_completion(
-                self._vouch_message_sync, conversation_id, position, checked
+                self._vouch_message_sync, conversation_id, position, person
             )
 
     def _vouch_message_sync(
-        self, conversation_id: str, position: int, score: Score
+        self, conversation_id: str, position: int, voucher: str
     ) -> MessageVouch:
         with self._transaction("vouch for a message") as conn:
-            if self._standing_score(conn, conversation_id, position) is None:
+            stored = self._standing_score(conn, conversation_id, position)
+            score = None if stored is None else _vouched_or_none(stored, voucher)
+            if score is None:
                 return MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
             # Decided over every record the store holds, a write's own check (§7:11).
             if self._fetch(

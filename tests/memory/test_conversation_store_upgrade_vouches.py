@@ -31,9 +31,8 @@ from typing import Any, Final
 import pytest
 
 from ai_assistant.core.errors import IncompatibleStateError
-from ai_assistant.core.types import OWNER_PERSON_ID, ChatChanges, ConversationExport, vouched
+from ai_assistant.core.types import OWNER_PERSON_ID, ChatChanges, ConversationExport
 from ai_assistant.memory.conversation_store import SqliteConversationStore
-from ai_assistant.testing.scores import OWNERS_STAMPS
 
 pytestmark = pytest.mark.integration
 
@@ -152,7 +151,7 @@ async def test_the_upgraded_file_takes_a_vouch_and_keeps_it_across_a_reopen(
     kept, carried by the export beside its original, and read back after a reopen."""
     store = _store(base_file)
     try:
-        answer = await store.vouch_message("c-1", 1, score=vouched(OWNERS_STAMPS, OWNER_PERSON_ID))
+        answer = await store.vouch_message("c-1", 1, voucher=OWNER_PERSON_ID)
         assert answer.vouch is not None
     finally:
         store.close()

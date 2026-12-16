@@ -219,7 +219,6 @@ from ai_assistant.core.types import (
     rule_score,
     said_score,
     stamped_support,
-    vouched,
 )
 from ai_assistant.evaluation import SqliteTraceStore
 from ai_assistant.memory import (
@@ -2529,7 +2528,7 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
         await store.take_in(conversation.id, positions=(1,), activation_id="act-upgrade-1")
         # ADR-0458 §7:7: a message's vouch, kept beside the transcript, and a widening of
         # the message replying to it, so a later build reads both back.
-        await store.vouch_message(conversation.id, 1, score=vouched(score, OWNER_PERSON_ID))
+        await store.vouch_message(conversation.id, 1, voucher=OWNER_PERSON_ID)
         await store.add_viewers(
             conversation.id,
             3,

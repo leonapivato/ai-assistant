@@ -17776,7 +17776,8 @@ class MessageVouch(BaseModel):
     """The answer to ``ConversationStore.vouch_message`` (ADR-0458 §3, §6:2, §6:8).
 
     Exactly one of ``vouch``, the vouch written, carrying ``vouched_from``, and
-    ``refusal``, why nothing was written. Carried on no wire frame in this build (§3:2).
+    ``refusal``, why nothing was written: ``no_such_record`` or ``already_vouched``, the
+    two the member gives. Carried on no wire frame in this build (§3:2).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -17792,7 +17793,19 @@ class MessageVouch(BaseModel):
         if self.vouch is not None and self.vouch.vouched_from is None:
             msg = "a message's vouch carries vouched_from (ADR-0458 §6:2)"
             raise ValueError(msg)
+        if self.refusal not in {None, *_MESSAGE_VOUCH_REFUSALS}:
+            msg = f"vouch_message never refuses {self.refusal}: it is a note's or a task's"
+            raise ValueError(msg)
         return self
+
+
+#: The refusals ``vouch_message`` gives (ADR-0458 §6:8): a message's vouch is kept beside
+#: the transcript and never named by a position as its original is, and a message has no
+#: occurrence, so ``a_vouch``, ``no_longer_due`` and ``being_retried`` are a note's or a
+#: task's alone.
+_MESSAGE_VOUCH_REFUSALS: Final = frozenset(
+    {VouchRefusal.NO_SUCH_RECORD, VouchRefusal.ALREADY_VOUCHED}
+)
 
 
 class MessageAddedChange(BaseModel):

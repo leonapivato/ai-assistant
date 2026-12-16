@@ -104,7 +104,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from ai_assistant.core.protocols import ConversationStore
-    from ai_assistant.core.types import LevelField, SayField
+    from ai_assistant.core.types import LevelField, SayField, Speaker
     from ai_assistant.testing.cancellation import SuspendedCall, SuspendedMidWrite
 
 #: The instant every store fixture's clock starts at.
@@ -903,11 +903,11 @@ class _VouchMessageOp(_DeleteMessageOp):
 
     def first(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
         """Vouch for the left message — the call that is cancelled."""
-        return store.vouch_message(self.left, 1, score=_A_VOUCH)
+        return store.vouch_message(self.left, 1, voucher=OWNER_PERSON_ID)
 
     def second(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
         """Vouch for the right one concurrently."""
-        return store.vouch_message(self.right, 1, score=_A_VOUCH)
+        return store.vouch_message(self.right, 1, voucher=OWNER_PERSON_ID)
 
     async def verify(self, store: ConversationStore) -> None:
         """The concurrent vouch landed whole; the cancelled one all-or-nothing."""
@@ -5006,7 +5006,7 @@ class ConversationStoreContract:
         conversation = await _chat(store)
         await store.append_message(conversation, _said("one", message_id="m-1"))
         await store.append_message(conversation, _said("two", message_id="m-2", replies_to=1))
-        vouch = await store.vouch_message(conversation, 1, score=_A_VOUCH)
+        vouch = await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)
         assert vouch.vouch is not None
         before = await store.changes(after=0)
         reply = (await store.export()).messages[1]
@@ -5152,10 +5152,8 @@ class ConversationStoreContract:
             for one in before.messages
         )
 
-        first = await store.vouch_message(
-            conversation, 1, score=vouched(STRANGERS_STAMPS, OWNER_PERSON_ID)
-        )
-        second = await store.vouch_message(conversation, 2, score=_A_VOUCH)
+        first = await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)
+        second = await store.vouch_message(conversation, 2, voucher=OWNER_PERSON_ID)
 
         expected_first = original.model_copy(
             update={"score": vouched(STRANGERS_STAMPS, OWNER_PERSON_ID), "vouched_from": 1}
@@ -5187,57 +5185,116 @@ class ConversationStoreContract:
         assert await store.delete_message(conversation, 2) is True
         stamped = (await store.start(score=OWNERS_STAMPS)).id
         assert await store.stamp_deleted(stamped) is True
-        assert (await store.vouch_message(conversation, 1, score=_A_VOUCH)).vouch is not None
+        assert (
+            await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)
+        ).vouch is not None
         before = await store.export()
         changes = await store.changes(after=0)
 
         refused = MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
         for named, position in ((conversation, 3), (conversation, 2), ("never", 1), (stamped, 1)):
-            assert await store.vouch_message(named, position, score=_A_VOUCH) == refused, (
+            assert await store.vouch_message(named, position, voucher=OWNER_PERSON_ID) == refused, (
                 named,
                 position,
             )
-        assert await store.vouch_message(conversation, 1, score=_A_VOUCH) == MessageVouch(
+        assert await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID) == MessageVouch(
             refusal=VouchRefusal.ALREADY_VOUCHED
         )
         assert await store.export() == before
         assert await store.changes(after=0) == changes
 
     @pytest.mark.parametrize(
-        "score",
+        "voucher",
         [
-            pytest.param("a score", id="not-a-score"),
-            pytest.param(STRANGERS_STAMPS, id="unknown-speaks"),
-            pytest.param(
-                Score.of(*OWNERS_STAMPS.stamps, HUB_STAMP), id="the-hub-speaks-beside-the-owner"
-            ),
-            pytest.param(
-                Score.of(
-                    Stamp(
-                        speaker=OWNER_PERSON_ID,
-                        viewers=Viewers.named((OWNER_PERSON_ID,)),
-                        sureness=Sureness.WEAK,
-                    )
-                ),
-                id="weak",
-            ),
-            pytest.param(Score.of(HUB_STAMP), id="an-entity-speaks"),
-            pytest.param(_UNSTORABLE[0], id="another-person-speaks"),
+            pytest.param(None, id="none"),
+            pytest.param("owner", id="no-identifier"),
+            pytest.param(HUB_ENTITY_ID, id="an-entity"),
+            pytest.param(COMMON_PROVIDERS_GROUP_ID, id="a-group"),
+            pytest.param("person:other", id="another-person-no-stamp-may-name"),
         ],
     )
-    async def test_a_vouchs_score_of_another_shape_is_refused_before_anything_is_read(
-        self, store: ConversationStore, score: Any
+    async def test_a_voucher_no_stored_stamp_may_name_is_refused_before_anything_is_read(
+        self, store: ConversationStore, voucher: Any
     ) -> None:
-        """ADR-0458 §6:1, ADR-0420 §11:8: every stamp the one voucher's, a person, at
-        ``normal``; another shape is the caller's error, ``ValueError`` before any I/O."""
+        """ADR-0420 §11:5, ADR-0458 §6:1: the voucher is a person a stored stamp may name as
+        its speaker; any other is the caller's error, ``ValueError`` before any I/O, so even
+        a conversation never started is not reported, and nothing is written."""
         conversation = await _chat(store)
         await store.append_message(conversation, _said("one", message_id="m-1"))
         for named in ("never", conversation):
             with pytest.raises(ValueError, match=r"."):
-                await store.vouch_message(named, 1, score=score)
+                await store.vouch_message(named, 1, voucher=voucher)
         with pytest.raises(ValueError, match=r"."):
-            await store.vouch_message(conversation, 0, score=_A_VOUCH)
+            await store.vouch_message(conversation, 0, voucher=OWNER_PERSON_ID)
         assert (await store.export()).vouches == ()
+
+    async def test_the_store_writes_the_vouched_score_of_the_stored_original_and_no_other(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0420 §11:6, ADR-0458 §6:1, ADR-0414 §11:3, §11:4: the vouch's score is
+        ``vouched`` of the original's as the step reads it, its viewers unchanged, and the
+        member takes no score, so none other can be written: a stranger's message vouched
+        for by the owner, an owner's message widened before it is vouched for, and one
+        widened after, whose vouch keeps the viewers it was written with."""
+        conversation = await _chat(store)
+        await store.append_message(
+            conversation,
+            NewMessage(
+                author=MessageAuthor.USER,
+                text="From whom?",
+                device_id="phone",
+                message_id="m-1",
+                score=STRANGERS_STAMPS,
+            ),
+        )
+        await store.append_message(conversation, _said("two", message_id="m-2"))
+        await store.append_message(conversation, _said("three", message_id="m-3"))
+        assert "voucher" in inspect.signature(store.vouch_message).parameters
+        assert "score" not in inspect.signature(store.vouch_message).parameters
+        to_an_entity = Viewers.named((_ENTITY_VIEWER,))
+        await store.add_viewers(
+            conversation, 2, speakers=_OWNERS, viewers=to_an_entity, by=OWNER_PERSON_ID
+        )
+        before = {one.position: one.score for one in (await store.export()).messages}
+
+        for position in (1, 2, 3):
+            answer = await store.vouch_message(conversation, position, voucher=OWNER_PERSON_ID)
+            assert answer.vouch is not None
+            assert answer.vouch.score == vouched(before[position], OWNER_PERSON_ID), position
+            assert privacy_of(answer.vouch.score) == privacy_of(before[position]), position
+        await store.add_viewers(
+            conversation, 3, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+        )
+
+        exported = await store.export()
+        assert [one.score for one in exported.vouches] == [
+            vouched(before[position], OWNER_PERSON_ID) for position in (1, 2, 3)
+        ]
+        assert exported.vouches[0].score == Score.of(
+            Stamp(
+                speaker=OWNER_PERSON_ID,
+                viewers=Viewers.named((OWNER_PERSON_ID,)),
+                sureness=Sureness.NORMAL,
+            )
+        )
+
+    async def test_a_message_the_voucher_may_not_see_is_answered_as_never_written(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0414 §11:1: a person vouches only for what they may see. Where a stamp's named
+        viewers lack the voucher, ``vouched`` refuses, and the member answers
+        ``no_such_record``, writing nothing, before it would tell of a vouch already held."""
+        conversation = await _chat(store)
+        await store.append_message(
+            conversation,
+            NewMessage(author=MessageAuthor.ASSISTANT, text="Not yours.", score=_AN_ENTITYS),
+        )
+        before = await store.export()
+
+        answer = await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)
+
+        assert answer == MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
+        assert await store.export() == before
 
     async def test_deleting_a_message_deletes_its_vouch_in_the_same_step(
         self, store: ConversationStore
@@ -5247,13 +5304,13 @@ class ConversationStoreContract:
         conversation = await _chat(store)
         await store.append_message(conversation, _said("one", message_id="m-1"))
         await store.append_message(conversation, _said("two", message_id="m-2"))
-        await store.vouch_message(conversation, 1, score=_A_VOUCH)
-        kept = (await store.vouch_message(conversation, 2, score=_A_VOUCH)).vouch
+        await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)
+        kept = (await store.vouch_message(conversation, 2, voucher=OWNER_PERSON_ID)).vouch
 
         assert await store.delete_message(conversation, 1) is True
 
         assert (await store.export()).vouches == (kept,)
-        assert await store.vouch_message(conversation, 1, score=_A_VOUCH) == MessageVouch(
+        assert await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID) == MessageVouch(
             refusal=VouchRefusal.NO_SUCH_RECORD
         )
 
@@ -5266,7 +5323,7 @@ class ConversationStoreContract:
         store = _build(factory, now=clock, new_id=ScriptedIds(["c", "c"]))
         conversation = await _chat(store)
         await store.append_message(conversation, _said("one", message_id="m-1"))
-        await store.vouch_message(conversation, 1, score=_A_VOUCH)
+        await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)
 
         assert await store.stamp_deleted(conversation) is True
         assert (await store.export()).vouches == ()
@@ -5277,7 +5334,7 @@ class ConversationStoreContract:
         await store.append_message(again.id, _said("one again", message_id="m-1"))
 
         assert (await store.export()).vouches == ()
-        assert (await store.vouch_message(again.id, 1, score=_A_VOUCH)).vouch is not None
+        assert (await store.vouch_message(again.id, 1, voucher=OWNER_PERSON_ID)).vouch is not None
 
     async def test_two_vouches_of_one_message_at_once_write_one(
         self, store: ConversationStore
@@ -5288,8 +5345,8 @@ class ConversationStoreContract:
         await store.append_message(conversation, _said("one", message_id="m-1"))
 
         answers = await asyncio.gather(
-            store.vouch_message(conversation, 1, score=_A_VOUCH),
-            store.vouch_message(conversation, 1, score=_A_VOUCH),
+            store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID),
+            store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID),
         )
 
         assert sorted(str(one.refusal) for one in answers) == ["None", "already_vouched"]
@@ -5301,7 +5358,7 @@ class ConversationStoreContract:
         """ADR-0420 §11:3: a widening changes no record built from the message."""
         conversation = await _chat(store)
         await store.append_message(conversation, _said("one", message_id="m-1"))
-        vouch = (await store.vouch_message(conversation, 1, score=_A_VOUCH)).vouch
+        vouch = (await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)).vouch
         await store.add_viewers(
             conversation, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
         )
@@ -5309,51 +5366,85 @@ class ConversationStoreContract:
 
     # --- bound: widening, vouching and the names a read leaves out (ADR-0458 §7:2, §7:4) --
 
-    async def test_a_bound_store_answers_a_widening_or_a_vouch_it_does_not_hold_as_never_written(
-        self, sight_store_factory: SightStoreFactory
+    @pytest.mark.parametrize("sight_name", [*SIGHTS, *_OWNERS_ACTS])
+    async def test_a_bound_store_widens_and_vouches_as_holding_only_what_it_sees(
+        self, sight_store_factory: SightStoreFactory, keep_only: KeepOnly, sight_name: str
     ) -> None:
-        """ADR-0383 §7:5, §8:2; ADR-0458 §7:2: through an unidentified sender's work, the
-        owner's message it does not see, a conversation it does not hold and one never
-        started are each answered as a position never held, with nothing written; what it
-        holds it widens and vouches for."""
-        store, _ = await self._sight_pair(sight_store_factory)
-        bound = store.bound(SIGHTS["unidentified-senders-work"])
-        before = await store.export()
-        changes = await store.changes(after=0, limit=1000)
-        never = MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
-        for named, position in ((_A, 99), (_A, 7), (_A, 6), (_G, 1), (_NEVER, 1)):
-            assert (
-                await bound.add_viewers(
-                    named,
-                    position,
-                    speakers=_OWNERS,
-                    viewers=Viewers.named((AN_ENTITY,)),
-                    by=OWNER_PERSON_ID,
-                )
-                == _NO_SUCH_RECORD
-            ), (named, position)
-            assert await bound.vouch_message(named, position, score=_A_VOUCH) == never, (
+        """ADR-0383 §7:5, §8:2, §9:3; ADR-0458 §7:2, §6:8: for every sight, both members
+        answer every position of every conversation, one never started among them, as the
+        same store holding only what the sight sees: a message, a marker or a conversation
+        it does not hold as never written, ``no_such_record``, and what it holds widened and
+        vouched for alike; then, what the writes made held as the sight holds it, every read
+        in the battery answers alike."""
+        sight = _SIGHTS_AND_OWNERS_ACTS[sight_name]
+        made = []
+        for _ in range(2):
+            clock = MovableClock()
+            built = sight_store_factory(
+                SightMode.WITHHOLD, now=clock, new_id=ScriptedIds(list(_SCORE_CONVERSATIONS))
+            )
+            await _vouch_history(built, clock)
+            made.append(built)
+        bound_store, holding_only = made
+        keep_only(holding_only, sight)
+        bound = bound_store.bound(sight)
+        targets = [(one, at) for one in (*_SCORE_CONVERSATIONS, _NEVER) for at in range(1, 13)]
+        for named, position in targets:
+            assert await bound.vouch_message(
+                named, position, voucher=OWNER_PERSON_ID
+            ) == await holding_only.vouch_message(named, position, voucher=OWNER_PERSON_ID), (
                 named,
                 position,
             )
+        speakers: frozenset[Speaker] = frozenset(
+            {OWNER_PERSON_ID, UNKNOWN, HUB_ENTITY_ID, AN_ENTITY}
+        )
+        for named, position in targets:
+            widened = [
+                await one.add_viewers(
+                    named,
+                    position,
+                    speakers=speakers,
+                    viewers=Viewers.named((AN_ENTITY,)),
+                    by=OWNER_PERSON_ID,
+                )
+                for one in (bound, holding_only)
+            ]
+            assert widened[0] == widened[1], (named, position)
+        # A vouch the writes made may be one the sight does not hold, its derived home
+        # another than its original's for a sight by a domain: held as the store would
+        # hold only what the sight sees, after the writes too.
+        keep_only(holding_only, sight)
+        await assert_answers_alike(bound, holding_only, _score_battery())
+
+    async def test_a_bound_store_writes_nothing_past_a_vouch_it_does_not_hold(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0383 §7:5, ADR-0458 §7:5: a widening of the original leaves its vouch as it
+        was (ADR-0420 §11:3), so an unidentified sender's work holds the owner's message
+        widened to anyone and not its vouch. Deleting the message would delete the vouch,
+        and stamping the conversation would drop it: through that sight neither is done,
+        and nothing is written; the owner's work, which holds both, deletes."""
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["w"])
+        )
+        await store.set_my_devices([_PHONE])
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        assert (await store.vouch_message(conversation, 1, voucher=OWNER_PERSON_ID)).vouch
+        await store.add_viewers(
+            conversation, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+        )
+        unidentified = store.bound(SIGHTS["unidentified-senders-work"])
+        assert await unidentified.get(conversation) is not None
+        assert (await unidentified.export()).vouches == ()
+        before = await store.export()
+
+        assert await unidentified.delete_message(conversation, 1) is False
+        assert await unidentified.stamp_deleted(conversation) is False
         assert await store.export() == before
-        assert await store.changes(after=0, limit=1000) == changes
-        held = next(
-            one for one in before.messages if (one.conversation_id, one.position) == (_A, 9)
-        )
-        assert (
-            await bound.add_viewers(
-                _A,
-                9,
-                speakers=_speakers(held.score),
-                viewers=Viewers.named((AN_ENTITY,)),
-                by=OWNER_PERSON_ID,
-            )
-            == _ALREADY_HELD
-        )
-        vouch = await bound.vouch_message(_A, 9, score=vouched(held.score, OWNER_PERSON_ID))
-        assert vouch.vouch is not None
-        assert (await store.export()).vouches == (vouch.vouch,)
+        assert await store.bound(SIGHTS["owners-work"]).delete_message(conversation, 1) is True
+        assert (await store.export()).vouches == ()
 
     async def test_a_bound_read_leaves_out_a_name_of_a_message_it_does_not_hold(
         self, sight_store_factory: SightStoreFactory
@@ -5386,8 +5477,7 @@ class ConversationStoreContract:
         await store.append_message(
             conversation, _to_anyone(MessageAuthor.USER, RecordHome.owners(), "m-4", replies_to=3)
         )
-        widened = (await store.export()).messages[1]
-        await store.vouch_message(conversation, 2, score=vouched(widened.score, OWNER_PERSON_ID))
+        await store.vouch_message(conversation, 2, voucher=OWNER_PERSON_ID)
 
         async def names(one: ConversationStore) -> dict[str, list[tuple[int, int | None]]]:
             page = await one.transcript(conversation)
@@ -5431,29 +5521,45 @@ class ConversationStoreContract:
         self, sight_store_factory: SightStoreFactory
     ) -> None:
         """ADR-0458 §7:4, §7:5: a vouch's position names its original, so a bound export
-        gives a vouch only where it holds the vouch by its own score and the original too:
-        a vouch anyone may see of the owner's own message is withheld from an unidentified
-        sender's work, which does not hold the message."""
+        gives a vouch only where it holds the vouch by its own score and the original too.
+
+        A vouch keeps its original's viewers (ADR-0414 §11:3), so a sight by privacy holds
+        both or neither; a sight by a domain can hold one alone, its score's speakers
+        deriving its home: in the owner's conversation, a stranger's message, of the shared
+        things, vouched for by the owner, whose vouch is the owner's. The owner's act from
+        the owner's domain holds the vouch and not the message, and gives neither; from no
+        domain it gives both.
+        """
         store = sight_store_factory(
             SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["v"])
         )
         await store.set_my_devices([_PHONE])
         conversation = (await store.start(score=OWNERS_STAMPS)).id
-        await store.append_message(conversation, _said("one", message_id="m-1"))
         await store.append_message(
-            conversation, _to_anyone(MessageAuthor.USER, RecordHome.owners(), "m-2")
+            conversation,
+            NewMessage(
+                author=MessageAuthor.USER,
+                text="From whom?",
+                device_id="phone",
+                message_id="m-1",
+                score=STRANGERS_STAMPS,
+            ),
         )
-        anyones = Score.of(
-            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
-        )
-        await store.vouch_message(conversation, 1, score=anyones)
-        await store.vouch_message(conversation, 2, score=anyones)
+        await store.append_message(conversation, _said("two", message_id="m-2"))
+        for position in (1, 2):
+            assert (
+                await store.vouch_message(conversation, position, voucher=OWNER_PERSON_ID)
+            ).vouch
 
         whole = await store.export()
         assert [one.position for one in whole.vouches] == [1, 2]
-        bound = await store.bound(SIGHTS["unidentified-senders-work"]).export()
-        assert [one.position for one in bound.messages] == [2]
-        assert [one.position for one in bound.vouches] == [2]
+        assert whole.vouches[0].home == RecordHome.owners()
+        assert whole.messages[0].home == RecordHome.shared()
+        owners = await store.bound(_OWNERS_ACTS["from-the-owners-domain"]).export()
+        assert [one.position for one in owners.messages] == [2]
+        assert [one.position for one in owners.vouches] == [2]
+        every = await store.bound(_OWNERS_ACTS["from-none"]).export()
+        assert [one.position for one in every.vouches] == [1, 2]
 
     @pytest.mark.parametrize("sight_name", [*SIGHTS, *_OWNERS_ACTS])
     async def test_a_store_holding_vouches_and_widenings_answers_bound_as_holding_only_those(
@@ -5642,9 +5748,10 @@ async def _vouch_history(store: ConversationStore, clock: MovableClock) -> None:
     In ``conv-a``, the owner's, a reply scored anyone to the owner's deleted message at 6,
     at 11, and the owner's message at 7 widened to anyone; in ``conv-g``, a reply to its
     owner's message, at 3, narrowed to it and then widened to anyone, so a sight seeing
-    anyone holds the conversation through it and not the message it names; vouches of
-    ``conv-a``'s 1, the owner's alone, and 9, anyone's, as ``vouched`` makes them, and of
-    ``conv-f``'s 2, the owner's alone, by a vouch anyone may see.
+    anyone holds the conversation through it and not the message it names; and the
+    owner's vouches of ``conv-a``'s 1, the owner's alone, and 9, anyone's, and of
+    ``conv-f``'s 2, the owner's alone, each ``vouched`` of its original as the store makes
+    it.
     """
     await _score_history(store, clock)
     owners = RecordHome.owners()
@@ -5665,15 +5772,9 @@ async def _vouch_history(store: ConversationStore, clock: MovableClock) -> None:
             _G, 3, speakers=_speakers(g3.score), viewers=anyone, by=OWNER_PERSON_ID
         )
     ).kind is ViewersAddedKind.CHANGED
-    for conversation, position in ((_A, 1), (_A, 9)):
-        vouch = await store.vouch_message(
-            conversation,
-            position,
-            score=vouched(scored[conversation, position], OWNER_PERSON_ID),
-        )
+    for conversation, position in ((_A, 1), (_A, 9), (_F, 2)):
+        vouch = await store.vouch_message(conversation, position, voucher=OWNER_PERSON_ID)
         assert vouch.vouch is not None
-    wide = Score.of(Stamp(speaker=OWNER_PERSON_ID, viewers=anyone, sureness=Sureness.NORMAL))
-    assert (await store.vouch_message(_F, 2, score=wide)).vouch is not None
 
 
 def _score_battery() -> list[ReadCall[ConversationStore]]:
