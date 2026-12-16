@@ -387,34 +387,6 @@ async def test_a_short_view_whose_score_was_not_read_is_withheld_where_the_mode_
 # --- a view the phases read for a fetch -----------------------------------------------------
 
 
-async def test_a_view_s_records_are_kept_by_the_one_keeping_and_a_fetch_by_the_floor() -> None:
-    """The phases' views decide by :func:`~ai_assistant.orchestration.cut.keeping`."""
-    from test_cut import _run, _version, _work  # noqa: PLC0415
-
-    from ai_assistant.orchestration.activation_state import (  # noqa: PLC0415
-        CURRENT_ACTIVATION,
-        ActivationScope,
-    )
-    from ai_assistant.orchestration.cut import CutMode  # noqa: PLC0415
-    from ai_assistant.orchestration.phase_path import people_keeps  # noqa: PLC0415
-    from ai_assistant.orchestration.say_check import SayCheckMode  # noqa: PLC0415
-
-    state = _work(OWNER, senders=())
-    await _run(state, _version(1), ())
-    token = CURRENT_ACTIVATION.set(ActivationScope(state=state))
-    try:
-        assert people_keeps(CutMode.COUNT, say_check=SayCheckMode.COUNT, fetched=True) is None
-        fetched = people_keeps(CutMode.DECIDE, say_check=SayCheckMode.COUNT, fetched=True)
-        briefed = people_keeps(CutMode.DECIDE, say_check=SayCheckMode.COUNT, fetched=False)
-        assert fetched is not None
-        assert briefed is not None
-        assert fetched(OWNER)
-        assert not fetched(NO_ONE), "below a work with no sender's floor"
-        assert not briefed(NO_ONE), "below its cut"
-    finally:
-        CURRENT_ACTIVATION.reset(token)
-
-
 # --- review round 1 -----------------------------------------------------------------------
 
 
@@ -476,16 +448,6 @@ async def test_an_older_history_page_the_floor_emptied_shows_nothing() -> None:
     assert "already showed" not in text
 
 
-async def test_an_older_history_the_look_up_emptied_shows_nothing() -> None:
-    """ADR-0358 §9:4's "nothing older" is said only where nothing is: a page the floor
-    emptied before it was cut shows that nothing is shown (ADR-0353 §8:2)."""
-    text, _ = await _report(
-        "read_origin_history", history=OlderHistory(readable=True, left_out=True)
-    )
-    assert f'"value": "{NOTHING_SHOWN}"' in text
-    assert "already showed" not in text
-
-
 async def test_an_older_history_paged_from_the_kept_says_more_follow() -> None:
     """The look-up cut its pages from the episodes kept: its word that more follow
     stands, whatever it left out (ADR-0358 §6:6)."""
@@ -493,7 +455,6 @@ async def test_an_older_history_paged_from_the_kept_says_more_follow() -> None:
         readable=True,
         episodes=(episode("a-1", placement=OWNER_ONLY), episode("a-2", placement=OWNER_ONLY)),
         more=True,
-        left_out=True,
     )
     text, _ = await _report("read_origin_history", history=history)
     assert '"more"' in text

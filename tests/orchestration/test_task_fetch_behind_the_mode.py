@@ -37,8 +37,6 @@ from ai_assistant.core.types import (
     converted_score,
 )
 from ai_assistant.orchestration.activation_state import (
-    CURRENT_ACTIVATION,
-    ActivationScope,
     admit_channel,
 )
 from ai_assistant.orchestration.approvals import THE_APPROVALS
@@ -53,7 +51,6 @@ from ai_assistant.orchestration.cut import (
     has_a_sender,
     keeping,
 )
-from ai_assistant.orchestration.phase_path import people_keeps
 from ai_assistant.orchestration.planning import CallOutcome, CallOutcomeKind
 from ai_assistant.orchestration.say_check import SayCheckMode
 from ai_assistant.orchestration.task_scheduler import SCHEDULE
@@ -265,31 +262,6 @@ def test_with_the_cut_counting_nothing_is_kept_back_at_all(
 
 
 # --- a view the phases read for a fetch, and a fetch's result -------------------------------
-
-
-@pytest.mark.parametrize(("work", "persons"), WORKS, ids=_IDS)
-def test_a_view_the_phases_read_for_a_fetch_keeps_what_is_below_the_persons_task_floor(
-    work: Callable[[], ActivationState], *, persons: bool
-) -> None:
-    """The phases' views decide by the one keeping: a fetch of the owner's record, below a
-    floor of anyone, is kept for the person's task's work alone; a briefing's is below the
-    cut for every one of them (ADR-0394 §2:3)."""
-    state = _cut(work())
-    token = CURRENT_ACTIVATION.set(ActivationScope(state=state))
-    try:
-        cut, say_check = SWITCHED
-        fetched = people_keeps(cut, say_check=say_check, fetched=True)
-        briefed = people_keeps(cut, say_check=say_check, fetched=False)
-        counted = people_keeps(CutMode.DECIDE, say_check=SayCheckMode.COUNT, fetched=True)
-    finally:
-        CURRENT_ACTIVATION.reset(token)
-    assert fetched is not None
-    assert briefed is not None
-    assert counted is not None
-    assert fetched(OWNER) is persons
-    assert fetched(ANYONE)
-    assert not briefed(OWNER)
-    assert not counted(OWNER), "as built while the check counts"
 
 
 async def _search_shown(held: Keeping | None) -> str:

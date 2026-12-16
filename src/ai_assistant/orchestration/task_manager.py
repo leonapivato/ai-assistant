@@ -984,9 +984,9 @@ class TaskManager:
             more_tasks=len(pending) - len(shown),
             activations=below.activations[:bound],
             more_activations=max(0, len(below.activations) - bound),
-            more_from=(
-                *(part for one in pending[bound:] for part in _task_built_from(one)),
-                *(part for one in below.activations[bound:] for part in one.built_from),
+            more_from=tuple(part for one in pending[bound:] for part in _task_built_from(one)),
+            more_live_from=tuple(
+                part for one in below.activations[bound:] for part in one.built_from
             ),
         )
 

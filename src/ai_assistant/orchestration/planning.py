@@ -616,6 +616,9 @@ class CallOutcome:
         connections: For a connections search, the page it found (ADR-0364 §3:7).
         ran: The capability the call ran, where acting ran it: a ticket's is its
             request's tool, whose result shape the result takes (ADR-0364 §5:1).
+        tasks_from: For a listing, the people of every record it is built from.
+        tasks_live_from: For a listing, the people of its live part alone, read from the
+            engine's live states, which the floor keeping stays over (ADR-0457 §7:4).
 
     Raises:
         ValueError: If it carries a result, or says one was digested, without the
@@ -641,6 +644,7 @@ class CallOutcome:
     connections: ConnectionsFound | None = None
     ran: str | None = None
     tasks_from: BuiltFrom | None = None
+    tasks_live_from: BuiltFrom | None = None
 
     def __post_init__(self) -> None:
         """A result is shown under its label, so it carries the id the label names."""
@@ -760,9 +764,6 @@ class PlanningStory:
         story_score: The story's own record's score as the view read it, which a call's
             entry keeps beside the story it showed (ADR-0417 §6:2, §4:14); ``None`` where
             it was not carried, and then no entry can keep the story.
-        standing_whole: Whether the phases' reads left nothing of the view out where the
-            mode decides: ``standing`` built from every record it read, and every older
-            note of the page read kept (ADR-0394 §2:3, §2:4).
     """
 
     story_id: str
@@ -785,7 +786,6 @@ class PlanningStory:
     summary_score: Recorded | None = None
     standing_from: BuiltFrom | None = None
     header_score: PeopleSet | None = None
-    standing_whole: bool = True
     story_score: Score | None = None
 
 
@@ -893,9 +893,6 @@ class OlderHistory:
         relayed: The episodes, among those its items link to, whose input their latest
             understanding marks relayed, where the mark counts: the user's items of one
             are outside, and withheld as a forward is (ADR-0351 §5:7, ADR-0358 §9:3).
-        left_out: Whether the look-up's keeping left an earlier episode out of the history
-            before its pages were cut (ADR-0394 §2:4), so an empty page is one the floor
-            emptied, never one with nothing older.
     """
 
     readable: bool
@@ -904,7 +901,6 @@ class OlderHistory:
     page: int = 1
     more: bool = False
     relayed: frozenset[str] = frozenset()
-    left_out: bool = False
 
     def withheld(self, item: PlaceItem) -> bool:
         """Whether ``item`` is shown withheld: someone else's, or of a relayed input."""
@@ -2947,7 +2943,13 @@ class _Request:
             (texts.user if item.author is PlaceAuthor.USER else texts.assistant).append(item.text)
 
     def _hold(
-        self, key: object, kind: BlockKind, source: HeldSource, *, fetched: bool | None = None
+        self,
+        key: object,
+        kind: BlockKind,
+        source: HeldSource,
+        *,
+        fetched: bool | None = None,
+        live: PeopleSet | None = None,
     ) -> bool:
         """Decide the block a section would render from ``source``, and record it if kept.
 
@@ -2959,17 +2961,18 @@ class _Request:
         mode every block is kept.
 
         One record rendered both as a fetch returned it and elsewhere is two blocks, each
-        counted as what it is (ADR-0394 §2:4).
+        counted as what it is (ADR-0394 §2:4). ``live`` is a ``task`` block's live part's
+        people, which the keeping tests it by (ADR-0457 §7:4).
 
         Returns:
             Whether the section renders it.
         """
         held = self._fetching if fetched is None else fetched
         keeping = self._deciding
-        if keeping is not None and not keeping.keeps_source(kind, source, fetched=held):
+        if keeping is not None and not keeping.keeps_source(kind, source, fetched=held, live=live):
             self.kept_back[(key, held)] = kind
             return False
-        self.blocks.add((key, held), kind, source, fetched=held)
+        self.blocks.add((key, held), kind, source, fetched=held, live=live)
         return True
 
     def decided(self, keeping: Keeping) -> None:
@@ -4600,7 +4603,7 @@ class _Request:
         )
         inherited = all(self._short_whole(view) for view in one.inherited)
         standing = one.standing is None or (
-            one.standing_whole and self._keeps(BlockKind.STANDING, _built(one.standing_from))
+            self._keeps(BlockKind.STANDING, _built(one.standing_from))
         )
         return summary and notes and episodes and inherited and standing
 
@@ -6172,7 +6175,11 @@ class _Request:
             outcome.tasks is not None
             or (outcome.peer is not None and outcome.peer.set_up is not None)
         ) and not self._hold(
-            ("tasks", outcome.call_id), BlockKind.TASK, _built(outcome.tasks_from)
+            ("tasks", outcome.call_id),
+            BlockKind.TASK,
+            _built(outcome.tasks_from),
+            # ADR-0457 §7:4: the keeping as built stays over its live part alone.
+            live=people_of(_built(outcome.tasks_live_from)),
         ):
             peer = outcome.peer
             outcome = replace(
@@ -6362,11 +6369,10 @@ class _Request:
             if self._keeps(BlockKind.EPISODE, record, key=record.id)
         )
         # Left out here, from a page the store cut: its word that more is older stands
-        # only where nothing was. Left out by the look-up before it cut its pages, its
-        # word that more follow is made over those kept, and stands.
+        # only where nothing was.
         whole = len(items) == len(history.items) and len(episodes) == len(history.episodes)
         more = history.more and whole
-        if not items and not episodes and not more and (not whole or history.left_out):
+        if not items and not episodes and not more and not whole:
             # A page the floor emptied: as ADR-0353 §8:2 has a section withholding
             # emptied, "its note says only that nothing is shown, which stays true".
             return _NOTHING_SHOWN

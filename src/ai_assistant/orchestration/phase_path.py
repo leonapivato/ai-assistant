@@ -398,7 +398,6 @@ from ai_assistant.orchestration.could_use import (
 )
 from ai_assistant.orchestration.cut import (
     Block,
-    BlockKind,
     BuiltFrom,
     ChosenBy,
     CutMode,
@@ -1630,23 +1629,6 @@ class _RunningMeanings(Mapping[str, str]):
         return sum(1 for _ in self)
 
 
-def people_keeps(
-    mode: CutMode, *, say_check: SayCheckMode, fetched: bool
-) -> Callable[[PeopleSet], bool] | None:
-    """Where the mode decides, whether a record of given people a view reads is kept.
-
-    By the work's one keeping (:func:`~ai_assistant.orchestration.cut.keeping`), as
-    planning decides each block (ADR-0394 §2:3): what a fetch returned, ``fetched``, is
-    kept back below a work with no sender's floor alone (§2:4), which of a task's work
-    the check's mode decides (ADR-0398 §5:1). ``None`` where it keeps nothing back, which
-    keeps every one.
-    """
-    held = keeping(active_state(), mode, say_check=say_check)
-    if held is None:
-        return None
-    return lambda people: held.keeps(Block(kind=BlockKind.STANDING, people=people, fetched=fetched))
-
-
 class StoryReads:
     """What planning is shown of stories, read under the pass's audience (ADR-0307 §6:1).
 
@@ -1699,7 +1681,6 @@ class StoryReads:
         audience: TurnSupply,
         owner_records: bool,
         deadline: float | None = None,
-        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> PlanningStories:
         """The views of the activation's stories, and of the stories understanding cited.
 
@@ -1715,9 +1696,6 @@ class StoryReads:
                 (ADR-0394 §5, :func:`~ai_assistant.orchestration.story_privacy.story_visibility`).
             deadline: The pass's deadline on the running loop's clock, within which each
                 summary version's score is read for the count (ADR-0394 §2:1, §6:2).
-            keeps: Where the mode decides, whether a record of given people is kept,
-                by which each matter's standing is built from the records it keeps
-                (ADR-0394 §2:3); ``None`` keeps every one.
 
         Returns:
             The views, or none with ``unreadable`` set where the story store or the
@@ -1751,7 +1729,6 @@ class StoryReads:
                         visibility,
                         scored=True,
                         until=until,
-                        keeps=keeps,
                     )
                 )
                 is not None
@@ -1877,9 +1854,6 @@ class StoryReads:
             # scores read within one allowance; a look-up holds no pass deadline.
             scored=True,
             until=reads_until(None),
-            # §2:4: what a fetch returned, kept back below a work with no sender's floor
-            # before its older notes are paged or its standing is built.
-            keeps=people_keeps(self._cut_mode, say_check=self._say_check, fetched=True),
         )
 
     def attach_cut_mode(self, mode: CutMode, *, say_check: SayCheckMode) -> None:
@@ -1901,7 +1875,6 @@ class StoryReads:
         older_page: int | None = None,
         scored: bool = False,
         until: float | None = None,
-        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> PlanningStory | None:
         """One story's view, or ``None`` where the store no longer holds it.
 
@@ -1925,16 +1898,6 @@ class StoryReads:
             if state is None:
                 return None
         standing_from: BuiltFrom | None = None
-        # Whether the view's reads left any record out (ADR-0394 §2:3, §2:4), so its matter's
-        # count of changes is not shown.
-        left_out: list[PeopleSet] = []
-
-        def kept(people: PeopleSet) -> bool:
-            if keeps is None or keeps(people):
-                return True
-            left_out.append(people)
-            return False
-
         if scored:
             read = await story_standing_scored(
                 stories,
@@ -1942,7 +1905,6 @@ class StoryReads:
                 story_id,
                 reader=audience,
                 plans=self._stores.plans(sight),
-                keeps=None if keeps is None else kept,
             )
             standing = None if read is None else read[0]
             standing_from = None if read is None else BuiltFrom(read[1])
@@ -1984,9 +1946,6 @@ class StoryReads:
         older: tuple[StoryNote, ...] | None = None
         more = 0
         if older_page is not None and taken_in is not None:
-            if keeps is not None:
-                # ADR-0394 §2:4: the page is cut from the older notes kept alone.
-                taken_in = tuple(note for note in taken_in if kept(note.placement.reach))
             start = (older_page - 1) * OLDER_NOTES_PAGE
             older = taken_in[start : start + OLDER_NOTES_PAGE]
             more = max(0, len(taken_in) - start - OLDER_NOTES_PAGE)
@@ -2013,7 +1972,6 @@ class StoryReads:
             else await summary_score(stories, story_id, summary.version, until=until),
             standing_from=standing_from,
             header_score=state.story.placement.reach,
-            standing_whole=not left_out,
             # ADR-0417 §6:2: the story's own record's score as read here.
             story_score=state.story.score,
         )
@@ -3700,10 +3658,16 @@ def listings_scored(outcomes: tuple[CallOutcome, ...]) -> tuple[CallOutcome, ...
         outcomes: A round's call outcomes.
 
     Returns:
-        ``outcomes``, each listing with ``tasks_from`` set.
+        ``outcomes``, each listing with ``tasks_from`` and ``tasks_live_from`` set.
     """
     return tuple(
-        replace(one, tasks_from=BuiltFrom(_listed_from(one))) if _lists(one) else one
+        replace(
+            one,
+            tasks_from=BuiltFrom(_listed_from(one)),
+            tasks_live_from=BuiltFrom(_live_from(one)),
+        )
+        if _lists(one)
+        else one
         for one in outcomes
     )
 
@@ -3718,6 +3682,20 @@ def _listed_from(outcome: CallOutcome) -> tuple[Recorded, ...]:
     return (
         *(() if listing is None else listing.built_from),
         *(() if set_up is None else set_up.built_from),
+    )
+
+
+def _live_from(outcome: CallOutcome) -> tuple[Recorded, ...]:
+    """Each record a call's listing's live part was built from (ADR-0457 §7:4).
+
+    A list pull's running entries, and a stopped work's running and starting activations,
+    each read from the engine's live states and from no bound store.
+    """
+    listing = outcome.tasks
+    set_up = None if outcome.peer is None else outcome.peer.set_up
+    return (
+        *(() if listing is None else listing.live_from),
+        *(() if set_up is None else set_up.live_from),
     )
 
 
@@ -6830,15 +6808,10 @@ class PhasePath:
             owner_records=working.owner_records,
             # ADR-0394 §6:2: each summary's score is read for the count within it.
             deadline=given.deadline,
-            keeps=self._standing_keeps(),
         )
         # Held as they are read, whatever becomes of the round (ADR-0309 §5:10).
         working.supplied.obtained(_story_records(read))
         return read
-
-    def _standing_keeps(self) -> Callable[[PeopleSet], bool] | None:
-        """Where the mode decides, whether a record a matter's briefing view reads is kept."""
-        return people_keeps(self._cut_mode, say_check=self.say_check_mode, fetched=False)
 
     async def _recall_again(self, given: PhasePass, recall: RecallStage | None) -> StageResult:
         """Recall's second run, on what understanding found (ADR-0308 §2).
@@ -7627,8 +7600,6 @@ class PhasePath:
                 older=working.older,
                 # ADR-0368 §8:2: a connections search finds only what the work could use.
                 shows=None if working.could_show is None else working.could_show.finds,
-                # ADR-0394 §2:4: an episode look-up's pages are made over what it keeps.
-                keeps=people_keeps(self._cut_mode, say_check=self.say_check_mode, fetched=True),
                 # ADR-0394 §5: what of a matter the posture admits, where the cut decides.
                 deciding=self._cut_mode is CutMode.DECIDE,
             ) as scope:

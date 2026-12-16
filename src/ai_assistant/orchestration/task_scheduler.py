@@ -773,6 +773,15 @@ class TaskListing:
         )
         return tuple(people for one in entries for people in one.built_from)
 
+    @property
+    def live_from(self) -> tuple[Recorded, ...]:
+        """The people of its live part: its running entries (ADR-0457 §7:4).
+
+        Read from the engine's live states and from no bound store, which the floor
+        keeping stays over.
+        """
+        return tuple(people for one in self.running for people in one.built_from)
+
 
 @dataclass(frozen=True, slots=True)
 class StartingEntry:
@@ -809,8 +818,10 @@ class StillLive:
         more_activations: How many more such activations there are than are shown.
         read: Whether what is below could be read; where it could not, nothing else
             here says anything, since the stop itself was made.
-        more_from: The people of each task and activation the counts count and no entry
-            shows, as the reads that counted them gave them (ADR-0394 §2:1).
+        more_from: The people of each task the counts count and no entry shows, as the
+            reads that counted them gave them (ADR-0394 §2:1).
+        more_live_from: The same, of each activation the counts count and no entry shows:
+            the live part's (:attr:`live_from`).
     """
 
     tasks: tuple[TaskEntry, ...] = ()
@@ -819,6 +830,7 @@ class StillLive:
     more_activations: int = 0
     read: bool = True
     more_from: tuple[Recorded, ...] = ()
+    more_live_from: tuple[Recorded, ...] = ()
 
     @property
     def built_from(self) -> tuple[Recorded, ...]:
@@ -828,7 +840,23 @@ class StillLive:
         or nothing could be read, which is built from no record.
         """
         entries = (*self.tasks, *self.activations)
-        return (*(people for one in entries for people in one.built_from), *self.more_from)
+        return (
+            *(people for one in entries for people in one.built_from),
+            *self.more_from,
+            *self.more_live_from,
+        )
+
+    @property
+    def live_from(self) -> tuple[Recorded, ...]:
+        """The people of its live part: its running and starting activations (ADR-0457 §7:4).
+
+        Those shown and those counted, read from the engine's live states, which the
+        floor keeping stays over.
+        """
+        return (
+            *(people for one in self.activations for people in one.built_from),
+            *self.more_live_from,
+        )
 
     @property
     def nothing(self) -> bool:
