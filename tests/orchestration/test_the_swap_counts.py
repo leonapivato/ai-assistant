@@ -96,12 +96,14 @@ async def _changes(starting_privacy: Viewers) -> int:
 
 
 async def test_a_matters_count_of_changes_counts_only_what_the_works_sight_holds() -> None:
-    """ADR-0420 §6:6, ADR-0457 §2: an owner's work in a place set to anyone, its ``covers``
-    bound anyone, holds the matter and is shown a count of two changes, the note and the
-    episode anyone may see, and nothing of the owner's alone, which the stores bound to its
-    sight do not return; the same work at the owner's default chat's privacy counts all
-    four. The view's count is the one planning shows as ``changes_since`` wherever nothing
-    of the view is kept back, which from the swap is wherever the voices' limb keeps none."""
+    """ADR-0461 (in draft): a matter's count of changes, now shown where ``main`` left it
+    out below the cut, counts only what the work's sight holds (ADR-0420 §6:6, ADR-0457 §2).
+
+    An owner's work in a place set to anyone, its ``covers`` bound anyone, holds the matter
+    and is shown two changes, the note and the episode anyone may see, and nothing of the
+    owner's alone, which the stores bound to its sight do not return; the same work at the
+    owner's default chat's privacy counts all four. The view's count is the one planning
+    shows as ``changes_since`` wherever the voices' limb keeps nothing of the view."""
     assert await _changes(Viewers.anyone()) == 2
     assert await _changes(OWNERS_DEFAULT_CHAT) == 4
 
@@ -149,14 +151,16 @@ async def _summary_shown(starting_privacy: Viewers) -> tuple[str, tuple[str, ...
     return versions[view.summary_version], tuple(one.text for one in view.lines), view.withheld
 
 
-async def test_adr_0461s_summary_row_the_newest_version_the_sight_holds_is_shown() -> None:
-    """ADR-0461's summary row (in draft): an owner's work in a place set to anyone, whose
+async def test_row_t4b_the_newest_summary_version_the_sight_holds_is_shown() -> None:
+    """ADR-0461's row T4b (in draft): an owner's work in a place set to anyone, whose
     ``covers`` bound the owner's newer summary version does not cover, is shown the newest
     version its sight holds, anyone's, as an ordinary summary, with nothing withheld and no
     trace of the newer one (the story store bound to its sight leaves it out as never
     written, ADR-0452 §2:1, §2:2). On ``main`` the owner's version was read and, below the
     cut, the summary was tagged withheld. At the owner's default chat's privacy the
-    owner's version is shown."""
+    owner's version is shown. The fixture holds no note, so no note was taken in by the
+    version the sight does not hold: what a bound story store makes of such a note is its
+    own issue and lane, not pinned here."""
     anyones = "Anyone's summary."
     owners = "The owner's summary."
     assert await _summary_shown(Viewers.anyone()) == (anyones, (anyones,), False)
