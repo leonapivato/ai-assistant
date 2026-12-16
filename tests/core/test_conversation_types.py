@@ -139,8 +139,9 @@ def test_an_export_carries_no_episode() -> None:
         "exported_at",
         "conversations",
         "messages",
+        "vouches",
     }
-    assert exported.schema_version == 11
+    assert exported.schema_version == 12
     with pytest.raises(ValidationError):
         ConversationExport.model_validate({"exported_at": _NOW, "turns": ()})
 
@@ -164,7 +165,7 @@ def test_the_export_version_moves_because_its_messages_carry_a_score() -> None:
     the document reads 11 where it read 10 (and 10 where ADR-0395 §4:1 gave each message
     its say and level, 8 where ADR-0386 §4 gave each record its home).
     """
-    assert ConversationExport(exported_at=_NOW).schema_version == 11
+    assert ConversationExport(exported_at=_NOW).schema_version == 12
     assert ConversationExport.model_fields["messages"].annotation == tuple[ExportedMessage, ...]
     assert {"home", "placement"} <= set(Conversation.model_fields)
     assert "score" in ExportedMessage.model_fields
@@ -172,7 +173,7 @@ def test_the_export_version_moves_because_its_messages_carry_a_score() -> None:
     assert not {"say", "level", "score"} & set(Conversation.model_fields)
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13])
 def test_the_export_refuses_a_version_that_is_not_the_shape_it_carries(version: int) -> None:
     """The export label describes the score-carrying ADR-0417 §6 shape exactly."""
     with pytest.raises(ValidationError):

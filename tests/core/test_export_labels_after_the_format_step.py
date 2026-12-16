@@ -75,10 +75,10 @@ def test_the_conversation_export_moved_its_label_by_one() -> None:
     base = _base_document("memory/legacy/conversations-before-adr-0417.json")["export"]
 
     assert base["schema_version"] == 10
-    assert ConversationExport.model_fields["schema_version"].default == 11
+    assert ConversationExport.model_fields["schema_version"].default == 12
     with pytest.raises(ValidationError):
         ConversationExport.model_validate(base)
-    carried = ConversationExport.model_validate({**base, "schema_version": 11})
+    carried = ConversationExport.model_validate({**base, "schema_version": 12})
     for message in carried.model_dump(mode="json")["messages"]:
         assert "score" in message
         assert not {"home", "placement", "say", "level"} & set(message)

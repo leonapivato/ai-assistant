@@ -1447,7 +1447,7 @@ _INCOMPATIBLE_SHAPES: dict[str, str] = {
     "format9": "UPDATE episode_record_format SET version = 9",
     "format10": "UPDATE episode_record_format SET version = 10",
     "format11": "UPDATE episode_record_format SET version = 11",
-    "newer": "UPDATE episode_record_format SET version = 21",
+    "newer": "UPDATE episode_record_format SET version = 22",
     "malformed": "ALTER TABLE episode_record_format RENAME COLUMN version TO invalid",
 }
 
@@ -1930,7 +1930,8 @@ def test_the_set_a_change_was_recorded_under_is_found_without_walking_messages(
     raw = sqlite3.connect(path)
     try:
         plan = raw.execute(
-            "EXPLAIN QUERY PLAN " + conversation_store._DEVICE_CHANGES_SQL.format(held="1"),
+            "EXPLAIN QUERY PLAN "
+            + conversation_store._DEVICE_CHANGES_SQL.format(held="1", replies="m.replies_to"),
             (0, 10),
         ).fetchall()
     finally:

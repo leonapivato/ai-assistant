@@ -81,7 +81,7 @@ import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 from uuid import uuid4
 
 from pydantic import TypeAdapter, ValidationError
@@ -103,10 +103,12 @@ from ai_assistant.core.types import (
     DevicesChangedChange,
     ExportedMessage,
     Identifier,
+    IdentityKind,
     MessageAddedChange,
     MessageAuthor,
     MessageDeletedChange,
     MessageReceipt,
+    MessageVouch,
     Placement,
     RecordHome,
     Score,
@@ -114,9 +116,17 @@ from ai_assistant.core.types import (
     SendOutcome,
     SightMode,
     SightReader,
+    Stamp,
+    Sureness,
     TranscriptMessage,
     TranscriptPage,
+    Unknown,
     UtcInstant,
+    Viewers,
+    ViewersAdded,
+    ViewersAddedKind,
+    ViewersRefusal,
+    VouchRefusal,
     checked_chat_devices,
     checked_score,
     checked_stamps,
@@ -124,8 +134,10 @@ from ai_assistant.core.types import (
     derived_placement,
     describe_untrusted,
     home_may_be_written,
+    identity_kind,
     narrowed_to_the_meet,
     privacy_of,
+    stamp_may_be_stored,
     stored_record_judged,
 )
 from ai_assistant.testing.cancellation import SuspendableResource
@@ -134,7 +146,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
 
     from ai_assistant.core.clock import Clock
-    from ai_assistant.core.types import ChatChange, NewMessage, Sight
+    from ai_assistant.core.types import ChatChange, NewMessage, Sight, Speaker
     from ai_assistant.testing.cancellation import LoopSuspension, ResourceLog
 
 
@@ -342,6 +354,93 @@ def _checked_home(home: object) -> RecordHome:
     checked = RecordHome.model_validate(home.model_dump())
     if not home_may_be_written(checked):
         msg = f"a {checked.kind} home is one no write may carry (ADR-0383 §2:3)"
+        raise ValueError(msg)
+    return checked
+
+
+def _checked_widening(speakers: object, viewers: object, by: object) -> frozenset[Speaker]:
+    """Refuse a widening's arguments no write may store, before any I/O (ADR-0458 §7:2).
+
+    Duplicated from the production store rather than shared, for :data:`_PAGE_BOUND`'s
+    reason. ``viewers`` are viewers a stamp may hold: of their exact type, naming no group
+    (ADR-0417 §3:7); each speaker one a stored stamp may hold (``stamp_may_be_stored``);
+    ``by`` a person's identifier.
+
+    Raises:
+        ValueError: If any of them is not so.
+    """
+    if type(viewers) is not Viewers or not stamp_may_be_stored(viewers) or viewers.groups:
+        msg = f"viewers a stamp may hold, naming no group, expected: {describe_untrusted(viewers)}"
+        raise ValueError(msg)
+    if type(speakers) is not frozenset:
+        msg = f"speakers are a frozen set, not {describe_untrusted(speakers)}"
+        raise ValueError(msg)
+    for one in cast("frozenset[object]", speakers):
+        try:
+            stamp = Stamp(
+                speaker=cast("Speaker", one),
+                viewers=Viewers.anyone(),
+                sureness=None if isinstance(one, Unknown) else Sureness.NORMAL,
+            )
+        except (ValidationError, TypeError) as exc:
+            msg = f"a speaker is expected, not {describe_untrusted(one)}"
+            raise ValueError(msg) from exc
+        if not stamp_may_be_stored(stamp):
+            msg = f"a speaker no stored stamp may hold: {describe_untrusted(one)}"
+            raise ValueError(msg)
+    try:
+        person = type(by) is str and identity_kind(by) is IdentityKind.PERSON
+    except ValueError:
+        person = False
+    if not person:
+        msg = f"by is a person's identifier, not {describe_untrusted(by)}"
+        raise ValueError(msg)
+    return cast("frozenset[Speaker]", speakers)
+
+
+def _widened(score: Score, speakers: frozenset[Speaker], viewers: Viewers) -> Score:
+    """``score`` with ``viewers`` added to every stamp of ``speakers`` (ADR-0420 §11:3).
+
+    Each such stamp's viewers become anyone where either is anyone, and otherwise name
+    every identifier either names; no other stamp changes.
+    """
+    stamps = []
+    for one in score.stamps:
+        if one.speaker not in speakers:
+            stamps.append(one)
+            continue
+        wider = (
+            Viewers.anyone()
+            if one.viewers.is_anyone or viewers.is_anyone
+            else Viewers.named((*one.viewers.names, *viewers.names))
+        )
+        stamps.append(one.model_copy(update={"viewers": wider}))
+    return Score(stamps=tuple(stamps))
+
+
+def _checked_vouch_score(score: object) -> Score:
+    """Refuse a vouch's score of another shape than ``vouched``'s, before any I/O.
+
+    Duplicated from the production store rather than shared, for :data:`_PAGE_BOUND`'s
+    reason: a score a write may store, every stamp of it one person's at ``normal``
+    (ADR-0458 §6:1, ADR-0420 §11:8).
+
+    Raises:
+        ValueError: If it is not so.
+    """
+    try:
+        checked = checked_stamps(score)
+    except TypeError as exc:
+        raise ValueError(str(exc)) from exc
+    speakers = {one.speaker for one in checked.stamps}
+    voucher = next(iter(speakers)) if len(speakers) == 1 else None
+    if (
+        voucher is None
+        or isinstance(voucher, Unknown)
+        or identity_kind(voucher) is not IdentityKind.PERSON
+        or any(one.sureness is not Sureness.NORMAL for one in checked.stamps)
+    ):
+        msg = "a vouch's every stamp is its one voucher's, at normal (ADR-0458 §6:1)"
         raise ValueError(msg)
     return checked
 
@@ -561,6 +660,9 @@ class FakeConversationStore:
         self._positions_at: dict[int, int] = {}
         #: The reader's bookkeeping (§6:6): per conversation, position to activation.
         self._taken: dict[str, dict[int, str]] = {}
+        #: Per conversation, each message's vouch by its original's position: kept beside
+        #: the transcript and in none of its reads (ADR-0458 §7:1).
+        self._vouches: dict[str, dict[int, TranscriptMessage]] = {}
         self._start_lock = asyncio.Lock()
         self._resource = SuspendableResource()
         self._sight: Sight | None = None
@@ -671,6 +773,11 @@ class FakeConversationStore:
             for position in self._messages.get(conversation.id, {})
         )
 
+    def _sees(self, score: Score) -> bool:
+        """Whether this fake, as bound, holds a record of ``score``, by its stamps."""
+        sight = self._withholding()
+        return sight is None or sight.sees(score)
+
     def _holds_message(self, conversation_id: str, position: int) -> bool:
         """Whether this fake, as bound, holds the message or marker at ``position``.
 
@@ -680,6 +787,24 @@ class FakeConversationStore:
         if sight is None:
             return True
         return sight.sees(self._message_score(conversation_id, position))
+
+    def _named(self, message: TranscriptMessage) -> TranscriptMessage:
+        """``message`` as this fake, as bound, gives it: no name of a record it does not hold.
+
+        ADR-0458 §7:4 (ADR-0420 §6:6): ``replies_to`` left out where the message or marker
+        it names is one this fake, as bound, does not hold.
+        """
+        if message.replies_to is None or self._holds_message(
+            message.conversation_id, message.replies_to
+        ):
+            return message
+        return message.model_copy(update={"replies_to": None})
+
+    def _named_entry(
+        self, entry: TranscriptMessage | DeletedMessage
+    ) -> TranscriptMessage | DeletedMessage:
+        """A page's or a snapshot's entry as :meth:`_named` gives a message; a marker as it is."""
+        return self._named(entry) if isinstance(entry, TranscriptMessage) else entry
 
     def _keeps_unheld(self, conversation_id: str) -> bool:
         """Whether the conversation keeps a message or marker this fake, as bound, does not hold."""
@@ -718,7 +843,13 @@ class FakeConversationStore:
         return conversation_held
 
     def _given(self, change: ChatChange) -> ChatChange:
-        """``change`` as given back: a start carries no devices where no device row is held."""
+        """``change`` as given back, as this fake is bound.
+
+        A start carries no devices where no device row is held, and a message's addition
+        its message as :meth:`_named` gives it (ADR-0458 §7:4).
+        """
+        if isinstance(change, MessageAddedChange):
+            return change.model_copy(update={"message": self._named(change.message)})
         if self._holds_device_rows() or not isinstance(change, ConversationStartedChange):
             return change
         return change.model_copy(update={"devices": ()})
@@ -875,6 +1006,7 @@ class FakeConversationStore:
         self._claimed.pop(conversation_id, None)
         self._devices.pop(conversation_id, None)
         self._taken.pop(conversation_id, None)
+        self._vouches.pop(conversation_id, None)
 
     def _names_refusal(
         self, conversation_id: str, message: NewMessage, position: int
@@ -990,6 +1122,7 @@ class FakeConversationStore:
                 self._claimed[conversation.id] = {}
                 self._devices[conversation.id] = devices
                 self._taken[conversation.id] = {}
+                self._vouches[conversation.id] = {}
                 self._changes.append(
                     ConversationStartedChange(
                         seq=self._next_seq(), conversation_id=conversation.id, devices=devices
@@ -1217,15 +1350,24 @@ class FakeConversationStore:
                 ]
             )
             messages = [
-                message
+                message.model_copy(update={"replies_to": self._named(message).replies_to})
                 for one in live
                 for message in self._exported(one.id)
                 if self._holds_message(message.conversation_id, message.position)
+            ]
+            # A vouch beside its original alone: held by its own score and its original's,
+            # its position naming the original (ADR-0458 §7:4, §7:5).
+            vouches = [
+                self._named(vouch)
+                for one in live
+                for position, vouch in sorted(self._vouches.get(one.id, {}).items())
+                if self._holds_message(one.id, position) and self._sees(vouch.score)
             ]
             return ConversationExport(
                 exported_at=self._now(),
                 conversations=tuple(live),
                 messages=tuple(messages),
+                vouches=tuple(vouches),
             )
 
     # --- the chat space (ADR-0293) --------------------------------------------
@@ -1321,6 +1463,8 @@ class FakeConversationStore:
                 return False
             marker = DeletedMessage(conversation_id=conversation_id, position=position)
             held[position] = marker
+            # ADR-0458 §7:5: its vouch goes in the same step.
+            self._vouches[conversation_id].pop(position, None)
             self._marker_homes[conversation_id][position] = standing.home
             self._marker_scores[conversation_id][position] = standing.score
             self._changes[:] = [
@@ -1334,6 +1478,92 @@ class FakeConversationStore:
             ]
             self._changes.append(MessageDeletedChange(seq=self._next_seq(), marker=marker))
             return True
+
+    async def add_viewers(
+        self,
+        conversation_id: str,
+        position: int,
+        *,
+        speakers: frozenset[Speaker],
+        viewers: Viewers,
+        by: str,
+    ) -> ViewersAdded:
+        """Widen one message's stamps of ``speakers``, under the exclusion (ADR-0420 §11:3).
+
+        Records no change and keeps nothing of the widening, ``by`` among it (ADR-0458
+        §7:3, §7:5). The message's addition in the change stream is the stored message,
+        as the durable store reads it with the change, so it is carried wider too.
+
+        Raises:
+            ValueError: If an argument is one no write may store.
+        """
+        _check_position("position", position)
+        named = _checked_widening(speakers, viewers, by)
+        async with self._exclusive(conversation_id):
+            message = self._standing_message(conversation_id, position)
+            if message is None:
+                return ViewersAdded(
+                    kind=ViewersAddedKind.REFUSED, refusal=ViewersRefusal.NO_SUCH_RECORD
+                )
+            if not {one.speaker for one in message.score.stamps} & named:
+                return ViewersAdded(
+                    kind=ViewersAddedKind.REFUSED, refusal=ViewersRefusal.NO_HOLDER_NAMED
+                )
+            wider = _widened(message.score, named, viewers)
+            if wider == message.score:
+                return ViewersAdded(kind=ViewersAddedKind.ALREADY_HELD)
+            widened = message.model_copy(update={"score": wider})
+            self._messages[conversation_id][position] = widened
+            self._changes[:] = [
+                one.model_copy(update={"message": widened})
+                if isinstance(one, MessageAddedChange)
+                and one.conversation_id == conversation_id
+                and one.message.position == position
+                else one
+                for one in self._changes
+            ]
+            return ViewersAdded(kind=ViewersAddedKind.CHANGED)
+
+    async def vouch_message(
+        self, conversation_id: str, position: int, *, score: Score
+    ) -> MessageVouch:
+        """Keep a vouch beside one message, under the exclusion (ADR-0458 §6:2, §7:1).
+
+        Records no change; no read but :meth:`export` gives the vouch back.
+
+        Raises:
+            ValueError: If ``position`` or ``score`` is one no write may store.
+        """
+        _check_position("position", position)
+        checked = _checked_vouch_score(score)
+        async with self._exclusive(conversation_id):
+            message = self._standing_message(conversation_id, position)
+            if message is None:
+                return MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
+            # Decided over every record the fake holds, a write's own check (§7:11).
+            if position in self._vouches[conversation_id]:
+                return MessageVouch(refusal=VouchRefusal.ALREADY_VOUCHED)
+            vouch = message.model_copy(update={"score": checked, "vouched_from": position})
+            self._vouches[conversation_id][position] = vouch
+            # The vouch keeps every name the original carries; the answer, as every read
+            # through a bound copy, none of a record the sight does not hold (§7:4).
+            return MessageVouch(vouch=self._named(vouch))
+
+    def _standing_message(self, conversation_id: str, position: int) -> TranscriptMessage | None:
+        """The standing message at ``position`` this fake, as bound, holds, or ``None``.
+
+        ``None`` where the conversation is absent, stamped or not held, the position was
+        never held, it holds a marker, or the message is one this fake does not hold: one
+        answer for each, as for a record never written (ADR-0383 §8:2).
+        """
+        if self._standing_held(conversation_id) is None:
+            return None
+        message = self._messages[conversation_id].get(position)
+        if not isinstance(message, TranscriptMessage) or not self._holds_message(
+            conversation_id, position
+        ):
+            return None
+        return message
 
     async def effect_position(self, conversation_id: str, effect_id: str, /) -> int | None:
         """Read where the message claimed under ``effect_id`` stands (ADR-0350 §12:9).
@@ -1390,7 +1620,7 @@ class FakeConversationStore:
             chosen = positions[-limit:] if limit else []
             return TranscriptPage(
                 conversation_id=conversation_id,
-                entries=tuple(held[one] for one in chosen),
+                entries=tuple(self._named_entry(held[one]) for one in chosen),
                 as_of=self._shared.seq,
             )
 
@@ -1549,7 +1779,7 @@ class FakeConversationStore:
             if conversation is None:
                 return ()
             found = [
-                one
+                self._named(one)
                 for one in self._untaken(conversation_id)
                 if self._holds_message(conversation_id, one.position)
             ]
@@ -1652,7 +1882,7 @@ class FakeConversationStore:
                     and self._holds_change(one)
                     and self._reaches(device, one, devices)
                 ):
-                    page.append(self._with_snapshot(device, one, devices))
+                    page.append(self._with_snapshot(device, self._given(one), devices))
                     if len(page) == limit:
                         return DeviceChanges(changes=tuple(page), next_after=page[-1].seq)
                 if isinstance(one, (ConversationStartedChange, DevicesChangedChange)):
@@ -1680,7 +1910,9 @@ class FakeConversationStore:
             for one in sorted(held)
             if one <= highest and self._holds_message(change.conversation_id, one)
         ][-CHAT_SNAPSHOT_ENTRIES:]
-        return DeviceChange(change=change, snapshot=tuple(held[one] for one in chosen))
+        return DeviceChange(
+            change=change, snapshot=tuple(self._named_entry(held[one]) for one in chosen)
+        )
 
     async def device_conversations(
         self,

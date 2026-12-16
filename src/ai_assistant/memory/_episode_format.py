@@ -503,7 +503,7 @@ SAID_CONVERSATION_RECORD_FORMAT: Final[int] = 18
 #: once and an older build, which serves 12 to 18, refuses a file at 19 (ADR-0326 §5:3).
 VOICED_CONVERSATION_RECORD_FORMAT: Final[int] = 19
 
-#: The conversation store's own label, the one this build writes. It advances to 20 for
+#: The conversation store's label for ADR-0417's format step. It advanced to 20 for
 #: ADR-0417's format step (§8:2): each message carries one score in place of its home,
 #: score, say and level (§6's row, §9:1), as the ``score`` column of its ``messages`` row,
 #: while a conversation keeps its built home and placement (§9:7). A file at any earlier
@@ -511,7 +511,19 @@ VOICED_CONVERSATION_RECORD_FORMAT: Final[int] = 19
 #: earlier step run (§8:3, ADR-0428 §4:1), under the owner's ruling recorded on issue
 #: #3998; the older steps left the tree (ADR-0428 §2:3, §3). An older build, which serves
 #: 12 to 19, refuses a file at 20 (ADR-0326 §5:3).
-CONVERSATION_RECORD_FORMAT: Final[int] = 20
+FORMATTED_CONVERSATION_RECORD_FORMAT: Final[int] = 20
+
+#: The conversation store's own label, the one this build writes. It advances to 21 for
+#: ADR-0458 §7:7's record, in PW-a1's schema change (ADR-0458 §2:3): a message's vouch, kept
+#: beside its transcript in a ``message_vouches`` table, one row per vouched message keyed by
+#: its original's conversation and position, holding the vouch's copied fields and its own
+#: score (§6:2, §7:1). A file at 20 is upgraded in place by adding the empty table and moving
+#: the label, every row it holds kept as it is, since a file at 20 holds no vouch and reads
+#: correctly as it stands (ADR-0326 §4's note); a file at any earlier label, 12 to 19, is
+#: dropped by the format step as before and given this label. An older build, which serves
+#: 12 to 20, refuses a file at 21, whose vouches it would not keep with their originals
+#: (ADR-0326 §5:3).
+CONVERSATION_RECORD_FORMAT: Final[int] = 21
 
 #: The conversation store's labels a build opens: its own, and each earlier one, whose
 #: file the format step drops whole (ADR-0326 §4:5, §5:1; ADR-0428 §4:1).
@@ -525,6 +537,7 @@ CONVERSATION_RECORD_FORMATS: Final[frozenset[int]] = frozenset(
         SCORED_CONVERSATION_RECORD_FORMAT,
         SAID_CONVERSATION_RECORD_FORMAT,
         VOICED_CONVERSATION_RECORD_FORMAT,
+        FORMATTED_CONVERSATION_RECORD_FORMAT,
         CONVERSATION_RECORD_FORMAT,
     }
 )

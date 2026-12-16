@@ -2335,12 +2335,13 @@ class ConversationStoreContract:
 
         assert [one.id for one in exported.conversations] == [second.id, first.id]
         assert exported.conversations[1].last_turn_at == _NOW + _MINUTE
-        assert exported.schema_version == 11
+        assert exported.schema_version == 12
         assert set(exported.model_dump()) == {
             "schema_version",
             "exported_at",
             "conversations",
             "messages",
+            "vouches",
         }
         assert exported.messages == ()
 

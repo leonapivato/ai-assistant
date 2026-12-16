@@ -197,6 +197,7 @@ if TYPE_CHECKING:
         MemoryWrite,
         Message,
         MessageReceipt,
+        MessageVouch,
         NewMessage,
         NonBlankEncodableText,
         NotificationCandidate,
@@ -249,6 +250,7 @@ if TYPE_CHECKING:
         SourceListingEntry,
         SourceReading,
         SourceReadRecord,
+        Speaker,
         SpendAdmissionHandle,
         SpendTotal,
         SpokenAudio,
@@ -309,6 +311,7 @@ if TYPE_CHECKING:
         UserMessage,
         UtcInstant,
         Viewers,
+        ViewersAdded,
         WalkPosition,
         WithdrawLoweringResult,
     )
@@ -7191,10 +7194,11 @@ class ConversationStore(Protocol):
     **The mutation exclusion, which is this seam's obligation and not a
     caller's.** Per conversation, a :meth:`mark_active`, a :meth:`record_turn`, a
     :meth:`stamp_deleted`, a :meth:`drop_if_eligible`, an :meth:`append_message`, a
-    :meth:`delete_message`, a :meth:`set_conversation_devices` and a :meth:`take_in`
-    **never interleave**
-    (ADR-0283 §6:8, less the ``record_observed`` member ADR-0285 §4 removes, and with
-    ADR-0293's acts in the medium added); each observes the conversation, decides, and
+    :meth:`delete_message`, a :meth:`set_conversation_devices`, a :meth:`take_in`, an
+    :meth:`add_viewers` and a :meth:`vouch_message` **never interleave**
+    (ADR-0283 §6:8, less the ``record_observed`` member ADR-0285 §4 removes, with
+    ADR-0293's acts in the medium added, and with a widening and a vouch, each one atomic
+    step, ADR-0420 §11:3, ADR-0458 §6:2); each observes the conversation, decides, and
     writes as one indivisible step. :meth:`set_my_devices` and :meth:`start` are
     likewise one step each against "my devices", so a conversation is started with one
     whole version of the set, never half of one. :meth:`remove_device` is one step
@@ -7250,9 +7254,12 @@ class ConversationStore(Protocol):
     message's home is its own and need not be its conversation's, though a reply is of
     the home of the message it replies to (ADR-0383 §4:7, :meth:`append_message`). The
     caller sets each
-    by ADR-0383 §4, never a model (§4:6), and no write changes one: marking a
-    conversation active, recording a turn, stamping it deleted and deleting a message
-    leave every home as it was. Every read that gives back a
+    by ADR-0383 §4, never a model (§4:6), and no write changes a conversation's: marking
+    a conversation active, recording a turn, stamping it deleted and deleting a message
+    leave every home as it was. A message's home is derived from its score (ADR-0417
+    §9:2), which one write alone changes once the message is written, a widening
+    (:meth:`add_viewers`), its home then derived from the wider stamps. Every read that
+    gives back a
     :class:`~ai_assistant.core.types.Conversation` or a
     :class:`~ai_assistant.core.types.TranscriptMessage` gives its home; a deleted
     message's marker carries none (ADR-0293 §5:12). A home
@@ -7268,14 +7275,18 @@ class ConversationStore(Protocol):
     (ADR-0390 §5:5). :meth:`mark_active` and :meth:`record_turn`, a work's changes of a
     conversation, take an optional ``placement``, the score the writer's own rule gives,
     and meet it into the conversation (ADR-0393 §4:5); stamping deleted and deleting a
-    message leave every score as it was, the record going. The caller sets each by
+    message leave every score as it was, the record going. :meth:`add_viewers` is the one
+    write that changes a message's score once it is written: it adds viewers to every
+    stamp of the speakers it names and changes no other stamp and no record built from
+    the message, a reply or a vouch among them (ADR-0420 §11:3). The caller sets each by
     §4:3 and §5:1, never a model. Every read that gives back a conversation or a message
     gives its score, and a deleted message's marker carries none. A score
     :func:`~ai_assistant.core.types.checked_score` refuses, a set
     :func:`~ai_assistant.core.types.people_set_may_be_written` does not allow among them
     (§2:3), is a malformed argument, refused by :meth:`start` and :meth:`append_message`
     with ``ValueError`` before any I/O, as a home is. The store reads no score to decide
-    anything.
+    anything, save that :meth:`add_viewers` reads a message's stamps to widen them and a
+    bound store reads each to decide what it holds.
 
     **Each message carries its say and its level** (ADR-0395 §3, §4:1), as required
     fields of the ``NewMessage`` :meth:`append_message` is handed, which gains no argument
@@ -7322,7 +7333,20 @@ class ConversationStore(Protocol):
       conversation is deleted only its deletion is.
     * **Deleting a message** removes its text and leaves its marker; the message's
       id stays recognised, so a late repeat of the send is that message and does not
-      come back (§4:3, §5:12). A reply to it stays (§5:8).
+      come back (§4:3, §5:12). A reply to it stays (§5:8). Its vouch, where it has one,
+      is deleted in the same step (ADR-0458 §7:5).
+    * **A message's vouch** (ADR-0458 §6:2, §7:1), written by :meth:`vouch_message`, is
+      no entry of its transcript: it is kept beside the messages, keyed by its original's
+      conversation and position, one at most per message, and carries ``vouched_from``,
+      the original's position. No change is recorded for it (ADR-0293 §5:10), and no
+      read gives it back but :meth:`export`, which carries it in ``vouches``: not
+      :meth:`transcript`, :meth:`changes`, :meth:`untaken_messages`, a device's read nor
+      a snapshot. **No read stands a vouch in for its original** (ADR-0458 §8:3 is a later
+      change's): every read gives the original as it gives any message.
+    * **A widening** (:meth:`add_viewers`, ADR-0420 §11:3) records no change either
+      (ADR-0458 §7:5), and keeps neither who widened nor the viewers the message held
+      before (§7:3): the record of a widening is the audit trail's record of its call. A
+      read after it gives the message with its wider score.
     * **The claim an assistant's message was written under** (ADR-0350 §12:9, the row
       its §15 adds to ADR-0293 §5:2's table): the id of the effect record, where the
       writer passes one, is recorded with the message, names one message of the
@@ -7332,7 +7356,8 @@ class ConversationStore(Protocol):
       shown on no message a device reads — no transcript read, no change, no
       device's view carries it — and the export carries it with its message.
     * **Deleting a conversation** is :meth:`stamp_deleted`: its transcript, its
-      devices and the reader's bookkeeping about it go in that step, the change is
+      vouches, its devices and the reader's bookkeeping about it go in that step, the
+      change is
       recorded, and nothing of memory is touched from here (§2:3, §5:6). Today's
       ``forget_conversation`` caller still deletes the episodes after stamping;
       that is the superseded route ADR-0293 §Decision:2 keeps in force until the
@@ -7716,9 +7741,9 @@ class ConversationStore(Protocol):
         different instants and neither weakens the other.
 
         **Everything this store keeps under the conversation goes with the record**,
-        in the same step — its transcript's markers, its devices and the reader's
-        bookkeeping — and its changes but the record of its deletion, so none is
-        left for a conversation minted later to inherit.
+        in the same step — its transcript's markers, its vouches (ADR-0458 §7:5), its
+        devices and the reader's bookkeeping — and its changes but the record of its
+        deletion, so none is left for a conversation minted later to inherit.
 
         Returns:
             ``True`` if the record was removed; ``False`` if
@@ -7743,7 +7768,8 @@ class ConversationStore(Protocol):
 
         It carries **every transcript's standing messages** (ADR-0293 §5:3,
         ADR-0292 §3:11), each an ``ExportedMessage`` with the effect record an
-        assistant's message was claimed under (ADR-0350 §12:9, ADR-0004 §6), and
+        assistant's message was claimed under (ADR-0350 §12:9, ADR-0004 §6), **every
+        message's vouch**, in ``vouches``, beside its original (ADR-0458 §7:5), and
         **no episode** (ADR-0283 §4:3): a conversation's
         episodes are ``MemoryStore`` records and that store's export already carries
         them. **No liveness filtering** either: this store has no way to ask
@@ -7752,8 +7778,9 @@ class ConversationStore(Protocol):
 
         Ordered as :meth:`recent` is: ``last_active_at`` descending with ``id``
         ascending; the messages grouped by conversation in that order, each
-        conversation's by ascending position. The conversations and the messages
-        are read in one consistent reading.
+        conversation's by ascending position, and the vouches as their originals are.
+        The conversations, the messages and the vouches are read in one consistent
+        reading.
 
         Raises:
             ConversationStoreError: If the store cannot be read, or a stored row
@@ -7850,7 +7877,9 @@ class ConversationStore(Protocol):
         claimed under (ADR-0350 §12:9) — its marker stands at its position,
         its ``MessageAddedChange`` leaves the change stream, and a
         ``MessageDeletedChange`` is recorded. A reply to it is left as it stands
-        (§5:8). Nothing else is reached: deleting does not forget (ADR-0292 §3:10).
+        (§5:8), and its vouch, where it has one, is deleted in the same step (ADR-0458
+        §7:5), so no copy of words the person deleted stays. Nothing else is reached:
+        deleting does not forget (ADR-0292 §3:10).
         The message's home is not a property deleting removes: no write changes a
         record's home (ADR-0383 §4:6), so the store keeps it with the marker's record,
         though the marker a read gives back carries none (§5:12).
@@ -7976,6 +8005,127 @@ class ConversationStore(Protocol):
                 than 1000 ids or holds an element that is not a ``str``.
             ConversationStoreError: If the store cannot be read, or a stored row
                 is corrupt.
+        """
+        ...
+
+    # --- the chat space: widening and vouching (ADR-0420 §11; ADR-0458 §6, §7) ------
+
+    async def add_viewers(
+        self,
+        conversation_id: str,
+        position: int,
+        *,
+        speakers: frozenset[Speaker],
+        viewers: Viewers,
+        by: str,
+    ) -> ViewersAdded:
+        """Add ``viewers`` to the stamps of ``speakers`` on one message (ADR-0420 §11:3).
+
+        A widening, keyed by the message's conversation and position (ADR-0458 §7:2).
+        Under the per-conversation exclusion, in one atomic step, it:
+
+        1. answers ``refused``, ``no_such_record``, and writes nothing, where the
+           conversation is absent or stamped deleted, or holds no standing message at
+           ``position``: never held, or a deleted message's marker. Absence has this
+           spelling, so nothing is raised for it (the class docstring's §1);
+        2. answers ``refused``, ``no_holder_named``, and writes nothing, where no stamp
+           of the message's score has a speaker among ``speakers``;
+        3. answers ``already_held`` and writes nothing where every stamp whose speaker is
+           among ``speakers`` already lets ``viewers`` see, anyone or each one named;
+        4. otherwise adds ``viewers`` to each such stamp's viewers, anyone where either
+           is anyone, changes no other stamp of the message and no record built from it,
+           a reply to it or its vouch among them (ADR-0414 §10:5, ADR-0417 §4:14), and
+           answers ``changed``.
+
+        **No change is recorded** and nothing of the widening is kept (ADR-0458 §7:3,
+        §7:5): ``by`` is recorded nowhere, and the viewers the message held before are
+        not kept, the audit trail's record of the call being the widening's record. A
+        read after it gives the message with its wider score, a change already in the
+        stream among them. **Nothing calls it** before the change that builds the
+        widening tool (ADR-0458 §2:5).
+
+        **Viewers naming a group, and viewers or a speaker
+        :func:`~ai_assistant.core.types.stamp_may_be_stored` refuses, are the caller's
+        error** and no refusal (ADR-0458 §7:2): each speaker's stamp with ``viewers``
+        added must be one a write may store, so ``ValueError`` before any I/O, as a
+        score no write may store is.
+
+        Bound to a sight, a message the sight does not hold is answered
+        ``no_such_record`` exactly as one never written (ADR-0383 §7:5, §8:2), and a
+        conversation it does not hold as one never started: no answer, order or timing
+        tells the two apart.
+
+        Args:
+            conversation_id: The conversation holding the message.
+            position: The message's position, an ``int`` of at least 1.
+            speakers: The speakers whose stamps are widened, each a person's or an
+                entity's identifier or Unknown. A frozen set, observed once.
+            viewers: The viewers added.
+            by: The person widening, a person's identifier, recorded nowhere.
+
+        Returns:
+            What it did: ``changed``, ``already_held``, or ``refused`` with why.
+
+        Raises:
+            ValueError: Before any I/O, if ``position`` is not an ``int`` in
+                ``[1, 2**63)``, ``speakers`` is not a frozen set of speakers, ``viewers``
+                is not viewers or names a group, ``by`` is no person's identifier, or a
+                speaker's stamp with ``viewers`` added is one no write may store.
+            ConversationStoreError: If the store cannot be written, or the message's
+                stored score does not decode.
+        """
+        ...
+
+    async def vouch_message(
+        self, conversation_id: str, position: int, *, score: Score
+    ) -> MessageVouch:
+        """Write a vouch for the message at ``position`` (ADR-0420 §11:6, ADR-0458 §6:2).
+
+        Under the per-conversation exclusion, in one atomic step, it:
+
+        1. answers ``no_such_record`` and writes nothing where the conversation is
+           absent or stamped deleted, or holds no standing message at ``position``:
+           never held, or a deleted message's marker (ADR-0458 §6:8);
+        2. answers ``already_vouched`` and writes nothing where that message already has
+           a vouch;
+        3. otherwise keeps the vouch beside the message (§7:1) and answers with it: every
+           field of the original copied, its position, written instant, author, text,
+           reply, options, device fields among them (§6:2), with ``score`` in place of
+           the original's and ``vouched_from`` the original's position. The effect
+           record an assistant's message was claimed under is the original's claim and is
+           not copied. An assistant's message is vouched for as a user's is, ``author``
+           being the transcript's role and no speaker (§6:2).
+
+        **The vouch is no entry of the transcript**: no change is recorded for it, no
+        read but :meth:`export` gives it back, and no read stands it in for its original
+        (ADR-0458 §7:1, §8:3). The original stays as it was (ADR-0414 §11:2). Deleting
+        the original deletes the vouch (§7:5). **Nothing calls it** before the change
+        that builds the vouching tool (ADR-0458 §2:5).
+
+        ``score`` is the caller's, ``vouched(...)``'s of the original's score and the
+        voucher (ADR-0458 §6:1), and is recorded as handed: every stamp of it the one
+        voucher's at ``normal``, naming no other speaker, the hub none among them
+        (ADR-0420 §11:8). A score of another shape is the caller's error.
+
+        Bound to a sight, a message the sight does not hold is answered
+        ``no_such_record`` exactly as one never written, and a conversation it does not
+        hold as one never started (ADR-0383 §7:5, §8:2); whether a vouch is already held
+        is a write's own check, decided over every record the store holds (§7:11).
+
+        Args:
+            conversation_id: The conversation holding the message.
+            position: The message's position, an ``int`` of at least 1.
+            score: The vouch's score.
+
+        Returns:
+            The vouch written, or why none was.
+
+        Raises:
+            ValueError: Before any I/O, if ``position`` is not an ``int`` in
+                ``[1, 2**63)``, or ``score`` is one no write may store
+                (:func:`~ai_assistant.core.types.checked_stamps`) or whose stamps are not
+                one person's, each at ``normal``.
+            ConversationStoreError: If the store cannot be written.
         """
         ...
 
@@ -8338,10 +8488,25 @@ class ConversationStore(Protocol):
           :meth:`transcript`, :meth:`untaken_messages`, :meth:`taken_in`,
           :meth:`changes`, :meth:`export` and every count, its marker with it:
           :meth:`effect_position` answers ``None`` for it, :meth:`delete_message`
-          ``False``, :meth:`take_in` passes it over, and a reply to it is refused
+          ``False``, :meth:`take_in` passes it over, a reply to it is refused
           ``NO_SUCH_REPLY``, the refusal a reply to a position never held gets
-          (§4:8). :meth:`conversations_awaiting` lists a conversation only for a
-          message it holds.
+          (§4:8), and :meth:`add_viewers` and :meth:`vouch_message` answer
+          ``no_such_record``, as for a position never held. :meth:`conversations_awaiting`
+          lists a conversation only for a message it holds.
+        * **No name of a record it does not hold** (ADR-0458 §7:4, ADR-0420 §6:6,
+          ADR-0414 §10:15). Every read that gives back a message it holds, a page's,
+          a change's, a snapshot's, an untaken message, an export's message and a vouch
+          among them, gives it with ``replies_to`` left out (``None``) where the message
+          or marker at the position it names is one this store does not hold, as the
+          same store holding only what the sight sees would have no record there to
+          name. A message's vouch names its original by its position: the export gives
+          a vouch only where it holds the vouch by its own score and its original too.
+          Every other name a message carries is of a record of another store or of
+          none: a ``taken_in`` activation and an effect record are not this store's to
+          judge (golden rule 1), and a conversation id names a conversation held. Since
+          a reply's score is narrowed to its original's privacy (ADR-0390 §5:5), the
+          name is left out only where a deleted message bounded nothing or a widening
+          made the reply wider than its original.
         * :meth:`changes` gives back a conversation's start where it holds the
           conversation, a message's addition or deletion where it holds the conversation
           and the message, and a conversation's deletion where it holds the deletion, as
