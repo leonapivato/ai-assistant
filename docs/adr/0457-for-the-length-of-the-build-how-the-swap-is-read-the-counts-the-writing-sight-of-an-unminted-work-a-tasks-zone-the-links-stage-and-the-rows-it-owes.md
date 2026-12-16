@@ -268,7 +268,7 @@ rows and that note. *Read.*
 > `UNKNOWN_TASK`; names one in its wait, answered `INVALID_WAIT`; replaces a task it holds that waits
 > on a task at the owner alone that has ended, answered `INVALID_WAIT` whether or not it names that
 > task; and repeats a replace that was written, after the replaced task was tidied away, answered
-> `ALREADY_DONE` as on `main`; in each nothing is written but where `main` writes.
+> `ALREADY_DONE` as on `main`; in each, nothing is written.
 
 > **Normative.** From PI-b3b, a task the work's sight holds is rendered to that work, in a listing,
 > a spawn's read-back, a cancel's description and a stop's account, as though no task and no
@@ -283,8 +283,9 @@ rows and that note. *Read.*
 
 > **Normative.** For the length of the build, from PI-b3b, it is accepted that a write the plan
 > store's step decides through the plan store bound to the writing sight, a request's and a spawn's
-> not under §4:2, answers `ALREADY_DONE` where the effect its claim matches, of its own activation or
-> of an activation of a story it was shown, is one that store holds and the work's sight does not;
+> not under §4:2, answers `ALREADY_DONE` where the effect its claim matches, of an activation in a
+> story this activation is in, as its sight reads them, is one that store holds and the work's sight
+> does not;
 > nothing else of that effect is given, and this reaches no other answer: a spawn's replace and wait
 > stay as §4:2 has them, and ADR-0452 §6:1's and ADR-0456 §3's set-asides keep their endings.
 
@@ -340,20 +341,25 @@ default-chat work to ask for approval and spawn a task, with no replace; ADR-044
 and ADR-0455's row X1 have such a work not shown, not listing and not cancelling the task. *Read.*
 
 **Why §4:7.** The claim's backstop matches the effects the store as bound holds (`_decided`), and
-its `match` names the work's own activation and its stories' activations, read through the work's
-sight (*read*); through the writing sight's store, from PI-b3b, it can match an effect the work's
+its `match` names the activations of the stories this activation is in, read through the work's
+sight (`_story_activations`, `stories_of`; *read*), the work's own effects being held by their
+maker whatever the bound; through the writing sight's store, from PI-b3b, it can match an effect the work's
 sight does not hold, and its `ALREADY_DONE` then tells that work such an effect exists. It is the
 hub's guard against running an effect twice (ADR-0321 §6:1; ADR-0415 §7:1's deliberate repeat), and
 read through the work's sight it would let a done effect run again. The coordinator asked the owner
-whether to keep it, with the equal request and the limits, as a stated exception to leaving no
-trace; the owner answered "Whatever you think" (§14), and the coordinator's pick is to keep it. So
+whether to keep "an identical request is already waiting", "this was already done" and "the limits
+on pending reminders" as a stated exception to leaving no trace; the owner answered "Whatever you
+think" (§14), and the coordinator's pick is to keep them. So
 §4:7 accepts it, and §12 records ADR-0420 §6:6 and ADR-0369 §10:6 superseded in part for that answer
 alone, in the form ADR-0452 recorded them for §4:6's. Its reach, by condition: a write through the
 writing sight's store whose claim matches such an effect; known cases, a repeat of a call whose
 effect a linked story's activation, held by the work's story and not by its sight, already made
 (ADR-0452 §6:1's members), and a story in a place at anyone that a default-chat link did not narrow;
-this list is not exhaustive (*read*, not driven). ADR-0452 §4:6's answers, the equal request and the
-two limits, stay as ADR-0452 has them, on the same word. Row Y10.
+this list is not exhaustive (*read*, not driven). Of ADR-0452 §4:6's answers, the equal request and
+the pending limit stay as ADR-0452 has them, on the same word; the chain limit, which the question
+did not name, stays on ADR-0452 §4:6's own acceptance alone, and §8 tells the owner of it. The kept
+refusals do not by themselves keep `main`'s answer to a call claimed through the work's sight: that
+depends on the later work holding the earlier effect (row Y12). Row Y10.
 
 ### 5. The card, and a task's zone
 
@@ -367,12 +373,23 @@ two limits, stay as ADR-0452 has them, on the same word. Row Y10.
 > nothing reaches the plan store bound to the writing sight but the two write checks.
 
 > **Normative.** For the length of the build, from PI-b3b, a task's zone is the person's, as on
-> `main`: the instant a spawn reads, a rule's occurrences, the read-back,
-> a listing, a cancel's description and a stop's account are computed and rendered in the zone
-> ADR-0340 §3:3 names, read through no `covers` bound, and named as built.
+> `main`: the instant a spawn reads, a rule's occurrences, the read-back, a listing, a cancel's
+> description and a stop's account are computed and rendered in the zone ADR-0340 §3:3 names, read
+> through no `covers` bound.
 
-> **Normative.** `TaskManager.zone_of` reads the person's zone through the person-model store bound
-> to the writing sight.
+> **Normative.** As an exception for that one read, `TaskManager.zone_of` reads the person's zone
+> through the person-model store bound to the writing sight, and that read is used to compute and
+> render a task's times alone.
+
+> **Normative.** From PI-b3b, where the zone the person-model store bound to the work's sight gives
+> is not the zone §5:4's read gives, no rendering of a task's time to that work names the zone or its
+> offset, and each such time is shown as a bare local time; where the two are the same, the zone is
+> named as built. A rule naming its own zone is named in it, as built, that zone being the rule's.
+
+> **Normative.** PI-b3b pins §5:4 and §5:5 by a test in which a default-chat work with providers,
+> whose sight does not hold the person's zone's part, spawns and lists a task and is shown its times
+> in that zone with no zone named, and by a test that fails where any read of the person-model store
+> but `TaskManager.zone_of`'s is bound to the writing sight.
 
 **The card.** A bound plan store holds the approval requests its sight's activation asked, whatever
 its bounds (ADR-0383 §7:4: "A bound store also holds the records it records as made by its sight's
@@ -401,24 +418,57 @@ bound store. The writing sight is the work's bounds by requester and by sender a
 sight `main` reads the zone through; read so, the zone is `main`'s in every case, a part at privacy
 no one after ADR-0448 §3:1's fault among them. Read unbound, as the push reads it, would take a
 record on ADR-0383 §7:7 and show a zone `main` does not in that fault case. So §5:4 adds one reader
-to the writing sight, and §12 records ADR-0455 §3:3 superseded in part for it.
+to the writing sight, **an exception for this one read**, and §12 records ADR-0455 §3:3 superseded in
+part for it alone. What the fence still protects: every other read through the writing sight, a
+listing's tasks and every record shown to a model among them, stays the two write checks', and no
+reader is admitted on the ground that it reads as `main` does. ADR-0455 §3:4's named test checks by
+module, and `orchestration/task_manager.py` is already admitted, so §5:6's second test pins that the
+zone's read is the only person-model read through the writing sight.
 
-**What it costs, and the owner's word.** A listing names the zone it is rendered in, and a rule
-following the person's zone names it (the Context), so in a default chat with providers a listing
-names the person's zone, set at a privacy the work's sight does not hold, while the briefing, which
-reads the profile through that sight, says the person "has not set a time zone, so every time below
-is in the system's zone" (row Y4); and a bare time in a read-back lets its reader infer the zone.
-Two clauses resting on owner's rulings meet there: ADR-0340 §6:1, quoted above, and ADR-0369 §10:6,
-"A record the filter withholds is absent: nothing marks, counts or names it, and nothing is fetched
-in its place", which ADR-0369's Authorization ties to an owner's sentence (§10); with ADR-0454 §2:1,
-"a person-model store bound to a work's sight holds each part of a profile ... through the sight as
-it stands: ... and, from PI-b3, the `covers` bound ADR-0449 §4:1 makes". The coordinator put the
-question to the owner, and the owner answered (§14): “Don't worry about the reminder times, if the design works out than future configurations can be made, it doesn't necessarily need to be perfect now, does that make sense. Essentially, if the design works, this is a configuration problem, which can be done later. Build for the future state”. **The coordinator's reading of it**: §5:3
-is the rule for PI-b3b; what a chat can infer from a rendered time is a matter of how the zone's
-viewers are configured, left to configuration, no bar on the build and no duty before a deploy
-beyond the deploy's own setting of the profile's viewers (ADR-0420 §19's first question, still the
-owner's). ADR-0454's row W10 then stands from PI-b3b for such a part too, in the form above, and
-#4151 holds it as that configuration's. Row Y1.
+**§5:5, how the two are told apart.** `TaskManager.zone_of` reads the zone twice: through the
+writing sight's person-model store, to compute and render, and through the work's sight's
+(`PersonZones.of`), to tell whether that sight holds the part the zone came from. Where the second
+read gives another zone, the hub's where it holds no part, the work's sight does not hold the part,
+and no rendering names the zone. Where both give one zone, the work's sight holds the part, or no
+part sets one and both give the hub's, and the zone is named as on `main`. **Where a task's time
+names a zone or an offset today** (*read*; this list is not exhaustive): `local_time`, "(" and the
+zone's key ")", in every listing time, a task's due text, its parent's description and a running
+entry's start; `rule_text`, "in the person's zone, which it follows (now" and the zone's key ")";
+`_elsewhere`, "and the ones after it at" the rule's time "in" the zone's key. `_moment` names a zone
+only for a rule naming its own, which is the rule's and no part. No rendering found prints an offset.
+A task's firing's input and the schedule's window render times as well, to the firing's work, whose
+sight is its own; whether they name the zone was not traced, and §5:5 reaches them by its condition.
+
+**What it costs, and the owner's word.** A task's times shown in a default chat with providers are
+computed in a zone whose part that chat's sight does not hold, so a reader can work out roughly
+which zone the person is in, though no rendering names it, beside a briefing, which reads the profile
+through that sight, saying the person "has not set a time zone, so every time below is in the
+system's zone" (row Y4). Two clauses resting on owner's rulings meet there: ADR-0340 §6:1, quoted
+above, and ADR-0369 §10:6, "A record the filter withholds is absent: nothing marks, counts or names
+it, and nothing is fetched in its place", which ADR-0369's Authorization ties to an owner's sentence
+(§10); with ADR-0454 §2:1, "a person-model store bound to a work's sight holds each part of a
+profile ... through the sight as it stands: ... and, from PI-b3, the `covers` bound ADR-0449 §4:1
+makes". The coordinator put the question to the owner, and the owner answered (§14): “Don't worry about the reminder times, if the design works out than future configurations can be made, it doesn't necessarily need to be perfect now, does that make sense. Essentially, if the design works, this is a configuration problem, which can be done later. Build for the future state”. **The
+coordinator's reading of it**: §5:3 is the rule for PI-b3b; what a chat can infer from a rendered
+time is a matter of how the zone's viewers are configured, left to configuration, no bar on the
+build and no duty before a deploy beyond the deploy's own setting of the profile's viewers (ADR-0420
+§19's first question, still the owner's). The question asked was of rough inference, not of the
+zone named outright, so the zone is not named (§5:5). ADR-0454's row W10 then stands from PI-b3b for
+such a part too, the briefing in the system's zone and the task's times in the person's, and #4151
+holds it as that configuration's. Rows Y1 and Y12.
+
+**Why the remainder takes no record.** What is left is a clock time computed from a part the work's
+sight does not hold. ADR-0420 §6:3 has "Every read that puts a record in front of a model ...
+returns only a record ... whose privacy covers the activation's present privacy": §5:4's read puts
+no record in front of a model, the part going to the Task Manager's computation alone, and with
+§5:5 its value is in no rendering. ADR-0420 §6:6 asks of a read that leaves a record out "no count,
+no label and no name of a record left out", and ADR-0369 §10:6 that "nothing marks, counts or names
+it": a bare clock time is no count, label, name or mark. So no sentence of the three becomes false,
+and none takes a record for it; what a reader may infer from the time is what the owner's word of
+2026-12-15 answers. ADR-0414 §3:6, "A value computed from stored records carries those records'
+stamps", is the owner's design and binds the deployed hub (ADR-0414 §1:2); the build's scoring of a
+listing takes in its tasks' and entries' records and not the zone's part (*read*,
+`TaskListing.built_from`), which nothing is deployed before the last lane to show (ADR-0417 §9:5).
 
 ### 6. A default chat with providers, and what more it stops reaching
 
@@ -426,8 +476,10 @@ owner's). ADR-0454's row W10 then stands from PI-b3b for such a part too, in the
 > fixture its §8:1 sets, each a later default-chat work and records an earlier default-chat work
 > wrote after being shown a story's view, another work's entry or a line window's message: it is
 > shown the story the earlier work started and its links stage links its episode into that story,
-> starting none; and its stop of the earlier work, running, accounts for the tasks the earlier work
-> spawned that are still pending and the activations running or starting from them.
+> starting none; its stop of the earlier work, running, accounts for the tasks the earlier work
+> spawned that are still pending and the activations running or starting from them; and its repeat
+> of a call the earlier work made that is not safe to repeat, a send among them, is answered
+> `ALREADY_DONE` and nothing is sent.
 
 > **Normative.** For the length of the build it is accepted, as ADR-0449 §8:1's outcome, that a
 > default-chat work with providers whose understanding proposes a start writes a story at the owner
@@ -442,12 +494,17 @@ was written at a privacy of the owner alone (ADR-0449 §8's list): the links sta
 and memory stores bound to that sight (`StoryLinksStage.record`), so a story the bound leaves out is
 neither a candidate nor written to, a write to it answered as one to a story never written (ADR-0383
 §7:5); a stop's account through the plan store bound to that sight (`TaskManager._below`), so its
-tasks, and the activations `TaskManager._live` reads from them, are not in it. *Read; not driven.*
+tasks, and the activations `TaskManager._live` reads from them, are not in it; and acting's claim of
+a call through the plan store bound to that sight, whose match is the activations of the stories
+the work is in as that sight reads them (`_story_activations`; ADR-0306 §5:9), so the earlier work's
+effect, held by neither its story, which the later work does not join (row Y2), nor its sight (row
+U1), matches nothing, and a call not safe to repeat runs again where `main` answers
+`ALREADY_DONE`. *Read; not driven.*
 ADR-0449's row U1 lists a story the earlier work started, and a task it spawned, as not shown;
 neither row names the link not made or the stop's account, and ADR-0455 §7:3 has "A kind of read or
 act found later to reach §8:1's records through a work's sight adds a case to §7:2's". The owner
 still makes each from a sensitive chat at the owner alone, and sees every story and task on the
-owner's own sight (ADR-0455 §7's note). Rows Y2 and Y5.
+owner's own sight (ADR-0455 §7's note). Rows Y2, Y5 and Y12.
 
 **What the links stage does instead, as read.** Understanding is shown no candidate of the story
 the bound leaves out and no episode of the earlier work (row U1), so it may propose no link, or a
@@ -491,8 +548,8 @@ it). Nothing here answers it.
 > **Normative.** From PI-b3b, the keeping as built, ADR-0449 §5:1's test with its exemptions and
 > its fetch floor for a work with no sender, stays over the part of a `task` block built from the
 > engine's live states, a listing's running entries and a stop's account's running and starting
-> activations, as over a block of the three kinds; the rest of such a block is what a bound store
-> returns.
+> activations, as over a block of the three kinds; a `task` block is kept or left out whole, so where
+> its live part fails that test the whole block is kept back, as on `main`.
 
 > **Normative.** PI-b3b pins §7:4 by a test in which a work with no sender stops a running work and
 > is not shown its account where an activation running from that work's tasks is below its floor.
@@ -569,24 +626,30 @@ Duties, not rules:
   - Told to the owner as outcomes they can overrule: row Y2, each default-chat work starting a story
     at the owner alone that no later default-chat work is shown, where `main` grows one, and an
     earlier episode taken into a second story; row Y3, as ADR-0420 §19's fifth question already left
-    to the owner; row Y4; row Y6, with the second task a model may then spawn.
+    to the owner; row Y4; row Y6, with the second task a model may then spawn; row Y12, a call not
+    safe to repeat, a send among them, run again in a later default-chat work where `main` answers
+    `ALREADY_DONE`; and row Y1's narrowing, a task's times shown with no zone named.
   - Told to the owner, and asked whether either is to end sooner: that two merged clauses of the
     build set ADR-0369 §10:6's *nothing marks, counts or names it*, which rests on an owner's
     sentence, aside for the build's length: ADR-0452 §6:1, a held story's member entries, log lines
     and lineage, ending when #4145 is closed and before any deploy (ADR-0452 §6:3); and ADR-0456 §3,
     a held memory's supports and track record entries, ending before any deploy (ADR-0456 §3:3).
-    ADR-0452 §4:6's answers and §4:7's are kept on the owner's word of 2026-12-15 (§14).
+    And ADR-0452 §4:6's chain limit, which stays on that clause's own acceptance, ending as its
+    §4:4 ends §4:3. The equal request, the pending limit and §4:7's `ALREADY_DONE` are kept on the
+    owner's word of 2026-12-15 (§14).
   - §6:1's cases passing through the real composition with ADR-0449 §8:4's test and ADR-0455
     §7:2's, the second default-chat work shown the first's story and linking its episode into it,
-    starting none, among them.
+    starting none, and its repeat of the first's send answered `ALREADY_DONE`, nothing sent, among
+    them.
 - **Before PI-b3b is dispatched:** its brief told §2's counts, §3's readers, §4's step and fields
-  and their tests, §4:7's acceptance, §5's card and zone and their test, §6:1's cases, §7's readings and §7:4's test,
+  and their tests, §4:7's acceptance, §5's card and zone and their tests, §6:1's cases, §7's readings and §7:4's test,
   and the rows of §9.
 - **Points for PI-b3b's brief**, not rules: the rows of §9 by condition, each pinned by a test named
   for its row; §4:3's choice of store and where it sits (after `persons_work`'s check and
   `_NotOffered`, before the store's step); §4:4's and §4:6's tests; the card poster handed
   `_work_plans` or its equal (§5:1); `TaskManager.zone_of` through the person-model store bound to
-  the writing sight (§5:4), and ADR-0455 §3:4's named test admitting it; §6:1's cases among ADR-0449
+  the writing sight to compute, and through the work's sight's to tell whether to name the zone
+  (§5:4, §5:5), with §5:6's two tests; §6:1's cases among ADR-0449
   §8:3's pins (§7:2); §7:4's live part of a `task` block and its test; that the links stage and
   `TaskManager.still_live` read through the work's sight and are changed by none of its code; and
   PI-b3a's names as merged.
@@ -600,11 +663,11 @@ Each row is a case where what a model is shown, what a work does or writes, or w
 told, changes as PI-b3b lands, or does not though a reader might expect it to, in production
 composition with one person admitted, against `main` at `34b8d1716`. Marked with one of: *only
 narrows what is shown*; *only narrows what a work does*; *a work writes otherwise*; *no change
-against `main`*; *test-only*. "Listed" says whether a merged row lists it.
+against `main`*; *test-only*; *a send `main` holds back goes out*. "Listed" says whether a merged row lists it.
 
 | Row | Case | `main` | From PI-b3b | Mark | Rests on | Listed | Fact |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Y1 | A default-chat work with providers, the person's time zone a part its sight does not hold (a part at the owner alone a command wrote; a part a yes wrote while the build converts at a people set; a part written before a provider joined; not exhaustive), and a task it spawns, lists, cancels or a stop accounts for | Read, computed and rendered in the person's zone; a listing and a rule name it | The same (§5:3, §5:4), beside a briefing that says the person has not set a time zone (row Y4) | No change against `main`; the briefing and the task disagree, ADR-0454's W10, a listing naming the zone the briefing says is not set; left to configuration on the owner's word (§5's note) | §5:3, §5:4; ADR-0340 §3:3, §6:1 | ADR-0454's W10, which ADR-0457 amends | Read, not driven |
+| Y1 | A default-chat work with providers, the person's time zone a part its sight does not hold (a part at the owner alone a command wrote; a part a yes wrote while the build converts at a people set; a part written before a provider joined; not exhaustive), and a task it spawns, lists, cancels or a stop accounts for | Read, computed and rendered in the person's zone; a listing's times, a rule and a re-computed occurrence name it | Computed in the person's zone (§5:3, §5:4), shown as bare local times with no zone named (§5:5), beside a briefing that says the person has not set a time zone (row Y4) | Only narrows what is shown: a time with no zone named; the briefing and the task disagree (ADR-0454's W10), a reader able to work out roughly which zone, left to configuration on the owner's word | §5:3 to §5:5; ADR-0340 §3:3, §6:1 | ADR-0454's W10, which ADR-0457 amends | Read, not driven |
 | Y2 | A default-chat work with providers, and a story an earlier default-chat work started or wrote into | Linked into, its episode a member | Not a candidate and not linked into; understanding may start a story of its own episode at the owner alone, which no later default-chat work sees, so each such work may start a story where `main` grows one; an earlier episode it holds, in a story so narrowed, may be started into a second story; whether a model proposes the start is not driven | Only narrows what is shown; a work writes otherwise | §6:1, §6:2; ADR-0449 §8:1; ADR-0383 §7:5 | No: ADR-0449's U1 names the story not shown | Read, not driven |
 | Y3 | A common provider added to the group after records were written, and a later default-chat work | Shown: the floor keeping reads people sets, entities left out | Not shown: every record whose privacy names the owner and the group's members as resolved when it was written and not the new one (the default hub chat's earlier person messages, a profile part set at those viewers; not exhaustive); shown as before: a record at anyone, and a record written since; not shown already: a record at the owner alone (U1, B1); a sensitive chat at the owner alone reads them all; removing a provider hides nothing | Only narrows what is shown | ADR-0420 §8's note and §19's fifth question; ADR-0449 §4:1 | ADR-0420 §8's note and §19's fifth question, as the owner's open question; no row | Covering evaluated; the records' stamps read; not driven |
 | Y4 | A default-chat work with providers, and a profile field whose part its sight does not hold (W1's parts; not exhaustive) | Rendered as withheld (W1) | Rendered as not set (ADR-0454 §4:2): the briefing says the person "has not set" the name, the name for the system, the address or the language, and the time zone sentence says the person has not set one, in understanding and planning; `place_named` unchanged, reading no `Person` for a work that is no person's | Only narrows what is shown; a model may ask the person again, and a ticketed set is ADR-0454 §5's write, row W14 | ADR-0454 §4:2 and §4's note | No: W1 says withheld, at PI-b2 | Read; planning's news on such a part not traced |
@@ -615,6 +678,7 @@ against `main`*; *test-only*. "Listed" says whether a merged row lists it.
 | Y9 | An engine built in the counting mode, and the counts of the floor keeping | Over every kind | Over what the keeping keeps (§2:1); the voices' counts over every kind | Test-only: production decides (`app/composition.py`) | §2 | No | Read |
 | Y10 | A spawn or a request whose claim matches an effect, of the work or a linked story's activation, that the work's sight does not hold, its step through the writing sight | `ALREADY_DONE` | The same: the backstop matches the effects the writing sight's store holds | No change against `main`; an answer that can tell an unseen effect exists, accepted on the owner's word (§4:7) | §4:7; ADR-0321 §6:1; ADR-0415 §7:1; ADR-0452 §4:3 | No | Read, not driven |
 | Y11 | A work with no sender shown a stop's account whose running or starting activation is below its floor (an approve's work's stop; not exhaustive) | The account kept back by the fetch floor | Kept back as built (§7:4) | No change against `main` | §7:4; ADR-0449 §5:1, U5b | ADR-0449's U5b | Read, not driven |
+| Y12 | A later default-chat work with providers repeating a call an earlier default-chat work made that is not safe to repeat, a send among them (where on `main` the later work's links stage would join the earlier work's story; not exhaustive) | `ALREADY_DONE`: acting's match takes in the earlier activation through the story, whose effect the work's sight holds | Runs again: the later work is in no story of the earlier one (row Y2) and its sight does not hold the earlier effect (row U1), so the match is the work's own | A send `main` holds back goes out; told to the owner (§8) | §6:1's third case; ADR-0449 §8:1; ADR-0306 §5:9 | No | Read, not driven |
 
 **Changes that move nothing shown:** §3's readers, kept; `owner_records` through PI-b3b; a record a
 tool or a reader mints (§7's table); §4:5's renderings, which are ADR-0420 §6:6's own; and the
@@ -652,9 +716,12 @@ build's own clause. **Which answers still reflect a record the work's sight does
 PI-b3b, for a spawn whose step goes through the writing sight: ADR-0452 §4:6's, the equal request
 already waiting and the pending and chain limits; and the claim's backstop, `ALREADY_DONE` for an
 effect that store holds and the work's sight does not (row Y10), as built. Each is a safety
-refusal, kept on the owner's word of 2026-12-15 and the coordinator's pick (§4:7, §14); that word
-is no release from ADR-0369 §10:6 for any other answer, and a spawn's replace and wait leave no
-trace (§4:2).
+refusal: the equal request, the pending limit and `ALREADY_DONE` kept on the owner's word of
+2026-12-15 and the coordinator's pick (§4:7, §14), the chain limit on ADR-0452 §4:6's own merged
+acceptance; that word is no release from ADR-0369 §10:6 for any other answer, and a spawn's replace
+and wait leave no trace (§4:2). Nor do the kept refusals keep `main`'s `ALREADY_DONE` for a call
+acting claims through the work's sight: that answer depends on the later work holding the earlier
+effect, which in a default chat with providers it does not (row Y12).
 
 **What it costs.** A default-chat work with providers cannot replace or wait on a task its `covers`
 bound leaves out, its own earlier spawn among them, nor replace a task it holds that waits on one,
@@ -673,14 +740,15 @@ it from a sensitive chat at the owner alone.
 | Row Y6 | For an earlier default-chat work's task, when ADR-0449 §8:4's test passes, which has such a later work returned the task (*a task it spawned*), so held; for a task the same work spawned, as ADR-0455 §10 ends row X1 for one; for any other, with §4:2 |
 | §4:5, §4:6 | Never by a lane of the build: ADR-0420 §6:6's own outcome |
 | §5:1, §5:2 and row Y8 | At the latest the last lane, with ADR-0455 §3:3 |
-| §5:3, §5:4 and row Y1 | At the latest the last lane |
+| §5:3 to §5:6 and row Y1 | At the latest the last lane |
 | §6 and rows Y2, Y5 | When ADR-0449 §8:4's test passes, §6:1's cases among it (§6:2) |
 | §7:1, §7:3 | With ADR-0455 §5:1 and ADR-0454 §3:4, at the latest the last lane |
 | §7:2 | When ADR-0449 §8:4's test passes |
 | §7:4, §7:5 and row Y11 | With ADR-0449 §5:1, at the latest the last lane |
 | Row Y3 | Never by a lane of the build: ADR-0420 §8's own outcome, left to the owner (§19's fifth question) |
 | Row Y4 | Never by a lane of the build, as ADR-0454 §8 has row W1: ADR-0383 §8:2's and ADR-0420 §9:4's own outcome; for a part whose viewers cover the default chat, once it is so set |
-| §4:7 and row Y10 | As ADR-0452 §4:4 ends §4:3, the step then made through no writing sight, and at the latest the last lane |
+| §4:7 and row Y10 | As ADR-0452 §4:4 ends §4:3, and at the latest the last lane |
+| Row Y12 | When ADR-0449 §8:4's test passes, §6:1's third case among it |
 
 ### 12. Relationship to earlier decisions
 
@@ -694,9 +762,9 @@ it from a sensitive chat at the owner alone.
 | ADR-0452 §4:3, in *a sight of those bounds and its activation* | **Partially superseded** for the length of the build, for a live work whose activation was not minted: through the writing sight ADR-0455 §3:3 makes it, which names no activation | §4:1 |
 | ADR-0452 §4:3, in *are read against the writing work's bounds by requester and by sender alone* | **Partially superseded** for the length of the build, from PI-b3b, for a spawn that names in `replaces` or its wait, or replaces a task waiting on, a task the work's sight does not hold: its whole step through the plan store bound to the work's sight | §4:2, §4:3 |
 | ADR-0420 §6:6, in *no count, no label and no name of a record left out*; ADR-0369 §10:6, in *nothing marks, counts or names it* | **Partially superseded** for the length of the build, from PI-b3b, for the claim's `ALREADY_DONE` answer alone, through the writing sight's store, where its effect is one the work's sight does not hold | §4:7 |
-| ADR-0455 §3:3, in *by no other code* | **Partially superseded** for the length of the build, from PI-b3b: `TaskManager.zone_of` also reads the writing sight, for the person's zone | §5:4 |
+| ADR-0455 §3:3, in *by no other code* | **Partially superseded** for the length of the build, from PI-b3b, as an exception for one read: `TaskManager.zone_of` also reads the writing sight's person-model store, to compute and render a task's times alone | §5:4 |
 | ADR-0442 §12's table, its first row's *PI-b replaces: removed* for `ask_answers`, its second's for `PhasePath.attach_cut_mode`, `StoryReads.attach_cut_mode` and `Engine._recorded_and_cut`'s ask, its seventh's *save where PI-b's `LookUpScope` or story view no longer reads it*; §12's note, *where PI-b's rebuilt scope or view stops carrying them they go with it* | **Amended**: each stays with the one value production passes until the last lane | §3:1 |
-| ADR-0454 §7's note on row W10, *From PI-b3, where a part is left out by its viewers, the `covers` bound leaves it out of the sight too, and the spawn agrees with the briefing*; §8's row W10, *PI-b3 ends it at the spawn for a part left out by its viewers* | **Amended**: from PI-b3b the Task Manager reads the zone through the writing sight, so the disagreement stays for such a part too, the task naming the zone the briefing says is not set (§5) | §5:3, §5:4 |
+| ADR-0454 §3's note, *the person's zone ... (`PersonZones.of`, through the work's sight ...)*; §7's note on row W10, *From PI-b3, where a part is left out by its viewers, the `covers` bound leaves it out of the sight too, and the spawn agrees with the briefing*; §8's row W10, *PI-b3 ends it at the spawn for a part left out by its viewers*; §10's point, *PI-b3's change: ... and row W10 at the spawn* | **Amended**: from PI-b3b the Task Manager computes a task's times in the person's zone read through the writing sight, naming no zone where the work's sight does not hold the part, so the disagreement with the briefing stays for a part left out by its viewers too (§5) | §5:3 to §5:5 |
 | ADR-0442 §12:2; ADR-0420 §12:1; ADR-0449 §5:2; ADR-0455 §2's table, §6:6 and its note, and its amendment of ADR-0442 §12's third row | Applied and read: the counts over the kinds a bound store returns go with PI-b3b; no text says otherwise | §2 |
 | ADR-0449 §6:1, §7:2; ADR-0445 §9:1 | Applied | §3:1 |
 | ADR-0455 §3:1; ADR-0442 §8:2; ADR-0449 §7:1 | Applied: the unminted work's writing sight | §4:1 |
@@ -726,7 +794,8 @@ it from a sensitive chat at the owner alone.
 - A reader holding ADR-0442 §12's table and note alone would remove the ask's reading of the mode,
   the mode's carriers and `owner_records` where a rebuilt scope stops carrying it, which ADR-0449
   §6:1 and §7:2 and §3:1 here keep. A reader holding ADR-0454 §7's note on W10 and §8's row alone
-  would expect PI-b3 to end the disagreement at the spawn, which §5:3 and §5:4 do not. Those texts
+  would expect PI-b3 to end the disagreement at the spawn and the zone to be read through the
+  work's sight, which §5:3 and §5:4 do not. Those texts
   are unmarked and supply no obligation (ADR-0089 §3:1); they state as fact what marked clauses
   make false, so they are amended under ADR-0070 §1 in dated notes, changing no decision, and no
   status line takes a qualifier for them (ADR-0082 §2).
@@ -735,7 +804,8 @@ it from a sensitive chat at the owner alone.
 row say what the counts become and name no change (§2's note). ADR-0420 §6:6 and ADR-0369 §10:6
 take records for §4:7 alone; §4:2 and §4:5 add nothing to them. ADR-0340 §6:1 stays true under §5:3.
 ADR-0454 §2:1 stays true: it speaks of a person-model store bound to a work's sight, and §5:4 reads
-through the writing sight; what that costs is §5's note. ADR-0383 §7:4 and §7:7 stay true under
+through the writing sight; what that costs is §5's note. ADR-0420 §6:3 and §6:6 and ADR-0369 §10:6
+take no record for a task's bare clock time (§5's note on the remainder). ADR-0383 §7:4 and §7:7 stay true under
 §5:1 and §5:4. ADR-0449's row U5b stays true under §7:4. ADR-0454 §4's note already has such a field
 render "as not set" from PI-b3; row Y4 states it against `main`. ADR-0455 §7:2's cases are added
 under its own §7:3, which makes no sentence of it false; ADR-0455 recorded its own additions to
@@ -794,8 +864,15 @@ Authorization, §3:3, §4:3 and §6:1; ADR-0369's Authorization and §10.
   ADR-0369 §10:6.
 - Of 2026-12-15, on the owner's two answers: §5:3 as the rule for PI-b3b, the coordinator's reading
   of the first, with what a chat can infer from a rendered time left to configuration; and §4:7, the
-  coordinator's pick under the second, the claim's `ALREADY_DONE` kept with ADR-0452 §4:6's answers,
-  and that pick no release from ADR-0369 §10:6 for any other answer.
+  coordinator's pick under the second, the claim's `ALREADY_DONE` kept with the equal request and
+  the pending limit, the answers the question named, the chain limit staying on ADR-0452 §4:6 alone,
+  and that pick no release from ADR-0369 §10:6 for any other answer, nor a keeping of `main`'s answer
+  to a call claimed through the work's sight (row Y12).
+- Of 2026-12-15, on a second read of this decision's draft: §5:4 as an exception for that one read,
+  confirmed; §5:5, no rendering naming the zone where the work's sight does not hold its part, the
+  question put to the owner having been of rough inference and not of the zone named outright; §5:6's
+  tests; row Y12 and §6:1's third case, recorded and not mended; and the wording of §4:4, §4:7 and
+  §7:4.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
 the notes; §5:4's choice of the writing sight for the zone's read, as the one that keeps `main`'s
@@ -840,6 +917,13 @@ is owed and in which form.
 - **The replace and the wait read through the work's sight inside the store's step (for §4:2).**
   `decide_task_write` reads one bound store's tasks for every check, so it would need a second
   sight in a Protocol member's call.
+- **Acting's claim read through the writing sight (for row Y12, not ruled).** It would not by itself
+  keep `main`'s answer: the match is the activations of the stories the work is in, read through the
+  work's sight, and the later work joins no story of the earlier one (row Y2), so the earlier
+  activation is not in the match whatever store the claim is made through; it would also take a
+  record on ADR-0455 §3:3. Row Y12 ends with the test that has the later work hold both.
+- **The zone named where the work's sight does not hold its part (for §5:5).** The rendering would
+  print the part's value, which the owner's word, asked of rough inference, does not reach.
 - **The claim's backstop read through the work's sight (for §4:7).** It would leave no trace, and let
   an effect already done run again where its record is one the work's sight does not hold.
 - **The card kept on the writing sight's store (for §5:1).** The work's sight already holds the
