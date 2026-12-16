@@ -1,6 +1,6 @@
 # 459. For the length of the build, tools shown's swap is cut in three, and what its brief leaves open is read
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Scope: lane PT-b, tools shown's swap (ADR-0445 §2:3, as ADR-0453 reads it), holding for the
   length of the build alone, each point until the moment §7 names for it. It states its status and
