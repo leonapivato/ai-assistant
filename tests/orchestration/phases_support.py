@@ -133,10 +133,18 @@ def phases_harness(
     """
     knobs.setdefault("understanding", understanding_stage())
     knobs.setdefault("tools", (_BOOK,))
-    return Harness(
+    harness = Harness(
         phases=_phases(completer or replying(), **(phases or {})),
         **knobs,
     )
+    blocks = knobs.get("person_blocks")
+    if blocks is not None:
+        # The composition root's one holder binds the person-model store too, the one the
+        # person blocks read (``composition.py``'s ``people=``), and the Task Manager reads
+        # the person's zone through it (``PersonZones``; ADR-0457 §5:4). The harness's
+        # holder is built before the blocks are handed over, so it is wired here.
+        harness.engine._stores._people = blocks.store
+    return harness
 
 
 @dataclass(frozen=True)

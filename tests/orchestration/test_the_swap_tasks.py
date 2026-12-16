@@ -26,13 +26,28 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from channel_episodes import conversation_episode
-from sight_support import OWNERS_DEFAULT_CHAT, WORK_ID, admitted, covers_of, holder
+from sight_support import (
+    OWNERS_DEFAULT_CHAT,
+    UNIDENTIFIED,
+    WORK_ID,
+    admitted,
+    covers_of,
+    holder,
+    sight_of,
+)
 from story_support import OWNER_ONLY
 from story_support import episode as story_episode
 from task_support import AT, CHAT, activation, pushed, seams, spawn_effect, write_task
+from test_approval_calls import _asker
+from test_approval_calls import _call as _ask_call
+from test_approval_calls import _effect as _ask_effect
 from test_task_manager import _call, _spawner, _World
+from test_task_manager_rules import NOW as RULES_NOW
+from test_task_manager_rules import _rule_task
+from test_task_manager_rules import _world as _rules_world
 from test_the_profiles_parts import ZONE, _Hub, _providers_part
 
+from ai_assistant.core.errors import PlanningError
 from ai_assistant.core.types import (
     OWNER_PERSON_ID,
     ActivationEffectClaim,
@@ -53,10 +68,12 @@ from ai_assistant.core.types import (
     Viewers,
     privacy_of,
 )
+from ai_assistant.orchestration import task_manager as task_manager_module
 from ai_assistant.orchestration.acting import Unwritten
 from ai_assistant.orchestration.activation_state import CURRENT_ACTIVATION, ActivationScope
+from ai_assistant.orchestration.approval_calls import ApprovalCalls, asking
 from ai_assistant.orchestration.person_calls import NotDone
-from ai_assistant.orchestration.task_rules import PersonZones
+from ai_assistant.orchestration.task_rules import PersonZones, UnnamedZone
 from ai_assistant.orchestration.task_scheduler import (
     CANCEL_TASK,
     LIST_TASKS,
@@ -65,9 +82,12 @@ from ai_assistant.orchestration.task_scheduler import (
     TaskEntry,
     TaskListing,
     decode_listing,
+    read_back,
     spawning,
+    task_input,
+    when_text,
 )
-from ai_assistant.testing import FakePersonModelStore, FakeToolCallingCompleter
+from ai_assistant.testing import FakePersonModelStore, FakePlanStore, FakeToolCallingCompleter
 from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.scores import OWNERS_STAMPS
 
@@ -518,6 +538,39 @@ async def test_row_y10_a_repeat_of_an_effect_the_sight_does_not_hold_is_already_
     assert await _export(world) == before
 
 
+async def test_row_y10_a_requests_repeat_of_an_effect_the_sight_does_not_hold_is_already_done() -> (
+    None
+):
+    """Row Y10 (ADR-0457 §4:7), its request half (pre-review C-m6): a default-chat work with
+    providers asks a request (``ApprovalCalls``) whose claim matches an effect of a linked
+    story's activation that the work's sight does not hold, an effect at the owner alone; the
+    step is made through the writing sight (``ApprovalCalls._writing``). ``main``:
+    ``ALREADY_DONE``. From PI-b3b the same, the backstop matching the effects the writing
+    sight's store holds, accepted on the owner's word (§14); nothing is written. Driven on
+    this branch, over ``test_approval_calls``' call, effect and asker."""
+    world = await _world()
+    linked = activation()
+    earlier = _ask_effect().model_copy(
+        update={"id": "effect:earlier", "activation_id": linked, "decision_id": "decision:early"}
+    )
+    claimed = await world.plans.claim_activation_effect(earlier, match=None)
+    assert claimed is ActivationEffectClaim.CLAIMED
+    runner = ApprovalCalls(
+        stores=holder(plans=world.plans), expiry=timedelta(hours=24), now=lambda: AT
+    )
+    before = await world.plans.export()
+    repeat = _ask_effect()
+
+    with _work(), asking(_asker()):
+        assert await world.manager._work_plans().activation_effects([linked]) == ()
+        again = await runner.run_claiming(
+            _ask_call(), repeat, match=(repeat.activation_id, linked), deliberate_repeat=False
+        )
+
+    assert again is ActivationEffectClaim.ALREADY_DONE
+    assert await world.plans.export() == before
+
+
 # --- §5:3 to §5:6, row Y1: a task's zone ----------------------------------------------------
 
 
@@ -685,3 +738,164 @@ async def test_row_w10_and_y1_the_briefing_in_the_systems_zone_and_the_rule_in_t
     (due,) = (one.due_at for one in task.occurrences)
     assert due is not None
     assert due.astimezone(ZoneInfo(ZONE)).time() == time(7, 0)
+
+
+# --- pre-review B-M1: the waits read fails closed, never raising --------------------------
+
+
+def _scheduled_tasks_fail(monkeypatch: pytest.MonkeyPatch, *, after: str | None = None) -> None:
+    """The plan store's ``scheduled_tasks`` raises ``PlanningError``: at once, or once its
+    member ``after`` has been made, so a write and the reads before it go through."""
+    broken = after is None
+    reads = FakePlanStore.scheduled_tasks
+
+    async def failing(self: FakePlanStore, task_ids: Sequence[str], /) -> tuple[Any, ...]:
+        if broken:
+            msg = "injected: the store cannot be read"
+            raise PlanningError(msg)
+        return await reads(self, task_ids)
+
+    monkeypatch.setattr(FakePlanStore, "scheduled_tasks", failing)
+    if after is None:
+        return
+    made = getattr(FakePlanStore, after)
+
+    async def making(self: FakePlanStore, *args: Any, **kwargs: Any) -> Any:
+        nonlocal broken
+        done = await made(self, *args, **kwargs)
+        broken = True
+        return done
+
+    monkeypatch.setattr(FakePlanStore, after, making)
+
+
+def _failed_closed(entry: TaskEntry, *, waits: str) -> None:
+    """``entry`` as a waits read that failed leaves it: no wait, no instant, no parent."""
+    assert (entry.waits_on, entry.falls_due, entry.parent) == ((), WAITS_UNHELD, None), waits
+    assert entry.parent_text.startswith("spawned by the person's message in ")
+
+
+async def test_b_m1_a_stops_account_whose_waits_read_fails_is_made_failing_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-review B-M1, the stop's account: ``still_live`` is documented never to raise but
+    for a cancellation, and ``main`` read no plan store for its entries' waits. From PI-b3b
+    ``TaskManager._parents`` reads the waits through the work's sight (ADR-0457 §4:5); where
+    that read fails, the account is still made, its entry failing closed: no wait named, no
+    instant, no parent. Driven on this branch; without the fix ``still_live`` raised."""
+    world = await _world()
+    parent = activation()
+    first = await _held(world.plans, parent)
+    waiting = await _held(world.plans, parent, when=DueAfterTasks(tasks=(first.id,)))
+    _scheduled_tasks_fail(monkeypatch)
+
+    left = await _still_live(world, parent)
+
+    assert left.read
+    by_id = {one.task_id: one for one in left.tasks}
+    _failed_closed(by_id[waiting.id], waits=first.id)
+
+
+async def test_b_m1_a_written_spawn_whose_read_back_waits_read_fails_is_answered_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-review B-M1, a spawn that was written: ``main`` read no plan store for the
+    read-back's waits, so a written spawn was answered. From PI-b3b, where that read fails
+    after the write, the spawn is still answered written, its entry failing closed; without
+    the fix the ``PlanningError`` escaped ``run_claiming`` past the written task, its effect
+    record left unfinished. Driven on this branch."""
+    world = await _world()
+    ended = await _ended(world, await _held(world.plans, activation()))
+    _scheduled_tasks_fail(monkeypatch, after="write_scheduled_task")
+
+    spawned = _listing(await _spawn(world, after=[ended.id])).spawned
+
+    assert spawned is not None
+    _failed_closed(spawned, waits=ended.id)
+    written = await world.plans.person_scheduled_tasks(OWNER_PERSON_ID, [OccurrenceState.PENDING])
+    assert spawned.task_id in {one.id for one in written}
+
+
+async def test_b_m1_a_made_cancel_whose_description_waits_read_fails_is_answered_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-review B-M1, a cancel that was made: ``main`` answered it with its description.
+    From PI-b3b, where the description's waits read fails after the cancel is written, the
+    cancel is still answered made, its entry failing closed; without the fix it was answered
+    "the Task Scheduler could not be read or written" though the cancel stood. Driven on this
+    branch."""
+    world = await _world()
+    ended = await _ended(world, await _held(world.plans, activation()))
+    waiting = await _held(world.plans, activation(), when=DueAfterTasks(tasks=(ended.id,)))
+    _scheduled_tasks_fail(monkeypatch, after="cancel_scheduled_task")
+
+    cancelled = _listing(await _run(world, CANCEL_TASK, task=waiting.id)).cancelled
+
+    assert cancelled is not None
+    assert cancelled.task_id == waiting.id
+    _failed_closed(cancelled, waits=ended.id)
+
+
+# --- pre-review B-m1: the store is chosen after the spawn's own refusals --------------------
+
+
+async def test_b_m1_minor_a_spawn_its_writing_sight_does_not_see_is_not_offered_before_any_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-review B-m1, ADR-0457 §4:3: the choice of store is made "after its own refusals
+    and before the step". A spawn naming a task, whose writing sight does not see the task it
+    would write, is answered as not offered whether or not the plan store can be read; on the
+    lane's head the choice's read came first, so a store fault there escaped as a fault
+    (``main`` made no such read). A stranger's sight stands in for that writing sight.
+    Driven on this branch."""
+    world = await _world()
+    named = await _held(world.plans, activation())
+    stranger = sight_of(UNIDENTIFIED, at=AT)
+    monkeypatch.setattr(task_manager_module, "writing_sight", lambda: stranger)
+    before = await _export(world)
+    readable = await _spawn(world, replaces=named.id, delay_minutes=5)
+    assert isinstance(readable, Unwritten), "the premise: the writing sight does not see it"
+    _scheduled_tasks_fail(monkeypatch)
+
+    unread = await _spawn(world, replaces=named.id, delay_minutes=5)
+
+    assert unread == readable
+    assert await _export(world) == before
+
+
+# --- pre-review B-m4: an unnamed zone's occurrence computed elsewhere says nothing of it -----
+
+
+async def test_b_m4_an_occurrence_computed_in_an_earlier_zone_is_bare_in_an_unnamed_one() -> None:
+    """Pre-review B-m4, ADR-0457 §5:5 and its note on the remainder: a rule's pending
+    occurrence computed while the person's zone was another one, rendered in an unnamed zone
+    (``UnnamedZone``), to a work whose sight does not hold the zone's part. ``main`` said it
+    was "computed while the person's zone was an earlier one" and named the zone now; from
+    PI-b3b the list pull's due text, the occurrence's input and the read-back give the bare
+    ``next at`` time alone, telling nothing of a part that changed. In a zone named, as built.
+    Driven on this branch."""
+    world = await _rules_world()
+    task = await _rule_task(world, {"repeats": "daily", "time": "07:00"})
+    (due,) = [one.due_at for one in task.occurrences]
+    assert due is not None
+    elsewhere = "computed while the person's zone was an earlier one"
+    named = ZoneInfo("America/Los_Angeles")
+    unnamed = UnnamedZone("America/Los_Angeles")
+
+    def shown(zone: ZoneInfo) -> tuple[str, str, str]:
+        return (
+            when_text(task, zone, now=RULES_NOW),
+            task_input(task, due_at=due, second_try=False, zone=zone, late_at=None, now=RULES_NOW),
+            read_back(task, zone, now=RULES_NOW, line=False),
+        )
+
+    assert all(elsewhere in one for one in shown(named)), "the premise: computed elsewhere"
+    falls_due, told, said = shown(unnamed)
+
+    assert falls_due == (
+        "every day at 7:00 AM in the person's zone, which it follows; next at Sat 24 Oct 2026 04:00"
+    )
+    assert "due Sat 24 Oct 2026 04:00" in told
+    for one in (falls_due, told, said):
+        assert elsewhere not in one
+        assert "America/" not in one

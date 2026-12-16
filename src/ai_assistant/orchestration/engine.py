@@ -141,6 +141,7 @@ from ai_assistant.core.types import (
     Placement,
     PlacementSetter,
     ProcessingStatus,
+    ProfileField,
     ProvisioningState,
     RecallOutcome,
     RecordedInputMessage,
@@ -207,6 +208,7 @@ from ai_assistant.core.types import (
     story_note_ids,
     story_note_text,
     user_message,
+    viewers_cover,
 )
 from ai_assistant.orchestration import linked_accounts as owners_links
 from ai_assistant.orchestration import permission_tables as owners_tables
@@ -375,7 +377,7 @@ from ai_assistant.orchestration.task_manager import (
     TaskManager,
     TaskSchedulerSeams,
 )
-from ai_assistant.orchestration.task_rules import PersonZones, rule_push, task_zone
+from ai_assistant.orchestration.task_rules import PersonZones, UnnamedZone, rule_push, task_zone
 from ai_assistant.orchestration.task_scheduler import (
     SCHEDULE,
     SPAWNING_KINDS,
@@ -471,7 +473,6 @@ if TYPE_CHECKING:
         PersonModelView,
         PlaceView,
         ProfileChange,
-        ProfileField,
         RecordedCall,
         RecordedChannelTrigger,
         RecordedInvocation,
@@ -1050,6 +1051,71 @@ def _line_window_again(
     return again
 
 
+#: What a read made again at a re-run's start may fail with: the store's own errors, each
+#: keeping what the first read made (ADR-0455 §5's note).
+_REREAD_FAILURES: Final = (
+    ConversationStoreError,
+    MemoryStoreError,
+    PersonModelStoreError,
+    PlanningError,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _LineageWindow:
+    """A task's firing's window, its lineage as one read gave it (ADR-0350 §6:5).
+
+    Attributes:
+        context: The lineage as the schedule's supplied channel window, which the windows
+            stage and understanding read.
+        items: The same steps as planning's place window.
+        linked: The episodes its input links to that the read held (§6:5).
+        held: Every lineage episode the read held, by id, the linked ones among them.
+    """
+
+    context: ChannelContext
+    items: tuple[PlaceItem, ...]
+    linked: tuple[str, ...]
+    held: frozenset[str]
+
+
+def _lineage_window(
+    task: ScheduledTask, text: str, steps: Sequence[LineageStep], linked: tuple[str, ...]
+) -> _LineageWindow:
+    """The schedule's window of ``task``'s firing from one read of its lineage (§6:5).
+
+    ``text`` is the firing's input, shown as the current step unless the task carries the
+    outside-content mark.
+    """
+    return _LineageWindow(
+        context=ChannelContext(
+            history=tuple(
+                ChannelContextItem(
+                    text=one.text, item_id=one.episode_id, source="the Task Scheduler"
+                )
+                for one in steps
+            )
+        ),
+        items=tuple(
+            PlaceItem(
+                author=PlaceAuthor.TASK_SCHEDULER,
+                # ADR-0307 §9:2, ADR-0350 §6:3: a task carrying the outside-content
+                # mark is shown withheld, and reaches planning through understanding.
+                text=text if one.current and not task.outside_content else one.text,
+                at=one.at,
+                is_input=one.current,
+                episode_id=one.episode_id,
+                # ADR-0394 §2:1: a task's occurrence's people, the mark its task records;
+                # its say and level its instruction's (ADR-0395 §3).
+                people=Recorded(people=task.mark, said=Said.of(task)),
+            )
+            for one in steps
+        ),
+        linked=linked,
+        held=frozenset((*(one.episode_id for one in steps if one.episode_id is not None), *linked)),
+    )
+
+
 @dataclass(slots=True, kw_only=True)
 class _ActivationPass:
     """What every channel activation's working set holds, whatever its channel (#2598).
@@ -1334,6 +1400,11 @@ class _TaskPass(_EventPass):
     """
 
     linked: tuple[str, ...] = ()
+    #: ADR-0455 §5:2 for a task's firing: its lineage and links read again through the sight
+    #: it is handed, bounded to what the first read could have held, at a re-run's start
+    #: after understanding's ask; ``None`` for an approval's work, whose window is its
+    #: request (:meth:`Engine._read_again`).
+    lineage_again: Callable[[Sight], Awaitable[_LineageWindow]] | None = None
 
     @property
     def informational_event(self) -> bool:
@@ -1671,13 +1742,18 @@ class _OccurrencePush:
     """What a push of one due occurrence states, read before its pushed mark (§7:5).
 
     Attributes:
-        zone: The person's zone, which the occurrence's input is told in (ADR-0340 §6:1).
+        zone: The person's zone, which the occurrence's instants are computed in
+            (ADR-0340 §6:1).
         due_at: The instant the occurrence pushed was due: the pending one's, or, for a
             rule that missed more than one, the latest missed (ADR-0340 §4:8).
         second_try: Whether it is pushed again as a second try (ADR-0350 §8:6).
         rule: For a rule's occurrence first pushed, what the plan store writes with the
             mark (ADR-0340 §9:3); ``None`` for every other push.
         skipped: How many occurrences the push records skipped (ADR-0340 §7:1).
+        told: The zone its input and its work's window are told in: ``zone``, or ``zone``
+            unnamed (:class:`~ai_assistant.orchestration.task_rules.UnnamedZone`) where
+            the firing's sight would not hold the zone's part (ADR-0457 §5:5); ``None``
+            reads as ``zone``.
     """
 
     zone: ZoneInfo
@@ -1685,6 +1761,12 @@ class _OccurrencePush:
     second_try: bool = False
     rule: RulePush | None = None
     skipped: int = 0
+    told: ZoneInfo | None = None
+
+    @property
+    def zone_told(self) -> ZoneInfo:
+        """The zone the occurrence's input is told in (ADR-0340 §6:1, ADR-0457 §5:5)."""
+        return self.zone if self.told is None else self.told
 
 
 def _versions_read(
@@ -8936,24 +9018,64 @@ class Engine:
         where it missed more than one, the latest missed, pushed in its place, and those
         between, recorded skipped (§4:6, §4:8). A push again after a restart states none
         (§4:8, ADR-0350 §8:5-§8:6).
+
+        **Whether its input names the zone** (ADR-0457 §5:5): the input is built before the
+        work is admitted, where no sight may be made (ADR-0383 §9:2), so the push decides it
+        from stamps alone (:meth:`_zone_told`), and tells the input in the zone unnamed where
+        the firing's sight would not hold the zone's part. ``main`` named it always.
         """
         task = due.task
         occurrence = task.occurrence(due.number)
         assert occurrence is not None  # noqa: S101 — the store gave this occurrence as due
         # ADR-0383 §7:8: the sensor's push, before the occurrence's work is admitted.
         zone = await self._task_zones.outside_a_work(task.person)
+        told = await self._zone_told(task, zone)
         when = task.when
         if not isinstance(when, DueOnRule) or occurrence.activations or occurrence.due_at is None:
             return _OccurrencePush(
-                zone=zone, due_at=occurrence.due_at, second_try=occurrence.second_try
+                zone=zone, due_at=occurrence.due_at, second_try=occurrence.second_try, told=told
             )
         stated = rule_push(when, occurrence.due_at, task_zone(task, zone), now=self._now())
         if stated.latest is None:
-            return _OccurrencePush(zone=zone, due_at=occurrence.due_at, rule=stated)
+            return _OccurrencePush(zone=zone, due_at=occurrence.due_at, rule=stated, told=told)
         # The pending occurrence and each one between it and the latest end skipped.
         return _OccurrencePush(
-            zone=zone, due_at=stated.latest, rule=stated, skipped=len(stated.skipped) + 1
+            zone=zone,
+            due_at=stated.latest,
+            rule=stated,
+            skipped=len(stated.skipped) + 1,
+            told=told,
         )
+
+    async def _zone_told(self, task: ScheduledTask, zone: ZoneInfo) -> ZoneInfo:
+        """The zone ``task``'s firing's input is told in: ``zone``, named or not (§5:5).
+
+        ADR-0457 §5:5 reaches a firing's input by its condition (§5's note): where the zone
+        the person-model store bound to the firing's sight would give is not ``zone``, the
+        input names neither the zone nor its offset. The firing's sight's ``covers`` bound is
+        its task's privacy (ADR-0412 §7:2; ADR-0449 §4:1), and that store holds the zone's
+        part only where the part's privacy covers it (``SightBound.sees_privacy``), so the
+        push's own unbound read (ADR-0383 §7:8) decides it by the hub's code from the
+        stamps alone, with no sight made: where the profile sets a zone whose part's
+        privacy does not cover the task's, that sight would read the hub's zone, and where
+        that is not ``zone``, ``zone`` is returned unnamed
+        (:class:`~ai_assistant.orchestration.task_rules.UnnamedZone`), computing as itself.
+        ``main`` named the zone in every input.
+
+        Raises:
+            PersonModelStoreError: If the person-model store cannot be read, as the push's
+                zone raises, before anything is written.
+        """
+        blocks = self._person_blocks
+        if blocks is None:
+            return zone
+        model = await blocks.store.read(task.person)
+        part = None if model is None else model.profile.part(ProfileField.TIME_ZONE)
+        if part is None or viewers_cover(privacy_of(part.score), privacy_of(task.score)):
+            return zone
+        if self._task_zones.default.key == zone.key:
+            return zone
+        return UnnamedZone(zone.key)
 
     def _admit_task(
         self,
@@ -8977,7 +9099,8 @@ class Engine:
             task,
             due_at=due_at,
             second_try=push.second_try,
-            zone=push.zone,
+            # ADR-0457 §5:5: named only where the firing's sight would hold its part.
+            zone=push.zone_told,
             late_at=pushed_at if late else None,
             skipped=push.skipped,
             now=pushed_at,
@@ -9003,7 +9126,7 @@ class Engine:
         deadline = asyncio.get_running_loop().time() + self._chat_turn_budget.total_seconds()
         work = self._activation_task(
             ActivationScope(state),
-            lambda: self._task_turn(task, activation_id, deadline, zone=push.zone),
+            lambda: self._task_turn(task, activation_id, deadline, zone=push.zone_told),
             seam="task_scheduler",
             check_output=_unchecked,
             deadline=deadline,
@@ -9088,27 +9211,41 @@ class Engine:
         activation beyond its place list (§6:10): the windows, recall, understanding and
         the story links run as on an event's pass, then recall's second run and the four
         phase stages, and its messages go only into places on its list (§6:7).
+
+        Its window's times are told in ``zone``, the zone its push told its input in: the
+        person's, as the push read it (ADR-0340 §6:1, ADR-0457 §5:3), unnamed by the same
+        decision from the stamps where the firing's sight would not hold the zone's part
+        (§5:5, :meth:`_zone_told`). ``TaskManager.zone_of`` is not read here: for a task the
+        assistant set, its work's writing sight names no person, so the person-model store
+        bound to it holds no profile and would give the hub's zone, against §5:3. Its
+        lineage and links are read again at a re-run's start once understanding's ask has
+        answered (ADR-0455 §5:2, :attr:`_TaskPass.lineage_again`).
         """
         phases = self._phases
         assert phases is not None  # noqa: S101 — the Task Scheduler is wired only beside them
         state = active_state()
         trigger = None if state is None else state.trigger
-        # ADR-0383 §7:7: the task's work's window, read by its sight once admitted.
-        steps, linked = await self._lineage(task, activation_id, zone, sight=work_sight())
         payload = None if trigger is None else trigger.payload
         text = payload.text if isinstance(payload, RecordedTextInput) else task.instruction
+        # ADR-0383 §7:7: the task's work's window, read by its sight once admitted.
+        read_at = self._clock()
+        steps, linked = await self._lineage(task, activation_id, zone, sight=work_sight())
+        window = _lineage_window(task, text, steps, linked)
+
+        async def lineage_again(sight: Sight) -> _LineageWindow:
+            # ADR-0455 §5:2 and its note: no episode that ended after the first read, and
+            # one with no end only where the first read held it (ADR-0457 §7:1's reading).
+            again = await self._lineage(
+                task,
+                activation_id,
+                zone,
+                sight=sight,
+                admits=lambda record: _chosen_before(record, read_at, window.held),
+            )
+            return _lineage_window(task, text, *again)
+
         resolved = ResolvedChannelInput(
-            channel=SCHEDULE,
-            text=text,
-            modality=Modality.TEXT,
-            context=ChannelContext(
-                history=tuple(
-                    ChannelContextItem(
-                        text=one.text, item_id=one.episode_id, source="the Task Scheduler"
-                    )
-                    for one in steps
-                )
-            ),
+            channel=SCHEDULE, text=text, modality=Modality.TEXT, context=window.context
         )
         # The schedule is private (§2:4), so a record placed for the owner alone may be
         # shown (ADR-0307 §6:4).
@@ -9118,21 +9255,7 @@ class Engine:
             trigger=trigger,
             # ADR-0383 §10:3, as on the line's pass.
             owner_records=pass_owner_records(supply, deciding=self._cut_mode is CutMode.DECIDE),
-            lineage=tuple(
-                PlaceItem(
-                    author=PlaceAuthor.TASK_SCHEDULER,
-                    # ADR-0307 §9:2, ADR-0350 §6:3: a task carrying the outside-content
-                    # mark is shown withheld, and reaches planning through understanding.
-                    text=text if one.current and not task.outside_content else one.text,
-                    at=one.at,
-                    is_input=one.current,
-                    episode_id=one.episode_id,
-                    # ADR-0394 §2:1: a task's occurrence's people, the mark its task records;
-                    # its say and level its instruction's (ADR-0395 §3).
-                    people=Recorded(people=task.mark, said=Said.of(task)),
-                )
-                for one in steps
-            ),
+            lineage=window.items,
         )
         scheduling = self._scheduling(state, SCHEDULE, task)
         if scheduling is not None:
@@ -9154,7 +9277,8 @@ class Engine:
             phases=working_phases,
             activation=state,
             cut_mode=self._cut_mode,
-            linked=linked,
+            linked=window.linked,
+            lineage_again=lineage_again,
         )
         stages: list[ControllerStageRun[_EventPass]] = [
             Stage(ControllerStage.WINDOWS, self._windows_stage, expired=_windows_expired),
@@ -9177,19 +9301,35 @@ class Engine:
         await phases.run(event, lambda: self._controlled(event, stages), state=state)
 
     async def _lineage(
-        self, task: ScheduledTask, activation_id: str, zone: ZoneInfo, *, sight: Sight
+        self,
+        task: ScheduledTask,
+        activation_id: str,
+        zone: ZoneInfo,
+        *,
+        sight: Sight,
+        admits: Callable[[EpisodicMemory], bool] | None = None,
     ) -> tuple[tuple[LineageStep, ...], tuple[str, ...]]:
         """The schedule's window for ``activation_id``, and the episodes its input links to.
 
-        Its times are told in ``zone``, the person's as the push read it (ADR-0340 §6:1).
-        Every read is the task's work's, through the plan and memory stores bound to
-        ``sight``, its sight (ADR-0383 §7:7): a task, a step or an episode it does not
-        see is read as one never written (§8:2).
+        Its times are told in ``zone``, the person's as the push read it (ADR-0340 §6:1),
+        unnamed where the work's sight would not hold its part (ADR-0457 §5:5). Every read
+        is the task's work's, through the plan and memory stores bound to ``sight``, its
+        sight (ADR-0383 §7:7): a task, a step or an episode it does not see is read as one
+        never written (§8:2).
 
         The lineage is read from the tasks the Task Scheduler keeps (§6:5, §7:8); the
-        links are its task's parent's episode and each waited-on task's (§6:5). A store
-        that cannot be read leaves the current step alone, and links nothing it could not
-        read.
+        links are its task's parent's episode and each waited-on task's (§6:5). On the
+        first read a store that cannot be read leaves the current step alone, and links
+        nothing it could not read.
+
+        **Read again** (``admits`` given; ADR-0455 §5:2): at a re-run's start after
+        understanding's ask, through the re-run's sight, each frozen episode it returns is
+        kept only where ``admits`` admits it, and a store that cannot be read raises, so
+        the first read's window stands.
+
+        Raises:
+            PlanningError: On a read again, if the plan store cannot be read.
+            MemoryStoreError: On a read again, if the memory store cannot be read.
         """
         plans = self._stores.plans(sight)
         try:
@@ -9200,6 +9340,8 @@ class Engine:
                 else ()
             )
         except PlanningError:
+            if admits is not None:
+                raise
             _log.warning("task_lineage_unread", stage="task_scheduler", reason="store_failed")
             lineage, waited = (task,), ()
         lineage = lineage or (task,)
@@ -9220,12 +9362,14 @@ class Engine:
         try:
             found = without_open_episodes(await self._stores.memory(sight).get_many(addresses))
         except MemoryStoreError:
+            if admits is not None:
+                raise
             _log.warning("task_lineage_unread", stage="task_scheduler", reason="store_failed")
             found = {}
         episodes = {
             address: record
             for address, record in found.items()
-            if isinstance(record, EpisodicMemory)
+            if isinstance(record, EpisodicMemory) and (admits is None or admits(record))
         }
         return lineage_steps(lineage, episodes, zone), tuple(
             one for one in linked if one in episodes
@@ -10266,31 +10410,38 @@ class Engine:
         - **The channel window** (§5:2): for a turn, its reader reads the same input's
           window again, bounded to what its first read could have held
           (:attr:`~ai_assistant.orchestration.activation_state.ActivationState.
-          window_again`); an event's or a task's window is its channel's, and no read.
+          window_again`), and planning's place window and older history are made from
+          that read (:meth:`~ai_assistant.orchestration.phase_path.PhaseWorking.
+          window_read_again`, row X6); for a task's firing, its lineage and the episodes
+          its input links to are read again (:attr:`_TaskPass.lineage_again`), admitting
+          no episode that ended after the first read, and the supplied window, the links
+          and planning's place window are made from that read. An event's window, and an
+          approval's work's, its request, are its channel's, read by no store.
         - **The episode window** (§5:1): chosen again as the windows stage chooses it,
           admitting no episode that ended after the first choice was made (ADR-0457 §7:1,
           :func:`_chosen_before`), a task's linked episodes added as there; the decision
           replaces the first pass's for the re-run and every later stage.
         - **The person block** (ADR-0454 §3:4, ADR-0457 §7:3): assembled once more through
-          the re-run's sight, with the ``ChosenBy`` the state holds and no start test, and
-          replaces the block the state held.
+          the re-run's sight, for the person whose block it replaces, with the
+          ``ChosenBy`` the state holds and no start test, and replaces the block the state
+          held.
 
-        A read that fails keeps what the first read made, the narrower, and is logged.
+        Each read is its own: one that fails keeps what the first read made, the
+        narrower, and is logged, and the others are still made. A channel read that fails
+        leaves the window, the transcript and planning's place as the first read made
+        them; an episode window that fails keeps the first choice's ids beside the
+        channel window then held, less any that window now shows. ``main`` made none of
+        these reads again.
         """
         state = working.activation
         windows = working.windows
         if state is None or not state.narrower_asked or windows is None:
             return
+        channel = await self._channel_again(working, state, windows.channel)
+        assert self._windows is not None  # noqa: S101 — the windows row ran
+        first = frozenset(windows.episode_ids or ())
+        chosen_at = working.windows_chosen_at
         try:
-            channel = windows.channel
-            if isinstance(working, _TurnPass) and state.window_again is not None:
-                read = await state.window_again(working.sight)
-                if isinstance(read, TranscriptWindow):
-                    working.transcript = read
-                    channel = read
-            assert self._windows is not None  # noqa: S101 — the windows row ran
-            first = frozenset(windows.episode_ids or ())
-            chosen_at = working.windows_chosen_at
             again = await self._windows.assemble(
                 channel,
                 sight=working.sight,
@@ -10298,34 +10449,90 @@ class Engine:
                 episodes=windows.episode_ids is not None,
                 admits=lambda record: _chosen_before(record, chosen_at, first),
             )
-            if isinstance(working, _TaskPass) and again.episode_ids is not None:
-                # ADR-0350 §6:5: the episodes the input links to, as the windows stage adds.
-                again = replace(
-                    again,
-                    episode_ids=tuple(dict.fromkeys((*working.linked, *again.episode_ids))),
-                )
-            working.windows = again
-            await self._person_block_again(state, working)
-        except ConversationStoreError, MemoryStoreError, PersonModelStoreError, PlanningError:
+        except _REREAD_FAILURES:
             _log.warning("rerun_reread_failed", stage="recall", reason="store_failed")
+            # Read no store: the channel window held now, the first choice's ids beside it.
+            again = await self._windows.assemble(
+                channel, sight=working.sight, audience=working.supply, episodes=False
+            )
+            again = replace(
+                again,
+                episode_ids=None
+                if windows.episode_ids is None
+                else tuple(one for one in windows.episode_ids if one not in again.shared),
+            )
+        if isinstance(working, _TaskPass) and again.episode_ids is not None:
+            # ADR-0350 §6:5: the episodes the input links to, as the windows stage adds.
+            again = replace(
+                again,
+                episode_ids=tuple(dict.fromkeys((*working.linked, *again.episode_ids))),
+            )
+        working.windows = again
+        await self._person_block_again(state, working)
+
+    async def _channel_again(
+        self, working: _ActivationPass, state: ActivationState, channel: ChannelWindow
+    ) -> ChannelWindow:
+        """The channel window read again at a re-run's start, or ``channel`` (§5:2).
+
+        A turn's through its reader (:attr:`ActivationState.window_again`), and a task's
+        firing's lineage (:attr:`_TaskPass.lineage_again`); each replaces what the pass and
+        planning hold of its window together, or nothing where its read fails.
+        """
+        if isinstance(working, _TurnPass) and state.window_again is not None:
+            try:
+                read = await state.window_again(working.sight)
+            except _REREAD_FAILURES:
+                _log.warning("rerun_reread_failed", stage="recall", reason="store_failed")
+                return channel
+            # Typed ``object`` on the state, which may not name a window's type: the phase
+            # modules' independence holds for its type-only imports too (``lint-imports``).
+            if not isinstance(read, TranscriptWindow):
+                return channel
+            working.transcript = read
+            if working.phases is not None:
+                # Row X6: planning is shown the second read, as understanding is.
+                working.phases.window_read_again(read)
+            return read
+        if isinstance(working, _TaskPass) and working.lineage_again is not None:
+            try:
+                lineage = await working.lineage_again(working.sight)
+            except _REREAD_FAILURES:
+                _log.warning("rerun_reread_failed", stage="recall", reason="store_failed")
+                return channel
+            working.input = replace(working.input, context=lineage.context)
+            working.linked = lineage.linked
+            if working.phases is not None:
+                working.phases.place = replace(working.phases.place, items=lineage.items)
+            return SuppliedWindow(lineage.context)
+        return channel
 
     async def _person_block_again(self, state: ActivationState, working: _ActivationPass) -> None:
         """The person block read once more at a re-run's start (ADR-0454 §3:4, ADR-0457 §7:3).
 
-        Through the re-run's sight, with the ``ChosenBy`` the state holds and no start
-        test, so :meth:`~ai_assistant.orchestration.person_block.PersonBlock.lifted` returns
-        it unchanged; it replaces the block the state held. Only where the block was
-        assembled at the start: a join assembles none (ADR-0455 §5:3).
+        Through the re-run's sight, for the person whose block it replaces, with the
+        ``ChosenBy`` the state holds and no start test, so
+        :meth:`~ai_assistant.orchestration.person_block.PersonBlock.lifted` returns it
+        unchanged; it replaces the block the state held. Only where the block was
+        assembled at the start: a join assembles none (ADR-0455 §5:3). The person is the
+        held block's, never derived again from the work's facts and senders, so a join
+        between the ask and the re-run's start changes whose block it is for no one, which
+        §7:3 leaves to the lane. A read that fails, which
+        :meth:`~ai_assistant.orchestration.person_block.PersonBlocks.assemble` answers
+        with no block, keeps the block held.
         """
         if self._person_blocks is None or not state.person_block_assembled:
             return
-        state.person_block = await self._person_blocks.assemble(
-            persons_work(state.work_facts, state.held_senders),
+        held = state.person_block
+        again = await self._person_blocks.assemble(
+            None if held is None else held.person_id,
             supply=working.supply,
             sight=working.sight,
             chosen_by=shown_chosen_by(state, self._cut_mode),
             start=None,
         )
+        if again is not None:
+            state.person_block = again
 
     async def _phases_event_understanding_stage(self, event: _EventPass) -> None:
         """ADR-0276 §5's stage for an event the phases run, as a turn's is entered.

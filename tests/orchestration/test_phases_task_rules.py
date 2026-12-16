@@ -30,9 +30,13 @@ from ai_assistant.core.types import (
     ProfileField,
     RoundResponse,
     RulePush,
+    Score,
+    Stamp,
+    Sureness,
     TaskRuleKind,
     TaskSpawn,
     ToolOutcome,
+    Viewers,
     converted_score,
 )
 from ai_assistant.orchestration.person_block import PersonBlocks
@@ -88,13 +92,15 @@ class _Inputs:
         return FakeToolCallingCompleter(response=respond)
 
 
-async def _harness(inputs: _Inputs, *, zone: str | None = NEW_YORK) -> Harness:
-    harness, _ = await _harness_with_people(inputs, zone=zone)
+async def _harness(
+    inputs: _Inputs, *, zone: str | None = NEW_YORK, zone_score: Score = OWNERS_STAMPS
+) -> Harness:
+    harness, _ = await _harness_with_people(inputs, zone=zone, zone_score=zone_score)
     return harness
 
 
 async def _harness_with_people(
-    inputs: _Inputs, *, zone: str | None = NEW_YORK
+    inputs: _Inputs, *, zone: str | None = NEW_YORK, zone_score: Score = OWNERS_STAMPS
 ) -> tuple[Harness, FakePersonModelStore]:
     memory = FakeMemoryStore(now=lambda: AT)
     people = FakePersonModelStore(now=lambda: AT)
@@ -104,7 +110,7 @@ async def _harness_with_people(
             ProfileField.TIME_ZONE,
             zone,
             act=PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID),
-            score=OWNERS_STAMPS,
+            score=zone_score,
         )
     # The harness's own clock is another instant: this case's is ``AT``, everywhere.
     return phases_harness(
@@ -309,11 +315,19 @@ async def pushed_rule(plans: PlanStore, task: ScheduledTask, *, successor: datet
     return one
 
 
-async def test_a_task_the_assistant_set_is_told_in_the_persons_zone_in_input_and_window() -> None:
+@pytest.mark.parametrize("held", [True, False], ids=["zone-at-anyone", "zone-at-the-owner-alone"])
+async def test_a_task_the_assistant_set_is_told_in_the_persons_zone_in_input_and_window(
+    *, held: bool
+) -> None:
     """§6:1, §10:4: its activation's input and the schedule's window, in the profile's zone,
-    not ``Settings.timezone``'s."""
+    not ``Settings.timezone``'s.
+
+    ADR-0457 §5:5 (with ADR-0461, in draft): the step is at anyone, so its firing's sight
+    holds the zone's part only where the part is at anyone; there the zone is named, as on
+    ``main``. Where the part is the owner's alone the times are still the person's zone's,
+    and bare: no rendering names the zone (on ``main`` both named it)."""
     inputs = _Inputs()
-    harness = await _harness(inputs)
+    harness = await _harness(inputs, zone_score=_ANYONES_ZONE if held else OWNERS_STAMPS)
     above = await _step(harness.plans, activation(), due=AT - timedelta(hours=1))
     ran = await pushed(harness.plans, above)
     await harness.plans.settle_occurrence(ran, OccurrenceState.DONE)
@@ -329,10 +343,12 @@ async def test_a_task_the_assistant_set_is_told_in_the_persons_zone_in_input_and
         "set by the assistant in a conversation in the system's own chat, Wed 31 Dec 2025 19:00"
         in text
     )
-    assert "(America/New_York)" in text
+    assert ("(America/New_York)" in text) is held
     assert "(UTC)" not in text
     (window,) = inputs.windows
-    assert window[1].startswith("Step 1, Wed 31 Dec 2025 19:00 (America/New_York), done:")
+    named = " (America/New_York)" if held else ""
+    assert any(one.startswith(f"Step 1, Wed 31 Dec 2025 19:00{named}, done:") for one in window)
+    assert not any("(UTC)" in one for one in window)
 
 
 async def test_with_no_profile_zone_the_input_is_told_in_the_hubs() -> None:
@@ -347,6 +363,12 @@ async def test_with_no_profile_zone_the_input_is_told_in_the_hubs() -> None:
 
     (text,) = inputs.inputs
     assert "due Thu 01 Jan 2026 00:00 (UTC)" in text
+
+
+#: The zone's part at anyone, which every firing's sight holds (ADR-0457 §5:5).
+_ANYONES_ZONE: Final = Score.of(
+    Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+)
 
 
 async def _step(plans: PlanStore, parent: str, *, due: datetime) -> ScheduledTask:

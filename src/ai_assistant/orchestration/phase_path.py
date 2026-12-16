@@ -1667,8 +1667,8 @@ class StoryReads:
         self._stores = stores
         self._short = short_views
         self._episodes = episodes
-        # ADR-0394 §6:1: the engine's mode, by which a story read decides what it shows,
-        # and ADR-0397 §7:1's, by which a task's work's fetch does (ADR-0398 §5:1).
+        # ADR-0394 §6:1: the engine's mode, by which a story read decides what it shows;
+        # and ADR-0397 §7:1's, held as ADR-0457 §3:1 keeps it, which no read decides by.
         self._cut_mode = CutMode.COUNT
         self._say_check = SayCheckMode.COUNT
 
@@ -1857,10 +1857,13 @@ class StoryReads:
         )
 
     def attach_cut_mode(self, mode: CutMode, *, say_check: SayCheckMode) -> None:
-        """Decide a story read by the engine's mode (ADR-0394 §6:1) and the check's.
+        """Decide a story read's posture by the engine's mode (ADR-0394 §6:1).
 
-        The check's, its phases' authorizer's (ADR-0397 §7:1), decides whether a task's
-        work fetches what is below its floor (ADR-0398 §5:1).
+        The check's mode, its phases' authorizer's (ADR-0397 §7:1), is handed and held as
+        ADR-0457 §3:1 keeps this member, with the one value production passes; from
+        PI-b3b no story read decides by it. On ``main`` it decided whether a task's work
+        fetched what is below its floor (ADR-0398 §5:1), by the people limb PI-b3b
+        removes over the blocks a bound store returns (ADR-0449 §5:2).
         """
         self._cut_mode = mode
         self._say_check = say_check
@@ -2866,6 +2869,31 @@ class PhaseWorking:
         self.looked: dict[str, EpisodeLookedUp] = {}
         self.older: OlderSource | None = None
 
+    def window_read_again(self, window: TranscriptWindow) -> None:
+        """The place window and its older history, made again from the channel's second read.
+
+        ADR-0455 §5:2, row X6: once understanding's ask has answered, the hub chat's or the
+        line's reader reads the window again at the re-run's start through the re-run's
+        sight, and planning is shown that read, as every other stage is: the place window
+        and the older history are made from it as :meth:`PhasePath.begin` and
+        :meth:`PhasePath.begin_line` made them from the first read, keeping whether the
+        place takes a message and its description. ``main`` read the window once, through
+        a sight with no ``covers`` bound, so planning was shown that read.
+
+        Args:
+            window: The channel window as the second read gave it, narrowed to what the
+                work took in.
+        """
+        place = place_window(window, description=self.place.description)
+        self.place = replace(place, takes_message=self.place.takes_message)
+        if self.conversation_id is not None:
+            self.older = _chat_older(window, self.conversation_id)
+        else:
+            state = self._activation
+            self.older = _line_older(
+                self.place, window, None if state is None else state.started_at
+            )
+
     # --- what the rules read (PhaseFacts) ---
 
     @property
@@ -3789,6 +3817,36 @@ def place_window(
         for position, one in sorted(shown.items())
     )
     return PlaceWindow(takes_message=True, description=description, items=items)
+
+
+def _chat_older(window: TranscriptWindow, conversation_id: str) -> OlderSource:
+    """Where the hub chat's older history is read from, given its window (ADR-0358 §9:2).
+
+    The chat's window is read from its transcript, so its older history is the transcript
+    before the oldest recent message the window showed.
+    """
+    taken = window.input_messages
+    return OlderSource(
+        conversation_id=conversation_id,
+        before=min((one.position for one in (*window.messages, *taken)), default=None),
+        shown=frozenset(one.position for one in (*window.messages, *taken, *window.replied_to)),
+    )
+
+
+def _line_older(
+    place: PlaceWindow, window: TranscriptWindow, started: datetime | None
+) -> OlderSource:
+    """Where a line's older history is read from, given its place window (ADR-0358 §9:2).
+
+    ADR-0323 §10:1: a line's window is its recent episodes on the channel and place, so its
+    older history is the earlier episodes there, bounded by the activation's start,
+    ``started``, where the window showed none.
+    """
+    return OlderSource(
+        channel=window.conversation,
+        episodes=frozenset(item.episode_id for item in place.items if item.episode_id is not None),
+        started=started,
+    )
 
 
 def call_outcomes(  # noqa: PLR0913 — each decision a round holds, and what acting handed back
@@ -5042,8 +5100,9 @@ class PhasePath:
     def attach_cut_mode(self, mode: CutMode) -> None:
         """Count by the engine's mode for ADR-0394's reads (§6:1), fixed at its construction.
 
-        The story reads, which a story read's look-up shares, decide by it too, and by
-        the check's mode (:attr:`say_check_mode`).
+        The story reads, which a story read's look-up shares, decide their posture by it
+        too, and are handed the check's mode (:attr:`say_check_mode`), which they hold and
+        no read of theirs decides by from PI-b3b (ADR-0457 §3:1).
         """
         self._cut_mode = mode
         if self._story_reads is not None:
@@ -5270,13 +5329,7 @@ class PhasePath:
             own_input=bool(taken) and all(one.author is MessageAuthor.USER for one in taken),
             activation=active_state(),
         )
-        # ADR-0358 §9:2: the chat's window is read from its transcript, so its older
-        # history is the transcript before the oldest recent message the window showed.
-        working.older = OlderSource(
-            conversation_id=conversation_id,
-            before=min((one.position for one in (*window.messages, *taken)), default=None),
-            shown=frozenset(one.position for one in (*window.messages, *taken, *window.replied_to)),
-        )
+        working.older = _chat_older(window, conversation_id)
         return working
 
     def begin_line(  # noqa: PLR0913 — the activation, its window, its place, its kind's two facts, its trigger, its audience and its recorded labels
@@ -5335,16 +5388,9 @@ class PhasePath:
             activation=active_state(),
             target=target,
         )
-        # ADR-0358 §9:2, ADR-0323 §10:1: a line's window is its recent episodes on the
-        # channel and place, so its older history is the earlier episodes there, bounded
-        # by this activation's start where the window showed none.
         state = active_state()
-        working.older = OlderSource(
-            channel=window.conversation,
-            episodes=frozenset(
-                item.episode_id for item in working.place.items if item.episode_id is not None
-            ),
-            started=None if state is None else state.started_at,
+        working.older = _line_older(
+            working.place, window, None if state is None else state.started_at
         )
         return working
 

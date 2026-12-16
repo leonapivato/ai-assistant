@@ -682,8 +682,8 @@ class TaskParents:
             alone an entry names (ADR-0457 §4:5); ``None`` where the read was not made
             through a sight that can leave one out, and each is named as built.
         waits_held: The tasks the tasks read wait on that the read's sight holds, which
-            alone an entry names (ADR-0457 §4:5); ``None`` where not read, and each is
-            named as built.
+            alone an entry names (ADR-0457 §4:5); ``None`` where not read through a plan
+            store, and each is named as built; empty where that read failed.
     """
 
     found: Mapping[str, TaskParent]
@@ -1127,13 +1127,18 @@ class TaskManager:
 
         With ``plans``, which parents' episodes ``memory`` holds, and which tasks the
         tasks wait on ``plans`` holds, each read through the same sight, so an entry names
-        none it does not hold (ADR-0457 §4:5).
-
-        Raises:
-            PlanningError: If ``plans`` cannot be read.
+        none it does not hold (ADR-0457 §4:5). Where ``plans`` cannot be read it fails
+        closed, never raising (pre-review B-M1; ``main`` read no plan store here): no wait
+        and no parent is named, and the read is said not made, as where the episodes
+        cannot be read, so :meth:`parents`, :meth:`described` and :meth:`still_live`
+        keep their contracts.
         """
         found: dict[str, TaskParent] = {}
-        waits_held = None if plans is None else await _waits_held(plans, tasks)
+        try:
+            waits_held = None if plans is None else await _waits_held(plans, tasks)
+        except PlanningError:
+            _log.warning("task_waits_unread", stage="task_scheduler", reason="store_failed")
+            return TaskParents(found, read=False, held=frozenset(), waits_held=frozenset())
         rest = sorted({one.parent for one in tasks})
         if not rest:
             return TaskParents(found, waits_held=waits_held)
@@ -1456,15 +1461,17 @@ class TaskManager:
         # the writing sight; ADR-0457 §4:2, §4:3: the work's sight's store where the spawn
         # names a task that sight does not hold.
         sight = writing_sight()
-        plans = (
-            self._work_plans()
-            if await self._names_unheld(replaces, when)
-            else self._stores.plans(sight)
-        )
+
+        async def unheld() -> Bound[PlanStore] | None:
+            return self._work_plans() if await self._names_unheld(replaces, when) else None
+
         return await self._spawned(
-            plans,
+            self._stores.plans(sight),
             spawner,
             seen_by=sight,
+            # ADR-0457 §4:3: chosen after this member's own refusals, ``_NotOffered``'s
+            # among them (pre-review B-m1), and before the step.
+            unheld=unheld,
             # ADR-0395 §4:3: the instruction's say and level are the setting work's as its
             # state holds them when acting runs this call; a ticket's, its tapper's beside
             # them (ADR-0438 §4:1); with the activation's score (§3:1).
@@ -1530,8 +1537,14 @@ class TaskManager:
         deliberate_repeat: bool,
         first_due_at: datetime | None,
         seen_by: Sight | None = None,
+        unheld: Callable[[], Awaitable[Bound[PlanStore] | None]] | None = None,
     ) -> ScheduledTaskWrite:
         """Write a spawn's task through ``plans``: a work's bound store, or the replace's.
+
+        ``unheld``, a work's spawn's, gives the store its step is made through in place of
+        ``plans`` where the spawn names a task the work's sight does not hold, and ``None``
+        where it does not (ADR-0457 §4:2); it is read only once ``seen_by``'s check has
+        passed, so the choice follows every refusal of this member's own (§4:3).
 
         ``said`` is its instruction's say and level (ADR-0395 §4:1, §4:3): the setting
         work's when acting runs the call, with the activation's score it takes in
@@ -1566,6 +1579,9 @@ class TaskManager:
         # Refused before an id is minted: a task its writer would not see is never made.
         if seen_by is not None and not seen_by.sees(score):
             raise _NotOffered
+        chosen = None if unheld is None else await unheld()
+        if chosen is not None:
+            plans = chosen
         spawn = TaskSpawn(
             id=self._new_task_id(),
             # ADR-0418 §5:3, §5:5: the setting work's requesters, or the confirmer's

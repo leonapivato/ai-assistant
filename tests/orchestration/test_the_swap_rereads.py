@@ -53,6 +53,7 @@ from understanding_support import (
     understanding_stage,
 )
 
+from ai_assistant.core.errors import ConversationStoreError
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
     OWNER_PERSON_ID,
@@ -465,13 +466,79 @@ async def test_row_x6_after_the_ask_the_windows_are_read_again_bounded_to_the_fi
     assert LATE_MESSAGE not in _texts(read_again.window)
     # What the re-run's understanding was shown.
     first_pass, second_pass = hub.model.shown(work)
-    assert EARLIER not in first_pass
-    assert EARLIER in second_pass
-    for late in (LATE_MESSAGE, LATE_EPISODE):
-        assert late not in second_pass, late
+    assert EARLIER not in _section(first_pass, WINDOW)
+    assert EARLIER in _section(second_pass, WINDOW)
+    # The late message is not in the window read again. It is the next work's input, which
+    # may be running as the re-run is rendered and so be shown as a concurrent stimulus, as
+    # on ``main``; the window's section alone is asserted (pre-review C-M2).
+    assert LATE_MESSAGE not in _section(second_pass, WINDOW)
+    assert LATE_EPISODE not in second_pass
 
     # The message written in between is the next work's input, as on ``main``.
     await hub.frozen_from(LATE_MESSAGE)
+
+    # Row X6 (pre-review A-B1): planning is shown the read again too, its place window made
+    # from it, as ``main`` showed planning the one read it made with no ``covers`` bound.
+    planned = [
+        call.exchange.briefing
+        for call in hub.planning.calls
+        if ASKED in _section(call.exchange.briefing, "# The stimulus")
+    ]
+    assert planned, "the premise: the asking work planned"
+    for briefing in planned:
+        assert EARLIER in _section(briefing, WINDOW)
+        assert LATE_MESSAGE not in _section(briefing, WINDOW)
+
+
+async def test_a_channel_read_again_that_fails_keeps_the_first_and_the_other_reads_are_made(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0455 §5's note ("keeps what the first read made"), pre-review A-m2; ``main`` read
+    nothing again. Each read made again at the re-run's start is its own: where the hub
+    chat's second read of the window fails, the window, the transcript and planning's place
+    window stay the first read's, the narrower, and the episode window is still chosen
+    again and the person block still read once more, each through the re-run's sight. Before
+    this fix one failed read skipped the others."""
+    hub = _Hub(monkeypatch, _Understanding(STATED_PROPOSAL, ASKING))
+    reader = hub.harness.engine._chat_reader
+    assert reader is not None
+    windowed = reader.windowed
+
+    async def failing(taken: ChatInput, *, sight: Sight, again: bool = False) -> ChatInput:
+        if again:
+            raise ConversationStoreError("the transcript could not be read")
+        return await windowed(taken, sight=sight, again=again)
+
+    monkeypatch.setattr(reader, "windowed", failing)
+    earlier = await hub.earlier_then_wider()
+
+    asked = processing(await hub.ask())
+
+    assert asked.rerun is not None, "the premise: the ask re-ran the work"
+    work = asked.activation_id
+    first, again = hub.windows.of(work)
+    assert (first.again, again.again) == (False, True)
+    assert _address(earlier) in again.ids
+    assert [one.covers for one in hub.blocks.of(work)] == [(ANYONE,), ()]
+    _, second_pass = hub.model.shown(work)
+    assert EARLIER not in _section(second_pass, WINDOW)
+    planned = [
+        call.exchange.briefing
+        for call in hub.planning.calls
+        if ASKED in _section(call.exchange.briefing, "# The stimulus")
+    ]
+    assert planned, "the premise: the asking work planned"
+    for briefing in planned:
+        assert EARLIER not in _section(briefing, WINDOW)
+
+
+#: The heading of the channel window, in what understanding and planning are shown.
+WINDOW: Final = "## Stimulus origin knowledge"
+
+
+def _section(rendered: str, heading: str) -> str:
+    """The text under ``heading`` in a rendered input, up to the next heading."""
+    return rendered.split(f"{heading}\n", 1)[1].split("\n#", 1)[0]
 
 
 @pytest.mark.parametrize(

@@ -2308,7 +2308,8 @@ class TelegramReader:
         re-run's sight, bounded to what the first read could have held: no episode whose
         processing ended after that moment (``EpisodeProcessingRecord.ended_at``), no card
         whose request was written after it (``ApprovalRequest.written_at``), and no hub's
-        line claimed after it (ADR-0455 §5's note).
+        line claimed after it (ADR-0455 §5's note); nor any card or hub's line at a position
+        past the input's last, the hub chat's own bound, which only narrows.
 
         Called by the activation once it is admitted, its sight made, and its updates
         marked taken in (ADR-0383 §7:9, §5:8): every read the window needs is of a store
@@ -2360,7 +2361,8 @@ class TelegramReader:
             plans: The plan store bound to the work's sight, the hub's lines, the effect
                 records and the cards' requests are read through.
             read_at: The first read's moment, for a second read (ADR-0455 §5:2): nothing
-                ended, written or claimed after it is admitted. ``None`` for the first.
+                ended, written or claimed after it is admitted, nor a card or a hub's line
+                past the input's last position. ``None`` for the first.
 
         Raises:
             MemoryStoreError: If the episodes cannot be read.
@@ -2394,7 +2396,12 @@ class TelegramReader:
         lines = await self._lines(plans)
         if read_at is not None:
             # ADR-0455 §5:2 and its note: what the first read could have held, and nothing
-            # ended, written or claimed since.
+            # ended, written or claimed since; and, as the hub chat's second read is bound
+            # (``ChatReader.windowed``), no card or hub's line past the input's last
+            # position (pre-review B-M2, B-m2): a line claimed before the first read and
+            # sent after it, or a card recorded after it, is at a later position, since a
+            # chat's message ids only increase and the input came before the first read.
+            last = max((one.message_id for one in messages), default=None)
             episodes = [one for one in episodes if _ended_by(one, read_at)]
             returned = {
                 activation: one for activation, one in returned.items() if _ended_by(one, read_at)
@@ -2402,9 +2409,16 @@ class TelegramReader:
             carded = {
                 position: one
                 for position, one in carded.items()
-                if one[0].written_at is not None and one[0].written_at <= read_at
+                if one[0].written_at is not None
+                and one[0].written_at <= read_at
+                and (last is None or position <= last)
             }
-            lines = tuple(one for one in lines if one.claimed_at <= read_at)
+            lines = tuple(
+                one
+                for one in lines
+                if one.claimed_at <= read_at
+                and (last is None or (one.position is not None and one.position <= last))
+            )
         inputs = tuple(self._input_message(one) for one in messages)
         taken = {one.position for one in inputs}
         shown: dict[int, LineMessage] = {}

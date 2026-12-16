@@ -1180,17 +1180,18 @@ def _elsewhere(rule: DueOnRule, due_at: datetime, zone: ZoneInfo) -> str:
 
     ADR-0340 §4:3: an occurrence pending when the person's zone changed keeps its
     instant, so it comes at the rule's time in the zone it was computed in, and the
-    ones after it follow the person's zone now (#3451). Nothing where it did not.
+    ones after it follow the person's zone now (#3451). Nothing where it did not, and
+    nothing in an unnamed zone (ADR-0457 §5:5, pre-review B-m4): its sentence would tell
+    a work whose sight does not hold the zone's part that such a part exists and changed,
+    where ``main`` named both zones; the bare ``next at`` time stands alone.
     """
-    if not computed_elsewhere(rule, due_at, zone):
+    named = zone_said(zone)
+    if named is None or not computed_elsewhere(rule, due_at, zone):
         return ""
     clock = clock_text(rule.time_of_day)
-    # ADR-0457 §5:5: the person's zone, not named where the work's sight does not hold it.
-    named = zone_said(zone)
     return (
         f", computed while the person's zone was an earlier one, so this one comes at "
-        f"{clock} in that zone, and the ones after it at {clock} in "
-        f"{"the person's zone" if named is None else named}"
+        f"{clock} in that zone, and the ones after it at {clock} in {named}"
     )
 
 
@@ -1442,7 +1443,9 @@ def lineage_steps(
     by its place, its local time and its input in brief, with its episode's link; then
     each ancestor step in order, when it ran, its outcome and its instruction in one
     line; then the current activation, marked as current. A text resting on outside
-    content is withheld, its mark shown. An episode still open is never linked.
+    content is withheld, its mark shown. An episode still open is never linked. Where
+    ``episodes`` holds no episode of the starting activation, as where the work's sight
+    does not hold it, there is no start line (ADR-0457 §4:5).
 
     Args:
         lineage: The current task last, and each task above it before it.
@@ -1455,7 +1458,11 @@ def lineage_steps(
     steps: list[LineageStep] = []
     start = _frozen(episodes, lineage[0].parent)
     processing = None if start is None else start.processing_record
-    if processing is None:
+    if f"activation:{lineage[0].parent}" not in episodes:
+        # ADR-0457 §4:5: an activation whose episode the read did not return is rendered
+        # as though it were never written, so the lineage names no start.
+        pass
+    elif processing is None:
         steps.append(LineageStep(text="Start: an activation whose episode is not to be read"))
     else:
         payload = getattr(processing.trigger.payload, "text", None)
