@@ -138,7 +138,7 @@ The names are this decision's; a lane may take better ones, recorded in its pull
 | `types.py` | `Sight.takes_vouch(score)` | Added: whether a vouch whose score is `score` stands in for its original for this sight, its one speaker being among `person_requesters` | §8:4 | PW-a0 |
 | `types.py` | `WORDED_CAPABILITIES` | Changed: the widening's and vouching's capabilities added; `RequestedCall`'s validator words name no memory | §9:4 | PW-a0 |
 | `types.py` | `ViewersAdded`, `ViewersAddedKind` (`changed`, `already_held`, `refused`), `ViewersRefusal` (`no_such_record`, `no_holder_named`) | Added: `add_viewers`' answer on all three stores | §7:2 | PW-a1 |
-| `types.py` | `MessageVouch`, `VouchRefusal` (`no_such_record`, `already_vouched`, `a_vouch`, `no_longer_due`) | Added: `vouch_message`'s answer, the vouch and what refused it; `VouchRefusal` shared by the three vouch members | §6, §7 | PW-a1 |
+| `types.py` | `MessageVouch`, `VouchRefusal` (`no_such_record`, `already_vouched`, `a_vouch`, `no_longer_due`, `being_retried`) | Added: `vouch_message`'s answer, the vouch and what refused it; `VouchRefusal` shared by the three vouch members | §6, §7 | PW-a1 |
 | `types.py` | `ConversationExport` | Changed: carries the vouches (§7:5) | §7:5 | PW-a1 |
 | `types.py` | `StorySummaryRefusal` | Changed: `append_note`'s refusals of a vouch, as `VouchRefusal`'s first three members | §6:4 | PW-a2 |
 | `types.py` | `TaskVouch` | Added: `vouch_task`'s answer: the task as minted, a refusal, or the claim's three outcomes as `write_scheduled_task` answers them | §6:5 | PW-a3 |
@@ -257,12 +257,14 @@ anyone derives the mark anyone; to an entity, its mark is unchanged, the reach r
 
 > **Normative.** `vouch_task` is one atomic step, as `write_scheduled_task` is: it claims the
 > call's effect and spends its ticket as that member's first and last steps do; refuses, writing
-> nothing, where the store holds no such task, where it has no pending occurrence, where its own
-> `vouched_from` is set, and where a task it holds already names it; and otherwise ends the
+> nothing, where the store holds no such task, where it has no pending occurrence never pushed,
+> where a pending occurrence of it has been pushed (one pushed again after a restart, ADR-0340
+> §4:8), where its own `vouched_from` is set, and where a task it holds already names it, deciding
+> each before it cancels anything; and otherwise ends the
 > original's pending occurrences `cancelled`, as `cancel_scheduled_task` does, re-points the waits
 > as §6:6 has it, and mints the vouch: a new id, the voucher alone as requesters, `outside_content`
-> false, the original's `set_at`, and its first occurrence due at the original's pending
-> occurrence's `due_at`, or waiting on the same tasks.
+> false, the original's `set_at`, and its first occurrence due at the `due_at` of the original's
+> one pending occurrence never pushed, or waiting on the same tasks.
 
 > **Normative.** Re-pointing the waits is the plan store's own part of that step, over every task
 > it holds whose wait names the original, whether or not the caller's sight holds it: each such
@@ -288,7 +290,10 @@ another speaker wrote the words is no longer on the new record" speaks of a stam
 (ADR-0414 §2:2), which `author` is not. `outside` false and no activation on a note's vouch is the
 one shape ADR-0303 §3:1 leaves unmarked; a marked vouch would count as outside content wherever read
 (ADR-0303 §3:6), and so cure nothing. A vouch is no spawn, so ADR-0350 §3:8's mark does not reach a
-task's vouch. A due-now original's pending occurrence is due at its `set_at`, and the vouch copies
+task's vouch. A rule's task may hold two pending occurrences, one pushed again after a restart
+beside the successor its first push wrote (ADR-0340 §4:8); a vouch then waits until the one pushed
+again ends, so no retry is lost or carried, and a repeat of the call completes it. A due-now
+original's pending occurrence is due at its `set_at`, and the vouch copies
 both, so it falls due at once. Naming the vouch in a waiting task's wait is a partial supersession of
 ADR-0350 §5:4's *what it waits for never changes*, and writing a task the bound store does not give
 back is one of ADR-0383 §7:5 (§13); cancelling the original without it would make every task waiting
@@ -352,12 +357,15 @@ holds", is why `by` is stored nowhere.
 
 > **Normative.** ADR-0420 §11:7's reads are the reads made through a sight whose
 > `person_requesters` include the voucher: a work's sight and its writing sight, made by
-> `Sight.of_work` or `Sight.of_unminted_work`; a sight made by `Sight.of_producer`, for a run, a
-> tidy-up or an owner's act, and the devices' reads, are not reached (§10's O2).
+> `Sight.of_work` or `Sight.of_unminted_work`, and a tidy-up the work asks for, which reads by that
+> work's sight itself (`Sight.of_tidy_up`; ADR-0416 §4:5, ADR-0442 §8:1); a sight made by
+> `Sight.of_producer`, for a run or for an owner's act, and the devices' reads, are not reached
+> (§10's O2).
 
 > **Normative.** `Sight.person_requesters` holds the persons among the requesters a sight is made
-> from, set from those recorded requesters by `Sight.of_work` and `Sight.of_unminted_work` alone
-> and empty on every other sight; a sight made again holds every person the sight it had held and
+> from, set from those recorded requesters by `Sight.of_work` and `Sight.of_unminted_work` alone,
+> carried by the tidy-up's sight that is a work's own, and empty on every other sight; a sight made
+> again holds every person the sight it had held and
 > those it is made from, a meet holds every person either side holds, and it changes no store's
 > answer until PW-b.
 
@@ -510,6 +518,8 @@ vouched" is the owner's to say; the coordinator puts the question.
 | ADR-0451 §3:1, §3:2, §5:1; ADR-0444 §5:2 | Applied by likeness: a fault is not done | §5:2, §5:6 |
 | ADR-0452 §2:1, §4:1; ADR-0456 §4:1; ADR-0438 §3:1, §9's table | Applied | §6, §7:2 |
 | ADR-0303 §3:1, §3:6; ADR-0350 §3:8 | Applied: a vouch carries no built outside mark | §6:3, §6:5 |
+| ADR-0340 §4:8 | Applied: a task with an occurrence pushed again is refused a vouch until it ends | §6:5 |
+| ADR-0416 §4:5; ADR-0442 §8:1 | Applied: a tidy-up a work asks for reads by its sight, the stand-in among it | §8:1, §8:2 |
 | ADR-0326 §4:2; ADR-0124 §9:2; ADR-0418 §3:2, §3:14 | Applied | §2:2, §7:7, §9:3 |
 | ADR-0070 §1; ADR-0082 §1, §2 | Applied: each clause tested, recorded on its header | this section |
 
@@ -570,6 +580,8 @@ the lane's rulings table and on 2026-12-15 on two pre-reviews of its drafts:
   considered (§8:6, §10); the waits re-pointed as the plan store's own step with the record on
   ADR-0383 §7:5 (§6:6); the order in a work no person requests (§9:2); and the one predicate
   (§8:4).
+- Fixed after the architecture review round, under the coordinator's word to fix what holds: a tidy-up a work asks for reached as the work is (§8:1, §8:2),
+  and a task with an occurrence pushed again refused a vouch until it ends (§6:5).
 
 **This decision's own:** every wording and name; the sorting of the rulings into clauses; §6's and
 §8's notes and table; §11's rows; §12's endings; and the records of §13.
