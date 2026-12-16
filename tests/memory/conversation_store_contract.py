@@ -41,6 +41,7 @@ from ai_assistant.core.errors import ConversationStoreError, UnknownConversation
 from ai_assistant.core.types import (
     CHAT_DEVICES_MAX,
     CHAT_SNAPSHOT_ENTRIES,
+    COMMON_PROVIDERS_GROUP_ID,
     HUB_ENTITY_ID,
     HUB_STAMP,
     LOWERS_NOTHING,
@@ -60,6 +61,7 @@ from ai_assistant.core.types import (
     MessageAddedChange,
     MessageAuthor,
     MessageDeletedChange,
+    MessageVouch,
     NewMessage,
     PeopleSet,
     Placement,
@@ -75,11 +77,16 @@ from ai_assistant.core.types import (
     Sureness,
     TranscriptMessage,
     Viewers,
+    ViewersAdded,
+    ViewersAddedKind,
+    ViewersRefusal,
+    VouchRefusal,
     converted_score,
     derived_placement,
     holders_of,
     privacy_of,
     rule_score,
+    vouched,
 )
 from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.cancellation import held_at_its_first_await, settle
@@ -296,6 +303,28 @@ _RELEASED_EARLY = (
 )
 
 
+#: The speakers a widening of the owner's own messages names (ADR-0420 §11:3).
+_OWNERS: Final = frozenset({OWNER_PERSON_ID})
+
+#: A vouch's score as ``vouched`` makes it of the owner's own message (ADR-0458 §6:1).
+_A_VOUCH: Final = vouched(OWNERS_STAMPS, OWNER_PERSON_ID)
+
+#: The answers a widening gives, by name.
+_CHANGED: Final = ViewersAdded(kind=ViewersAddedKind.CHANGED)
+_ALREADY_HELD: Final = ViewersAdded(kind=ViewersAddedKind.ALREADY_HELD)
+_NO_SUCH_RECORD: Final = ViewersAdded(
+    kind=ViewersAddedKind.REFUSED, refusal=ViewersRefusal.NO_SUCH_RECORD
+)
+_NO_HOLDER_NAMED: Final = ViewersAdded(
+    kind=ViewersAddedKind.REFUSED, refusal=ViewersRefusal.NO_HOLDER_NAMED
+)
+
+
+def _speakers(score: Score) -> frozenset[Any]:
+    """Every speaker a score's stamps name: the holders a widening may name."""
+    return frozenset(one.speaker for one in score.stamps)
+
+
 #: The owner's sights, one for each domain an owner's act may name and one for none
 #: (ADR-0385 §3:3), by name.
 _OWNERS_ACTS: Final[dict[str, Sight]] = {
@@ -373,9 +402,12 @@ class KeepOnly(Protocol):
     change sets devices, **save for a sight**
     :meth:`~ai_assistant.core.types.Sight.of_owners_act` **made**, for which "my devices"
     and the device rows of each conversation kept stay as they were (ADR-0389 §2:1).
-    Every number the store issued stays as it was (§8:5): the positions, the sequence
-    numbers and the change stream's head. Decided record by record by the one predicate,
-    and never by the store's own query, so the obligation compares the two.
+    A message's vouch is kept where ``sight`` sees it by its own score and its original
+    is kept, and a kept message's or vouch's ``replies_to`` naming a position left with no
+    record names nothing (ADR-0458 §7:4, §7:5). Every number the store issued stays as it
+    was (§8:5): the positions, the sequence numbers and the change stream's head. Decided
+    record by record by the one predicate, and never by the store's own query, so the
+    obligation compares the two.
     """
 
     def __call__(self, store: ConversationStore, sight: Sight) -> None:
@@ -838,6 +870,52 @@ class _TakeInOp(_DeleteMessageOp):
         assert await store.taken_in(self.right, positions=[1]) == {1: "a-right"}
 
 
+class _AddViewersOp(_DeleteMessageOp):
+    """``add_viewers`` — ADR-0420 §11:3's widening, its own lock site."""
+
+    name = "add_viewers"
+
+    def first(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
+        """Widen the left message — the call that is cancelled."""
+        return store.add_viewers(
+            self.left, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+        )
+
+    def second(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
+        """Widen the right one concurrently."""
+        return store.add_viewers(
+            self.right, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+        )
+
+    async def verify(self, store: ConversationStore) -> None:
+        """The concurrent widening landed whole."""
+        right = await store.transcript(self.right)
+        assert right is not None
+        (entry,) = right.entries
+        assert isinstance(entry, TranscriptMessage)
+        assert privacy_of(entry.score).is_anyone
+
+
+class _VouchMessageOp(_DeleteMessageOp):
+    """``vouch_message`` — ADR-0458 §6:2's vouch, its own lock site."""
+
+    name = "vouch_message"
+
+    def first(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
+        """Vouch for the left message — the call that is cancelled."""
+        return store.vouch_message(self.left, 1, score=_A_VOUCH)
+
+    def second(self, store: ConversationStore) -> Coroutine[Any, Any, object]:
+        """Vouch for the right one concurrently."""
+        return store.vouch_message(self.right, 1, score=_A_VOUCH)
+
+    async def verify(self, store: ConversationStore) -> None:
+        """The concurrent vouch landed whole; the cancelled one all-or-nothing."""
+        vouches = {one.conversation_id for one in (await store.export()).vouches}
+        assert self.right in vouches
+        assert vouches <= {self.left, self.right}
+
+
 class _SetMyDevicesOp(_PairedOp):
     """``set_my_devices`` — ADR-0293 §3:1's act on the chat space, its own lock site."""
 
@@ -1082,6 +1160,8 @@ _CANCELLATION_OPS: tuple[Callable[[], _CancellationOp], ...] = (
     _DeleteMessageOp,
     _SetConversationDevicesOp,
     _TakeInOp,
+    _AddViewersOp,
+    _VouchMessageOp,
     _SetMyDevicesOp,
     _TranscriptOp,
     _ChangesOp,
@@ -4810,6 +4890,595 @@ class ConversationStoreContract:
         for sight in SIGHTS.values():
             assert await _seen_by(store.bound(sight), "watch") == []
 
+    # --- widening (ADR-0420 §11:3; ADR-0458 §7:2, §7:3, §7:5) -------------------------
+
+    async def test_a_widening_adds_viewers_to_the_named_speakers_stamps_alone(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0420 §11:3: the viewers join every stamp of a speaker named, and no other.
+
+        A message of two speakers, the owner's and the hub's, widened for the owner alone
+        to an entity: the owner's stamp names the entity beside the owner, the hub's is as
+        it was, and the answer is ``changed``. Asked again it is ``already_held``, and to
+        anyone the owner's stamp becomes anyone's.
+        """
+        conversation = await _chat(store)
+        hubs = Stamp(
+            speaker=HUB_ENTITY_ID,
+            viewers=Viewers.named((HUB_ENTITY_ID, OWNER_PERSON_ID)),
+            sureness=Sureness.NORMAL,
+        )
+        two = Score.of(*OWNERS_STAMPS.stamps, hubs)
+        await store.append_message(
+            conversation, NewMessage(author=MessageAuthor.ASSISTANT, text="Two.", score=two)
+        )
+
+        added = await store.add_viewers(
+            conversation,
+            1,
+            speakers=_OWNERS,
+            viewers=Viewers.named((_ENTITY_VIEWER,)),
+            by=OWNER_PERSON_ID,
+        )
+
+        assert added == _CHANGED
+        wider = Score.of(
+            Stamp(
+                speaker=OWNER_PERSON_ID,
+                viewers=Viewers.named((OWNER_PERSON_ID, _ENTITY_VIEWER)),
+                sureness=Sureness.NORMAL,
+            ),
+            hubs,
+        )
+        page = await store.transcript(conversation)
+        assert page is not None
+        assert [one.score for one in page.entries if isinstance(one, TranscriptMessage)] == [wider]
+        again = await store.add_viewers(
+            conversation,
+            1,
+            speakers=_OWNERS,
+            viewers=Viewers.named((_ENTITY_VIEWER,)),
+            by=OWNER_PERSON_ID,
+        )
+        assert again == _ALREADY_HELD
+        assert (
+            await store.add_viewers(
+                conversation, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+            )
+            == _CHANGED
+        )
+        page = await store.transcript(conversation)
+        assert page is not None
+        (entry,) = page.entries
+        assert isinstance(entry, TranscriptMessage)
+        assert entry.score == Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL),
+            hubs,
+        )
+
+    async def test_a_widening_reaches_an_unknown_hold_named_as_unknown(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0420 §11:3: Unknown is a speaker a widening may name, as any holder is."""
+        conversation = await _chat(store)
+        await store.append_message(
+            conversation,
+            NewMessage(
+                author=MessageAuthor.USER,
+                text="From whom?",
+                device_id="phone",
+                message_id="m-1",
+                score=STRANGERS_STAMPS,
+            ),
+        )
+        assert (
+            await store.add_viewers(
+                conversation, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+            )
+            == _NO_HOLDER_NAMED
+        )
+        assert (
+            await store.add_viewers(
+                conversation,
+                1,
+                speakers=frozenset({UNKNOWN}),
+                viewers=Viewers.anyone(),
+                by=OWNER_PERSON_ID,
+            )
+            == _CHANGED
+        )
+        page = await store.transcript(conversation)
+        assert page is not None
+        (entry,) = page.entries
+        assert isinstance(entry, TranscriptMessage)
+        assert entry.score == Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
+
+    async def test_a_widening_records_no_change_and_every_read_gives_the_wider_score(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0458 §7:3, §7:5: no change row, nothing of the widening kept; ADR-0420 §11:3:
+        no record built from the message changes, its reply and its vouch among them.
+
+        The stream's head does not move, and the message's addition, the transcript, a
+        device's change and the export each give the wider score; the reply narrowed to it
+        and its vouch are as they were.
+        """
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        await store.append_message(conversation, _said("two", message_id="m-2", replies_to=1))
+        vouch = await store.vouch_message(conversation, 1, score=_A_VOUCH)
+        assert vouch.vouch is not None
+        before = await store.changes(after=0)
+        reply = (await store.export()).messages[1]
+
+        assert (
+            await store.add_viewers(
+                conversation, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+            )
+            == _CHANGED
+        )
+
+        after = await store.changes(after=0)
+        assert after.next_after == before.next_after
+        assert [one.seq for one in after.changes] == [one.seq for one in before.changes]
+        (added,) = [
+            one
+            for one in after.changes
+            if isinstance(one, MessageAddedChange) and one.message.position == 1
+        ]
+        assert privacy_of(added.message.score).is_anyone
+        (seen,) = [
+            one
+            for one in await _seen_by(store, "phone")
+            if isinstance(one, MessageAddedChange) and one.message.position == 1
+        ]
+        assert seen == added
+        exported = await store.export()
+        assert privacy_of(exported.messages[0].score).is_anyone
+        assert exported.messages[1] == reply
+        assert exported.vouches == (vouch.vouch,)
+
+    async def test_a_widening_refuses_a_record_it_does_not_hold_and_writes_nothing(
+        self, factory: ConversationStoreFactory
+    ) -> None:
+        """ADR-0458 §7:2: ``no_such_record`` for a message never held, a deleted message's
+        marker, and one in a conversation never started or stamped deleted, raising
+        nothing; ``no_holder_named`` for a set naming none of its holders, the empty set
+        among them. Nothing is written."""
+        store = _build(factory, new_id=ScriptedIds(["c", "stamped"]))
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        await store.append_message(conversation, _said("two", message_id="m-2"))
+        assert await store.delete_message(conversation, 2) is True
+        stamped = (await store.start(score=OWNERS_STAMPS)).id
+        assert await store.stamp_deleted(stamped) is True
+        before = await store.export()
+        changes = await store.changes(after=0)
+
+        for named, position in ((conversation, 3), (conversation, 2), ("never", 1), (stamped, 1)):
+            assert (
+                await store.add_viewers(
+                    named, position, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+                )
+                == _NO_SUCH_RECORD
+            ), (named, position)
+        for speakers in (frozenset(), frozenset({HUB_ENTITY_ID}), frozenset({UNKNOWN})):
+            assert (
+                await store.add_viewers(
+                    conversation,
+                    1,
+                    speakers=speakers,
+                    viewers=Viewers.anyone(),
+                    by=OWNER_PERSON_ID,
+                )
+                == _NO_HOLDER_NAMED
+            ), speakers
+        assert await store.export() == before
+        assert await store.changes(after=0) == changes
+
+    @pytest.mark.parametrize(
+        ("speakers", "viewers", "by"),
+        [
+            pytest.param(
+                _OWNERS, Viewers.named((COMMON_PROVIDERS_GROUP_ID,)), OWNER_PERSON_ID, id="group"
+            ),
+            pytest.param(_OWNERS, "anyone", OWNER_PERSON_ID, id="viewers-not-viewers"),
+            pytest.param({OWNER_PERSON_ID}, Viewers.anyone(), OWNER_PERSON_ID, id="a-set"),
+            pytest.param(
+                frozenset({"person:other"}), Viewers.anyone(), OWNER_PERSON_ID, id="another-person"
+            ),
+            pytest.param(
+                frozenset({COMMON_PROVIDERS_GROUP_ID}),
+                Viewers.anyone(),
+                OWNER_PERSON_ID,
+                id="a-group-speaks",
+            ),
+            pytest.param(_OWNERS, Viewers.anyone(), HUB_ENTITY_ID, id="by-an-entity"),
+            pytest.param(_OWNERS, Viewers.anyone(), "owner", id="by-no-identifier"),
+        ],
+    )
+    async def test_a_widenings_malformed_argument_is_refused_before_anything_is_read(
+        self, store: ConversationStore, speakers: Any, viewers: Any, by: Any
+    ) -> None:
+        """ADR-0458 §7:2: viewers naming a group, and a speaker or viewers no stored stamp may
+        hold, are the caller's error and no refusal: ``ValueError`` before any I/O, so even
+        a conversation never started is not reported, and nothing is written."""
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        before = await store.export()
+        for named in ("never", conversation):
+            with pytest.raises(ValueError, match=r"."):
+                await store.add_viewers(named, 1, speakers=speakers, viewers=viewers, by=by)
+        with pytest.raises(ValueError, match=r"."):
+            await store.add_viewers(
+                conversation, 0, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+            )
+        assert await store.export() == before
+
+    # --- a message's vouch (ADR-0420 §11:6; ADR-0458 §6:2, §6:8, §7:1, §7:5) -----------
+
+    async def test_a_vouch_copies_its_original_and_is_kept_beside_the_transcript(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0458 §6:2, §7:1: the vouch keeps the original's position, instant, author,
+        device fields and words, with the score handed and ``vouched_from`` the original's
+        position; no change is recorded, no transcript, change, untaken or device read
+        gives it back, the export carries it beside its original, and the original stays as
+        it was. An assistant's message is vouched for as a user's is, its claim not copied.
+        """
+        conversation = await _chat(store)
+        await store.append_message(
+            conversation,
+            NewMessage(
+                author=MessageAuthor.USER,
+                text="From whom?",
+                device_id="phone",
+                message_id="m-1",
+                score=STRANGERS_STAMPS,
+            ),
+        )
+        await store.append_message(
+            conversation, _answered("Two.", replies_to=None, effect_id="effect-2")
+        )
+        before = await store.export()
+        page = await store.transcript(conversation)
+        changes = await store.changes(after=0)
+        untaken = await store.untaken_messages(conversation)
+        seen = await _entries_seen_by(store, "phone")
+        original, answer = (
+            TranscriptMessage(
+                **{key: held for key, held in dict(one).items() if key != "effect_id"}
+            )
+            for one in before.messages
+        )
+
+        first = await store.vouch_message(
+            conversation, 1, score=vouched(STRANGERS_STAMPS, OWNER_PERSON_ID)
+        )
+        second = await store.vouch_message(conversation, 2, score=_A_VOUCH)
+
+        expected_first = original.model_copy(
+            update={"score": vouched(STRANGERS_STAMPS, OWNER_PERSON_ID), "vouched_from": 1}
+        )
+        expected_second = answer.model_copy(update={"score": _A_VOUCH, "vouched_from": 2})
+        assert first == MessageVouch(vouch=expected_first)
+        assert second == MessageVouch(vouch=expected_second)
+        assert await store.transcript(conversation) == page
+        assert await store.changes(after=0) == changes
+        assert await store.untaken_messages(conversation) == untaken
+        assert await _entries_seen_by(store, "phone") == seen
+        exported = await store.export()
+        assert exported.messages == before.messages
+        assert exported.vouches == (expected_first, expected_second)
+        assert "effect_id" not in exported.vouches[1].model_dump()
+        assert exported.vouches[1].model_dump()["vouched_from"] == 2
+        assert await store.effect_position(conversation, "effect-2") == 2
+
+    async def test_a_vouch_refuses_a_message_it_does_not_hold_or_one_already_vouched(
+        self, factory: ConversationStoreFactory
+    ) -> None:
+        """ADR-0458 §6:8: ``no_such_record`` where no standing message is at the position, a
+        marker, a position never held and a conversation never started or stamped among
+        them, and ``already_vouched`` where one already has a vouch, writing nothing."""
+        store = _build(factory, new_id=ScriptedIds(["c", "stamped"]))
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        await store.append_message(conversation, _said("two", message_id="m-2"))
+        assert await store.delete_message(conversation, 2) is True
+        stamped = (await store.start(score=OWNERS_STAMPS)).id
+        assert await store.stamp_deleted(stamped) is True
+        assert (await store.vouch_message(conversation, 1, score=_A_VOUCH)).vouch is not None
+        before = await store.export()
+        changes = await store.changes(after=0)
+
+        refused = MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
+        for named, position in ((conversation, 3), (conversation, 2), ("never", 1), (stamped, 1)):
+            assert await store.vouch_message(named, position, score=_A_VOUCH) == refused, (
+                named,
+                position,
+            )
+        assert await store.vouch_message(conversation, 1, score=_A_VOUCH) == MessageVouch(
+            refusal=VouchRefusal.ALREADY_VOUCHED
+        )
+        assert await store.export() == before
+        assert await store.changes(after=0) == changes
+
+    @pytest.mark.parametrize(
+        "score",
+        [
+            pytest.param("a score", id="not-a-score"),
+            pytest.param(STRANGERS_STAMPS, id="unknown-speaks"),
+            pytest.param(
+                Score.of(*OWNERS_STAMPS.stamps, HUB_STAMP), id="the-hub-speaks-beside-the-owner"
+            ),
+            pytest.param(
+                Score.of(
+                    Stamp(
+                        speaker=OWNER_PERSON_ID,
+                        viewers=Viewers.named((OWNER_PERSON_ID,)),
+                        sureness=Sureness.WEAK,
+                    )
+                ),
+                id="weak",
+            ),
+            pytest.param(Score.of(HUB_STAMP), id="an-entity-speaks"),
+            pytest.param(_UNSTORABLE[0], id="another-person-speaks"),
+        ],
+    )
+    async def test_a_vouchs_score_of_another_shape_is_refused_before_anything_is_read(
+        self, store: ConversationStore, score: Any
+    ) -> None:
+        """ADR-0458 §6:1, ADR-0420 §11:8: every stamp the one voucher's, a person, at
+        ``normal``; another shape is the caller's error, ``ValueError`` before any I/O."""
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        for named in ("never", conversation):
+            with pytest.raises(ValueError, match=r"."):
+                await store.vouch_message(named, 1, score=score)
+        with pytest.raises(ValueError, match=r"."):
+            await store.vouch_message(conversation, 0, score=_A_VOUCH)
+        assert (await store.export()).vouches == ()
+
+    async def test_deleting_a_message_deletes_its_vouch_in_the_same_step(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0458 §7:5: no copy of words the person deleted stays; the message can no
+        longer be vouched for, and a vouch of another message stands."""
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        await store.append_message(conversation, _said("two", message_id="m-2"))
+        await store.vouch_message(conversation, 1, score=_A_VOUCH)
+        kept = (await store.vouch_message(conversation, 2, score=_A_VOUCH)).vouch
+
+        assert await store.delete_message(conversation, 1) is True
+
+        assert (await store.export()).vouches == (kept,)
+        assert await store.vouch_message(conversation, 1, score=_A_VOUCH) == MessageVouch(
+            refusal=VouchRefusal.NO_SUCH_RECORD
+        )
+
+    async def test_a_conversation_stamped_or_dropped_takes_its_vouches_with_it(
+        self, factory: ConversationStoreFactory
+    ) -> None:
+        """ADR-0458 §7:5: ``stamp_deleted`` and ``drop_if_eligible`` drop a conversation's
+        vouches with it, so none is left for a conversation minted later to inherit."""
+        clock = MovableClock()
+        store = _build(factory, now=clock, new_id=ScriptedIds(["c", "c"]))
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        await store.vouch_message(conversation, 1, score=_A_VOUCH)
+
+        assert await store.stamp_deleted(conversation) is True
+        assert (await store.export()).vouches == ()
+        clock.advance(_GRACE)
+        assert await store.drop_if_eligible(conversation) is True
+        again = await store.start(score=OWNERS_STAMPS)
+        assert again.id == conversation
+        await store.append_message(again.id, _said("one again", message_id="m-1"))
+
+        assert (await store.export()).vouches == ()
+        assert (await store.vouch_message(again.id, 1, score=_A_VOUCH)).vouch is not None
+
+    async def test_two_vouches_of_one_message_at_once_write_one(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0458 §6:8 under the per-conversation exclusion: one vouch is written and the
+        other call is answered ``already_vouched``."""
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+
+        answers = await asyncio.gather(
+            store.vouch_message(conversation, 1, score=_A_VOUCH),
+            store.vouch_message(conversation, 1, score=_A_VOUCH),
+        )
+
+        assert sorted(str(one.refusal) for one in answers) == ["None", "already_vouched"]
+        assert len((await store.export()).vouches) == 1
+
+    async def test_a_widening_of_the_original_changes_no_vouch(
+        self, store: ConversationStore
+    ) -> None:
+        """ADR-0420 §11:3: a widening changes no record built from the message."""
+        conversation = await _chat(store)
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        vouch = (await store.vouch_message(conversation, 1, score=_A_VOUCH)).vouch
+        await store.add_viewers(
+            conversation, 1, speakers=_OWNERS, viewers=Viewers.anyone(), by=OWNER_PERSON_ID
+        )
+        assert (await store.export()).vouches == (vouch,)
+
+    # --- bound: widening, vouching and the names a read leaves out (ADR-0458 §7:2, §7:4) --
+
+    async def test_a_bound_store_answers_a_widening_or_a_vouch_it_does_not_hold_as_never_written(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0383 §7:5, §8:2; ADR-0458 §7:2: through an unidentified sender's work, the
+        owner's message it does not see, a conversation it does not hold and one never
+        started are each answered as a position never held, with nothing written; what it
+        holds it widens and vouches for."""
+        store, _ = await self._sight_pair(sight_store_factory)
+        bound = store.bound(SIGHTS["unidentified-senders-work"])
+        before = await store.export()
+        changes = await store.changes(after=0, limit=1000)
+        never = MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
+        for named, position in ((_A, 99), (_A, 7), (_A, 6), (_G, 1), (_NEVER, 1)):
+            assert (
+                await bound.add_viewers(
+                    named,
+                    position,
+                    speakers=_OWNERS,
+                    viewers=Viewers.named((AN_ENTITY,)),
+                    by=OWNER_PERSON_ID,
+                )
+                == _NO_SUCH_RECORD
+            ), (named, position)
+            assert await bound.vouch_message(named, position, score=_A_VOUCH) == never, (
+                named,
+                position,
+            )
+        assert await store.export() == before
+        assert await store.changes(after=0, limit=1000) == changes
+        held = next(
+            one for one in before.messages if (one.conversation_id, one.position) == (_A, 9)
+        )
+        assert (
+            await bound.add_viewers(
+                _A,
+                9,
+                speakers=_speakers(held.score),
+                viewers=Viewers.named((AN_ENTITY,)),
+                by=OWNER_PERSON_ID,
+            )
+            == _ALREADY_HELD
+        )
+        vouch = await bound.vouch_message(_A, 9, score=vouched(held.score, OWNER_PERSON_ID))
+        assert vouch.vouch is not None
+        assert (await store.export()).vouches == (vouch.vouch,)
+
+    async def test_a_bound_read_leaves_out_a_name_of_a_message_it_does_not_hold(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0458 §7:4 (ADR-0420 §6:6): a reply widened past its original, and a reply to
+        a marker it does not see, are given by an unidentified sender's work with no
+        ``replies_to``, in the transcript, the untaken messages, the change stream and the
+        export, a vouch of the reply with them; the owner's work and the unbound store give
+        each name as written."""
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["r"])
+        )
+        await store.set_my_devices([_PHONE])
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        await store.append_message(conversation, _said("two", message_id="m-2", replies_to=1))
+        reply = (await store.export()).messages[1]
+        assert (
+            await store.add_viewers(
+                conversation,
+                2,
+                speakers=_speakers(reply.score),
+                viewers=Viewers.anyone(),
+                by=OWNER_PERSON_ID,
+            )
+            == _CHANGED
+        )
+        await store.append_message(conversation, _said("three", message_id="m-3"))
+        assert await store.delete_message(conversation, 3) is True
+        await store.append_message(
+            conversation, _to_anyone(MessageAuthor.USER, RecordHome.owners(), "m-4", replies_to=3)
+        )
+        widened = (await store.export()).messages[1]
+        await store.vouch_message(conversation, 2, score=vouched(widened.score, OWNER_PERSON_ID))
+
+        async def names(one: ConversationStore) -> dict[str, list[tuple[int, int | None]]]:
+            page = await one.transcript(conversation)
+            assert page is not None
+            exported = await one.export()
+            return {
+                "page": [
+                    (entry.position, entry.replies_to)
+                    for entry in page.entries
+                    if isinstance(entry, TranscriptMessage)
+                ],
+                "untaken": [
+                    (entry.position, entry.replies_to)
+                    for entry in await one.untaken_messages(conversation)
+                ],
+                "changes": [
+                    (change.message.position, change.message.replies_to)
+                    for change in await _all_changes(one)
+                    if isinstance(change, MessageAddedChange)
+                ],
+                "export": [(entry.position, entry.replies_to) for entry in exported.messages],
+                "vouches": [(entry.position, entry.replies_to) for entry in exported.vouches],
+            }
+
+        whole = {"page": [(1, None), (2, 1), (4, 3)], "vouches": [(2, 1)]}
+        for one in (store, store.bound(SIGHTS["owners-work"])):
+            found = await names(one)
+            assert found["page"] == whole["page"]
+            assert found["untaken"] == found["changes"] == found["export"] == whole["page"]
+            assert found["vouches"] == whole["vouches"]
+        found = await names(store.bound(SIGHTS["unidentified-senders-work"]))
+        assert found == {
+            "page": [(2, None), (4, None)],
+            "untaken": [(2, None), (4, None)],
+            "changes": [(2, None), (4, None)],
+            "export": [(2, None), (4, None)],
+            "vouches": [(2, None)],
+        }
+
+    async def test_a_bound_export_gives_a_vouch_only_with_its_original(
+        self, sight_store_factory: SightStoreFactory
+    ) -> None:
+        """ADR-0458 §7:4, §7:5: a vouch's position names its original, so a bound export
+        gives a vouch only where it holds the vouch by its own score and the original too:
+        a vouch anyone may see of the owner's own message is withheld from an unidentified
+        sender's work, which does not hold the message."""
+        store = sight_store_factory(
+            SightMode.WITHHOLD, now=MovableClock(), new_id=ScriptedIds(["v"])
+        )
+        await store.set_my_devices([_PHONE])
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
+        await store.append_message(conversation, _said("one", message_id="m-1"))
+        await store.append_message(
+            conversation, _to_anyone(MessageAuthor.USER, RecordHome.owners(), "m-2")
+        )
+        anyones = Score.of(
+            Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+        )
+        await store.vouch_message(conversation, 1, score=anyones)
+        await store.vouch_message(conversation, 2, score=anyones)
+
+        whole = await store.export()
+        assert [one.position for one in whole.vouches] == [1, 2]
+        bound = await store.bound(SIGHTS["unidentified-senders-work"]).export()
+        assert [one.position for one in bound.messages] == [2]
+        assert [one.position for one in bound.vouches] == [2]
+
+    @pytest.mark.parametrize("sight_name", [*SIGHTS, *_OWNERS_ACTS])
+    async def test_a_store_holding_vouches_and_widenings_answers_bound_as_holding_only_those(
+        self, sight_store_factory: SightStoreFactory, keep_only: KeepOnly, sight_name: str
+    ) -> None:
+        """§9:3's shared obligation over the vouches and widenings ADR-0458 §2:3 adds.
+
+        The score history, then widenings, replies naming what a sight may not hold, and
+        vouches of every privacy (:func:`_vouch_history`); bound to each sight the store
+        answers every call in the battery as the same store holding only what the sight
+        sees, a vouch held with its original and no name of a record left out (§7:4).
+        """
+        sight = _SIGHTS_AND_OWNERS_ACTS[sight_name]
+        made = []
+        for _ in range(2):
+            clock = MovableClock()
+            built = sight_store_factory(
+                SightMode.WITHHOLD, now=clock, new_id=ScriptedIds(list(_SCORE_CONVERSATIONS))
+            )
+            await _vouch_history(built, clock)
+            made.append(built)
+        bound_store, holding_only = made
+        keep_only(holding_only, sight)
+        await assert_answers_alike(bound_store.bound(sight), holding_only, _score_battery())
+
 
 # --- the history and the battery of ADR-0383 §9:3's obligation ---------------------
 
@@ -4965,6 +5634,46 @@ async def _score_history(store: ConversationStore, clock: MovableClock) -> None:
     assert (await store.start(score=placed_home_stamps(owners, _OWNERS_PLACED))).id == _G
     await store.append_message(_G, _homed(MessageAuthor.USER, owners, "g-1"))
     await store.append_message(_G, _answered("two", effect_id="effect-g2"))
+
+
+async def _vouch_history(store: ConversationStore, clock: MovableClock) -> None:
+    """The score history, then the widenings, replies and vouches ADR-0458 §2:3 adds.
+
+    In ``conv-a``, the owner's, a reply scored anyone to the owner's deleted message at 6,
+    at 11, and the owner's message at 7 widened to anyone; in ``conv-g``, a reply to its
+    owner's message, at 3, narrowed to it and then widened to anyone, so a sight seeing
+    anyone holds the conversation through it and not the message it names; vouches of
+    ``conv-a``'s 1, the owner's alone, and 9, anyone's, as ``vouched`` makes them, and of
+    ``conv-f``'s 2, the owner's alone, by a vouch anyone may see.
+    """
+    await _score_history(store, clock)
+    owners = RecordHome.owners()
+    anyone = Viewers.anyone()
+    await store.append_message(_A, _to_anyone(MessageAuthor.USER, owners, "a-11", replies_to=6))
+    exported = await store.export()
+    scored = {(one.conversation_id, one.position): one.score for one in exported.messages}
+    assert (
+        await store.add_viewers(
+            _A, 7, speakers=_speakers(scored[_A, 7]), viewers=anyone, by=OWNER_PERSON_ID
+        )
+    ).kind is ViewersAddedKind.CHANGED
+    await store.append_message(_G, _said("three", message_id="g-3", replies_to=1))
+    reply = (await store.export()).messages
+    (g3,) = [one for one in reply if (one.conversation_id, one.position) == (_G, 3)]
+    assert (
+        await store.add_viewers(
+            _G, 3, speakers=_speakers(g3.score), viewers=anyone, by=OWNER_PERSON_ID
+        )
+    ).kind is ViewersAddedKind.CHANGED
+    for conversation, position in ((_A, 1), (_A, 9)):
+        vouch = await store.vouch_message(
+            conversation,
+            position,
+            score=vouched(scored[conversation, position], OWNER_PERSON_ID),
+        )
+        assert vouch.vouch is not None
+    wide = Score.of(Stamp(speaker=OWNER_PERSON_ID, viewers=anyone, sureness=Sureness.NORMAL))
+    assert (await store.vouch_message(_F, 2, score=wide)).vouch is not None
 
 
 def _score_battery() -> list[ReadCall[ConversationStore]]:
