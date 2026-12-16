@@ -7243,9 +7243,10 @@ class ConversationStore(Protocol):
     for a store fault, and **refuses an id the store does not know rather than
     creating one** (§1) — silently starting a conversation turns a typo or a
     stale id into "my conversation vanished". Where a method already has a
-    spelling for absence (a ``None`` return — :meth:`record_turn`'s included — or
-    the ``bool`` of the two lifecycle mutations) that spelling is used and nothing
-    is raised; every other method raises.
+    spelling for absence (a ``None`` return — :meth:`record_turn`'s included —
+    the ``bool`` of the two lifecycle mutations, or the ``no_such_record`` refusal
+    of :meth:`add_viewers` and :meth:`vouch_message`) that spelling is used and
+    nothing is raised; every other method raises.
 
     **A conversation and each message carry a home** (ADR-0383 §3, ADR-0386 §4): the
     domain each landed in. :meth:`start` takes the conversation's as a required input
@@ -8476,7 +8477,8 @@ class ConversationStore(Protocol):
           started: :meth:`get`'s and :meth:`transcript`'s ``None``,
           :meth:`conversation_devices`' ``None``, :meth:`untaken_messages`' ``()``,
           :meth:`taken_in`'s ``{}``, :meth:`record_turn`'s ``None``,
-          :meth:`stamp_deleted`'s and :meth:`drop_if_eligible`'s ``False``, and
+          :meth:`stamp_deleted`'s and :meth:`drop_if_eligible`'s ``False``,
+          :meth:`add_viewers`' and :meth:`vouch_message`'s ``no_such_record``, and
           ``UnknownConversationError`` from :meth:`mark_active`,
           :meth:`append_message`, :meth:`effect_position`, :meth:`delete_message`,
           :meth:`set_conversation_devices` and :meth:`take_in`. :meth:`recent`,

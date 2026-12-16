@@ -57,9 +57,10 @@ property but its ids is.
 its row, holding the score's JSON text: ``append_message`` writes the one its message
 carries, judged first with ``ValueError`` before any I/O where
 :func:`~ai_assistant.core.types.checked_stamps` refuses it (§10:1), and no write changes
-it; deleting a message keeps it with the marker's row, though the marker a read gives
-back carries none (ADR-0293 §5:12). **A message's home, placement, say and level are
-derived from it** (§9:2), never stored: its home is the one
+it save ``add_viewers``, which rewrites it with viewers added to the stamps of the speakers
+it names (ADR-0420 §11:3); deleting a message keeps it with the marker's row, though the
+marker a read gives back carries none (ADR-0293 §5:12). **A message's home, placement,
+say and level are derived from it** (§9:2), never stored: its home is the one
 :func:`~ai_assistant.memory._home_columns.score_home` reads, a message's own and not its
 conversation's, and a sight sees it by that score's stamps inside this store's query
 (ADR-0420 §6:7). A row whose score is missing, does not
@@ -119,7 +120,14 @@ and the device rows of each conversation it holds, as the unbound store holds th
 §4:1), :meth:`SqliteConversationStore._holds_device_rows` deciding which. A
 conversation's deletion is held with its conversation (ADR-0442 §9:5). A write's own
 checks still read every record over the whole file (§7:11). A conversation it does not
-hold is, for every member naming it, one never started.
+hold is, for every member naming it, one never started. A message it gives back carries no
+``replies_to`` where the sight does not see the message or marker it names, the statement
+reading that name through :meth:`SqliteConversationStore._reply_named` (ADR-0458 §7:4).
+
+**A message's vouch** (ADR-0458 §6:2, §7:1) is a row of ``message_vouches``, beside the
+transcript and in none of its reads: only the export reads it, a vouch held where the sight
+sees it by its own score and its original too. Deleting the message deletes the row, and
+stamping or dropping the conversation deletes its rows (§7:5).
 
 **There is no observation watermark** (ADR-0285 §4). The schema creates no
 ``observed_through`` column and nothing adds one to an existing file. Nothing drops

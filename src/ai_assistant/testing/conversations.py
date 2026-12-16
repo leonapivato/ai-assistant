@@ -15,7 +15,8 @@ enumerable by the sweeps).
 
 Each conversation and each message carries its home (ADR-0386 §4): ``start`` writes the
 one it is handed and ``append_message`` the one its message carries, no write changes
-either, and a home no write may carry is a ``ValueError`` before anything is read, as the
+either save a widening, from whose wider score a message's home is derived, and a home no
+write may carry is a ``ValueError`` before anything is read, as the
 durable store refuses it (§6:2). A deleted message's marker carries none (ADR-0293
 §5:12); the durable store keeps the home on the marker's row, which no read gives back,
 and this double keeps it beside the marker, in a map no read gives back either. A
@@ -23,11 +24,20 @@ message replying to a message of another home, standing or deleted, is answered
 ``another_home`` and writes nothing (ADR-0383 §4:7); one of another home than its
 conversation is recorded, as the durable store records it. Each carries its score
 likewise (ADR-0393 §4:2): ``start`` writes the one it is handed and ``append_message``
-the one its message carries, no write changes either, and a score ``checked_score``
-refuses is a ``ValueError`` before anything is read, as the durable store refuses it.
-Each message carries its say and its level (ADR-0395 §4:1), the ones its ``NewMessage``
-carries, recorded as handed and never changed; a say or a level ``checked_said`` refuses
-is a ``ValueError`` before anything is read, as the durable store refuses it.
+the one its message carries, no write changes either save ``add_viewers``, which adds
+viewers to a message's stamps of the speakers it names (ADR-0420 §11:3), and a score
+``checked_score`` refuses is a ``ValueError`` before anything is read, as the durable
+store refuses it. Each message carries its say and its level (ADR-0395 §4:1), the ones its
+``NewMessage`` carries, recorded as handed and never changed, a widening adding viewers
+alone; a say or a
+level ``checked_said`` refuses is a ``ValueError`` before anything is read, as the durable
+store refuses it.
+
+**A message's vouch** (ADR-0458 §6:2, §7:1) is kept beside the transcript, in a map of its
+own keyed by its original's conversation and position, given back by the export alone and
+gone with its message or its conversation (§7:5). A bound copy gives a message with no
+``replies_to`` where it does not hold the message or marker it names (§7:4), and a vouch
+only with its original.
 
 **It can be bound to a sight** (ADR-0383 §7:1), as the store is:
 :meth:`FakeConversationStore.bound` returns a copy sharing every piece of this fake's
