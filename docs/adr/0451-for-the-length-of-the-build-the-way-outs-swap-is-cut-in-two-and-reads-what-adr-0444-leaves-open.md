@@ -1,6 +1,6 @@
 # 451. For the length of the build, the way out's swap is cut in two and reads what ADR-0444 leaves open
 
-- Status: Accepted
+- Status: Accepted, §9's row V11's *The one row that sends where `main` refuses*, the heading of its note and a Consequence amended by ADR-0460
 - Date: 2026-12-11
 - Scope: lane PO-d, the way out's swap (ADR-0444 §2:5), and what it does that ADR-0444 §15's rows
   do not name, holding for the length of the build alone, each point until the moment §10 names
@@ -25,6 +25,7 @@
   Consequences and Alternatives that §11 names, §15's lead, its rows 3, 4, 12 and 13 and two of its
   bullets, and ADR-0420's unmarked note on `reaches_named_addresses` in §4 (§11). It amends nothing
   else.
+- Amended: 2026-12-15 by [ADR-0460](0460-for-the-length-of-the-build-how-the-authorizers-swap-is-read-and-what-it-changes-that-adr-0451s-rows-do-not-list.md) — unmarked text a later decision makes false, for the length of the build. §9's row V11, *The one row that sends where `main` refuses*, the heading of §9's note on it, *Row V11, the one row that sends where `main` refuses*, and the Consequence *One row sends where `main` refuses (V11)*: from PO-d2's merge two more rows send where `main` refuses, each told to the owner as one they can overrule. A first-pass block whose people are no one is shed by the privacy ground and the work re-runs once PO-d2 has removed the withholding ADR-0455 §6:1 has PI-b3c build, so a reply and a card `main` refuses for that block are sent where the re-run's score covers their place (ADR-0460 §3, row K1). And a send into a place whose audience the owner's commands set to name persons none of whom is the owner, from a work whose privacy covers that audience, is covered, as V11's audience of no one is (ADR-0460 row K2). V11's own case, routes and ending stand. No marked clause changes by this note: an amendment under ADR-0070 §1, recorded in this note and on the status line (ADR-0082 §1, §2). It takes effect on ratification of ADR-0460.
 
 ## Context
 
