@@ -18,6 +18,7 @@ import json
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from sight_support import OWNERS_DEFAULT_CHAT
 from story_support import AT, OWNER_ONLY, episode
 from structlog.testing import capture_logs
 from test_engine import Harness
@@ -86,6 +87,7 @@ def _work(*senders: ReadSender) -> ActivationState:
         id_factory=lambda: WORK_ID,
         senders=senders,
         labels=(ANYONE,),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 

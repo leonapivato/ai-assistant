@@ -19,7 +19,16 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from phases_support import chat_turn
-from sight_support import OWNER_WEAK, UNIDENTIFIED, a_works_scoring, holder, in_a_work, sight_of
+from sight_support import (
+    OWNER_WEAK,
+    OWNERS_DEFAULT_CHAT,
+    UNIDENTIFIED,
+    a_works_scoring,
+    by_whom,
+    holder,
+    in_a_work,
+    sight_of,
+)
 from structlog.testing import capture_logs
 from tables_support import open_tables
 from task_support import CHAT, LIMITS, OWNERS_SIGHT, activation, pushed, write_task
@@ -150,6 +159,7 @@ def _approvals_work() -> Sight:
         tap=tap_read_as(
             ApprovalGiver.USER_TAP_ON_HUB_PANEL, _AT, person=OWNER_PERSON_ID, level=Sureness.NORMAL
         ),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
     assert state.sight is not None
     return state.sight
@@ -652,7 +662,7 @@ async def test_an_engine_chat_turn_reads_authorizings_and_the_paths_reads_as_a_w
         await chat_turn(harness, "book the campsite at Pine Flat")
     works = [one for one in memory.sights if one.reader is SightReader.WORK]
     assert works
-    assert all(one.bounds == (SightBound.person(OWNER_PERSON_ID),) for one in works)
+    assert all(by_whom(one) == (SightBound.person(OWNER_PERSON_ID),) for one in works)
     assert not [one for one in logs if one["event"] == "sight_counted"]
 
 

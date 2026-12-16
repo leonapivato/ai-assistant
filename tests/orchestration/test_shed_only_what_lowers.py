@@ -27,6 +27,7 @@ from dataclasses import replace
 from typing import Final
 
 import pytest
+from sight_support import OWNERS_DEFAULT_CHAT
 from story_support import AT, activation, memory_of
 from test_cut_grounds import (
     BOTH,
@@ -117,6 +118,7 @@ def _strangers_work(*, decides: bool = True) -> ActivationState:
         senders=(UNIDENTIFIED,),
         labels=(ANYONE,),
         check_decides=decides,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 

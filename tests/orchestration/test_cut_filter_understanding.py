@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from said_support import scored
+from sight_support import OWNERS_DEFAULT_CHAT
 from story_support import AT, OWNER_ONLY, episode
 from understanding_support import STATED_PROPOSAL, Rendered, TextAsStructured
 
@@ -211,6 +212,7 @@ def _work(*labels: PeopleSet, senders: tuple[ReadSender, ...] = (OWNER_READ,)) -
         id_factory=lambda: WORK_ID,
         senders=senders,
         labels=labels,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 
