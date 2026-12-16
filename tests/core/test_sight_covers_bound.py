@@ -237,18 +237,33 @@ def test_an_unminted_work_with_no_facts_is_an_anyone_bound_and_the_bound(
 
 
 def test_handed_no_privacy_an_unminted_works_sight_equals_the_producers() -> None:
-    """§3:1: ``of_producer`` is unchanged, and PI-b3a's caller hands no privacy."""
-    for requesters, senders in (
-        ((OWNER_PERSON_ID,), (_OWNER_SENDS, _NO_ONE_SENDS)),
-        ((UNKNOWN,), ()),
-        (None, (_OWNER_SENDS,)),
+    """§3:1: ``of_producer`` is unchanged, and PI-b3a's caller hands no privacy.
+
+    The pair differs in one value alone, by ADR-0458 §8:2: the unminted work's sight holds
+    the persons among its requesters, and a producer's holds none. Each pair is compared
+    with that value cleared on both sides, so every other field is still compared.
+    """
+    for requesters, senders, persons in (
+        ((OWNER_PERSON_ID,), (_OWNER_SENDS, _NO_ONE_SENDS), (OWNER_PERSON_ID,)),
+        ((UNKNOWN,), (), ()),
+        (None, (_OWNER_SENDS,), ()),
     ):
         made = Sight.of_unminted_work(requesters, senders, covers=None, ask_answered=False)
-        assert made == Sight.of_producer(requesters, senders)
+        producers = Sight.of_producer(requesters, senders)
+        assert _without_persons(made) == _without_persons(producers)
+        assert (made.person_requesters, producers.person_requesters) == (persons, ())
         had = Sight.of_producer((OWNER_PERSON_ID,), (_NO_ONE_SENDS,))
-        assert Sight.of_unminted_work(
+        remade = Sight.of_unminted_work(
             requesters, senders, had=had, covers=None, ask_answered=False
-        ) == had.meet(Sight.of_producer(requesters, senders))
+        )
+        met = had.meet(Sight.of_producer(requesters, senders))
+        assert _without_persons(remade) == _without_persons(met)
+        assert (remade.person_requesters, met.person_requesters) == (persons, ())
+
+
+def _without_persons(sight: Sight) -> Sight:
+    """``sight`` with its person requesters cleared (ADR-0458 §8:2)."""
+    return sight.model_copy(update={"person_requesters": ()})
 
 
 def test_a_producers_own_sight_carries_no_covers_bound() -> None:
