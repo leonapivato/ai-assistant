@@ -1,6 +1,6 @@
 # 455. For the length of the build, the reads by stamps' swap is cut in three and reads what ADR-0449 leaves open
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0457 (§3:3, in *by no other code*, for the length of the build, from PI-b3b: the Task Manager's read of the person's zone, `TaskManager.zone_of`, also reads the writing sight)
 - Date: 2026-12-11
 - Scope: lane PI-b3, the swap of the reads by stamps (ADR-0449 §2:5), and what it does that
   ADR-0442 §14's, ADR-0449 §9's and ADR-0452 §9's rows do not name, holding for the length of
@@ -30,6 +30,7 @@
   ADR-0449 (rows U5 and U6, and its header record on ADR-0442's §3:1), ADR-0452 (§8's note *No
   change against `main`* and the last two rows of §9) and ADR-0442 (§12's table, its third row;
   §14's bullet *The line window's cards (§12:1)*) (§11). It amends nothing else.
+- Partially superseded: 2026-12-12 by [ADR-0457](0457-for-the-length-of-the-build-how-the-swap-is-read-the-counts-the-writing-sight-of-an-unminted-work-a-tasks-zone-the-links-stage-and-the-rows-it-owes.md) — for the length of the build alone, from PI-b3b. §3:3, in *by no other code*: beside the write checks ADR-0452 §4:3 names, the Task Manager's read of the person's zone (`TaskManager.zone_of`) reads through the person-model store bound to the writing sight, so that a task's times are computed and rendered in the person's zone as on `main` and as ADR-0340 §6:1 has them, read through no `covers` bound (ADR-0457 §5:3, §5:4). The card poster is handed the plan store bound to the work's sight, which holds the request its activation asked (ADR-0383 §7:4; ADR-0457 §5:1), and reads no part of the writing sight. Every other limb of §3:3 stands, §3:4's named test admitting the zone's read in `orchestration/task_manager.py`. This replacement takes effect on ratification of ADR-0457. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; prior supersessions and the ratified body below are preserved.
 
 ## Context
 
