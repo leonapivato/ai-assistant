@@ -33,6 +33,7 @@ from phases_support import (
     replying,
     said,
     until,
+    written,
 )
 from structlog.testing import capture_logs
 from tables_support import started_tables
@@ -56,6 +57,7 @@ from ai_assistant.core.types import (
     DueNow,
     LinkAct,
     LinkActHow,
+    MessageAuthor,
     NewConversation,
     PeopleSet,
     PersonActHow,
@@ -109,6 +111,7 @@ from ai_assistant.testing import (
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNERS_FACTS
 from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, MutableMapping, Sequence
@@ -590,6 +593,12 @@ async def test_row_t3_a_record_naming_the_owner_and_another_and_not_the_provider
         assert (PINNED in shown) is with_providers
     if not with_providers:
         assert f"{NAME} has not set how they like to be addressed" in hub.understood()
+    # ADR-0461 §3:4: and its reply is sent, in both cases.
+    assert hub.conversation is not None
+    sent = await written(hub.harness, hub.conversation)
+    assert [one.text for one in sent if one.author is MessageAuthor.ASSISTANT] == [
+        DEFAULT_ROUND_TEXT
+    ]
 
 
 # --- W4 and §3:2: the verdict lifted at the ask, and not before -------------------------------

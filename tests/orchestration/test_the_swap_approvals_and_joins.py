@@ -137,6 +137,8 @@ class _Planning(FakeToolCallingCompleter):
         self.seen: dict[str, list[PlanningExchange]] = {"person": [], "approval": [], "task": []}
         #: The writing sight of each round's work, as it stood when the round was planned.
         self.writing: list[Sight] = []
+        #: The sight of each round's work, by kind, as it stood when the round was planned.
+        self.sights: dict[str, list[Sight]] = {"person": [], "approval": [], "task": []}
 
     async def respond(
         self,
@@ -155,6 +157,7 @@ class _Planning(FakeToolCallingCompleter):
             else "person"
         )
         self.seen[kind].append(exchange)
+        self.sights[kind].append(work_sight())
         return await self._scripts[kind](exchange)
 
 
@@ -216,9 +219,8 @@ async def _hub(
         },
         **knobs,
     )
-    # The composition root's one holder binds the person-model store too, which the Task
-    # Manager reads the person's zone through (ADR-0457 §5:4); the harness's holds none.
-    harness.engine._stores._people = people
+    # The harness wires the person-model store into its holder, as the composition root does.
+    assert harness.engine._stores._people is people
     return _Hub(harness, planning, provider, carrier)
 
 
@@ -413,7 +415,8 @@ async def test_8_3_an_approves_work_of_a_request_asked_in_a_default_chat_is_show
     is its request's, the owner alone (ADR-0449 §3:1). ``main`` (read): the floor is the owner
     alone, so the pin was shown. This branch (driven): the asking work, bound to the owner and
     the providers, is not shown the pin; the approve's work, its ``covers`` bound the owner
-    alone, is (§8:1)."""
+    alone, is (§8:1). Its ``covers`` bound is pinned as its request's privacy (ADR-0449
+    §4:1, §3:1), its bounds by requester and by sender as the asking work's."""
 
     async def person(exchange: PlanningExchange) -> RoundResponse:
         return RoundResponse(calls=(_ask(),)) if not exchange.steps else RoundResponse()
@@ -439,6 +442,10 @@ async def test_8_3_an_approves_work_of_a_request_asked_in_a_default_chat_is_show
     assert privacy_of(request.score) == OWNER_ALONE, "the premise: the request's mark"
     assert PINNED not in _briefed(hub.planning.seen["person"])
     assert PINNED in _briefed(hub.planning.seen["approval"])
+    (asking, *_), (approving, *_) = hub.planning.sights["person"], hub.planning.sights["approval"]
+    assert covers_of(asking) == (hub.start,)
+    assert covers_of(approving) == (privacy_of(request.score),)
+    assert by_whom(approving) == by_whom(asking)
 
 
 async def test_8_3_a_tasks_firing_of_a_task_spawned_in_a_default_chat_is_shown_the_pin() -> None:
@@ -446,7 +453,8 @@ async def test_8_3_a_tasks_firing_of_a_task_spawned_in_a_default_chat_is_shown_t
     its instruction's score's, the owner alone (ADR-0420 §6:2). ``main`` (read): the floor is
     the owner alone, so the pin was shown. This branch (driven): the spawning work, bound to
     the owner and the providers, is not shown the pin; the task's firing, its ``covers`` bound
-    the owner alone, is (§8:1)."""
+    the owner alone, is (§8:1). Its ``covers`` bound is pinned as its instruction's privacy
+    (ADR-0449 §4:1, ADR-0420 §6:2)."""
 
     async def person(exchange: PlanningExchange) -> RoundResponse:
         return RoundResponse(calls=(_spawn(),)) if not exchange.steps else RoundResponse()
@@ -463,6 +471,9 @@ async def test_8_3_a_tasks_firing_of_a_task_spawned_in_a_default_chat_is_shown_t
     assert privacy_of(task.score) == OWNER_ALONE, "the premise: the task's mark"
     assert PINNED not in _briefed(hub.planning.seen["person"])
     assert PINNED in _briefed(hub.planning.seen["task"])
+    (spawning, *_), (firing, *_) = hub.planning.sights["person"], hub.planning.sights["task"]
+    assert covers_of(spawning) == (hub.start,)
+    assert covers_of(firing) == (privacy_of(task.score),)
 
 
 class _FailsOnce:

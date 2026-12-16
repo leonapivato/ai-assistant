@@ -73,6 +73,7 @@ from ai_assistant.core.types import (
     StoryNoteAuthor,
     StorySummaryDraft,
     StorySummaryLine,
+    StorySummaryRefusalReason,
     SuggestionKind,
     SupportOrigin,
     Sureness,
@@ -117,7 +118,7 @@ if TYPE_CHECKING:
         PlanStore,
         StoryStore,
     )
-    from ai_assistant.core.types import MemoryRecord, Sight
+    from ai_assistant.core.types import MemoryRecord, Sight, StoryNoteOutcome
     from ai_assistant.orchestration.bound_stores import BoundStores
 
 pytestmark = pytest.mark.anyio
@@ -685,6 +686,44 @@ async def test_a_storys_notes_through_the_bound_story_stores_notes(built: str) -
         return [one.text for one in page.notes]
 
     await _pin(built, read)
+
+
+@_IMPLEMENTATIONS
+async def test_row_u2_a_note_on_a_story_the_covers_bound_leaves_out_is_refused_as_never_written(
+    built: str,
+) -> None:
+    """Row U2 (ADR-0449 §9), its notes' half: within one default-chat work with providers, a
+    later note on a story it started, written at the owner alone (ADR-0449 §8:1). ``main``
+    (read): written. From PI-b3b planning's note (``StoryCalls._note``) appends through the
+    story store bound to the work's sight, whose ``covers`` bound is the owner and the
+    providers, which holds no story at the owner alone: the note is refused as naming a
+    story never written (ADR-0383 §8:2) and nothing is written; on a story anyone may see it
+    is written, and the same work at the owner's default chat's privacy writes it on the
+    owner's alone. Driven on this branch, over the fakes and the durable stores."""
+    async with _world(built) as world:
+        anyones, owners = world.parents
+        assert (world.labels[anyones], world.labels[owners]) == (ANYONES, OWNERS)
+
+        async def noted(story_id: str, privacy: Viewers) -> StoryNoteOutcome:
+            return await world.stores.stories(_sight(privacy)).append_note(
+                story_id,
+                "One more thing.",
+                author=StoryNoteAuthor.PLANNING,
+                score=OWNERS_STAMPS,
+                written_during="a-any",
+            )
+
+        before = await world.stories.notes(owners)
+        assert before is not None
+        refused = await noted(owners, _WITH_PROVIDERS)
+        assert refused.refusal is not None
+        assert refused.refusal.reason is StorySummaryRefusalReason.UNKNOWN_STORY
+        after = await world.stories.notes(owners)
+        assert after is not None
+        assert after.notes == before.notes, "nothing is written"
+        for story_id, privacy in ((anyones, _WITH_PROVIDERS), (owners, OWNERS_DEFAULT_CHAT)):
+            written = await noted(story_id, privacy)
+            assert written.refusal is None, written
 
 
 @_IMPLEMENTATIONS

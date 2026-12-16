@@ -447,8 +447,13 @@ async def test_row_t4_a_first_pass_whose_store_returned_no_find_says_recall_foun
     the first pass's sight does not return the owner's memory (ADR-0420 §6:3), so recall
     found nothing and its section reads as an empty one, with no trace that anything was
     left out (ADR-0420 §6:6). On ``main`` recall found the memory, the floor keeping kept it
-    back, and the section said only "Nothing is shown." (#3879, ADR-0353 §8:2)."""
-    phased, _, _, models, _ = await _asked_in_a_chat_set_to_anyone(
+    back, and the section said only "Nothing is shown." (#3879, ADR-0353 §8:2).
+
+    §4:2's "no stage says that anything was withheld" is checked over every stage that
+    could: each understanding run and each planning round of the work, its briefing, every
+    result and every news it was handed, none holding the bare note or a withheld tag;
+    planning's recalled section reads as one for nothing recalled."""
+    phased, _, _, models, rounds = await _asked_in_a_chat_set_to_anyone(
         tmp_path, monkeypatch, asks=False
     )
 
@@ -456,6 +461,26 @@ async def test_row_t4_a_first_pass_whose_store_returned_no_find_says_recall_foun
     assert recalled(first_pass).strip() == (
         "Nothing is shown: recall found no memory for this stimulus."
     )
+    planned = [one.exchange for one in phased.completer.calls[rounds:]]
+    assert planned, "the premise: the work was planned"
+    assert "no memory was recalled for this stimulus that can be shown here." in (
+        planned[0].briefing
+    )
+    every = [
+        first_pass,
+        *(
+            text
+            for exchange in planned
+            for text in (
+                exchange.briefing,
+                *(step.report.news for step in exchange.steps),
+                *(one.text for step in exchange.steps for one in step.report.results),
+            )
+        ),
+    ]
+    for shown in every:
+        assert "Nothing is shown." not in shown
+        assert "withheld" not in shown
 
 
 async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_unasked(

@@ -55,6 +55,7 @@ from ai_assistant.orchestration.task_scheduler import (
     LIST_TASKS,
     SPAWN,
     UNREAD,
+    ActivationEntry,
     StartingEntry,
     TaskEntry,
     TaskListing,
@@ -402,6 +403,52 @@ async def test_what_a_stop_set_up_carries_the_people_of_what_built_it_and_what_i
     )
     assert scored.tasks_from == BuiltFrom(left.built_from)
     assert people_of(scored.tasks_from) == OWNER
+
+
+async def test_adr_0457_7_4_listings_scored_hands_on_the_live_part_of_a_listing_and_a_stop() -> (
+    None
+):
+    """ADR-0457 §7:4 and row Y11: the people of a listing's live part, which the keeping as
+    built stays over, are what production supplies the stage as ``tasks_live_from``.
+
+    ``listings_scored`` is its only supplier (``phase_path._live_from``): a list pull's running
+    entries, and a stop's account's running and starting activations, each read from the
+    engine's live states; a pending task, a bound store's record, is in ``tasks_from`` alone.
+    ``main`` (read): the keeping tested the whole listing, so no live part was supplied. Were
+    the live part supplied empty, it would be anyone's, and a work with no sender would be
+    shown an account whose running work is below its floor.
+    """
+    from test_matters import _running  # noqa: PLC0415 — a running state, as that suite builds one
+
+    world = _World()
+    stopped = activation()
+    pending = await write_task(world.plans, stopped, when=DueAt(at=AT + timedelta(hours=1)))
+    step = await pushed(world.plans, await write_task(world.plans, stopped))
+    world.states.append(_running("a", step, order=1))
+    world.starting.add(await pushed(world.plans, await write_task(world.plans, stopped)))
+    left = await _still_live(world, stopped)
+    assert [one.task_id for one in left.tasks] == [pending.id], "the premise: one pending"
+    assert left.running == (step,), "the premise: one running"
+    assert len(left.activations) == 2, "the premise: one running, one starting"
+    running = left.activations[0]
+    assert isinstance(running, ActivationEntry), "the premise: the running one first"
+    # A list pull's listing, its running part as the Task Manager builds one (``running``).
+    listing = TaskListing(listed=True, running=(running,), scheduled=left.tasks)
+
+    pulled, stop = listings_scored(
+        (
+            _outcome(tasks=listing),
+            _outcome(peer=PeerShown(activation_id=stopped, ended=True, set_up=left)),
+        )
+    )
+
+    assert listing.live_from, "built from the running entry"
+    assert pulled.tasks_live_from == BuiltFrom(listing.live_from)
+    assert left.live_from, "built from the running and the starting activation"
+    assert stop.tasks_live_from == BuiltFrom(left.live_from)
+    assert left.live_from == (*left.activations[0].built_from, *left.activations[1].built_from)
+    assert stop.tasks_from == BuiltFrom(left.built_from)
+    assert len(left.live_from) < len(left.built_from), "the pending task is not live"
 
 
 async def test_what_a_stop_set_up_that_could_not_be_read_is_built_from_no_record() -> None:

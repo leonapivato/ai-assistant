@@ -190,10 +190,11 @@ async def test_row_a3_an_entity_linked_sender_admitted_as_the_engine_admits_one(
 
     Its requesters are the entity alone (ADR-0418 §5:2), its sight by whom one ``entity``
     bound, and it is no person's work (``persons_work``). A3 holds its records "where its
-    other bounds see it": on ``main`` it held both, the record of anyone and the one naming
-    the entity alone. From PI-b3b its sight also carries the ``covers`` bound of its starting
+    other bounds see it": ``main`` holds both, the record of anyone and the one naming the
+    entity alone. From PI-b3b its sight also carries the ``covers`` bound of its starting
     privacy, anyone here (ADR-0449 §4:1), so it holds A3's record of anyone and not A3's
     record naming the entity alone, which does not cover anyone; none of the owner's alone.
+    That narrowing is ADR-0461's row T3b (in draft), not A3's.
     """
     state = admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),

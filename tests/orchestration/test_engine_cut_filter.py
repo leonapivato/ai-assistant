@@ -353,20 +353,22 @@ async def test_recall_s_first_run_for_a_work_with_no_sender_keeps_nothing_below_
 async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_back_no_stored_find() -> None:
     """ADR-0412 §3:2: recall's first run is bounded by the starting privacy too.
 
-    The owner's memory its sight's store returns is a kind a bound store returns, so the
-    floor keeps it back no longer (ADR-0449 §5:2, ADR-0457 §2:1): it is found and counted
-    as kept back by no one. On ``main`` the floor keeping's people limb kept it back.
+    From the swap the bound is the ``covers`` bound: in a chat whose starting privacy is
+    anyone, as its labels say, the store bound to the work's sight does not return the
+    owner's memory (ADR-0449 §4:1, ADR-0420 §6:3), so nothing is found, nothing is held
+    back and the run counts nothing kept back (ADR-0449 §5:2, ADR-0457 §2:1). On ``main``
+    the store returned it and the floor keeping's people limb held it back.
     """
     secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
     harness, _ = await _deciding(secret, recall=True)
-    state = _work(OWNER_READ)
+    state = _work(OWNER_READ, starting_privacy=Viewers.anyone())
     working = _pass(state)
 
     with _Active(state), capture_logs() as logs:
         await harness.engine._recall_stage(working)
 
     assert working.recalled is not None
-    assert [item.id for item in working.recalled.result.items] == ["m-1"]
+    assert [item.id for item in working.recalled.result.items] == []
     assert working.recalled.held_back == frozenset()
     (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
     assert (event["stage"], event["against"]) == ("recall", "floor")
