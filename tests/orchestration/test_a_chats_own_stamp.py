@@ -56,8 +56,9 @@ _LINE: Final = "telegram:the-line"
 _OWNER_ALONE: Final = Viewers.named((OWNER_PERSON_ID,))
 _OWNER_AND_PROVIDER: Final = Viewers.named((OWNER_PERSON_ID, _PROVIDER))
 
-#: Each read ADR-0453 §5:2 names of the chat's starting viewers.
-_VIEWERS_FAULTS: Final[tuple[ViewersUnread, ...]] = (Unread.SETTINGS, Unread.GROUP, Unread.CARRIER)
+#: A failed read of the chat's starting viewers: its settings, a group or its carrier's link,
+#: which the caller's reader does not tell apart (ADR-0459 §3:1).
+_VIEWERS_FAULT: Final[ViewersUnread] = Unread.VIEWERS
 
 
 def _record(place: str) -> ThingRecord:
@@ -160,11 +161,17 @@ def test_a_group_resolved_to_no_member_adds_no_one_and_is_no_fault() -> None:
     assert chat_own_stamp(viewers, _record(_CONVERSATION)) == _owners(_OWNER_ALONE)
 
 
-def test_a_place_whose_starting_viewers_are_anyone_forms_a_stamp_at_anyone() -> None:
-    """A stamp at anyone names no one and is a stamp (ADR-0417 §4:3 reaches named viewers)."""
-    stamp = chat_own_stamp(Viewers.anyone(), _record(_CONVERSATION))
+def test_a_place_whose_starting_viewers_are_anyone_forms_no_stamp() -> None:
+    """ADR-0445 §7:1: a chat "whose starting viewers do not name the person its record names"
+    is not shown with a stamp of its own, and ADR-0417 §3:5: "Viewers that are anyone name no
+    one". Read together, as the coordinator ruled on this change's pre-review: not formed, and
+    the owner's chat is shown by the entry (ADR-0445 §7:2)."""
+    own = chat_own_stamp(Viewers.anyone(), _record(_CONVERSATION))
 
-    assert stamp == _owners(Viewers.anyone())
+    assert own == NotFormed(holder=OWNER_PERSON_ID, unread=frozenset())
+    assert chat_classified(own, test=_PASSES_ANY, origin_listed_or_asked=False) is (
+        ChatShown.BY_THE_ENTRY
+    )
 
 
 def test_viewers_still_naming_a_group_are_refused() -> None:
@@ -178,11 +185,11 @@ def test_viewers_still_naming_a_group_are_refused() -> None:
 # --- ADR-0453 §5:2 and ADR-0445 §7:1: not formed ------------------------------------------------
 
 
-@pytest.mark.parametrize("fault", _VIEWERS_FAULTS, ids=str)
-def test_a_failed_read_of_the_viewers_leaves_the_stamp_not_formed(fault: ViewersUnread) -> None:
-    """§5:2: the place's settings, a group its starting viewers name, its carrier's link."""
-    assert chat_own_stamp(fault, _record(_CONVERSATION)) == NotFormed(
-        holder=OWNER_PERSON_ID, unread=frozenset({fault})
+def test_a_failed_read_of_the_viewers_leaves_the_stamp_not_formed() -> None:
+    """§5:2: the place's settings, a group its starting viewers name, its carrier's link: one
+    value, the caller's reader raising on each without saying which (ADR-0459 §3:1)."""
+    assert chat_own_stamp(_VIEWERS_FAULT, _record(_CONVERSATION)) == NotFormed(
+        holder=OWNER_PERSON_ID, unread=frozenset({Unread.VIEWERS})
     )
 
 
@@ -200,9 +207,26 @@ def test_a_record_missing_or_unreadable_leaves_the_stamp_not_formed(
 
 def test_every_failed_read_is_said() -> None:
     """Both the record and a read of the viewers failed: both are said."""
-    assert chat_own_stamp(Unread.GROUP, None) == NotFormed(
-        holder=None, unread=frozenset({Unread.GROUP, Unread.RECORD})
+    assert chat_own_stamp(_VIEWERS_FAULT, None) == NotFormed(
+        holder=None, unread=frozenset({Unread.VIEWERS, Unread.RECORD})
     )
+
+
+@pytest.mark.parametrize(
+    ("holder", "unread"),
+    [
+        pytest.param(OWNER_PERSON_ID, {Unread.RECORD}, id="a-holder-with-the-record-unread"),
+        pytest.param(None, set(), id="no-holder-with-the-record-read"),
+        pytest.param(None, {Unread.VIEWERS}, id="no-holder-with-the-viewers-alone-unread"),
+    ],
+)
+def test_a_stamp_not_formed_names_no_holder_exactly_where_its_record_was_not_read(
+    holder: str | None, unread: set[Unread]
+) -> None:
+    """ADR-0445 §7:2 reads "the owner's own by a record that can be read": a record fault that
+    still named a holder would show an unnamed chat by the entry."""
+    with pytest.raises(ValueError, match="holder"):
+        NotFormed(holder=holder, unread=frozenset(unread))
 
 
 @pytest.mark.parametrize(
@@ -223,8 +247,8 @@ def test_viewers_not_naming_the_records_person_leave_the_stamp_not_formed(
 @pytest.mark.parametrize(
     ("viewers", "record_read"),
     [
-        *(pytest.param(one, True, id=f"{one}-record-read") for one in _VIEWERS_FAULTS),
-        *(pytest.param(one, False, id=f"{one}-record-unread") for one in _VIEWERS_FAULTS),
+        pytest.param(_VIEWERS_FAULT, True, id="viewers-unread-record-read"),
+        pytest.param(_VIEWERS_FAULT, False, id="viewers-unread-record-unread"),
         pytest.param(_OWNER_ALONE, False, id="viewers-read-record-unread"),
     ],
 )
@@ -245,25 +269,22 @@ def test_a_fault_is_never_read_as_viewers_that_cover(
 # --- ADR-0445 §4:1, §4:2: a stamp formed -----------------------------------------------------
 
 
-@pytest.mark.parametrize("place", [_CONVERSATION, _LINE])
-def test_a_stamp_the_test_holds_for_is_kept(place: str) -> None:
+def test_a_stamp_the_test_holds_for_is_kept() -> None:
     """ADR-0445 §4:1 (§13's row 2): a sensitive chat's work and a default chat, whose stamp
     changes nothing about the start."""
-    own = chat_own_stamp(_OWNER_AND_PROVIDER, _record(place))
+    own = chat_own_stamp(_OWNER_AND_PROVIDER, _record(_CONVERSATION))
 
     assert chat_classified(own, test=_SENSITIVE_WORK, origin_listed_or_asked=False) is (
         ChatShown.KEPT
     )
 
 
-@pytest.mark.parametrize("named", [True, False])
-@pytest.mark.parametrize("place", [_CONVERSATION, _LINE])
-def test_the_owners_chat_the_test_fails_for_is_shown_by_the_entry(place: str, named: bool) -> None:
+def test_the_owners_chat_the_test_fails_for_is_shown_by_the_entry() -> None:
     """ADR-0445 §3:1, §4:2 (§13's row 1): a default chat's work and a sensitive chat, whose
-    viewers do not cover its starting privacy, origin or not."""
-    own = chat_own_stamp(_OWNER_ALONE, _record(place))
+    viewers do not cover its starting privacy."""
+    own = chat_own_stamp(_OWNER_ALONE, _record(_CONVERSATION))
 
-    assert chat_classified(own, test=_DEFAULT_WORK, origin_listed_or_asked=named) is (
+    assert chat_classified(own, test=_DEFAULT_WORK, origin_listed_or_asked=False) is (
         ChatShown.BY_THE_ENTRY
     )
 
@@ -320,24 +341,22 @@ def test_a_trigger_holding_the_speaker_keeps_the_stamp_whatever_live_stamp_stand
         privacy=_OWNER_AND_PROVIDER,
         requesters=(OWNER_PERSON_ID,),
     )
-    own = chat_own_stamp(_OWNER_AND_PROVIDER, _record(_LINE))
+    own = chat_own_stamp(_OWNER_AND_PROVIDER, _record(_CONVERSATION))
 
     assert chat_classified(own, test=test, origin_listed_or_asked=False) is ChatShown.KEPT
 
 
 def test_a_stranger_s_work_shows_the_owners_chat_by_the_entry() -> None:
     """ADR-0445 §13's rows 3 and 4: a work whose start holds Unknown alone, the owner not
-    being in it, shows the owner's chats by the entry."""
+    being in it, shows the owner's chats by the entry, its origin among them."""
     test = _test(
         start=Score.of(_unknown(_OWNER_AND_PROVIDER), HUB_STAMP),
         privacy=_OWNER_AND_PROVIDER,
         requesters=(),
     )
-    for place in (_CONVERSATION, _LINE):
-        own = chat_own_stamp(_OWNER_AND_PROVIDER, _record(place))
-        assert chat_classified(own, test=test, origin_listed_or_asked=False) is (
-            ChatShown.BY_THE_ENTRY
-        )
+    own = chat_own_stamp(_OWNER_AND_PROVIDER, _record(_CONVERSATION))
+
+    assert chat_classified(own, test=test, origin_listed_or_asked=True) is ChatShown.BY_THE_ENTRY
 
 
 # --- ADR-0445 §7:2: a stamp not formed --------------------------------------------------------
@@ -360,7 +379,7 @@ def test_a_chat_whose_record_cannot_be_read_is_shown_by_the_entry_where_named_al
 
 
 @pytest.mark.parametrize("named", [True, False])
-@pytest.mark.parametrize("fault", [*_VIEWERS_FAULTS, None], ids=str)
+@pytest.mark.parametrize("fault", [_VIEWERS_FAULT, None], ids=str)
 def test_the_owners_chat_whose_stamp_is_not_formed_is_shown_by_the_entry(
     fault: ViewersUnread | None, named: bool
 ) -> None:
@@ -377,7 +396,7 @@ def test_the_owners_chat_whose_stamp_is_not_formed_is_shown_by_the_entry(
 def test_another_persons_chat_whose_stamp_is_not_formed_is_shown_only_where_named() -> None:
     """§7:2: a chat that is not the owner's own is shown by the entry only as an origin, a
     list's place or an asked place."""
-    own = NotFormed(holder=_OTHER, unread=frozenset({Unread.SETTINGS}))
+    own = NotFormed(holder=_OTHER, unread=frozenset({Unread.VIEWERS}))
 
     assert chat_classified(own, test=_PASSES_ANY, origin_listed_or_asked=True) is (
         ChatShown.BY_THE_ENTRY
@@ -412,10 +431,12 @@ def _imports(tree: ast.Module) -> set[str]:
 
 def _referred(tree: ast.Module) -> set[str]:
     """Every name the code refers to, as a name, an attribute or an imported name, an alias
-    and the name it aliases both."""
+    and the name it aliases both, and every text constant it holds."""
     names: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names.add(node.value)
+        elif isinstance(node, ast.Name):
             names.add(node.id)
         elif isinstance(node, ast.Attribute):
             names.add(node.attr)
@@ -428,11 +449,12 @@ def _referred(tree: ast.Module) -> set[str]:
 
 
 def test_nothing_in_src_reads_a_chats_stamp_or_its_classification() -> None:
-    """ADR-0459 §2:2: no module of the package but the stamp's own imports it, under any
-    spelling, or refers to either function by name, as a name, an attribute or an import;
-    PT-b2 names its readers in ``_READERS`` (§2:3), and this fails on any other.
+    """ADR-0459 §2:2: no module of the package but the stamp's own imports it, absolutely,
+    relatively or under an alias, or refers to it or to either function by name, as a name,
+    an attribute, an imported name or a text constant (a ``getattr`` by a literal among
+    them); PT-b2 names its readers in ``_READERS`` (§2:3), and this fails on any other.
 
-    What this cannot see: a read through ``importlib`` or a name built at run time."""
+    What this cannot see: a name built at run time, such as a text joined from pieces."""
     package = Path(ai_assistant.__file__).parent
     leaf = _MODULE.rpartition(".")[2]
     for path in sorted(package.rglob("*.py")):
@@ -442,4 +464,5 @@ def test_nothing_in_src_reads_a_chats_stamp_or_its_classification() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imported = {one for one in _imports(tree) if one.startswith(_MODULE) or one == leaf}
         assert not imported, module
-        assert not (_FUNCTIONS & _referred(tree)), module
+        referred = _referred(tree)
+        assert not ((_FUNCTIONS | {_MODULE, leaf}) & referred), module
