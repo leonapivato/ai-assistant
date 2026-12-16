@@ -91,12 +91,15 @@ async def test_a_turn_in_the_owner_s_chat_at_its_own_level_counts_nothing_below_
     assert all(one["kept"] == tuple((kind.value, 0) for kind in BlockKind) for one in rounds)
 
 
-async def test_a_turn_in_a_chat_set_to_anyone_counts_the_owner_s_records_below_its_cut(
+async def test_a_turn_in_a_chat_set_to_anyone_counts_no_record_its_store_left_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """§4:3's condition, counted and not acted on: the work is shown and answers as it did.
-    The counting build, by hand; deciding, the work re-runs
-    (``test_composition_audience_decides``)."""
+    """ADR-0449's row U7 and ADR-0457's row Y9 (each test-only): in the counting build the
+    work's ``covers`` bound, the chat's starting privacy, anyone, decides whatever the mode,
+    so the store bound to its sight does not return the earlier reply scored for the owner
+    alone, and the counts are over what the keeping keeps (ADR-0457 §2:1): nothing is below
+    the cut and the work would not have re-run. On ``main`` the earlier reply was shown,
+    counted below the cut, and ``would_rerun`` was true. Either way the work answers."""
     monkeypatch.setattr(composition, "CUT_MODE", CutMode.COUNT)
     built = build_phased(tmp_path, monkeypatch)
     await built.engine.start()
@@ -115,13 +118,8 @@ async def test_a_turn_in_a_chat_set_to_anyone_counts_the_owner_s_records_below_i
     assert answered == [REPLY, REPLY]
     (event,) = [one for one in _counted(logs) if one["event"] == CUT_COUNTED]
     assert (event["floor"], event["cut"]) == ("anyone", "anyone")
-    # The earlier reply, scored the home's people while ADR-0393 §4:4 holds, is below it.
-    assert event["would_rerun"] is True
-    below = dict(event["below"])
-    assert below["message"] >= 1
-    assert below["input"] == 0
-    # Planning's briefing is shown the same records, and they are counted there too.
+    assert event["would_rerun"] is False
+    assert all(count == 0 for _, count in event["below"])
     briefing = next(one for one in _counted(logs) if one["event"] == RUN_COUNTED)
     assert briefing["stage"] == "planning"
-    assert dict(briefing["kept"])["message"] >= 1
-    assert dict(briefing["kept"])["input"] == 0
+    assert all(count == 0 for _, count in briefing["kept"])

@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 from channel_receiver_contract import event_input
 from exchange_support import reported
-from sight_support import by_whom
+from sight_support import by_whom, covers_of
 from story_support import AT, activation
 from test_activation_state import _admitted as _admitted_with_no_sender
 from test_engine import AT as ENGINE_AT
@@ -188,9 +188,12 @@ async def test_row_a3_an_entitys_work_holds_a_record_of_anyone_or_naming_it() ->
 async def test_row_a3_an_entity_linked_sender_admitted_as_the_engine_admits_one() -> None:
     """A3 through ``admit_channel``, as the engine admits an entity-linked sender's input.
 
-    Its requesters are the entity alone (ADR-0418 §5:2), its sight one ``entity`` bound,
-    and it is no person's work (``persons_work``), so it holds a record of anyone or naming
-    the entity and none of the owner's alone.
+    Its requesters are the entity alone (ADR-0418 §5:2), its sight by whom one ``entity``
+    bound, and it is no person's work (``persons_work``). A3 holds its records "where its
+    other bounds see it": on ``main`` it held both, the record of anyone and the one naming
+    the entity alone. From PI-b3b its sight also carries the ``covers`` bound of its starting
+    privacy, anyone here (ADR-0449 §4:1), so it holds A3's record of anyone and not A3's
+    record naming the entity alone, which does not cover anyone; none of the owner's alone.
     """
     state = admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
@@ -204,8 +207,12 @@ async def test_row_a3_an_entity_linked_sender_admitted_as_the_engine_admits_one(
     assert state.requesters == (_ENTITY,)
     sight = _sight_of(state)
     assert by_whom(sight) == (SightBound.entity(_ENTITY),)
+    assert covers_of(sight) == (Viewers.anyone(),)
     assert persons_work(state.work_facts, state.held_senders) is None
-    assert await _held(sight, _ANYONES, _ENTITYS, _OWNERS_ALONE) == [True, True, False]
+    anyones, entitys, owners = await _held(sight, _ANYONES, _ENTITYS, _OWNERS_ALONE)
+    assert anyones, "A3's record of anyone: held"
+    assert not entitys, "A3's record naming the entity alone: not held, its covers bound"
+    assert not owners
 
 
 async def test_row_a4_the_owners_work_and_act_hold_no_record_naming_neither() -> None:

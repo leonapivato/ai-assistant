@@ -440,17 +440,22 @@ async def test_in_a_chat_set_to_anyone_a_request_whose_understanding_asks_re_run
     assert not record.is_open
 
 
-async def test_a_first_pass_says_only_that_nothing_is_shown_where_its_privacy_emptied_recall(
+async def test_row_t4_a_first_pass_whose_store_returned_no_find_says_recall_found_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3879, ADR-0353 §8:2: a section the starting privacy emptied says only that nothing is
-    shown. The first pass's recall found the owner's memory and kept it back."""
+    """ADR-0461's row T4 (in draft): the notice. In a chat set to anyone the store bound to
+    the first pass's sight does not return the owner's memory (ADR-0420 §6:3), so recall
+    found nothing and its section reads as an empty one, with no trace that anything was
+    left out (ADR-0420 §6:6). On ``main`` recall found the memory, the floor keeping kept it
+    back, and the section said only "Nothing is shown." (#3879, ADR-0353 §8:2)."""
     phased, _, _, models, _ = await _asked_in_a_chat_set_to_anyone(
         tmp_path, monkeypatch, asks=False
     )
 
     (first_pass,) = understood(phased, models)
-    assert recalled(first_pass).strip() == "Nothing is shown."
+    assert recalled(first_pass).strip() == (
+        "Nothing is shown: recall found no memory for this stimulus."
+    )
 
 
 async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_unasked(

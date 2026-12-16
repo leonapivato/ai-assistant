@@ -365,7 +365,8 @@ async def test_while_the_mode_counts_no_work_re_runs_and_nothing_shown_changes()
     """§6:2: ``rerun_due`` never answers, an ask included; the first pass is the pass, and
     the keeping keeps nothing back. ADR-0449 §4:1: the memory store bound to the work's
     sight leaves the owner's memory out below the chat's privacy in this mode too, so it is
-    not shown; on ``main`` the store returned it and the first pass was shown it."""
+    not shown (ADR-0449's row U7, "decide whatever the mode", test-only); on ``main`` the
+    store returned it and the first pass was shown it."""
     chat = await _chat(CutMode.COUNT, asks=True)
 
     with capture_logs() as logs:
