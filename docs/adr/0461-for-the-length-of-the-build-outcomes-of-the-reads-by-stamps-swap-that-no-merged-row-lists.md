@@ -290,7 +290,10 @@ by condition:
   person's work, outside the mark (`send_outcome`, `NO_PERSONS_WORK`). From PI-b3b the record is not
   returned, the mark stays as the starting privacy gives it, and the reply is sent (*evaluated* on
   `core`: an audience of the owner passes a mark of anyone in a work no person's, and not a mark of
-  no one; *read*; not driven). It is §2:1's case, with §2:2's clause.
+  no one; *read*; **not driven**). It is §2:1's case, with §2:2's clause. **This case is evaluated
+  on `core` and awaits the code lane's driven result on both trees** (whether the work is offered
+  the look-up, whether `main` returns the record, what the mark becomes, whether the reply is sent),
+  pinned by a test named for row T3b; until then it is not told or reviewed as fact.
 
 ADR-0442's row A3 is not made false: its *Held where its other bounds see it* holds with the `covers`
 bound among them, so row T3b is for visibility, as T5d is, and takes no record.
@@ -410,13 +413,14 @@ condition, with §2:2's clause:
 Duties, not rules:
 
 - **Told to the owner**, as outcomes they can overrule: row T1 with §2:2's clause, its four known
-  routes and #4179; row T2, that it cannot occur; row T3b, an entity sender's reply sent after a look-up
-  returns less; rows T4, T4b graded as §4's note grades it (a
+  routes and #4179; row T2, that it cannot occur; rows T4, T4b graded as §4's note grades it (a
   superseded summary shown as current, within T1 a reply stating it, and a call to named addresses
   whose row the owner lowered run unasked stating it), T4c, T5a (the check of a send no longer a
   ground for asking; the email unasked only where its row was lowered), T5d and T5e; that under the audiences the check of a send reads,
   no reply or card `main` holds back goes out on T1's ground; with ADR-0455's row X14, ADR-0457's row Y12, and that what the routes put into a sent reply
   is written into its work's episode at the wider privacy (T5c).
+- **Row T3b's look-up case**: told to the owner only once the code lane has driven it on both
+  trees and its result agrees with §3's note; until then it is held, and not told or reviewed as fact.
 - **Before PI-b3b merges**: #4182 closed by a change in the story store, dispatched as its own lane
   (§1:4).
 - **Before any deploy**: row T1 re-checked once ADR-0452 §6:1 and ADR-0456 §3:1 have ended, so that
@@ -451,7 +455,7 @@ composition with one person admitted, against `main` at `3815572e6`. Marked with
 | T1 | A work with a sender, before the ask answers, looks up a record left out (an owner's work in a place whose starting viewers the owner set to anyone or to name another person; a task's firing with a person author; not exhaustive), and its reply and card into places whose audience, as their kind declares it, is the owner's | Returned and shown; the mark narrowed to the owner, which covers those audiences: the reply and card sent | Not returned; the mark not narrowed; the reply and card sent, written without the record, holding no text, count, label or name of it save what §2:2's four routes give | Only narrows what is shown: no reply or card `main` holds back goes out | §2; ADR-0420 §6:3; ADR-0442 §6:1 | ADR-0442's row B2 names the read | Read; the audiences evaluated; the code lane reports it driven on both trees |
 | T2 | A first pass in the owner's own chats, and a stored record at privacy no one or naming no person | Not held by the bounds: not shown | The same | No change against `main`: cannot occur | §3:1; ADR-0420 §6:7; ADR-0442's row A4 | No | Evaluated; the code lane reports it driven |
 | T3 | A default-chat work with providers, and a record naming the owner and not every provider (at the owner and another person; not exhaustive) | Shown; the mark not narrowed | Not shown | Only narrows what is shown | §3:3; ADR-0420 §6:3 | ADR-0442's B1 and ADR-0457's Y3 for their cases; no row for this one | Evaluated |
-| T3b | A work whose sender is identified as an entity, its starting privacy naming more than that entity (a new conversation at anyone; not exhaustive), and a record naming the entity that does not cover that privacy (at the entity alone) | Held (ADR-0442's A3); kept back from every run by the floor keeping; returned by a look-up, narrowing the mark to no one, the reply not sent | Not held: not shown, not returned; the reply sent | Only narrows what is shown, save a look-up's: there a send `main` holds back goes out | §3's note; §2:1; ADR-0420 §6:3; ADR-0442's A3 | ADR-0442's A3, by its *other bounds* | Holding evaluated; the code lane drives it at anyone; the send evaluated on `core`, not driven |
+| T3b | A work whose sender is identified as an entity, its starting privacy naming more than that entity (a new conversation at anyone; not exhaustive), and a record naming the entity that does not cover that privacy (at the entity alone) | Held (ADR-0442's A3); kept back from every run by the floor keeping; returned by a look-up, narrowing the mark to no one, the reply not sent | Not held: not shown, not returned; the reply sent | Only narrows what is shown, save a look-up's: there a send `main` holds back goes out | §3's note; §2:1; ADR-0420 §6:3; ADR-0442's A3 | ADR-0442's A3, by its *other bounds* | Holding evaluated; the code lane drives it at anyone; the look-up's send evaluated on `core` and awaiting the code lane's driven result |
 | T4 | A section a keeping emptied of stored records, in a work whose starting privacy is wider than they (a place set to anyone before the ask answers; not exhaustive) | "Nothing is shown." | The section's text for nothing found | Only narrows what is shown: no trace of a record left out | §4:1; ADR-0420 §6:6; ADR-0383 §8:2 | No | Read; the code lane reports it driven |
 | T4b | A matter whose summary's newest version the `covers` bound leaves out | Rendered withheld, the reader told so; within T1, the newest returned by the look-up | Until #4182 is mended, a stop (§2:3); then the newest version the sight holds, older, or none, with every note and episode since it pending; no one told a summary was withheld | Something is now shown that was not: a superseded summary as current; within T1, a reply states it, and a call to named addresses run unasked (row T5a) may | §4:3; ADR-0452 §2:1, §2:2; ADR-0304 §4:2 as §9 records it | ADR-0452's first row of §9, from PI-a, for the newest held | Read, not driven |
 | T4c | A matter's count of changes where `main`'s keeping kept back something of its view | Not shown | Shown, counting what the sight holds | Something is now shown that was not | §4's note; ADR-0452 §6:2 | No | Read |
