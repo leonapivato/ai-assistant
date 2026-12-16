@@ -1086,7 +1086,8 @@ class TelegramCards:
         """Post ``request``'s card into the line's chat, and say how it went (§2:7, §4:2).
 
         The card is recorded on its request through ``plans``, the plan store bound to the
-        sight of the work that asked, whose own request it is (ADR-0383 §7:4, §7:5).
+        sight of the work that asked, never its writing sight, whose own request it is and
+        which that store holds (ADR-0383 §7:4, §7:5; ADR-0457 §5:1).
 
         Returns:
             Sent, with what it sent; *not done* or *unknown*, as ADR-0323 §6:2-§6:5
@@ -1147,7 +1148,8 @@ class TelegramCards:
     ) -> None:
         """Record the card on its request, with its token (§4:10); a fault is logged.
 
-        Through ``plans``, bound to the asking work's sight (ADR-0383 §7:5): a work's write.
+        Through ``plans``, bound to the asking work's sight, never its writing sight
+        (ADR-0383 §7:5, ADR-0457 §5:1): a work's write.
         """
         try:
             await plans.record_approval_card(

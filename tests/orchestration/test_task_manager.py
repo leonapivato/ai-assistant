@@ -215,9 +215,12 @@ async def test_nothing_set_up_is_still_live_for_an_activation_that_spawned_nothi
 
 
 async def test_a_pending_task_it_spawned_is_still_live_and_stays_pending() -> None:
-    """§2:4, §3:3: the read cancels nothing, and shows the task with its parts."""
+    """§2:4, §3:3: the read cancels nothing, and shows the task with its parts. The
+    spawning work's episode is written, as every spawning work's is, so its parent is named
+    (ADR-0457 §4:5 names a parent only where the work's sight holds its episode)."""
     world = _World()
     step = activation()
+    await world.memory.add(conversation_episode(CHAT.instance_id, f"activation:{step}"))
     task = await write_task(
         world.plans, step, when=DueAt(at=AT + timedelta(minutes=40)), instruction="the notes"
     )
@@ -674,9 +677,11 @@ async def test_a_cancel_without_the_persons_authority_names_only_its_own_spawn()
 
 
 async def test_the_list_pull_shows_each_pending_task_with_its_parent() -> None:
-    """§4:6: so planning can tell which belong together."""
+    """§4:6: so planning can tell which belong together. The parent's episode is written,
+    as every spawning work's is (ADR-0457 §4:5 names a parent only where it is held)."""
     world = _World()
     parent = activation()
+    await world.memory.add(conversation_episode(CHAT.instance_id, f"activation:{parent}"))
     one = await write_task(world.plans, parent, when=DueAt(at=AT + timedelta(hours=1)))
     other = await write_task(world.plans, parent, when=DueAt(at=AT + timedelta(hours=2)))
 

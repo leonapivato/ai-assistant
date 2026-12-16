@@ -3,16 +3,21 @@
 **The named test.** It fails where any module but the two §3:3 names reads the writing
 sight: the write checks ADR-0452 §4:3 names, a request's in ``approval_calls.py``
 (``ApprovalCalls._writing``) and a task's in ``task_manager.py`` (``TaskManager.spawn``),
-which bind the plan store they write through to it. The writing sight is read through one
-accessor, :func:`~ai_assistant.orchestration.activation_state.writing_sight`, and held in
-one field, ``ActivationState._writing_sight``, made by ``ActivationState._see`` alone. Any
-reference to either name in the package, by its own name, as an attribute or in an import,
-is read as reading it; its name in a docstring is not, nor a string passed to ``getattr``.
-An import is placed in a scope of its own, ``<import>``, so the two modules may import the
-accessor and no other module-level code of theirs may name it.
+which bind the plan store they write through to it; and, as ADR-0457 §5:4's exception for
+one read, the Task Manager's read of the person's zone (``TaskManager.zone_of``), which a
+second test pins as the only read of the person-model store through it (§5:6). The writing
+sight is read through one accessor,
+:func:`~ai_assistant.orchestration.activation_state.writing_sight`, and held in one field,
+``ActivationState._writing_sight``, made by ``ActivationState._see`` alone. Any reference to
+either name in the package, by its own name, as an attribute or in an import, is read as
+reading it; its name in a docstring is not, nor a string passed to ``getattr``. An import is
+placed in a scope of its own, ``<import>``, so the two modules may import the accessor and
+no other module-level code of theirs may name it.
 
-**Equal to the work's sight until PI-b3b** (ADR-0455 §2:2): both are made handed no
-privacy, so neither carries a ``covers`` bound, and the second half pins that.
+**The work's sight without its ``covers`` bound** from PI-b3b (ADR-0455 §3:3, ADR-0449
+§4:1): the writing sight is handed no privacy, so carries none, and the work's carries one
+holding its cut's privacy until understanding's ask answers. These cases, which until PI-b3b
+pinned the two equal, now pin that difference (ADR-0455 §2:2 ends at PI-b3b).
 """
 
 from __future__ import annotations
@@ -72,6 +77,8 @@ READERS: Final = frozenset(
         # ADR-0452 §4:3's task check and the plan store it writes through.
         "orchestration/task_manager.py:<import>",
         "orchestration/task_manager.py:TaskManager.spawn",
+        # ADR-0457 §5:4: the person's zone, to compute and render a task's times alone.
+        "orchestration/task_manager.py:TaskManager.zone_of",
     }
 )
 
@@ -132,8 +139,45 @@ def writing_sight_readers(root: Path = _PACKAGE) -> frozenset[str]:
 
 
 def test_only_the_two_write_checks_read_the_writing_sight() -> None:
-    """ADR-0455 §3:3, §3:4: read by ADR-0452 §4:3's checks alone, and by no other code."""
+    """ADR-0455 §3:3, §3:4: read by ADR-0452 §4:3's checks alone, and by no other code, save
+    ADR-0457 §5:4's one read of the person's zone."""
     assert writing_sight_readers() == READERS
+
+
+#: The names a person-model read goes by in the package: the holder's ``people`` and the
+#: zones' reads (``PersonZones.of``, ``_zones``).
+_PERSON_READS: Final = frozenset({"people", "_zones", "zones"})
+
+
+def _reads_people(node: ast.AST) -> bool:
+    """Whether ``node`` names a person-model read: the holder's store, or the zones."""
+    return any(
+        (isinstance(one, ast.Attribute) and one.attr in _PERSON_READS)
+        or (isinstance(one, ast.Name) and one.id in _PERSON_READS)
+        for one in ast.walk(node)
+    )
+
+
+def test_the_zone_is_the_one_person_model_read_through_the_writing_sight() -> None:
+    """ADR-0457 §5:6's second test: of every function that reads the writing sight, only
+    ``TaskManager.zone_of`` reads the person-model store, the person's zone; it fails where
+    any other reader of the writing sight reads that store."""
+    found: set[str] = set()
+    for path in sorted(_PACKAGE.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        module = path.relative_to(_PACKAGE).as_posix()
+        for owner in ast.walk(tree):
+            if not isinstance(owner, ast.ClassDef | ast.Module):
+                continue
+            for node in owner.body:
+                if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                    continue
+                readers = _Readers(module)
+                readers.visit(node)
+                if readers.found and _reads_people(node):
+                    prefix = f"{owner.name}." if isinstance(owner, ast.ClassDef) else ""
+                    found.add(f"{module}:{prefix}{node.name}")
+    assert found == {"orchestration/task_manager.py:TaskManager.zone_of"}
 
 
 def test_the_reading_sees_every_way_the_writing_sight_is_read(tmp_path: Path) -> None:
@@ -217,9 +261,16 @@ def _both(state: ActivationState) -> tuple[Sight, Sight]:
 
 
 def _equal_and_uncovered(state: ActivationState) -> None:
+    """From PI-b3b (ADR-0455 §3:3, ADR-0449 §4:1): the writing sight is the work's sight
+    without its ``covers`` bound, which holds the work's cut's privacy as it stands."""
     work, writing = _both(state)
-    assert writing == work
     assert all(one.kind is not SightBoundKind.COVERS for one in writing.bounds)
+    covers = [one for one in work.bounds if one.kind is SightBoundKind.COVERS]
+    assert [one.viewers for one in covers] == [state.cut_privacy]
+    assert tuple(one for one in work.bounds if one.kind is not SightBoundKind.COVERS) == (
+        writing.bounds
+    )
+    assert (writing.reader, writing.activation) == (work.reader, work.activation)
 
 
 @pytest.mark.parametrize("sender", [_OWNER, _UNIDENTIFIED], ids=["owner", "unidentified"])

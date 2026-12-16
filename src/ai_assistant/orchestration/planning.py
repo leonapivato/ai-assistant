@@ -5958,12 +5958,17 @@ class _Request:
             self.shown.marked = True
         shown["set_by"] = entry.author
         shown["suggests"] = [self._place_named(one) for one in entry.places] or _NONE_FOUND
-        shown["parent"] = {
-            "episode": self._book.label(
-                LabelKind.EPISODE, f"activation:{entry.parent}", named=named
-            ),
-            "is": entry.parent_text,
-        }
+        # ADR-0457 §4:5: a parent whose episode the work's sight does not hold is not named.
+        shown["parent"] = (
+            {"is": entry.parent_text}
+            if entry.parent is None
+            else {
+                "episode": self._book.label(
+                    LabelKind.EPISODE, f"activation:{entry.parent}", named=named
+                ),
+                "is": entry.parent_text,
+            }
+        )
         return shown
 
     def _activation(

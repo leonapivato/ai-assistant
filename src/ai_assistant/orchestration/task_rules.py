@@ -70,6 +70,25 @@ _WEEK_AND_A_DAY: Final = 8
 _WEEK: Final = tuple(RuleDay)
 
 
+class UnnamedZone(ZoneInfo):
+    """The person's zone, to compute and render a task's times in, never named in them.
+
+    ADR-0457 §5:5: where the zone the person-model store bound to a work's sight gives is
+    not the one its writing sight gives (``TaskManager.zone_of``), a task's times are
+    computed and rendered in the person's zone, read through the writing sight (§5:4), and
+    no rendering of them to that work names the zone or its offset: each is a bare local
+    time (:func:`zone_said`). A zone like any other in every computation.
+    """
+
+
+def zone_said(zone: ZoneInfo) -> str | None:
+    """The name a task's rendering gives ``zone``, or ``None`` where it gives none.
+
+    ``None`` for an :class:`UnnamedZone` alone (ADR-0457 §5:5); its key otherwise.
+    """
+    return None if isinstance(zone, UnnamedZone) else zone.key
+
+
 def resolve_zone(name: str) -> ZoneInfo | None:
     """The zone an IANA name names, or ``None`` where ``zoneinfo`` does not resolve it.
 
@@ -376,7 +395,8 @@ def rule_text(rule: DueOnRule, *, today: date, zone: ZoneInfo) -> str:
 
     Such as ``every weekday at 7:00 AM, until Friday 31 October``. A rule naming its
     zone is said in it, and one naming none with the person's zone it follows, named
-    (§4:3, §6:1), so whose 7:00 AM it is never needs guessing (#3451). A from on or
+    (§4:3, §6:1), so whose 7:00 AM it is never needs guessing (#3451), save where the
+    zone is not to be named (:class:`UnnamedZone`, ADR-0457 §5:5). A from on or
     before ``today`` constrains nothing (§4:4), so it is not said.
 
     Args:
@@ -391,10 +411,15 @@ def rule_text(rule: DueOnRule, *, today: date, zone: ZoneInfo) -> str:
     else:
         repeats = "every day"
     said = f"{repeats} at {clock_text(rule.time_of_day)}"
+    named = zone_said(zone)
     if rule.zone is not None:
         said += f" {rule.zone} time"
+    elif named is None:
+        # ADR-0457 §5:5: the person's zone, not named where the work's sight does not
+        # hold its part.
+        said += " in the person's zone, which it follows"
     else:
-        said += f" in the person's zone, which it follows (now {zone.key})"
+        said += f" in the person's zone, which it follows (now {named})"
     if rule.from_date is not None and rule.from_date > today:
         said += f", from {day_text(rule.from_date, today=today)}"
     if rule.until_date is not None:

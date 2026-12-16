@@ -110,6 +110,7 @@ from ai_assistant.orchestration.person_calls import NotDone
 from ai_assistant.orchestration.said import NOTHING, Recorded
 from ai_assistant.orchestration.task_rules import (
     PersonZones,
+    UnnamedZone,
     first_occurrence,
     local_instant,
     resolve_zone,
@@ -677,10 +678,18 @@ class TaskParents:
         found: Each parent the read describes a task by, by its activation.
         read: Whether the episodes could be read; where they could not, each task is
             described from where and when it was set, its parent unread.
+        held: The parents whose episode the read's sight holds, finished or not, which
+            alone an entry names (ADR-0457 §4:5); ``None`` where the read was not made
+            through a sight that can leave one out, and each is named as built.
+        waits_held: The tasks the tasks read wait on that the read's sight holds, which
+            alone an entry names (ADR-0457 §4:5); ``None`` where not read, and each is
+            named as built.
     """
 
     found: Mapping[str, TaskParent]
     read: bool = True
+    held: frozenset[str] | None = None
+    waits_held: frozenset[str] | None = None
 
     def built_from(self, task: ScheduledTask) -> tuple[Recorded, ...]:
         """What the read gave ``task``'s entry (ADR-0394 §2:1, ADR-0395 §5:3).
@@ -694,6 +703,27 @@ class TaskParents:
             return UNREAD
         parent = self.found.get(task.parent)
         return () if parent is None else (parent.score,)
+
+
+#: A task's due text where a task it waits on is one the sight does not hold: as though
+#: no such task were written, naming none and giving no instant (ADR-0457 §4:5).
+_WAITS_UNHELD: Final = "once every task it waits on has ended"
+
+
+async def _waits_held(plans: Bound[PlanStore], tasks: Sequence[ScheduledTask]) -> frozenset[str]:
+    """The tasks ``tasks`` wait on that ``plans`` holds (ADR-0457 §4:5).
+
+    Raises:
+        PlanningError: If the store cannot be read.
+    """
+    waited = list(
+        dict.fromkeys(
+            one for task in tasks if isinstance(task.when, DueAfterTasks) for one in task.when.tasks
+        )
+    )
+    if not waited:
+        return frozenset()
+    return frozenset(one.id for one in await plans.scheduled_tasks(waited))
 
 
 class TaskManager:
@@ -710,7 +740,10 @@ class TaskManager:
     are made through the plan store bound to the calling work's writing sight, its bounds
     by requester and by sender alone
     (:func:`~ai_assistant.orchestration.activation_state.writing_sight`; ADR-0452 §4:3,
-    ADR-0455 §3:3). The same operations from outside (§10:1,
+    ADR-0455 §3:3), save a spawn naming a task the work's sight does not hold, made
+    through the work's sight (ADR-0457 §4:2); and :meth:`zone_of`, which reads the person's
+    zone through the writing sight to compute and render a task's times (ADR-0457 §5:4).
+    The same operations from outside (§10:1,
     §10:2), :meth:`scheduled_outside_a_work`, :meth:`recent_outside_a_work`,
     :meth:`cancel_outside_a_work` and :meth:`replace`, are the owner's own acts and no
     work's (§10:5): they run with one implementation each, shared with a work's (§10:4),
@@ -792,9 +825,20 @@ class TaskManager:
     async def zone_of(self, person: str) -> ZoneInfo:
         """``person``'s zone, which their tasks' times are read and rendered in (§3:3).
 
-        A work's read, through the person-model store bound to its sight (§7:7).
+        A work's read (§7:7), made twice (ADR-0457 §5:4, §5:5): through the person-model
+        store bound to its **writing sight**, the one read of that store the writing sight
+        admits, to compute and render a task's times in, so they are in the person's zone
+        as on ``main`` (ADR-0340 §6:1); and through the store bound to its **sight**, to
+        tell whether that sight holds the part the zone came from. Where the two give
+        different zones, the zone is returned unnamed (:class:`~ai_assistant.
+        orchestration.task_rules.UnnamedZone`), so no rendering names it; where they
+        agree, as built.
         """
-        return await self._zones.of(person, sight=self._sight())
+        computed = await self._zones.of(person, sight=writing_sight())
+        seen = await self._zones.of(person, sight=self._sight())
+        if seen.key == computed.key or computed.key is None:
+            return computed
+        return UnnamedZone(computed.key)
 
     async def listing(self, spawner: Spawner) -> TaskListing:
         """The list pull: the three queries, for the person ``spawner`` is for (§4:6).
@@ -926,7 +970,7 @@ class TaskManager:
         held = await plans.person_scheduled_tasks(person, [OccurrenceState.PENDING])
         told = await read_zone(person) if zone is None else zone
         shown = held[: self._limits.listing_bound]
-        parents = await self._parents(memory, shown)
+        parents = await self._parents(memory, shown, plans)
         return tuple(self.entry(one, told, parents=parents) for one in shown)
 
     async def still_live(
@@ -1071,23 +1115,42 @@ class TaskManager:
         parent's own unless a replace wrote it; where the episodes cannot be read, what
         it answers says so (ADR-0394 §2:1). A work's read, by its sight (§7:7).
         """
-        return await self._parents(self._work_memory(), tasks)
+        return await self._parents(self._work_memory(), tasks, self._work_plans())
 
     async def _parents(
-        self, memory: Bound[MemoryStore], tasks: Sequence[ScheduledTask]
+        self,
+        memory: Bound[MemoryStore],
+        tasks: Sequence[ScheduledTask],
+        plans: Bound[PlanStore] | None = None,
     ) -> TaskParents:
-        """The one implementation of :meth:`parents`, over ``memory``."""
+        """The one implementation of :meth:`parents`, over ``memory``.
+
+        With ``plans``, which parents' episodes ``memory`` holds, and which tasks the
+        tasks wait on ``plans`` holds, each read through the same sight, so an entry names
+        none it does not hold (ADR-0457 §4:5).
+
+        Raises:
+            PlanningError: If ``plans`` cannot be read.
+        """
         found: dict[str, TaskParent] = {}
+        waits_held = None if plans is None else await _waits_held(plans, tasks)
         rest = sorted({one.parent for one in tasks})
         if not rest:
-            return TaskParents(found)
+            return TaskParents(found, waits_held=waits_held)
         try:
-            read = without_open_episodes(
-                await memory.get_many([f"activation:{one}" for one in rest])
-            )
+            raw = await memory.get_many([f"activation:{one}" for one in rest])
         except MemoryStoreError:
             _log.warning("task_parent_unread", stage="task_scheduler", reason="store_failed")
-            return TaskParents(found, read=False)
+            return TaskParents(
+                found,
+                read=False,
+                held=None if plans is None else frozenset(),
+                waits_held=waits_held,
+            )
+        held = (
+            None if plans is None else frozenset(one for one in rest if f"activation:{one}" in raw)
+        )
+        read = without_open_episodes(raw)
         for one in rest:
             record = read.get(f"activation:{one}")
             if not isinstance(record, EpisodicMemory):
@@ -1097,7 +1160,7 @@ class TaskManager:
                 found[one] = TaskParent(
                     processing.trigger.channel, processing.started_at, Recorded.of(record)
                 )
-        return TaskParents(found)
+        return TaskParents(found, held=held, waits_held=waits_held)
 
     async def described(
         self, task: ScheduledTask, zone: ZoneInfo, *, spawner: Spawner | None = None
@@ -1273,8 +1336,16 @@ class TaskManager:
 
         It is built from ``task``, as the read that gave it says its score and its mark,
         and from what ``parents`` gave it (ADR-0394 §2:1).
+
+        **As though nothing the sight does not hold were written** (ADR-0457 §4:5): its
+        wait names only the tasks ``parents`` found held, and where any task it waits on
+        is not, it falls due "once every task it waits on has ended", with no instant; its
+        parent is named only where its episode is held.
         """
         parent = parents.found.get(task.parent)
+        waits = task.when.tasks if isinstance(task.when, DueAfterTasks) else ()
+        waits_held = parents.waits_held
+        unheld = waits_held is not None and any(one not in waits_held for one in waits)
         occurrence = shown_occurrence(task)
         now = self._now()
         shown = task_zone(task, zone)
@@ -1299,12 +1370,12 @@ class TaskManager:
         return TaskEntry(
             task_id=task.id,
             state=outcome_text(occurrence),
-            falls_due=when_text(task, zone, now=now),
-            waits_on=task.when.tasks if isinstance(task.when, DueAfterTasks) else (),
+            falls_due=_WAITS_UNHELD if unheld else when_text(task, zone, now=now),
+            waits_on=tuple(one for one in waits if waits_held is None or one in waits_held),
             instruction=None if task.outside_content else _brief(task.instruction),
             outside=task.outside_content,
             places=tuple(place_of(one) for one in task.places),
-            parent=task.parent,
+            parent=(task.parent if parents.held is None or task.parent in parents.held else None),
             parent_text=(
                 f"spawned by {who} in {place_description(started_in)}, "
                 f"{local_time(started_at, shown)}"
@@ -1348,8 +1419,14 @@ class TaskManager:
 
         A work's write, through the plan store bound to its writing sight (ADR-0383 §7:5),
         its bounds by requester and by sender alone (ADR-0452 §4:3, ADR-0455 §3:3,
-        :func:`~ai_assistant.orchestration.activation_state.writing_sight`), which equals
-        its sight until PI-b3b.
+        :func:`~ai_assistant.orchestration.activation_state.writing_sight`); **save where
+        it names a task its work's sight does not hold** (ADR-0457 §4:2, §4:3): where a task
+        it names in ``replaces`` or in its wait, or a task the task it replaces waits on, is
+        one the plan store bound to the work's sight does not give back, its whole step is
+        made through that store, which answers in its own order, the claim's answers first,
+        each such task as one never written. The choice is made after this member's own
+        refusals and before the step, by a read that answers and writes nothing
+        (:meth:`_names_unheld`).
 
         **Made only where that sight, as it stands at the write, sees the task it writes**
         (ADR-0388 §6:2): the store checks the write against the chain and pending limits,
@@ -1376,10 +1453,16 @@ class TaskManager:
         if persons_work(state.work_facts, state.held_senders) != spawner.person:
             raise _NotOffered
         # ADR-0452 §4:3, ADR-0455 §3:3: the write check and the store it writes through read
-        # the writing sight, which equals the work's sight until PI-b3b.
+        # the writing sight; ADR-0457 §4:2, §4:3: the work's sight's store where the spawn
+        # names a task that sight does not hold.
         sight = writing_sight()
+        plans = (
+            self._work_plans()
+            if await self._names_unheld(replaces, when)
+            else self._stores.plans(sight)
+        )
         return await self._spawned(
-            self._stores.plans(sight),
+            plans,
             spawner,
             seen_by=sight,
             # ADR-0395 §4:3: the instruction's say and level are the setting work's as its
@@ -1398,6 +1481,38 @@ class TaskManager:
             deliberate_repeat=deliberate_repeat,
             first_due_at=first_due_at,
         )
+
+    async def _names_unheld(self, replaces: str | None, when: TaskWhen) -> bool:
+        """Whether a spawn names a task the calling work's sight does not hold (ADR-0457 §4:2).
+
+        A task it names in ``replaces`` or in its wait, or a task the task it replaces
+        waits on, that the plan store bound to the work's sight does not give back: one
+        that sight does not hold, or one never written, which it reads the same way
+        (§4:3). A read alone: it answers nothing and writes nothing.
+
+        Raises:
+            PlanningError: If the plan store cannot be read.
+        """
+        named = list(
+            dict.fromkeys(
+                (
+                    *(() if replaces is None else (replaces,)),
+                    *(when.tasks if isinstance(when, DueAfterTasks) else ()),
+                )
+            )
+        )
+        if not named:
+            return False
+        plans = self._work_plans()
+        held = {one.id: one for one in await plans.scheduled_tasks(named)}
+        if any(one not in held for one in named):
+            return True
+        replaced = None if replaces is None else held[replaces]
+        if replaced is None or not isinstance(replaced.when, DueAfterTasks):
+            return False
+        waited = list(replaced.when.tasks)
+        found = {one.id for one in await plans.scheduled_tasks(waited)}
+        return any(one not in found for one in waited)
 
     async def _spawned(  # noqa: PLR0913 — the store, the spawner, what it states, the record it is claimed under, and the claim's two
         self,

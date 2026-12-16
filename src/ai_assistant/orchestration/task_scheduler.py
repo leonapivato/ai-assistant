@@ -92,6 +92,7 @@ from ai_assistant.orchestration.task_rules import (
     day_text,
     rule_text,
     task_zone,
+    zone_said,
 )
 
 if TYPE_CHECKING:
@@ -665,7 +666,9 @@ class TaskEntry:
         outside: Whether it carries the outside-content mark.
         places: The places it suggests, by place.
         parent: The activation that spawned it, which planning names by its episode's
-            ``E`` label, so tasks spawned together read together (§4:6).
+            ``E`` label, so tasks spawned together read together (§4:6); ``None`` where
+            that episode is one the work's sight does not hold, so it is not named
+            (ADR-0457 §4:5).
         parent_text: The hub's short description of that parent, from the record.
         author: Who set it: the person or the assistant.
         repeats: For a task with a rule, its rule in words (ADR-0340 §8:2); ``None``
@@ -684,7 +687,7 @@ class TaskEntry:
     instruction: str | None
     outside: bool
     places: tuple[str, ...]
-    parent: str
+    parent: str | None
     parent_text: str
     author: str
     waits_on: tuple[str, ...] = ()
@@ -1037,7 +1040,7 @@ def _task_of(value: object) -> TaskEntry:
         instruction=_optional_str(held, "instruction"),
         outside=bool(held["outside"]),
         places=_strs(held, "places"),
-        parent=_str(held, "parent"),
+        parent=_optional_str(held, "parent"),
         parent_text=_str(held, "parent_text"),
         author=_str(held, "author"),
         repeats=_later_str(held, "repeats"),
@@ -1123,9 +1126,14 @@ def decode_listing(output: FrozenJsonValue) -> TaskListing | None:
 
 
 def local_time(instant: datetime, zone: ZoneInfo) -> str:
-    """``instant`` in ``zone``, to the minute, with its weekday and its zone's name."""
+    """``instant`` in ``zone``, to the minute, with its weekday and its zone's name.
+
+    A bare local time, naming no zone, in an unnamed zone (ADR-0457 §5:5).
+    """
     local = instant.astimezone(zone)
-    return f"{local:%a %d %b %Y %H:%M} ({zone.key})"
+    named = zone_said(zone)
+    told = f"{local:%a %d %b %Y %H:%M}"
+    return told if named is None else f"{told} ({named})"
 
 
 def shown_occurrence(task: ScheduledTask) -> ScheduledOccurrence:
@@ -1177,9 +1185,12 @@ def _elsewhere(rule: DueOnRule, due_at: datetime, zone: ZoneInfo) -> str:
     if not computed_elsewhere(rule, due_at, zone):
         return ""
     clock = clock_text(rule.time_of_day)
+    # ADR-0457 §5:5: the person's zone, not named where the work's sight does not hold it.
+    named = zone_said(zone)
     return (
         f", computed while the person's zone was an earlier one, so this one comes at "
-        f"{clock} in that zone, and the ones after it at {clock} in {zone.key}"
+        f"{clock} in that zone, and the ones after it at {clock} in "
+        f"{"the person's zone" if named is None else named}"
     )
 
 
