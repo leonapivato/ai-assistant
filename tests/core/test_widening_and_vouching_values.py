@@ -331,6 +331,23 @@ def test_they_are_held_once_in_order_and_a_dump_leaves_none_out() -> None:
     assert "person_requesters" not in producer.model_dump()
 
 
+def test_a_person_requester_is_held_verbatim_as_its_speaker_is() -> None:
+    """§8:2: the recorded requesters, never normalised, so a requester whose identifier
+    carries whitespace is not taken for another person whose identifier does not."""
+    spaced = "person:alice "
+    for made in (
+        Sight.of_work((spaced,), (), activation="a", covers=None, ask_answered=False),
+        Sight.of_unminted_work((spaced,), (), covers=None, ask_answered=False),
+    ):
+        assert made.person_requesters == (spaced,)
+        assert made.bounds == (SightBound.person(spaced),)
+        assert Sight.model_validate_json(made.model_dump_json()) == made
+        their_vouch = Score.of(_stamp(spaced, Viewers.anyone()))
+        anothers_vouch = Score.of(_stamp("person:alice", Viewers.anyone()))
+        assert made.takes_vouch(their_vouch)
+        assert not made.takes_vouch(anothers_vouch)
+
+
 # --- §8:4: Sight.takes_vouch ------------------------------------------------------------
 
 
