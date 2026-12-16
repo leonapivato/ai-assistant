@@ -1,6 +1,6 @@
 # 457. For the length of the build, how the swap is read: the counts, the writing sight of an unminted work, a task's zone, the links stage, and the rows it owes
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Scope: lane PI-b3b, the swap (ADR-0455 §2:3), and what its change does that ADR-0442 §14's,
   ADR-0449 §9's, ADR-0452 §9's, ADR-0454 §7's, ADR-0455 §9's and ADR-0456 §9's rows do not name,
