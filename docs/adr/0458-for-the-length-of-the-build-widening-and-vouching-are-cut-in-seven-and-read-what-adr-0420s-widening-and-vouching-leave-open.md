@@ -1,4 +1,4 @@
-# 458. For the length of the build, widening and vouching are cut in eight and read what ADR-0420's widening and vouching leave open
+# 458. For the length of the build, widening and vouching are cut in seven and read what ADR-0420's widening and vouching leave open
 
 - Status: Proposed
 - Date: 2026-12-12
@@ -6,27 +6,28 @@
   §15 marked PW, its §17:5), is built on, holding for the length of the build alone, each ending
   where §12 says. It states its status and scope (§1); the cut (§2); the shapes ADR-0420 §15 does
   not list (§3); `holder_ticket` (§4); widening (§5); vouching (§6); the stores (§7); what a vouch
-  leaves out (§8); the declarations (§9); the owner's open questions (§10); what changes against
+  stands in for (§8); the declarations (§9); the owner's open questions (§10); what changes against
   `main` (§11); what ends when (§12); earlier decisions (§13); what it leaves (§14); and whose each
   point is (§15).
 - Authorization: the coordinator's rulings of 2026-12-12 on a rulings table the lane that wrote
-  this decision drew from a survey of `main` at `9d55f2b57`, and of 2026-12-15 on a pre-review of
-  its first draft; the coordinator assigned 0458. The work is owner-directed and under no milestone
+  this decision drew from a survey of `main` at `9d55f2b57`, and of 2026-12-15 on two pre-reviews
+  of its drafts; the coordinator assigned 0458. The work is owner-directed and under no milestone
   (the owner, 2026-12-06: "do the one build, no milestone needed"). No other owner sentence is
-  quoted, and none was asked: **every rule is the coordinator's ruling and every wording this
-  decision's own** (§15), for the coordinator to ratify or turn back. Four product questions are
-  the owner's and open (§10).
+  quoted save ADR-0414 §11:2's own words, and none was asked: **every rule is the coordinator's
+  ruling and every wording this decision's own** (§15), for the coordinator to ratify or turn back.
+  Four product questions are the owner's and open (§10).
 - **Contract-surface decision; a decision only.** It changes no Protocol, type, field, store,
   stored shape, wire frame or code. It decides how the build of ADR-0420 §11 is cut, the `core`
   shapes and Protocol members building it needs beyond ADR-0420 §15 (§3), and readings where
   ADR-0420 §11 is silent, so it takes the adversarial and the architecture review.
 - **Partially supersedes**, in the scope §13 gives: ADR-0307 (§5:1, in the addition alone);
-  ADR-0350 (§5:4's *what it waits for never changes*, for a vouch); ADR-0383 (§6:1, in the addition
-  alone); ADR-0393 (§5:1's *once* and §5:5's first limb, for a widening); ADR-0418 (§6:5 and §6:6,
-  in the addition alone); ADR-0420 (§11:4, in *a third fixed ground*); ADR-0444 (§2:9, in *PW after
-  PO-e*, for six of PW's changes). **Amends** ADR-0418 (§6's note), ADR-0420 (§11's note, §15's
-  `StoryFirstNote` row, §16's and §21's wording of the ground) and ADR-0438 (a Consequence). It
-  amends nothing else.
+  ADR-0350 (§5:4's *what it waits for never changes*, for a vouch); ADR-0383 (§6:1 and §7:3, in the
+  addition alone; §7:5, for a vouch's re-pointed waits); ADR-0393 (§5:1's *once* and §5:5's first
+  limb, for a widening); ADR-0418 (§6:5 and §6:6, in the addition alone); ADR-0420 (§11:4, in *a
+  third fixed ground*; §11:7, in *and every copy of it an episode holds as a part*); ADR-0444 (§2:9,
+  in *PW after PO-e*, for five of PW's changes). **Amends** ADR-0418 (§6's note), ADR-0420 (§11's
+  note, §15's `StoryFirstNote` row, §16's and §21's wording of the ground) and ADR-0438 (a
+  Consequence). It amends nothing else.
 
 ## Context
 
@@ -35,13 +36,14 @@ ADR-0420 §11 rules widening and vouching in nine clauses over the owner's desig
 `main` at `9d55f2b57` found what a builder would otherwise guess: no label names a hub chat
 message (`LabelKind`); no label names an entity, a group or a person other than the owner and the
 work's own person (`_Stimulus.person` in `orchestration/planning.py`); ADR-0420 §15 lists no
-answer of `add_viewers` or of a vouch, no storage for a message's vouch, no way for a store to know
-whose vouches apply, and no way to leave an episode out for the voucher alone; ADR-0420 §11:4 calls
-`holder_ticket` "a third fixed ground" beside ADR-0415 §7:1's "Exactly two"; ADR-0393 §5:5's
-standing first limb forbids the widening of a task's mark that ADR-0414 §10:11 needs; and §11:7's
-"every copy of it an episode holds as a part" meets a build with no way to show an episode without
-one part (ADR-0414 §4's note). Golden rule 5 wants every shape in a merged record before a lane
-builds it.
+answer of `add_viewers` or of a vouch, no storage for a message's vouch, and no way for a store to
+know whose vouches apply; ADR-0420 §11:4 calls `holder_ticket` "a third fixed ground" beside
+ADR-0415 §7:1's "Exactly two"; ADR-0393 §5:5's standing first limb forbids the widening of a task's
+mark that ADR-0414 §10:11 needs; and ADR-0420 §11:7's "every copy of it an episode holds as a part"
+reaches every exchange that ever held the original's words, a note's writing work, a task's setting
+work and each of its firings, an exchange that recalled one, in a build with no way to leave a part
+of an episode out (ADR-0414 §4's note, §22). Golden rule 5 wants every shape in a merged record
+before a lane builds it.
 
 PW is also large: the survey sized it at 9,000 to 14,000 lines touched with tests, past one review
 window. Lane PI-b3a has merged (`Sight.of_unminted_work`, the `covers` and `ask_answered` inputs of
@@ -50,14 +52,15 @@ makes, has not.
 
 ## Decision
 
-We will record the coordinator's rulings for lane PW: PW built as eight changes, four that add
-what nothing reads, then two that leave a vouched original out, then each tool; the shapes they
-need and their merged record; `holder_ticket` as the member carrying ADR-0415 §7:3's rule;
+We will record the coordinator's rulings for lane PW: PW built as seven changes, four that add
+what nothing reads, then one that stands a vouch in for its original, then each tool; the shapes
+they need and their merged record; `holder_ticket` as the member carrying ADR-0415 §7:3's rule;
 widening by a connection's audience, the holders the owner's ticket covers, and a widened task's
-mark; a vouch's record field by field; a message's vouch held beside its transcript; what a vouch
-leaves out, held in the bound stores by the person requesters a work's sight carries and, for an
-episode, by a mark stored on the episode; the declarations; and the owner's four open questions
-with the build's defaults. We will also say what changes against `main` and when each ruling ends.
+mark; a vouch's record field by field; a message's vouch held beside its transcript; a vouch
+standing in for its original wherever the stored record itself is read, by the person requesters a
+work's sight carries, every episode staying as it is; the declarations; and the owner's four open
+questions with the build's defaults. We will also say what changes against `main` and when each
+ruling ends.
 
 ### 1. Status and scope
 
@@ -73,15 +76,15 @@ with the build's defaults. We will also say what changes against `main` and when
 
 ### 2. The cut
 
-> **Normative.** PW is built as eight changes, PW-a0, PW-a1, PW-a2, PW-a3, PW-b1, PW-b2, PW-c1 and
-> PW-c2, each one lane and one pull request, each leaving `main` working and each bumping
+> **Normative.** PW is built as seven changes, PW-a0, PW-a1, PW-a2, PW-a3, PW-b, PW-c1 and PW-c2,
+> each one lane and one pull request, each leaving `main` working and each bumping
 > `PROTOCOL_VERSION` where ADR-0124 §9:2 requires it (ADR-0420 §12:5).
 
 > **Normative.** PW-a0 builds the `core` values, read by nothing: `FixedGround.holder_ticket` (§4)
 > with the memory store's schema change; §3's `LabelKind` member, `vouched`, `Sight`'s one value
-> and `WORDED_CAPABILITIES`'s two capabilities; and it bumps `PROTOCOL_VERSION`, a stored and
-> carried `RecordedCall.authority` naming the new ground and an episode's processing record
-> carrying `PlanningLabel`s of the new kind.
+> and its predicate, and `WORDED_CAPABILITIES`'s two capabilities; and it bumps `PROTOCOL_VERSION`,
+> a stored and carried `RecordedCall.authority` naming the new ground and an episode's processing
+> record carrying `PlanningLabel`s of the new kind.
 
 > **Normative.** PW-a1, PW-a2 and PW-a3 each build one store's triad change: the conversation,
 > story and plan store, in that order, each with `add_viewers` (ADR-0420 §11:3), its vouch member
@@ -89,20 +92,20 @@ with the build's defaults. We will also say what changes against `main` and when
 > type, §3's answers for it, §7's rules for it, and its own schema change; read by nothing save
 > §7:4's leaving out of a name, which bound reads read from that change.
 
-> **Normative.** PW-b1 builds §8:3 in the conversation, story and plan stores' bound members, each
-> a triad change, with `PlanStore.message_effect`; PW-b2 builds §8:4 and §8:5, the memory store's
-> mark, its member and its schema change as a triad change, and §8:9's window link.
+> **Normative.** PW-b builds §8:3 in the conversation, story and plan stores' bound members, each a
+> triad change, each suite's shared obligation (ADR-0383 §9:3) reading a sight that carries person
+> requesters beside a store that holds a vouch.
 
 > **Normative.** PW-c1 builds the widening tool (§5, §9) with its kind's starting rows and §5:7's
 > label, and hands `holder_ticket` to `check_authority` beside the grounds lane PO-d2 hands
-> (ADR-0451 §5:1); PW-c2 builds the vouching tool (§6, §8:6, §9) with its kind's starting rows.
+> (ADR-0451 §5:1); PW-c2 builds the vouching tool (§6, §9) with its kind's starting rows.
 
 > **Normative.** PW-a0 merges after PI-b3a; PW-a1 after PW-a0; PW-a2 and PW-a3 after PW-a1, one at
-> a time; PW-b1 after PW-a1, PW-a2, PW-a3 and PI-b3b; PW-b2 after PW-b1; PW-c1 after PO-e, PW-a0,
-> PW-a1, PW-a2 and PW-a3; and PW-c2 after PO-e, PW-b2 and PW-c1.
+> a time; PW-b after PW-a1, PW-a2, PW-a3 and PI-b3b; PW-c1 after PO-e, PW-a0, PW-a1, PW-a2 and
+> PW-a3; and PW-c2 after PO-e, PW-b and PW-c1.
 
 > **Normative.** ADR-0444 §2:9's *§12:2's PW after PO as after PO-e* binds PW-c1 and PW-c2 alone;
-> PW-a0 to PW-a3, PW-b1 and PW-b2 may merge before PO-e.
+> PW-a0 to PW-a3 and PW-b may merge before PO-e.
 
 > **Normative.** Each "from PW" of a merged clause, ADR-0442 §6:2's among them, reads as from
 > PW-c1's merge, the change from which a widening can make a record wider; each "PW" ADR-0420
@@ -116,13 +119,10 @@ ADR-0444's note on its §2 reads an "after" of ADR-0420 §12:2 as ordering a cha
 a call does, what is sent or what a model is shown. PW-a0 to PW-a3 add what nothing reads, save
 §7:4's leaving out of a name a record carries of a record its sight does not hold, today reachable
 only where a task's wait names a task a sight does not hold, which is ADR-0420 §6:6's outcome; and
-PW-b1 and PW-b2 move no read until a vouch exists, which only PW-c2 can write, save §8:9's link. So
-none alters what ADR-0444's note names before PO-e beyond what a merged clause already owes, and
-ADR-0420 §12:2 takes no record (as ADR-0444 §16 found for its own reading). PW-c2 waits for PW-b1
-and PW-b2 so that no vouch is ever written whose original a read still shows the voucher, and for
-PW-c1 for the message label. PW-b is two changes because the three stores' bound changes and the
-memory store's mark, member and schema step together come to four triad changes and a window rule,
-estimated at 2,000 to 3,000 lines with tests, past one review sitting; each alone is about half.
+PW-b moves no read until a vouch exists, which only PW-c2 can write. So none alters what ADR-0444's
+note names before PO-e beyond what a merged clause already owes, and ADR-0420 §12:2 takes no record
+(as ADR-0444 §16 found for its own reading). PW-c2 waits for PW-b so that no vouch is ever written
+whose original a read of the record still shows the voucher, and for PW-c1 for the message label.
 ADR-0420 §17's "Lanes that touch `core` never run together" is unmarked; the coordinator orders the
 merges.
 
@@ -135,21 +135,19 @@ The names are this decision's; a lane may take better ones, recorded in its pull
 | `types.py` | `LabelKind`: a member for a hub chat message, its prefix, `_LABEL_SHAPE` | Added | §5:7 | PW-a0 |
 | `types.py` | `vouched(score, voucher)` | Added: a score with every stamp made `voucher`'s at `normal`, viewers unchanged (ADR-0414 §11:3); raises where a stamp's named viewers lack `voucher` | §6:1 | PW-a0 |
 | `types.py` | `Sight.person_requesters` | Added: §8:2; no constructor gains an input | §8:2 | PW-a0 |
+| `types.py` | `Sight.takes_vouch(score)` | Added: whether a vouch whose score is `score` stands in for its original for this sight, its one speaker being among `person_requesters` | §8:4 | PW-a0 |
 | `types.py` | `WORDED_CAPABILITIES` | Changed: the widening's and vouching's capabilities added; `RequestedCall`'s validator words name no memory | §9:4 | PW-a0 |
 | `types.py` | `ViewersAdded`, `ViewersAddedKind` (`changed`, `already_held`, `refused`), `ViewersRefusal` (`no_such_record`, `no_holder_named`) | Added: `add_viewers`' answer on all three stores | §7:2 | PW-a1 |
 | `types.py` | `MessageVouch`, `VouchRefusal` (`no_such_record`, `already_vouched`, `a_vouch`, `no_longer_due`) | Added: `vouch_message`'s answer, the vouch and what refused it; `VouchRefusal` shared by the three vouch members | §6, §7 | PW-a1 |
 | `types.py` | `ConversationExport` | Changed: carries the vouches (§7:5) | §7:5 | PW-a1 |
 | `types.py` | `StorySummaryRefusal` | Changed: `append_note`'s refusals of a vouch, as `VouchRefusal`'s first three members | §6:4 | PW-a2 |
 | `types.py` | `TaskVouch` | Added: `vouch_task`'s answer: the task as minted, a refusal, or the claim's three outcomes as `write_scheduled_task` answers them | §6:5 | PW-a3 |
-| `protocols.py` | `PlanStore.message_effect(place, position)` | Added: the done message effect recorded at that place and position, or none | §8:7 | PW-b1 |
-| `protocols.py` | `MemoryStore.leave_out(episode_id, *, person)` | Added: §8:5 | §8:5 | PW-b2 |
 
 > **Normative.** This decision is the merged record golden rule 5 and ADR-0015 §5 ask for before
 > the change §3's table names adds each shape there beside ADR-0420 §15's rows.
 
-> **Normative.** `ViewersAdded`, `MessageVouch`, `TaskVouch`, `PlanStore.message_effect`,
-> `MemoryStore.leave_out` and the memory store's marks are not carried on the wire or in an export
-> in this build; `ConversationExport` is, under the bump of PW-a1.
+> **Normative.** `ViewersAdded`, `MessageVouch` and `TaskVouch` are not carried on the wire in this
+> build; `ConversationExport` is, under the bump of PW-a1.
 
 ### 4. `holder_ticket`
 
@@ -200,9 +198,9 @@ the members or treats every member as §7:1's: `check_authority` takes any subse
 > `Identity.created_by` is the owner (ADR-0414 §3:4), and the speakers handed to `add_viewers` are
 > every holder so covered, the hub among them.
 
-> **Normative.** A holder whose ticket the widening needs and that no addressee or, under a ticket,
-> its confirmer can give, an entity whose maker is none and that is not the hub, and one whose maker
-> is another person, among them, leaves the call not done, saying another holder would be asked
+> **Normative.** A call whose check asks, and that needs the ticket of a holder no addressee or,
+> under a ticket, its confirmer can give, an entity whose maker is none and that is not the hub, and
+> one whose maker is another person, among them, is not done, saying another holder would be asked
 > (ADR-0420 §11:4).
 
 > **Normative.** A fault reading a record's holders, an entity's maker or the connection's audience
@@ -224,14 +222,16 @@ the members or treats every member as §7:1's: `check_authority` takes any subse
 The widening's and vouching's stated audience is no one (ADR-0420 §11:1), so `check_privacy` never
 finds either short (ADR-0444 §6:3); the gate on whom a widening lets see is the holders' tickets and
 the row. With one person admitted every widening that changes anything asks once, the owner's
-card, `holder_ticket` being found whatever the row says. An `L` label names "any connection
-planning is shown" (`LabelKind.PLACE`); the build's uses of the tool, a task's instruction reporting
-into a wider place (ADR-0414 §10:11) and a place joined "with history" (ADR-0414 §7:3), are each a
-place's audience. Evaluated on `main`: a reply narrowed to an owner-only message holds the hub's
-stamp `(entity:hub, {entity:hub, person:owner})`; widening the owner's stamps alone to
-`entity:search` leaves its privacy the owner, and the owner's and the hub's together give
-`{entity:search, person:owner}`. A task widened to anyone derives the mark anyone; to an entity,
-its mark is unchanged, the reach reading persons.
+card, `holder_ticket` being found whatever the row says. §5:5 reaches a call whose check asks:
+ADR-0420 §11:4 has its "not done" apply where a needed holder "is not among those addressees", "the
+request's addressees being those ADR-0418 §6:8 finds", and a call whose check refuses raises no
+request (§9:2). An `L` label names "any connection planning is shown" (`LabelKind.PLACE`); the
+build's uses of the tool, a task's instruction reporting into a wider place (ADR-0414 §10:11) and a
+place joined "with history" (ADR-0414 §7:3), are each a place's audience. Evaluated on `main`: a
+reply narrowed to an owner-only message holds the hub's stamp `(entity:hub, {entity:hub,
+person:owner})`; widening the owner's stamps alone to `entity:search` leaves its privacy the owner,
+and the owner's and the hub's together give `{entity:search, person:owner}`. A task widened to
+anyone derives the mark anyone; to an entity, its mark is unchanged, the reach reading persons.
 
 ### 6. Vouching
 
@@ -244,8 +244,8 @@ its mark is unchanged, the reach reading persons.
 
 > **Normative.** A message's vouch keeps the original's position, written instant, author and
 > device fields, and its `vouched_from` is the original's position in the same conversation; a
-> vouch may name an assistant's message as a user's, `author` being the transcript's role (ADR-0293
-> §5:2) and no speaker, so the vouch's stamps alone say whose words it holds.
+> vouch may name an assistant's message as it may a user's, `author` being the transcript's role
+> (ADR-0293 §5:2) and no speaker, so the vouch's stamps alone say whose words it holds.
 
 > **Normative.** A note's vouch is written by `append_note` in the story that holds the original
 > now, with `author` `owner`, no activation, `outside` false and the store's clock, and its
@@ -259,10 +259,15 @@ its mark is unchanged, the reach reading persons.
 > call's effect and spends its ticket as that member's first and last steps do; refuses, writing
 > nothing, where the store holds no such task, where it has no pending occurrence, where its own
 > `vouched_from` is set, and where a task it holds already names it; and otherwise ends the
-> original's pending occurrences `cancelled`, as `cancel_scheduled_task` does, makes every task whose
-> wait names the original name the vouch in its place, and mints the vouch: a new id, the voucher
-> alone as requesters, `outside_content` false, the original's `set_at`, and its first occurrence
-> due at the original's pending occurrence's `due_at`, or waiting on the same tasks.
+> original's pending occurrences `cancelled`, as `cancel_scheduled_task` does, re-points the waits
+> as §6:6 has it, and mints the vouch: a new id, the voucher alone as requesters, `outside_content`
+> false, the original's `set_at`, and its first occurrence due at the original's pending
+> occurrence's `due_at`, or waiting on the same tasks.
+
+> **Normative.** Re-pointing the waits is the plan store's own part of that step, over every task
+> it holds whose wait names the original, whether or not the caller's sight holds it: each such
+> wait names the vouch in the original's place, and no stamp and no other field of the task changes;
+> `vouch_task`'s answer tells the caller nothing of a task its sight does not hold.
 
 > **Normative.** `vouch_task` checks neither the chain nor the pending limit, its vouch taking the
 > original's lineage place and pending occurrence, and the store computes no rule instant for it;
@@ -284,13 +289,13 @@ another speaker wrote the words is no longer on the new record" speaks of a stam
 one shape ADR-0303 §3:1 leaves unmarked; a marked vouch would count as outside content wherever read
 (ADR-0303 §3:6), and so cure nothing. A vouch is no spawn, so ADR-0350 §3:8's mark does not reach a
 task's vouch. A due-now original's pending occurrence is due at its `set_at`, and the vouch copies
-both, so it falls due at once. Naming the vouch in a waiting task's wait changes none of that task's
-stamps, and is a partial supersession of ADR-0350 §5:4's *what it waits for never changes* (§13);
-cancelling the original without it would make every task waiting on it fall due at once, ADR-0350
-§5:4 counting a task ended "however each ends". A vouch of a vouch is refused because every stamp of
-a vouch is already the voucher's at `normal`. `vouch_task`'s mint is a new task under ADR-0452 §4:1,
-and always seen there, every stamp being the voucher's and ADR-0420 §11:5 refusing a record the
-voucher may not see.
+both, so it falls due at once. Naming the vouch in a waiting task's wait is a partial supersession of
+ADR-0350 §5:4's *what it waits for never changes*, and writing a task the bound store does not give
+back is one of ADR-0383 §7:5 (§13); cancelling the original without it would make every task waiting
+on it fall due at once, ADR-0350 §5:4 counting a task ended "however each ends". A vouch of a vouch
+is refused because every stamp of a vouch is already the voucher's at `normal`. `vouch_task`'s mint
+is a new task under ADR-0452 §4:1, and always seen there, every stamp being the voucher's and
+ADR-0420 §11:5 refusing a record the voucher may not see.
 
 ### 7. The stores
 
@@ -322,8 +327,8 @@ voucher may not see.
 > **Normative.** Each store's schema change advances its label with an upgrade and ADR-0326 §4:2's
 > test, and `scripts/upgrade_check.py`'s coverage: the plan store's for `vouched_from` in its task
 > record; the story store's for a `vouched_from` column, which `notes_never_rewritten` covers; the
-> conversation store's for §7:1's vouches; and the memory store's, in PW-a0 for `holder_ticket` and
-> §3's `LabelKind` member in a stored episode, and in PW-b2 for §8:4's marks.
+> conversation store's for §7:1's vouches; and the memory store's, in PW-a0, for `holder_ticket` and
+> §3's `LabelKind` member in a stored episode.
 
 > **Normative.** Each triad corrects the documentation `add_viewers` makes false: `StoryNote`'s
 > *fixed after*, `ScheduledTask`'s *none changes the score*, and `TranscriptMessage`'s *One entry of
@@ -343,7 +348,7 @@ writer deleting it would take a record only the voucher holds (ADR-0414 §14:2),
 ends there (§12). ADR-0420 §15's paragraph, that `add_viewers` "writes stamps a record already
 holds", is why `by` is stored nowhere.
 
-### 8. What a vouch leaves out
+### 8. What a vouch stands in for
 
 > **Normative.** ADR-0420 §11:7's reads are the reads made through a sight whose
 > `person_requesters` include the voucher: a work's sight and its writing sight, made by
@@ -354,68 +359,51 @@ holds", is why `by` is stored nowhere.
 > from, set from those recorded requesters by `Sight.of_work` and `Sight.of_unminted_work` alone
 > and empty on every other sight; a sight made again holds every person the sight it had held and
 > those it is made from, a meet holds every person either side holds, and it changes no store's
-> answer until PW-b1.
+> answer until PW-b.
 
-> **Normative.** From PW-b1, each of the conversation, story and plan stores, bound to a sight
-> whose `person_requesters` include a vouch's voucher and that sees the vouch, answers every read as
+> **Normative.** From PW-b, each of the conversation, story and plan stores, bound to a sight that
+> sees a vouch and for which `Sight.takes_vouch` holds of the vouch's score, answers every read as
 > though that vouch's original were not held, as ADR-0383 §8:2 has a record never written, and
 > gives the vouch at the original's place in the read's order and not at its own: a message's
 > position names its vouch there, in reads and in `add_viewers`, and names the original for every
 > other sight.
 
-> **Normative.** From PW-b2, the memory store keeps, for each episode, the persons it is left out
-> for, beside the episode and in no write to it; and a memory store bound to a sight whose
-> `person_requesters` include one of them answers every read as though it did not hold that episode
-> (ADR-0383 §8:2, ADR-0369 §10:6): nothing marks, counts or names it.
+> **Normative.** The three stores decide whether a vouch stands in for its original by
+> `Sight.takes_vouch` and by nothing else, beside the predicate by which each decides what its
+> sight sees (ADR-0383 §7:3).
 
-> **Normative.** `MemoryStore.leave_out(episode_id, *, person)` writes that mark for the person, an
-> identifier of a person's, and is idempotent; bound, it answers that it holds no such episode where
-> its sight does not hold it, and writes nothing then; deleting an episode deletes its marks.
+> **Normative.** A vouch stands in from its write on, for every read through such a sight, the
+> vouching work's own included: from the write, that work's label for the original message names
+> the vouch, and its labels for an original note or task name a record never written.
 
-> **Normative.** PW-c2's vouch of a hub chat message first marks, for the voucher, every episode
-> §8:7 finds, through the work's bound memory store, and writes the vouch only once every mark is
-> written; where an episode §8:7 names cannot be read or marked, or a read §8:7 needs fails, the
-> vouch is not done and writes nothing, and a repeat of the call completes it.
+> **Normative.** For the length of the build, no episode and no part of one is left out for a
+> vouch, and every episode is read as it would be with no vouch standing: ADR-0420 §11:7's *and
+> every copy of it an episode holds as a part* is not built (§10's O4).
 
-> **Normative.** The episodes a vouch of a message leaves out are those that hold the message as a
-> part by a stored link, found by condition: the build records two such links, the activation
-> `ConversationStore.taken_in` records as having taken a user's message in, and the activation of
-> the done message effect `PlanStore.message_effect` finds at the message's place and position for
-> an assistant's message, each activation's episode read by its address; a link the build records
-> later is one more.
+ADR-0414 §11:2, the owner's design, says "The original stops being recalled for the person who
+vouched". ADR-0420 §11:7's *every copy of it an episode holds as a part* is that decision's own
+elaboration, and it reaches far more than a hub chat message's own exchanges: the work that wrote a
+note (its `written_during`, whose round keeps the note's words in its call's arguments), the work
+that set a task (its `parent`) and each work a firing started (`ScheduledOccurrence.activations`,
+each taking the instruction as its input), a later exchange's recalled excerpt of any of them, and a
+running activation's in-progress entry. The build has no way to leave out a part of an episode
+(ADR-0414 §4:1, §22), so building that limb would leave out each whole exchange and firing history,
+a mechanism the finished design would throw away; §8:6 builds none of it, and O4 puts the
+difference to the owner. §8:2's value is made from the work's recorded requesters, so ADR-0383
+§6:10, "The sight is made by code from recorded facts alone", stays true; only persons vouch
+(ADR-0420 §11:5), so the sight carries its person requesters rather than every requester, the
+smaller value, and a sight made again or met takes every person either holds. The window's link
+from a message to its episode is ADR-0420 §6:6's, which PI-b3b builds, and no rule here changes it.
 
-> **Normative.** A vouch reaches every read made from its write on through a sight whose
-> `person_requesters` include the voucher, the vouching work's own included: from the write, that
-> work's label for the original message names the vouch, and its labels for an original note or
-> task name a record never written.
+**What stays as it was for the voucher's later works** (this list is not exhaustive; each is O4's):
 
-> **Normative.** From PW-b2, the place's window and its older history show an item's link to an
-> episode only where the work's sight holds that episode (ADR-0420 §6:6, ADR-0383 §8:4).
-
-§8:2's value is ADR-0383 §6:1's partial supersession in the addition alone (§13): it is made from
-the work's recorded requesters, so ADR-0383 §6:10, "The sight is made by code from recorded facts
-alone", stays true; only persons vouch (ADR-0420 §11:5), so the sight carries its person requesters
-rather than every requester, the smaller value. A sight made again or met takes every person either
-holds, which only ever leaves more out. Marking the episodes before the vouch means a fault between
-the two leaves the exchange out and no vouch standing, which hides and never shows. The episode is
-left out whole because the build has no way to show an episode without one part (ADR-0414 §4's
-note), which is O4's default (§10). An assistant's message is tied to the activation that wrote it
-by acting's effect record, its place and position the message's, as the window already links it
-(`_links` in `orchestration/chat.py`, reading `PlanStore.activation_effects` for candidates);
-`PlanStore.message_effect` reads that record exactly. No merged clause drops a window item's link
-to an episode the sight does not hold (ADR-0442, ADR-0449, ADR-0452 and ADR-0455 searched, and
-`_item` in `orchestration/episode_lookups.py` links by `taken_in` alone); a vouch at a user's
-message's position would otherwise carry the label of the episode §8:4 leaves out.
-
-**What §8 leaves, each the coordinator's to tell the owner where it shows the unvouched words to the
-voucher's later works** (this list is not exhaustive):
-
-| Route | Left | Does it show the unvouched words to the voucher's later works? |
-| --- | --- | --- |
-| A later episode's recalled excerpt of the left-out episode (`RecalledItem.excerpt`), or an understanding referent's | Not left out: a part of another episode, with its own score, and no stored link ties it to the message | Yes, where that later episode is recalled; no merged clause accepts it |
-| The in-progress entry of a still-running activation that took the original in (`in_progress` in `orchestration/matters.py`), built from the engine's running states and not through the bound memory store | Not left out | Yes, while that activation runs; no merged clause accepts it |
-| A note's or a task's earlier traces: a summary version that took a note in, a memory whose supports point at an episode, a task's earlier firings' episodes | Not left out: no stored link makes an episode hold a copy of a note or a task's instruction as a part | Yes, in their own words; ADR-0417 §4:14 keeps what was built from a record as it was read |
-| The window's link from a vouch to the left-out episode | Dropped by §8:9 | No |
+| Exchange | What it still shows |
+| --- | --- |
+| The exchange that took a vouched user's message in, or that wrote a vouched assistant's message | The original words and their stamps, wherever the episode is recalled or looked up |
+| The work that wrote a vouched note | The note's words in its call's arguments, with that work's stamps |
+| The work that set a vouched task, and each work a firing of it started before the vouch | The instruction, as the call's argument or the firing's input, with their stamps |
+| A later exchange that recalled one of the above | Its recalled excerpt, with its own score |
+| A still-running activation that took the original in | Its in-progress entry's input, while it runs |
 
 ### 9. The declarations
 
@@ -425,9 +413,9 @@ voucher's later works** (this list is not exhaustive):
 > §10:5 and ADR-0445 §10:3 have it.
 
 > **Normative.** A vouching call in a work that names no one voucher is not done, saying so
-> (ADR-0420 §11:5), and a widening call in a work no person requests is refused with
-> `no_one_to_ask` (ADR-0418 §6:7), `holder_ticket` being found and no addressee standing;
-> `PhasePath._not_here` may carry either reason, as it does the person calls'.
+> (ADR-0420 §11:5); a widening call in a work no person requests whose check is short or finds
+> `holder_ticket` is refused with `no_one_to_ask` (ADR-0418 §6:7), no addressee standing, before
+> §5:5 is reached; `PhasePath._not_here` may carry either reason, as it does the person calls'.
 
 > **Normative.** Each kind's starting rows are written in the change that registers its
 > declaration, at ADR-0418 §3's table's `confirmed` (ADR-0418 §3:2, §3:14).
@@ -453,19 +441,22 @@ otherwise takes a decision.
 | O1 | What vouching reaches | A note, a task's instruction and a hub chat message alone (ADR-0420 §11:2); a pin, a profile field, a memory, a story header and a line message stay lowered or narrow | A decision settling each further type's vouch (ADR-0420 §18), before deploy, and a further header note on ADR-0438 |
 | O2 | What the owner's devices show of a vouched message | The original (§7:1, §8:1) | A change for vouches, device frames, and an owner's act's sight leaving the original out, with a record on ADR-0293 §5:10 |
 | O3 | Whether a widening may reach anyone | People and entities, not anyone (§5:2) | Anyone admitted: a model may then propose making a record anyone's on one card |
-| O4 | What the voucher's later works recall of a vouched hub chat message's exchange | Nothing: every episode holding the message as a part is left out whole, the assistant's reply in it included (§8:4, §8:7) | The exchange kept and shown with the unvouched copy, which cures nothing on the voices side, or a decision on leaving out one part of an episode |
+| O4 | Whether earlier exchanges holding the original words stop being recalled for the voucher | The vouch stands in for the original wherever the record itself is read: the chat's window and older history, a story's notes, a task listing and the task's own firing from then on (§8:3). Every earlier exchange that holds the original words is still recalled as it was, the unvouched words and their stamps with it, so a later work shown one is still lowered by it: the exchange that received or wrote a message, the work that wrote a note, the work that set a task and each time it fired, and any later exchange that recalled one of those (not exhaustive; §8's table) | Those exchanges stop being recalled for the voucher, which costs the voucher the recall of each whole exchange until a part of one can be left out, and is a further change: the episode mark under Alternatives considered names what it would have to solve |
+
+Whether O4's default meets ADR-0414 §11:2's "The original stops being recalled for the person who
+vouched" is the owner's to say; the coordinator puts the question.
 
 ### 11. What changes against `main`
 
 | # | From | What changes |
 | --- | --- | --- |
 | 1 | PW-a0 to PW-a3 | Nothing a person meets: the stores' and episodes' labels advance and `PROTOCOL_VERSION` with them; a bound read leaves out a task's wait naming a task its sight does not hold (§7:4, §2:9) |
-| 2 | PW-b1, PW-b2 | Nothing until a vouch exists, save a window item's link to an episode the sight does not hold, which goes (§8:9) |
+| 2 | PW-b | Nothing until a vouch exists |
 | 3 | PW-c1 | Every hub chat message a window or its older history shows carries a label of the new kind |
 | 4 | PW-c1 | A widening is offered to every work and asks one card to the owner whatever its row; on the yes the record's stamps gain the connection's audience, and every sight its new viewers meet then holds it |
 | 5 | PW-c1 | A widened task's later firings start at its wider privacy, so their reports into the wider place pass (ADR-0414 §10:11) |
 | 6 | PW-c1 | A widened reply no longer names, to its new viewers, the message it replies to where they do not see it |
-| 7 | PW-c2 | Vouching is offered; on the yes the voucher's works read the vouch where the original was, a message's episodes left out whole (O4), a vouched task's original shows as cancelled to the Task Manager, and a task waiting on it waits on the vouch |
+| 7 | PW-c2 | Vouching is offered; on the yes the voucher's works read the vouch where the record itself was read, a vouched task's original shows as cancelled to the Task Manager, and a task waiting on it waits on the vouch; every earlier exchange is recalled as before (O4) |
 | 8 | PW-c2 | The owner's devices still show the original message (O2) |
 
 ### 12. What ends when
@@ -478,7 +469,7 @@ otherwise takes a decision.
 | §5:1 to §5:3 | At the latest the last lane, or a decision on naming a widening's viewers |
 | §5:4, §5:5, §7:5's delete | When a second person is admitted |
 | §6:3 | With the build's built marks, and at the latest the last lane |
-| §8:4 to §8:7 | With O4's answer or a decision on leaving out a part of an episode, and at the latest the last lane |
+| §8:6 | With O4's answer, a decision on leaving out a part of an episode, and at the latest the last lane |
 | §10 | At each answer of the owner's |
 | Every other clause | At the latest the last lane |
 
@@ -493,25 +484,29 @@ otherwise takes a decision.
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
 | ADR-0307 §5:1 | **Partially superseded**, in the addition alone: a hub chat message's label | §3, §5:7 |
-| ADR-0350 §5:4, in *what it waits for never changes* | **Partially superseded**, for a vouch: a wait naming the vouched task names its vouch | §6:5 |
-| ADR-0383 §6:1 | **Partially superseded**, in the addition alone: a work's sight also holds its person requesters, and a store bound to it leaves a vouch's original and a marked episode out for them | §8:2 to §8:4 |
+| ADR-0350 §5:4, in *what it waits for never changes* | **Partially superseded**, for a vouch: a wait naming the vouched task names its vouch | §6:5, §6:6 |
+| ADR-0383 §6:1 | **Partially superseded**, in the addition alone: a work's sight also holds its person requesters, and a store bound to it gives a vouch in its original's place for them | §8:2, §8:3 |
+| ADR-0383 §7:3 | **Partially superseded**, in the addition alone: the stores also decide a vouch's standing in by one more predicate the sight type carries | §8:4 |
+| ADR-0383 §7:5 | **Partially superseded** for a vouch's re-pointed waits: the plan store's own step writes a task the bound store does not give back | §6:6 |
 | ADR-0393 §5:1, in *once*; §5:5's first limb, in *No write widens a mark* | **Partially superseded** for a widening under its holders' tickets | §5:8 |
 | ADR-0418 §6:5, §6:6 | **Partially superseded**, in the addition alone: `holder_ticket`, ADR-0415 §7:3's rule | §4 |
 | ADR-0418 §6's note, *The fixed grounds are ADR-0415 §7:1's two* | **Amended**: the member §4 adds is no ground of §7:1's | §4 |
 | ADR-0420 §11:4, in *a third fixed ground* | **Partially superseded**: the member carries ADR-0415 §7:3's rule | §4:1 |
+| ADR-0420 §11:7, in *and every copy of it an episode holds as a part* | **Partially superseded** for the length of the build: no episode or part of one is left out | §8:6 |
 | ADR-0420 §11's note on *a third fixed ground* and the requirement it makes; §16's row on ADR-0418 §6:5; §21's ruling 13; §15's `StoryFirstNote` row | **Amended** | §4, §7:9 |
 | ADR-0444 §2:9, in *§12:2's PW after PO as after PO-e*; its §17's bullet on PW | **Partially superseded**: binds PW-c1 and PW-c2 alone | §2:7 |
 | ADR-0438's Consequence, *until vouching is built* | **Amended**: holds for a note, a task's instruction and a hub chat message alone | §10's O1 |
+| ADR-0414 §11:2 | Read: the owner's; whether O4's default meets it is the owner's | §8:6, §10 |
 | ADR-0415 §7:1, §7:3 | Read: both stand; the holders' tickets are no ground of §7:1's | §4 |
 | ADR-0293 §5:1, §5:2, §5:8, §5:10, §5:12 | Read: stay true; a vouch is no entry | §7 |
-| ADR-0383 §6:10, §8:2, §9:1; ADR-0369 §10:6 | Applied: the sight made from recorded requesters; the left-out record absent; every read through a bound store | §8 |
+| ADR-0383 §6:10, §8:2, §9:3 | Applied: the sight made from recorded requesters; the stood-in original answered as never written; the suites read a sight carrying persons | §2:4, §8 |
 | ADR-0420 §12:2; ADR-0444 §2's note | Read: "after" binds PW-c1 and PW-c2 | §2 |
 | ADR-0442 §6:2 | Read: "from PW" is PW-c1's | §2:8 |
 | ADR-0420 §10:5; ADR-0445 §10:3; ADR-0418 §6:7 | Applied: both tools offered to every work, refused at the call | §9:1, §9:2 |
 | ADR-0420 §15; golden rule 5; ADR-0015 §5 | Applied: the shapes §15 does not list, recorded here | §3 |
-| ADR-0414 §3:4, §3:8, §10:3, §10:4, §10:11, §10:15, §11:1 to §11:6 | Applied | §5, §6, §7:4 |
-| ADR-0417 §3:7, §4:13, §4:14 | Applied | §5:1, §8 |
-| ADR-0420 §5:3, §6:6, §11:1 to §11:9; ADR-0455 §2:3 | Applied | §2:9, §5 to §9 |
+| ADR-0414 §3:4, §3:8, §10:3, §10:4, §10:11, §10:15, §11:1, §11:3 to §11:6 | Applied | §5, §6, §7:4 |
+| ADR-0417 §3:7, §4:14 | Applied | §5:1, §8 |
+| ADR-0420 §5:3, §6:6, §11:1 to §11:6, §11:8, §11:9; ADR-0455 §2:3 | Applied | §2:9, §5 to §9 |
 | ADR-0451 §3:1, §3:2, §5:1; ADR-0444 §5:2 | Applied by likeness: a fault is not done | §5:2, §5:6 |
 | ADR-0452 §2:1, §4:1; ADR-0456 §4:1; ADR-0438 §3:1, §9's table | Applied | §6, §7:2 |
 | ADR-0303 §3:1, §3:6; ADR-0350 §3:8 | Applied: a vouch carries no built outside mark | §6:3, §6:5 |
@@ -520,18 +515,21 @@ otherwise takes a decision.
 
 ADR-0307 takes a record because §5:1 lists the label kinds and a new one makes that false, as
 ADR-0321, ADR-0350 and ADR-0364 recorded theirs. ADR-0350 takes one because §5:4 says what a task
-waits for never changes. ADR-0383 takes one because §6:1 says what a sight holds and what a read
-through it gives back. ADR-0393 takes one because a reader holding §5:1 or §5:5 alone would refuse
-the widening of a message's label or a task's mark that ADR-0414 §10:11 needs; ADR-0414 superseded
-§5:5's last limb alone. ADR-0418 takes one because §6:5 names `FixedGround`'s members, as ADR-0444
-recorded a seventh `RowRefusal` against §3:9, and its §6 note counts them as ADR-0415 §7:1's.
-ADR-0420 takes one because §11:4 calls the member a third ground, which ADR-0415 §7 does not hold,
-and §1:2 has a merged clause govern; and its unmarked note, rows and ruling repeat the word, and
-§15's row gives `StoryFirstNote` a field this decision does not add. ADR-0444 takes one because a
-reader holding §2:9 alone would hold six of PW's changes after PO-e. ADR-0438's Consequence is
-unmarked and made false for three types. ADR-0415 takes none: its §7:1 and §7:3 stay true as
-written. ADR-0293, ADR-0420 §12:2, ADR-0420 §10:5, ADR-0445 §10:3 and ADR-0442 §6:2 take none (§7's
-note, §2's note, §9). No other sentence becomes false (ADR-0082 §1).
+waits for never changes. ADR-0383 takes three: §6:1 says what a sight holds; §7:3 has the stores
+decide by "the one `core` predicate" the sight type carries; and §7:5 refuses a write to a record
+the bound store does not give back, which the re-pointed waits make. ADR-0393 takes one because a
+reader holding §5:1 or §5:5 alone would refuse the widening of a message's label or a task's mark
+that ADR-0414 §10:11 needs; ADR-0414 superseded §5:5's last limb alone. ADR-0418 takes one because
+§6:5 names `FixedGround`'s members, as ADR-0444 recorded a seventh `RowRefusal` against §3:9, and
+its §6 note counts them as ADR-0415 §7:1's. ADR-0420 takes one for §11:4, which calls the member a
+third ground, which ADR-0415 §7 does not hold, §1:2 having a merged clause govern; one for §11:7's
+copies, which a reader holding it alone would build; and its unmarked note, rows and ruling repeat
+the word, and §15's row gives `StoryFirstNote` a field this decision does not add. ADR-0444 takes
+one because a reader holding §2:9 alone would hold five of PW's changes after PO-e. ADR-0438's
+Consequence is unmarked and made false for three types. ADR-0415 takes none: its §7:1 and §7:3 stay
+true as written. ADR-0414 takes none: its §11:2 stands, and O4 asks its owner. ADR-0293, ADR-0420
+§12:2, ADR-0420 §10:5, ADR-0445 §10:3 and ADR-0442 §6:2 take none (§7's note, §2's note, §9). No
+other sentence becomes false (ADR-0082 §1).
 
 ### 14. What this decision leaves to others
 
@@ -540,16 +538,14 @@ note, §2's note, §9). No other sentence becomes false (ADR-0082 §1).
   connection's audience.
 - **ADR-0420 §5:3 for every other tool's card** that names a stored record, which no lane of PO
   built: [#4169](https://github.com/leonapivato/ai-assistant/issues/4169).
-- **The owner** (§10): O1 to O4; §8's table of what is left, where it shows the unvouched words;
-  and, for the coordinator to bring to the owner, ADR-0415 §7's note that its §7:3, on which
-  `holder_ticket` rests, departs from a reading of the owner's widening sentence that was never put
-  to the owner in those words.
-- **A decision on leaving out a part** of an episode, which ends §8's whole-episode leaving-out.
+- **The owner** (§10): O1 to O4; and, for the coordinator to bring to the owner, ADR-0415 §7's note
+  that its §7:3, on which `holder_ticket` rests, departs from a reading of the owner's widening
+  sentence that was never put to the owner in those words.
+- **A decision on leaving out a part** of an episode, which O4's other answer would need.
 - **A second person**: widening with another holder's ticket (ADR-0420 §18), a vouch of a vouch, a
   note's vouch by a person other than the owner, §5:4's holders, and §7:5's delete.
 - **A build of ADR-0422**: the remover list on a widening and a vouch (ADR-0422 §9:4, §9:7; ADR-0426
-  §4:4 to §4:6), and the maker of an entity (ADR-0420's header); and whether the memory store's marks
-  are exported.
+  §4:4 to §4:6), and the maker of an entity (ADR-0420's header).
 
 > **Normative.** This decision may not be cited to settle any matter the list above leaves to
 > another, nor any case its rulings do not name.
@@ -557,69 +553,77 @@ note, §2's note, §9). No other sentence becomes false (ADR-0082 §1).
 ### 15. Whose each point is
 
 No owner ruling is recorded here. **Each rule is the coordinator's ruling**, given on 2026-12-12 on
-the lane's rulings table and on 2026-12-15 on a pre-review of the first draft:
+the lane's rulings table and on 2026-12-15 on two pre-reviews of its drafts:
 
-- On the table: the cut (§2), on the lane's proposal of seven changes over the brief's three; the
-  shapes (§3); `holder_ticket` read as ADR-0415 §7:3's rule with no record on ADR-0415 (§4), given
-  anew over the lane's proposal of a record there; the widening's viewers by a connection, on the
-  lane's dispute of the brief's new label, with what the card shows (§5:1 to §5:3); the message's
-  vouch held beside its transcript with no record on ADR-0293 (§7:1); and every other reading and
-  pick of §5 to §9, as the lane's table had them.
-- On the pre-review: `vouched` converting every stamp (§6:1); both tools offered to every work and
-  refused at the call (§9:1, §9:2); §8's mechanism, the sight carrying its person requesters alone
-  and the episode's leaving-out stored on the episode, marked before the vouch, found by condition,
-  reaching the vouching work, with the window's link dropped and the rest left as rows; O4; a vouch
-  of an assistant's message (§6:2); the waits named again (§6:5); and PW-b in two, PW-c2 after
-  PW-c1, §7:4 bound against PI-b3b and §7:5's delete ending with a second person.
+- On the table: the cut (§2), on the lane's proposal over the brief's three changes; the shapes
+  (§3); `holder_ticket` read as ADR-0415 §7:3's rule with no record on ADR-0415 (§4), given anew
+  over the lane's proposal of a record there; the widening's viewers by a connection, on the lane's
+  dispute of the brief's new label, with what the card shows (§5:1 to §5:3); the message's vouch
+  held beside its transcript with no record on ADR-0293 (§7:1); and every other reading and pick of
+  §5 to §9, as the lane's table had them.
+- On the first pre-review: `vouched` converting every stamp (§6:1); both tools offered to every
+  work and refused at the call (§9:1, §9:2); the sight carrying its person requesters alone (§8:2);
+  a vouch of an assistant's message (§6:2); the waits named again (§6:5); PW-c2 after PW-c1, §7:4
+  bound against PI-b3b and §7:5's delete ending with a second person.
+- On the second pre-review: no episode left out in this build, with the record on ADR-0420 §11:7,
+  O4 rewritten as the owner's question on it, and the episode mark withdrawn to Alternatives
+  considered (§8:6, §10); the waits re-pointed as the plan store's own step with the record on
+  ADR-0383 §7:5 (§6:6); the order in a work no person requests (§9:2); and the one predicate
+  (§8:4).
 
 **This decision's own:** every wording and name; the sorting of the rulings into clauses; §6's and
 §8's notes and table; §11's rows; §12's endings; and the records of §13.
 
 ## Consequences
 
-- PW's eight changes can each be reviewed against merged text; six of them can merge before PO-e,
-  and none moves what a person meets before PW-c1, save a window link to an episode the sight does
-  not hold, which goes.
+- PW's seven changes can each be reviewed against merged text; five of them can merge before PO-e,
+  and none moves what a person meets before PW-c1.
 - A widening is one card to the owner, adding the people and entities a shown connection reaches;
   a task's instruction set in a private chat can be let report into a wider place.
-- A vouch makes the owner's later works read the owner's own words where a lowered record was,
-  curing a note, a task and a hub chat message confirmed after outside content.
-- Harder: a vouched hub chat message's exchange is lost from the voucher's recall whole (O4); a
-  later episode's excerpt of it and a still-running activation's entry can still show the
-  unvouched words (§8's table); the owner's devices still show the original; a pin, a profile field
-  and a line message have no cure in this build (O1); and the memory store keeps a mark a later
-  decision on parts may retire.
+- A vouch makes the owner's later works read the owner's own words where the lowered record itself
+  was read, curing a note, a task and a hub chat message confirmed after outside content wherever
+  they are read as records.
+- Harder: every earlier exchange that held the original words is still recalled with them, and a
+  later work shown one is still lowered (O4); the owner's devices still show the original; a pin, a
+  profile field and a line message have no cure in this build (O1).
 - **Revisit** if a second person is admitted, if a decision rules on leaving out a part, if the
   owner answers O1 to O4 otherwise, or if the build is deployed before PW-c2.
 
 ## Alternatives considered
 
-- **PW in fewer changes (for §2).** Three, storage, reads and tools, or seven with PW-b whole: the
-  tools alone were sized at 2,500 to 4,000 lines and PW-b at 2,000 to 3,000, each past one review
-  sitting, and ADR-0418 §3's table lets widening and vouching land apart.
+- **PW in fewer changes (for §2).** Three, storage, reads and tools: the tools alone were sized at
+  2,500 to 4,000 lines, past one review sitting, and ADR-0418 §3's table lets widening and vouching
+  land apart.
 - **A record on ADR-0415 §7:1 (for §4).** ADR-0415 is the owner's permissions design, and its own
   §7:3 already sets the holders' tickets beside §7:1's two grounds; what read otherwise was
   ADR-0420's wording and the build's docstring.
 - **A new label for people, entities and groups (for §5:1).** A `core` kind and a minting rule for
   every identity a work might name, where the build's uses each name a place; an `L` label names
   every connection a work is shown.
-- **The leaving-out as a list of reads in orchestration (for §8).** A closed list: a read added
-  later would show the original. The bound stores reach every read through the sight.
-- **A set of left-out episodes carried on the sight (for §8:4).** It would be read from the
-  conversation store each time a sight is made, so a sight would be made from a store's read and not
-  from recorded facts alone (ADR-0383 §6:10), by a reader no holder of §9:1 may be, with a new
-  failure at every work's start; the mark on the episode is read by the store that holds it.
+- **The stand-in as a list of reads in orchestration (for §8).** A closed list: a read added later
+  would show the original. The bound stores reach every read through the sight.
 - **Every requester on the sight (for §8:2).** Only a person vouches, so the person requesters are
   the smaller value and say all §11:7 needs.
-- **An episode shown with its copy's words left out (for §8:4).** It needs a way to show an episode
+- **An episode mark, leaving each exchange that holds the original out whole for the voucher (for
+  §8:6), O4's other answer.** The memory store would keep, per episode, the persons it is left out
+  for, written by the vouching tool before the vouch, and a bound memory store would answer as
+  though it did not hold a marked episode. A draft of this decision built it, and two faults it
+  would have to solve were found: a mark on a running activation's own episode takes that episode
+  from the activation itself, its reads and its capture and freezing writes, against ADR-0383 §7:4;
+  and a vouch whose write is refused after its marks are written leaves an exchange hidden with no
+  vouch standing, while a repeat cannot complete through a store that no longer holds the marked
+  episodes. It would also have to reach every exchange §8's table names, notes' and tasks'
+  included, and still could not leave out a part.
+- **A set of left-out episodes carried on the sight (for §8:6).** It would be read from a store
+  each time a sight is made, so a sight would be made from a store's read and not from recorded
+  facts alone (ADR-0383 §6:10).
+- **An episode shown with its copy's words left out (for §8:6).** It needs a way to show an episode
   without one part, which ADR-0414 §4 leaves undecided, and cures nothing on the voices side: the
-  episode's score holds every part's stamps (ADR-0417 §4:13), the reply's among them. It is O4's
-  alternative.
+  episode's score holds every part's stamps (ADR-0417 §4:13), the reply's among them.
 - **A stored own-removal per person.** ADR-0426 §4:4 to §4:6 give the finished design a record
   listing the persons who removed themselves as its viewers, left out of every sight, ceiling and
-  export, built with ADR-0422 and in no lane of this build (ADR-0426 §1:2). §8:4's mark is not it:
-  it changes no one's viewers, reaches a work's reads alone, and is written by a vouch. Noted only;
-  nothing here rests on it.
+  export, built with ADR-0422 and in no lane of this build (ADR-0426 §1:2). Noted only; nothing here
+  rests on it.
 - **Refusing a vouch of a task another task waits on (for §6:5).** Narrower, but a chain of tasks
   could then never be vouched for; naming the vouch in the waits keeps the chain's order.
 - **A message's vouch as a new transcript entry (for §7:1).** ADR-0420 §11:6 forbids "a new message
