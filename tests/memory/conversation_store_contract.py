@@ -4217,7 +4217,10 @@ class ConversationStoreContract:
         unidentified sender's work, an event's with Unknown requesting and a producer with
         no requesters, what anyone may see, and a conversation only through such a message
         of it (ADR-0442 §9:2), a deleted message's marker by the score it keeps; the
-        entity's work, what anyone may see or names it.
+        entity's work, what anyone may see or names it; the owner's work in a default chat,
+        whose ``covers`` bound holds the owner and the entity, and the same work unminted,
+        every conversation, by the owner's bound (§9:1), and what anyone may see or names
+        both (ADR-0455 §3:4).
         """
         store, _ = await self._sight_pair(sight_store_factory)
         everything = await store.export()
@@ -4236,8 +4239,12 @@ class ConversationStoreContract:
         owners = anyones | {key for key, one in privacies.items() if OWNER_PERSON_ID in one.names}
         entitys = anyones | {key for key, one in privacies.items() if AN_ENTITY in one.names}
         assert anyones == {(_A, 9), (_A, 10), (_B, 5), (_F, 1)}
+        both = {
+            key for key, one in privacies.items() if {OWNER_PERSON_ID, AN_ENTITY} <= set(one.names)
+        }
         assert set(privacies) - owners == {(_B, 6)}
-        assert entitys - anyones == {(_B, 6)}
+        assert entitys - anyones == {(_B, 6), (_B, 7)}
+        assert both == {(_B, 7)}
         every = {one.id for one in everything.conversations}
         assert {_A, _B, _F, _G} <= every
         for name in ("owners-work", "run-over-the-owners-domain", "run-over-the-shared-things"):
@@ -4249,6 +4256,8 @@ class ConversationStoreContract:
         ):
             assert held[name] == ({_A, _B, _F}, anyones), name
         assert held["entitys-work"] == ({_A, _B, _F}, entitys)
+        for name in ("owners-work-in-a-default-chat", "unminted-owners-work-in-a-default-chat"):
+            assert held[name] == (every, anyones | both), name
         page = await store.bound(SIGHTS["unidentified-senders-work"]).transcript(_F)
         assert page is not None
         assert [(type(one), one.position) for one in page.entries] == [
@@ -4912,6 +4921,17 @@ _AN_ENTITYS: Final = Score.of(
     Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
 )
 
+#: A score of the owner's voice, its viewers the owner and the entity: the owner's in a
+#: default chat with providers (ADR-0449 §4:1). A message holding it has a privacy naming
+#: both, which a ``covers`` bound of the two sees (ADR-0455 §3:4).
+_OWNERS_DEFAULT: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    )
+)
+
 #: A score of anyone: what a message said in a place set to anyone carries (ADR-0393 §5:1).
 _ANYONE_SCORE: Final = Placement()
 
@@ -4931,11 +4951,12 @@ async def _score_history(store: ConversationStore, clock: MovableClock) -> None:
     Every message of the sight history is the owner's alone to see. ``conv-a``, the
     owner's, gains the owner's message and the shared things' answer, each scored anyone,
     at 9 and 10; ``conv-b``, the shared things', the owner's message scored anyone at 5,
-    taken in, and an entity's alone at 6; ``conv-f``, the owner's, a message scored anyone
-    at 1, one scored for the owner at 2, and one scored anyone at 3, deleted, so its marker
-    keeps that score; and ``conv-g``, the owner's, the owner's message alone at 1 and an
-    answer claimed under ``effect-g2`` at 2, so a sight that sees no message of it holds
-    it only if it holds every conversation (ADR-0442 §9:2).
+    taken in, an entity's alone at 6, and the owner's and the entity's at 7, which a
+    ``covers`` bound of the two sees (ADR-0455 §3:4); ``conv-f``, the owner's, a message
+    scored anyone at 1, one scored for the owner at 2, and one scored anyone at 3, deleted,
+    so its marker keeps that score; and ``conv-g``, the owner's, the owner's message alone
+    at 1 and an answer claimed under ``effect-g2`` at 2, so a sight that sees no message of
+    it holds it only if it holds every conversation (ADR-0442 §9:2).
     """
     await _sight_history(store, clock)
     owners, shared = RecordHome.owners(), RecordHome.shared()
@@ -4958,6 +4979,16 @@ async def _score_history(store: ConversationStore, clock: MovableClock) -> None:
             device_id="phone",
             message_id="b-6",
             score=_AN_ENTITYS,
+        ),
+    )
+    await store.append_message(
+        _B,
+        NewMessage(
+            author=MessageAuthor.USER,
+            text="The owner's and the provider's.",
+            device_id="phone",
+            message_id="b-7",
+            score=_OWNERS_DEFAULT,
         ),
     )
     clock.advance(_MINUTE)

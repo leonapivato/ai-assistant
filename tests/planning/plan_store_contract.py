@@ -5437,7 +5437,8 @@ class PlanStoreContract:
         assert k.effects.entitys
         assert k.observed.anyones
         assert k.observed.owners - k.observed.anyones
-        assert k.tasks.entitys == {"t-bob-1", "t-bob-2"}
+        assert k.tasks.entitys == {"t-bob-1", "t-bob-2", "t-owner-default"}
+        assert k.tasks.owners & k.tasks.entitys == {"t-owner-default"}
         assert {"e-own-owner", "ask-r-bob-own"} <= k.effects.own
         assert "r-bob-own" in k.requests.own & k.requests.entitys
 
@@ -6341,7 +6342,26 @@ _ENTITYS: Final = Score.of(
 #: A score whose privacy is anyone: Unknown's stamp at anyone, of the shared things.
 _ANYONES: Final = Score.of(Stamp(speaker=UNKNOWN, viewers=Viewers.anyone()))
 
-_TASK_IDS = ["t-owner-1", "t-owner-2", "t-bob-1", "t-owner-3", "t-bob-2", "t-owner-wait", "t-x"]
+#: A score whose privacy is the owner and the entity: the owner's in a default chat with
+#: providers (ADR-0449 §4:1), which a ``covers`` bound of the two sees (ADR-0455 §3:4).
+_OWNERS_DEFAULT: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    )
+)
+
+_TASK_IDS = [
+    "t-owner-1",
+    "t-owner-2",
+    "t-bob-1",
+    "t-owner-3",
+    "t-bob-2",
+    "t-owner-wait",
+    "t-owner-default",
+    "t-x",
+]
 _REQUEST_IDS = ["r-owner", "r-bob", "r-bob-own", "r-owner-own", "r-x"]
 
 
@@ -6471,9 +6491,10 @@ async def _sight_history(store: PlanStore) -> None:
     two spending question parts, and messages; observation records of the first two, one
     written twice; tasks of the owner's alone and of the entity's alone (for
     :data:`_BOB`), pushed, spawned below one another across the two, one waiting on
-    another and one spawned by the own activation; requests of both, one approved and
-    carded, one denied and its outcome pushed, two asked by the own activation; and two
-    stop records.
+    another and one spawned by the own activation, and one of the owner's and the
+    entity's (:data:`_OWNERS_DEFAULT`), which a ``covers`` bound of the two sees; requests
+    of both, one approved and carded, one denied and its outcome pushed, two asked by the
+    own activation; and two stop records.
     """
     for effect in (
         _effect("e-owner", activation="act-o"),
@@ -6535,6 +6556,13 @@ async def _sight_history(store: PlanStore) -> None:
     await _step(store, "t-owner-3", "act-t3")
     await _written(store, "t-bob-2", spawner=OWN_ACTIVATION, person=_BOB, score=_ENTITYS)
     await _written(store, "t-owner-wait", spawner="act-o", when=DueAfterTasks(tasks=("t-owner-1",)))
+    await _written(
+        store,
+        "t-owner-default",
+        spawner="act-o",
+        when=DueAt(at=_WHEN + _DAY),
+        score=_OWNERS_DEFAULT,
+    )
     await store.settle_occurrence("act-t1", OccurrenceState.DONE)
 
     await _asked(store, _request("r-owner", activation="act-o", hotel="the Ritz"))

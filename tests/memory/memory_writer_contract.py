@@ -6131,6 +6131,17 @@ def _shared[R: (EpisodicMemory, Memory, MemoryRecord)](record: R) -> R:
     return record.model_copy(update={"score": _ENTITYS})
 
 
+#: A score whose privacy is the owner and the entity: the owner's in a default chat with
+#: providers (ADR-0449 §4:1), which a ``covers`` bound of the two sees (ADR-0455 §3:4).
+_OWNERS_DEFAULT: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    )
+)
+
+
 def _owners_alone[R: EpisodicMemory | Memory](record: R) -> R:
     """``record`` scored the owner's alone, which the entity's work does not see."""
     return rescored(record, placement=_OWNERS_PLACEMENT)
@@ -6268,8 +6279,11 @@ async def _sight_world(mode: SightMode = SightMode.WITHHOLD) -> FakeMemoryStore:
     :data:`_CITED` and ``m-ours`` are the owner's, scored anyone, :data:`_SHARED_CITED` and
     ``m-theirs`` the shared things', scored the entity's alone (:func:`_shared`), both
     memories stating :data:`_CONTENT`; :data:`_OWN_EPISODE` is the owner's, made by the
-    activation whose work's sights :data:`SIGHTS` holds. So the owner's work and a run see
-    the owner's alone, the entity's work both, and an anyone bound the owner's alone too.
+    activation whose work's sights :data:`SIGHTS` holds; ``m-both``, stating it too, is
+    scored the owner's and the entity's (:data:`_OWNERS_DEFAULT`). So the owner's work and
+    a run see the owner's alone and ``m-both``, the entity's work all, an anyone bound the
+    owner's alone too, and a ``covers`` bound of the owner and the entity the owner's and
+    ``m-both``, which no anyone bound sees (ADR-0455 §3:4).
     """
     store = FakeMemoryStore(now=_after_close, sight_mode=mode)
     await _cite(store)
@@ -6277,6 +6291,8 @@ async def _sight_world(mode: SightMode = SightMode.WITHHOLD) -> FakeMemoryStore:
     await store.add(_episodic(_OWN_EPISODE, "the work's own exchange"))
     await store.add(_preference("m-ours", evidence=(_CITED,)))
     await store.add(_shared(_preference("m-theirs", evidence=(_SHARED_CITED,))))
+    both = _preference("m-both", evidence=(_CITED,))
+    await store.add(both.model_copy(update={"score": _OWNERS_DEFAULT}))
     return store
 
 

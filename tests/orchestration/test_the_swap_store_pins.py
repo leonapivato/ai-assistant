@@ -14,8 +14,12 @@ through the store the holder binds to that sight (``BoundStores``, as the compos
 builds it, over stores built in its ``SIGHT_MODE``) is not returned a record of the owner's
 alone and is returned one anyone may see; and the same owner's work at the owner's default
 chat's privacy is returned the owner's, so the record is withheld by the ``covers`` bound
-alone and the owner's bound by requester admits both. Each pin runs over the canonical fakes
-and over the durable stores.
+alone and the owner's bound by requester admits both. And the same owner's work at ADR-0455
+§8's default chat with providers, its ``covers`` bound the owner, the provider and the line's
+carrier, is returned anyone's record and not the owner's alone: ADR-0442 §14's row B1, a work
+whose present privacy names the common providers not shown a record whose privacy is the owner
+alone, at every kind and route below (rows U8 and X2 named at theirs). Each pin runs over the
+canonical fakes and over the durable stores.
 
 Two parts of a block come from no store, and so are pinned nowhere here: a ``memory`` block
 a tool or a reader mints (a ``SemanticMemory`` whose people are anyone, below nothing), and a
@@ -37,6 +41,9 @@ from approvals_panel_contract import BOOK
 from sight_support import OWNERS_DEFAULT_CHAT, admitted, covers_of
 from story_support import AT, CONVERSATION, OWNER_ONLY, activation, episode, story
 from task_support import LINE, spawn_effect
+from test_places_stamps_and_connection_links import _written_score
+from test_the_privacies_a_work_holds import _line_viewers, _providers_and_carrier
+from test_the_profiles_parts import _providers
 from understanding_support import bound_stores
 
 from ai_assistant.core.types import (
@@ -89,6 +96,7 @@ from ai_assistant.orchestration.task_scheduler import SCHEDULE
 from ai_assistant.planning.sqlite_store import SqlitePlanStore
 from ai_assistant.testing import (
     FakeConversationStore,
+    FakeIdentityStore,
     FakeMemoryStore,
     FakePersonModelStore,
     FakePlanStore,
@@ -124,6 +132,15 @@ OWNERS: Final = "the owner's alone"
 _ANYONE_MAY_SEE: Final = Score.of(
     Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
 )
+
+#: ADR-0455 §8's fixture, a default chat with providers: the common providers' group has a
+#: member and the line's carrier, linked, is one (``_Hub().with_providers()`` in
+#: ``test_the_profiles_parts.py``), so a default chat's starting privacy, a hub chat's or the
+#: line's, is the owner and both. A ``covers`` bound holds it as viewers; no identity store
+#: is read for it.
+_PROVIDER: Final = "entity:the-provider"
+_CARRIER: Final = "entity:the-carrier"
+_WITH_PROVIDERS: Final = Viewers.named((OWNER_PERSON_ID, _PROVIDER, _CARRIER))
 
 #: The two privacies each kind of record is written at, by label.
 _SCORES: Final[dict[str, Score]] = {ANYONES: _ANYONE_MAY_SEE, OWNERS: OWNERS_STAMPS}
@@ -427,13 +444,21 @@ type _Read = Callable[[_World, Sight], Awaitable[Iterable[str]]]
 async def _pin(built: str, read: _Read) -> None:
     """ADR-0449 §5:2, ADR-0420 §6:3: ``read`` through the stores bound to an owner's work's
     sight whose ``covers`` bound is anyone returns anyone's record and not the owner's; the
-    same work's at the owner's default chat's privacy returns the owner's."""
+    same work's at the owner's default chat's privacy returns the owner's.
+
+    ADR-0442 §14's row B1 (PI-b): the same work's at ADR-0455 §8's default chat with
+    providers (:data:`_WITH_PROVIDERS`) returns anyone's record and not the owner's alone.
+    ``main``: shown, its floor the owner alone (read). This branch: not shown, driven here.
+    """
     async with _world(built) as world:
         covered = world.label(await read(world, _sight(Viewers.anyone())))
         assert ANYONES in covered
         assert OWNERS not in covered
         owners = world.label(await read(world, _sight(OWNERS_DEFAULT_CHAT)))
         assert OWNERS in owners
+        providers = world.label(await read(world, _sight(_WITH_PROVIDERS)))
+        assert ANYONES in providers
+        assert OWNERS not in providers
 
 
 # --- message -------------------------------------------------------------------------
@@ -472,13 +497,19 @@ async def test_a_lines_person_messages_through_the_bound_memory_stores_channel_e
 
 
 @_IMPLEMENTATIONS
-async def test_a_lines_cards_through_the_bound_plan_stores_person_approval_requests(
+async def test_row_x2_a_lines_cards_through_the_bound_plan_stores_person_approval_requests(
     built: str,
 ) -> None:
     """Kind ``message``; route ``TelegramCards.on_line``, a card as its asking activation's
     message: ``PlanStore.person_approval_requests`` bound to the work's sight (its words
     then read through the bound memory store's ``get_many``, pinned below). ADR-0449 §5:2,
-    ADR-0420 §6:3."""
+    ADR-0420 §6:3.
+
+    ADR-0455 §9's row X2: the line window's cards, in the owner's line chat with providers,
+    of requests other works asked at the owner alone. ``main``: shown (read). This branch:
+    not shown, driven at the third sight of :func:`_pin`, a hub chat input's sight at the
+    line's starting privacy (its bounds by requester and by sender are the owner's as a
+    line input's are); the panel, by the owner's sight, is not driven here."""
 
     async def read(world: _World, sight: Sight) -> list[str]:
         held = await world.stores.plans(sight).person_approval_requests(
@@ -490,12 +521,17 @@ async def test_a_lines_cards_through_the_bound_plan_stores_person_approval_reque
 
 
 @_IMPLEMENTATIONS
-async def test_a_lines_hubs_own_lines_through_the_bound_plan_stores_place_messages(
+async def test_row_u8_a_lines_hubs_own_lines_through_the_bound_plan_stores_place_messages(
     built: str,
 ) -> None:
     """Kind ``message``; route ``TelegramReader._window``'s hub's lines
     (``TelegramReader._lines``): ``PlanStore.place_messages`` bound to the work's sight.
-    ADR-0449 §5:2, ADR-0420 §6:3."""
+    ADR-0449 §5:2, ADR-0420 §6:3.
+
+    ADR-0449 §9's row U8: the hub's own lines in the owner's default line chat with
+    providers, each effect at the build's score at the mark at the claim, here the owner
+    alone. ``main``: shown (read). This branch: not shown, driven at the third sight of
+    :func:`_pin`, a hub chat input's sight at the line's starting privacy."""
 
     async def read(world: _World, sight: Sight) -> list[str]:
         held = await world.stores.plans(sight).place_messages(_LINE_PLACE, limit=20)
@@ -856,3 +892,62 @@ async def test_a_stops_account_and_a_listings_waits_through_the_bound_plan_store
         return [one.id for one in held]
 
     await _pin(built, read)
+
+
+# --- a default chat's record in the line chat, the carrier no member ------------------
+
+
+async def _default_and_line(*, member: bool) -> tuple[Score, Viewers]:
+    """The score a hub default chat message is written at, and the line chat's starting
+    viewers, with the common providers' group holding a provider and the line's carrier
+    linked: no member of the group (row X11's case), or one (ADR-0455 §8's fixture)."""
+    if member:
+        identities = FakeIdentityStore()
+        provider, carrier = await _providers(identities)
+    else:
+        identities, provider, carrier = await _providers_and_carrier()
+    written = await _written_score(identities)
+    line = await _line_viewers(identities)
+    assert line == Viewers.named((OWNER_PERSON_ID, provider, carrier)), "the premise"
+    named = (provider, carrier) if member else (provider,)
+    assert privacy_of(written) == Viewers.named((OWNER_PERSON_ID, *named)), "the premise"
+    return written, line
+
+
+@_IMPLEMENTATIONS
+@pytest.mark.parametrize("member", [False, True], ids=["carrier-no-member", "carrier-a-member"])
+async def test_row_x11_a_line_work_is_not_returned_a_default_chats_record_the_carrier_no_member(
+    built: str, *, member: bool
+) -> None:
+    """ADR-0455 §9's row X11: the owner's line chat with the carrier linked and no member of
+    the group, and a record at the owner and the providers. ``main``: shown (read). This
+    branch: not shown, driven: a memory and a profile part at the score a hub default chat
+    writes, read through the memory and person model stores bound to a work's sight at the
+    line chat's starting privacy, are not returned; the hub default chat's own work is
+    returned both. "Not reached once ADR-0420 §14's fifth step is done": with the carrier a
+    member (ADR-0455 §8's fixture), the line's work is returned both. Each premise's
+    privacies are read off the identity store, not set."""
+    written, line = await _default_and_line(member=member)
+    (memory, stories, plans, conversations, people), closers = _stores(built)
+    try:
+        await memory.add(a_memory("m-default", f"The {_ABOUT} is booked.", score=written))
+        act = PersonModelAct(how=PersonActHow.PANEL, by=OWNER_PERSON_ID)
+        await people.set_field(OWNER_PERSON_ID, ProfileField.NAME, "Leo", act=act, score=written)
+        stores = bound_stores(
+            memory, stories, people=people, conversations=conversations, plans=plans
+        )
+
+        async def held(privacy: Viewers) -> tuple[bool, bool]:
+            sight = _sight(privacy)
+            model = await stores.people(sight).read(OWNER_PERSON_ID)
+            assert model is not None
+            return (
+                await stores.memory(sight).get("m-default") is not None,
+                ProfileField.NAME in {one.field for one in model.profile.parts},
+            )
+
+        assert await held(privacy_of(written)) == (True, True)
+        assert await held(line) == (member, member)
+    finally:
+        for close in closers:
+            close()

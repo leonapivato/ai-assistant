@@ -212,6 +212,23 @@ def _entitys[R: EpisodicMemory | Memory](record: R) -> R:
     return copied
 
 
+def _owners_in_a_default_chat[R: EpisodicMemory | Memory](record: R) -> R:
+    """``record`` scored the owner's in a default chat with providers (ADR-0449 §4:1).
+
+    Its privacy names the owner and the entity, so a ``covers`` bound of the two sees it
+    (ADR-0455 §3:4) where an ``anyone`` bound does not: the record that shows such a bound
+    admitting beyond what anyone may see.
+    """
+    stamp = Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    )
+    copied: object = record.model_copy(update={"score": Score.of(stamp)})
+    assert isinstance(copied, type(record))
+    return copied
+
+
 def _viewed_by(reach: PeopleSet) -> Score:
     """The owner's score at normal, its viewers naming the owner and what ``reach`` names.
 
@@ -1667,8 +1684,10 @@ class MemoryStoreContract:
         event's with Unknown requesting, what anyone may see and their own episode; the
         entity's, what anyone may see or names it, and its own episode; a producer with no
         requesters, what anyone may see (ADR-0442 §8:2). Read off each record's privacy,
-        not off the predicate. Exported, so the expired records drop out as they do
-        unbound.
+        not off the predicate. The owner's work in a default chat, whose ``covers`` bound
+        holds the owner and the entity, what anyone may see, the one record whose privacy
+        names both, and its own episode; the same work unminted, those but its own episode
+        (ADR-0455 §3:4). Exported, so the expired records drop out as they do unbound.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         for record in _sight_history():
@@ -1682,9 +1701,11 @@ class MemoryStoreContract:
         anyones = {name for name, one in privacies.items() if one.is_anyone}
         owners = anyones | {n for n, one in privacies.items() if OWNER_PERSON_ID in one.names}
         entitys = anyones | {n for n, one in privacies.items() if AN_ENTITY in one.names}
+        both = {n for n, one in privacies.items() if {OWNER_PERSON_ID, AN_ENTITY} <= set(one.names)}
         assert "m-owner-1" in owners - anyones
         assert {r.id for r in exported} - owners == {"m-entity-1"}
         assert "m-entity-1" in entitys
+        assert both == {"m-owners-default-1"}
         assert anyones
         assert held["owners-work"] == owners
         assert held["run-over-the-owners-domain"] == owners
@@ -1693,6 +1714,8 @@ class MemoryStoreContract:
         assert held["unknowns-work-with-no-sender"] == anyones | {_OWN_EPISODE}
         assert held["entitys-work"] == entitys | {_OWN_EPISODE}
         assert held["producer-with-no-facts"] == anyones
+        assert held["owners-work-in-a-default-chat"] == anyones | both | {_OWN_EPISODE}
+        assert held["unminted-owners-work-in-a-default-chat"] == anyones | both
 
     async def test_a_record_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(
         self, sight_store_factory: Callable[[SightMode], MemoryStore]
@@ -8020,7 +8043,8 @@ def _made_by(record: MemoryRecord) -> str | None:
 def _sight_history() -> list[MemoryRecord]:
     """Records of every privacy a sight reads, memories and episodes, live, expired and open.
 
-    Anyone's, the owner's alone and an entity's alone (ADR-0420 §6:7), of both derived
+    Anyone's, the owner's alone, an entity's alone (ADR-0420 §6:7) and the owner's and the
+    entity's, which a ``covers`` bound of the two sees (ADR-0455 §3:4), of both derived
     homes, interleaved, so a number, a key and a page boundary each fall between them, and
     the sight's own activation's open episode stands late, so a walk examines records of
     each before it waits there.
@@ -8032,6 +8056,7 @@ def _sight_history() -> list[MemoryRecord]:
         _shared(_on_channel("activation:ep-shared-1")),
         _owners_alone(_semantic("m-owner-2", "coffee gamma", last_updated=_RESTAMPED)),
         _entitys(_semantic("m-entity-1", "coffee epsilon")),
+        _owners_in_a_default_chat(_semantic("m-owners-default-1", "coffee zeta")),
         _on_channel("activation:ep-owner-2"),
         _shared(_on_channel("activation:ep-shared-2", channel=_CHANNEL_B)),
         _shared(_semantic("m-shared-expired", "coffee expired", expires_at=_LONG_AGO)),

@@ -262,6 +262,17 @@ _ENTITYS: Final = Score.of(
     Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
 )
 
+#: A score whose privacy is the owner and the entity, of the owner's domain: the owner's in
+#: a default chat with providers (ADR-0449 §4:1), which a ``covers`` bound of the two sees
+#: (ADR-0455 §3:4).
+_OWNERS_DEFAULT: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    )
+)
+
 
 async def scored(store: StoryStore, score: Score, *members: StoryMember) -> str:
     """Create a story scored ``score`` holding ``members`` and return its id."""
@@ -4222,18 +4233,23 @@ class StoryStoreContract:
     ) -> None:
         """The obligation above has something to bite on: each sight's held stories.
 
-        By each story's stamps (ADR-0420 §6:7): the owner's work and a run hold the owner's
-        and anyone's; an unidentified sender's, the owner's beside an unidentified
-        sender's, an event's with Unknown requesting and a producer with no requesters,
-        anyone's; the entity's, anyone's and its own; the owner's work in a default chat,
-        whose ``covers`` bound holds the owner and the entity, and the same work unminted,
-        anyone's (ADR-0455 §3:4); no story
+        By each story's stamps (ADR-0420 §6:7): the owner's work and a run hold the owner's,
+        anyone's and the owner's and the entity's; an unidentified sender's, the owner's
+        beside an unidentified sender's, an event's with Unknown requesting and a producer
+        with no requesters, anyone's; the entity's, anyone's, its own and the owner's and
+        the entity's; the owner's work in a default chat, whose ``covers`` bound holds the
+        owner and the entity, and the same work unminted, anyone's and the owner's and the
+        entity's (ADR-0455 §3:4); no story
         is recorded as made by an activation (§7:4). The history's privacies are read off
         each story's score, not off the predicate.
         """
         store = sight_store_factory(SightMode.WITHHOLD)
         names = await _sight_history(store)
-        owners, anyones, entitys = _by_privacy(names)
+        owners, anyones, entitys, boths = _by_privacy(names)
+        for story in boths:
+            header = await store.header(story)
+            assert header is not None
+            assert privacy_of(header.score) == Viewers.named((OWNER_PERSON_ID, AN_ENTITY))
         for story in owners:
             header = await store.header(story)
             assert header is not None
@@ -4247,18 +4263,18 @@ class StoryStoreContract:
             for name, sight in SIGHTS.items()
         }
         assert held == {
-            "owners-work": owners | anyones,
+            "owners-work": owners | anyones | boths,
             "unidentified-senders-work": anyones,
             "unknowns-work-with-no-sender": anyones,
-            "entitys-work": anyones | entitys,
+            "entitys-work": anyones | entitys | boths,
             "producer-with-no-facts": anyones,
-            "run-over-the-shared-things": owners | anyones,
-            "run-over-the-owners-domain": owners | anyones,
+            "run-over-the-shared-things": owners | anyones | boths,
+            "run-over-the-owners-domain": owners | anyones | boths,
             "owners-work-with-an-unidentified-sender": anyones,
-            # ADR-0455 §3:4: a ``covers`` bound of the owner and the entity covers no
-            # story of the owner's alone or of the entity's alone.
-            "owners-work-in-a-default-chat": anyones,
-            "unminted-owners-work-in-a-default-chat": anyones,
+            # ADR-0455 §3:4: a ``covers`` bound of the owner and the entity covers the
+            # story of the two and no story of the owner's alone or of the entity's alone.
+            "owners-work-in-a-default-chat": anyones | boths,
+            "unminted-owners-work-in-a-default-chat": anyones | boths,
         }
 
     async def test_a_story_of_anyone_is_seen_by_an_anyone_bound_and_the_owners_alone_is_not(
@@ -4570,14 +4586,14 @@ class StoryStoreContract:
         that, the stories whose score derives that domain; the entity's alone by none (A4)."""
         store = sight_store_factory(mode)
         names = await _sight_history(store)
-        owners, anyones, _entitys = _by_privacy(names)
+        owners, anyones, _entitys, boths = _by_privacy(names)
         held = {
             name: {header.story_id for header in await _all_headers(store.bound(sight))}
             for name, sight in _OWNERS_ACTS.items()
         }
         assert held == {
-            "from-none": owners | anyones,
-            "from-the-owners-domain": owners,
+            "from-none": owners | anyones | boths,
+            "from-the-owners-domain": owners | boths,
             "from-the-shared-things": anyones,
         }
 
@@ -4694,10 +4710,10 @@ class StoryStoreContract:
         """
         store = sight_store_factory(mode)
         names = await _sight_history(store)
-        owners, shared, _entitys = _by_privacy(names)
+        owners, shared, _entitys, boths = _by_privacy(names)
         expected = {
-            "from-none": owners | shared,
-            "from-the-owners-domain": owners,
+            "from-none": owners | shared | boths,
+            "from-the-owners-domain": owners | boths,
             "from-the-shared-things": shared,
         }
         for act_name, sight in _OWNERS_ACTS.items():
@@ -5119,19 +5135,21 @@ class StoryStoreContract:
         assert await bound.header(outcome.story_id) is None
 
 
-#: The stories :func:`_sight_history` writes, by name: the owner's alone, anyone's, and the
-#: entity's alone.
+#: The stories :func:`_sight_history` writes, by name: the owner's alone, anyone's, the
+#: entity's alone, and the owner's and the entity's.
 _OWNERS_STORIES = ("owners-one", "owners-two", "owners-split")
 _SHARED_STORIES = ("shared-one", "shared-two", "shared-merged")
 _ENTITYS_STORIES = ("entitys-one",)
+_BOTHS_STORIES = ("owners-and-entitys-one",)
 
 
-def _by_privacy(names: dict[str, str]) -> tuple[set[str], set[str], set[str]]:
-    """The history's owner's, anyone's and entity's stories, by id."""
+def _by_privacy(names: dict[str, str]) -> tuple[set[str], set[str], set[str], set[str]]:
+    """The history's owner's, anyone's, entity's, and owner's and entity's stories, by id."""
     return (
         {names[name] for name in _OWNERS_STORIES},
         {names[name] for name in _SHARED_STORIES},
         {names[name] for name in _ENTITYS_STORIES},
+        {names[name] for name in _BOTHS_STORIES},
     )
 
 
@@ -5139,9 +5157,11 @@ async def _sight_history(store: StoryStore) -> dict[str, str]:
     """Write one history of stories of every privacy into ``store``, by the unbound doors.
 
     The owner's alone, of the owner's domain; anyone's and one of the entity's alone, of
-    the shared things (ADR-0420 §6:7). Members of each kind, an activation in a story of
-    each, notes, summaries raising flags and replaced, a decided flag, a merge, a split
-    carrying a note and a move, so every read member has records of each to give back.
+    the shared things (ADR-0420 §6:7); and one of the owner's and the entity's, of the
+    owner's domain, which a ``covers`` bound of the two sees (ADR-0455 §3:4). Members of
+    each kind, an activation in a story of each, notes, summaries raising flags and
+    replaced, a decided flag, a merge, a split carrying a note and a move, so every read
+    member has records of each to give back.
     Returns each story's id by name.
     """
     names: dict[str, str] = {}
@@ -5153,6 +5173,7 @@ async def _sight_history(store: StoryStore) -> dict[str, str]:
     names["shared-two"] = await scored(store, _ANYONES, act("s2"))
     names["shared-merged"] = await scored(store, _ANYONES, act("s3"))
     names["entitys-one"] = await scored(store, _ENTITYS, act("e1"), act("a1"))
+    names["owners-and-entitys-one"] = await scored(store, _OWNERS_DEFAULT, act("d1"), act("a1"))
     owners_note = await noted(store, names["owners-one"], "An owner's note.", on="a2")
     await noted(store, names["shared-one"], "A shared note.", on="s1")
     read = await state_of(store, names["owners-one"])
