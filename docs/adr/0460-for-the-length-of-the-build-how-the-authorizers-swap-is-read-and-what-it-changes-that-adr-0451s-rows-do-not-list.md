@@ -22,8 +22,10 @@
   note's *the one row that sends where `main` refuses*, and the Consequence *One row sends where
   `main` refuses*), ADR-0444 (its header record from ADR-0451, in *the one row where the swap
   sends what `main` refuses*), ADR-0455 (the Consequence *A first-pass block at people no one never
-  causes a re-run on its own ground*, and §11's row on ADR-0449's rows U5 and U6) and ADR-0449 (its
-  header record from ADR-0455 on rows U5 and U6) (§9). It amends nothing else.
+  causes a re-run on its own ground*, and §11's row on ADR-0449's rows U5 and U6), ADR-0449 (its
+  header record from ADR-0455 on rows U5 and U6) and ADR-0444 (§15's bullet *An email*, and the
+  Consequence *What changes for a person is §15's rows* as ADR-0451's record leaves it) (§9). It
+  amends nothing else.
 
 ## Context
 
@@ -65,7 +67,19 @@ it).
   *Read.* A reply into a place whose declared audience is the owner, from a work whose mark names
   another person alone, is `no_persons_work` in a stranger's work and `for_outside_the_mark` in the
   owner's, and a card's panel likewise; `audience_covered` of that person's privacy and a target
-  audience naming that person alone is true. *Evaluated.*
+  audience naming that person alone is true, and so is that of an entity's privacy and a target
+  audience naming that entity alone. *Evaluated.* A place's audience and starting viewers may name
+  persons, entities and groups, and the place commands refuse only a person the hub does not hold
+  or an audience the starting viewers do not cover (`place_viewers_arguments`, `set_audience`,
+  `set_starting_viewers` in `orchestration/place_acts.py`). *Read.*
+- **An email.** On `main` an email's audience is anyone wherever it names a recipient
+  (`email_audience`), so it is `beyond_the_mark` in a person's work whatever its row. After the
+  swap its target is the persons its recipients' addresses are linked to (ADR-0429 §6:1, §6:2) and
+  its provider the entity linked to its account (ADR-0420 §3:3): a privacy of the owner and that
+  entity covers an email to the owner's own linked address. *Evaluated.* `send_email` is registered
+  in production only where the deployment configures an account (`settings.send_email_connection`
+  and `send_email_endpoint`, `build_send_email_integration` in `app/composition.py`), and a row
+  changes only by a hub command (ADR-0415 §6:7; `AssistantEngine.set_row_threshold`). *Read.*
 - **The swap's surface in the tests.** `mypy` checks `tests` strictly (`pyproject.toml`). Fifteen
   test files outside `tests/orchestration/test_send_check.py` import `SendCheckMode` or pass a
   `send_check` argument, 357,008 bytes as files; `orchestration/send_check.py` is 11,007 bytes and
@@ -73,9 +87,9 @@ it).
   by `git grep` and `wc -c`.*
 - **The seam.** The independence contract *the phase modules are independent of each other* lists
   `orchestration.authorizer`. `named_records` reaches `acting` and `planning`, and `call_audience`
-  reaches `recall`, `understanding`, `planning`, `digesting` and `authorizer` through `place_acts`,
-  `telegram` and `phase_path`; both reach `held_results`, which *only acting and digesting reach
-  the held results* forbids the authorizer; `privacy_check` reaches no phase module. *Evaluated by
+  reaches `recall`, `understanding`, `acting`, `planning`, `digesting` and `authorizer` through
+  `place_acts`, `telegram` and `phase_path`; both reach `held_results`, which *only acting and
+  digesting reach the held results* forbids the authorizer; `privacy_check` reaches no phase module. *Evaluated by
   the import graph (`grimp`).* `PhasePath.attach_audiences` hands the authorizer's round the
   declared audience callable and `card_line`, `kind_audience` of the line's channel type, from
   `Engine.__init__`. *Read.*
@@ -105,7 +119,7 @@ as §3:1, is to this decision.
 We will build PO-d2 as the one change ADR-0451 §2:3 names; have it end the privacy ground's
 withholding in the same change; read the merged clauses that name the check of a send as naming
 `check_privacy` from its merge; settle its reason words; read four points a builder would otherwise
-guess; and record three outcomes no merged row lists. We will also say when each point ends and what
+guess; and record four outcomes no merged row lists. We will also say when each point ends and what
 each changes against `main`.
 
 ### 1. Status and scope
@@ -214,8 +228,9 @@ because §4:1 is a later decision's.
 
 ### 5. The reason words
 
-> **Normative.** Each reason PO-d2 gives for a call short on privacy, alone or beside another
-> condition that makes it need a yes, and for ADR-0451 §3:1's and §3:2's faults states its condition
+> **Normative.** Each reason PO-d2 gives for a call short on privacy in a person's work, alone or
+> beside another condition that makes it need a yes, and for ADR-0451 §3:1's and §3:2's faults,
+> states its condition
 > and names no holder, count, name, record or audience; a call needing a yes on more than one
 > condition gives each condition's words; a fixed ground PO-d2 does not hand, `holder_ticket` among
 > them (ADR-0458 §9:5), is worded as neither the repeat nor the privacy shortfall.
@@ -224,9 +239,9 @@ The words, the coordinator's, which PO-d2's lane may better and record in its pu
 
 | Condition | Words |
 | --- | --- |
-| A call short on privacy, in a person's work | "this call needs the person's yes: it would be seen more widely than what this work has taken in allows" |
-| Its voices short as well | "this call needs the person's yes: this work is not sure enough of them, and it would be seen more widely than what this work has taken in allows" |
-| A deliberate repeat as well | the repeat's words as `main` gives them, then "; it would also be seen more widely than what this work has taken in allows" |
+| A call short on privacy, in a person's work | "this call needs the person's yes: it would be seen more widely than what this work has taken in, or what the call names, allows" |
+| Its voices short as well | "this call needs the person's yes: this work is not sure enough of them, and it would be seen more widely than what this work has taken in, or what the call names, allows" |
+| A deliberate repeat as well | the repeat's words as `main` gives them, then "; it would also be seen more widely than what this work has taken in, or what the call names, allows" |
 | ADR-0451 §3:1: who would see the call could not be read | "who would see this call could not be read, so it is not done" |
 | ADR-0451 §3:2: a named record's score could not be read | "what this call names could not be read, so it is not done" |
 
@@ -234,8 +249,11 @@ The words, the coordinator's, which PO-d2's lane may better and record in its pu
 condition (`_NOT_SURE_ENOUGH`), and a check that could not run as what could not be read and "so it
 is not done" (`_CHECK_UNREAD`); the words keep both forms. A privacy shortfall reaches a provider, a
 target or a stated audience, and an unresolved provider or an unidentified target, so "seen more
-widely" is true of each and names none. A work that is no person's keeps `main`'s words for a call
-no one is asked about (ADR-0444 §9:5's note). ADR-0451 §3:2 has its call not done "as §3:1 has it":
+widely" is true of each and names none; the privacy compared also holds the scores of the stored
+records the call names (ADR-0420 §4:2), which the work has not taken in, so the words name both. A
+call short on privacy in a work that is no person's is not done and asks no one (ADR-0444 §9:5),
+told `main`'s words for a call no one is asked about (`_NO_ONE_ASKED`), which §5:1 does not
+reach. ADR-0451 §3:2 has its call not done "as §3:1 has it":
 read as §3:1's outcome, with a reason true of its own fault, since "who would see the call" is not
 what failed. The card's and a held message's words, ADR-0420 §4:9's "saying that no place can show
 its card" and §4:8's, are PO-d2's lane's in the same forms.
@@ -246,11 +264,11 @@ its card" and §4:8's, are PO-d2's lane's in the same forms.
 > account connections registered on the hub for its account kind (ADR-0420 §3:3), never narrowed by
 > which connections a work is shown or offered.
 
-> **Normative.** A fault in a read made for one call, its look-up (ADR-0451 §3:1), a named record's
-> score (§3:2 there) or the sorting's read of its place (row V10 there), leaves that call not done
-> and no other; a later call of the round makes its own read; and a read made once for a round holds
-> its fault for every call of that round that needs it, as the tables' and the trust marks' are held
-> as built.
+> **Normative.** A read a call's check needs, its look-up (ADR-0451 §3:1), a named record's score
+> (§3:2 there) or the sorting's read of its place (ADR-0451's row V10), follows the build's habit
+> for the tables and the trust marks, as ADR-0451 §3's note has §3:1 follow it: it is made for each
+> call that needs it, and after its first fault in a round that call and every later call of the
+> round whose check needs a read from the same store are not done, the read not made again.
 
 > **Normative.** A kind with no table is handed to `check_authority` with no table; a table built
 > only so the look-up can read a stated audience of no one (ADR-0451 §4:3) goes to the look-up
@@ -263,9 +281,12 @@ its card" and §4:8's, are PO-d2's lane's in the same forms.
 **Why each is ruled.** §6:1: ADR-0420 §3:3 says "registered"; the round's connections section lists
 every account registered on `main` (*read*), and a lane narrowing what a work is offered would,
 read the other way, make a provider unresolved by what a work was shown. §6:2: ADR-0451 §3:1 binds
-"the call", and its note says it "follows the build's habit for tables and trust", whose code holds
-a fault for every later call of the round; the two readings differ where a later call needs no
-such read, and §6:2 takes the clause's. §6:3: the evaluation in the Context shows an empty table
+"the call", and its note says it "follows the build's habit for tables and trust", whose code reads
+for each call's check and, after the first fault in a round, stops that call and every later one
+without reading again (`_tables_now`, `_trusted`); §6:2 takes the note's reading, scoped to the
+calls that need the store that failed, and so writes no record on ADR-0451. **A known limit, not a
+rule**: where the fault passes, a later call whose own reads would all have succeeded is not done
+where the finished design would run it (*read*). §6:3: the evaluation in the Context shows an empty table
 gives the same check today; the rule keeps it so whatever a later table's default holds. §6:4: "marked
 as holding" reads as a docstring or as an expected failure; an expected failure passes whether or
 not the row holds. ADR-0457 §7:2 reads ADR-0449 §8:3's pins the same way.
@@ -299,9 +320,10 @@ lowers*; *a send can now go out*; *a refusal becomes an ask*; *test-only*.
 
 | Row | Case | `main` | From PO-d2 | Mark | Rests on | Listed | Fact |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| K1 | A first-pass block, not the work's own input, whose people are no one, whose privacy does not cover the cut's privacy, that no first-pass link names and ADR-0449 §4:2 does not except, where the cut's mode decides. Known cases, not exhaustive: a block whose reading is missing (ADR-0448 §3:1, #4091) that ADR-0449 §4:2 does not except (*read*); another work's entry at people no one whose say holds a stranger, adds no one, was not read or is the owner's (*evaluated* by ADR-0455 on `core`) | One pass (ADR-0455's rows X8, X9); reply and card refused as outside a mark of no one | Shed; the work re-runs; the score is counted afresh; the reply and card are sent where that score covers their place | A send `main` holds back goes out; the pass that replies was not shown the block | §3; ADR-0420 §7:1, §7:3; ADR-0438 §2:6; ADR-0394 §4:4; ADR-0414 §9:1; ADR-0455 §6:2 | No: X14 names PI-b3b's and PI-b3c's re-runs; ADR-0449's U5, U6 by what is shown | Route read; the sends read, not driven |
-| K2 | A send into a place whose audience the owner's commands set to name persons, none the owner, from a work whose privacy covers that audience and whose mark leaves the owner out; and a card onto the panel where the approvals place's audience is so set. Known case, not exhaustive: a stranger's reply in a hub chat conversation whose starting viewers and audience the owner set to name a person `create_person` made | Not done: the declared audience, the owner, is outside the mark (`no_persons_work`, `for_outside_the_mark`); the card likewise | Covered: the reply is sent where its row passes; the card covers the panel and a request is written | A send can now go out; reached only by the owner's commands | ADR-0420 §4:3, §8:2, §8:4; ADR-0451's V11 for an audience of no one | No: V11 names an audience of no one; ADR-0444's row 5 one set wider | Outcomes evaluated; route read, not driven |
-| K3 | "Couldn't finish", and planning's ADR-0412 §4:6 line, for a place that the mark a digest's run narrowed does not cover, before the digest's findings are shown, and that the present privacy covers | Held: not written; listed as not covered | Written; not listed | A send can now go out: the fixed message, listing the effects that happened; timing not verified | ADR-0420 §4:11; ADR-0438 §2:2; ADR-0444 §6's note on row 9 | No: ADR-0444's row 9 names a send, and row 8 marks §4:11 as only lowering | Read |
+| K1 | A first-pass block, not the work's own input, whose people are no one, whose privacy does not cover the cut's privacy, that no first-pass link names and ADR-0449 §4:2 does not except, where the cut's mode decides. Known cases, not exhaustive: a block whose reading is missing (ADR-0448 §3:1, #4091) that ADR-0449 §4:2 does not except (*read*); another work's entry at people no one whose say holds a stranger, adds no one, was not read or is the owner's (*evaluated* by ADR-0455 on `core`) | One pass (ADR-0455's rows X8, X9); reply and card refused as outside a mark of no one | Shed; the work re-runs; the score is counted afresh; the reply and card are sent where that score covers their place | A send can now go out; the pass that replies was not shown the block | §3; ADR-0420 §7:1, §7:3; ADR-0438 §2:6; ADR-0394 §4:4; ADR-0414 §9:1; ADR-0455 §6:2 | No: X14 names PI-b3b's and PI-b3c's re-runs; ADR-0449's U5, U6 by what is shown | Route read; the sends read, not driven |
+| K2 | A send into a place whose audience, as the owner's commands set it and every group resolved, does not name the owner and is not no one, from a work whose privacy covers that audience and whose mark leaves the owner out; a card onto the panel where the approvals place's audience is so set; and the card onto the line where the line's chat's audience, with its carrier, is so set. Known cases, not exhaustive: persons alone (a stranger's reply in a hub chat conversation whose starting viewers and audience the owner set to name a person `create_person` made); entities alone (the common providers' group once it has members, or one entity) | Not done: the declared audience, the owner, is outside the mark (`no_persons_work`, `for_outside_the_mark`); the card likewise, and held off the line, whose `card_line` is the declared audience | Covered: the reply is sent where its row passes; the card covers the panel and a request is written; it goes onto the line where that surface is covered | A send can now go out; reached only by the owner's commands | ADR-0420 §4:3, §4:9, §8:2, §8:4; ADR-0451's V11 for an audience of no one | No: V11 names an audience of no one; ADR-0444's row 5 one set wider | Outcomes evaluated for a person and for an entity; route read, not driven |
+| K3 | "Couldn't finish", and planning's ADR-0412 §4:6 line, for a place the present privacy covers whose declared audience the mark does not hold. Known cases, not exhaustive: a digest's run that narrowed the mark before its findings are shown (timing not verified); a work after K1's re-run; a place whose audience is set as K2's or V11's | Held: not written; listed as not covered | Written; not listed | A send can now go out: the fixed message, listing the effects that happened | ADR-0420 §4:11; ADR-0438 §2:2; ADR-0444 §6's note on row 9; §3; K2; ADR-0451's V11 | No: ADR-0444's row 9 and K1, K2 and V11 name sends, and ADR-0444's row 8 marks §4:11 as only lowering | Read |
+| K4 | A `send_email` call whose provider, the entity linked to its account, and whose target, the persons its recipients' addresses are linked to, the work's privacy covers, its kind's row lowered by the owner's command so that its voices pass. Known case, not exhaustive: an email to the owner's own linked address from a default-chat work whose privacy names the email account's entity among the common providers | Asks: each recipient reads as anyone (`email_audience`), beyond the mark, whatever its row | Covered: runs unasked where its row passes | A send can now go out: a call `main` asks about runs unasked; reached only by the owner's commands, in a deployment that registers `send_email` | ADR-0429 §6:1, §6:2 and its note; ADR-0420 §3:3, §4:3; ADR-0415 §5:9, §6:7 | No: ADR-0444 §15's bullet *An email* says it asks either way (§9 amends it) | Outcomes evaluated; registration read; route read, not driven |
 
 **What else the mark meets, against the score.** Each of ADR-0438 §2:5's and §2:6's leavings out,
 as its §7's note lists them: a digest's run before its findings are shown is in the mark and not in
@@ -309,7 +331,17 @@ the score (ADR-0444's row 9; K3); a re-run's first pass is out of both (`rerun_m
 moves by it; a relay mark is in neither, its live stamp at viewers anyone; a level with no stamp is
 no part of a people set. The floor, each join's label and each run's shown name the persons of the
 scores the activation's score takes (the Context), so they move nothing either; the score's
-privacy also names entities, which ADR-0444's rows 1, 3 and 4 list and which only lowers.
+privacy also names entities, which ADR-0444's rows 1, 3 and 4 list where it lowers, and K2 and K4
+where it covers what `main` refused or asked about.
+
+**Who reads what K2 sends, and what it can hold.** The chat's page and every device in that chat
+read such a reply, as for any reply `main` passes there; the place's audience is the owner's own
+statement of who will (ADR-0451's note on V11, *read*). A stranger's reply holds only its own input,
+what the work itself made and records at anyone, its ceiling (ADR-0420 §6:1; ADR-0383 §7:4;
+*read*). An owner's work is covered only where every stamp in its score names every member of the
+set audience (`viewers_cover`, ADR-0420 §2:1; *evaluated*), so nothing the owner stamped narrower
+reaches the place; a digest's run, the one intake the score leaves out, reaches planning only as
+findings, which the score then takes (ADR-0438 §2:2's note; *read*).
 
 **Changes that move no call's outcome:** §2; §4; §5's words, which a later model reads where
 planning's full view shows a needs-you reason (ADR-0451 §5's note); §6:1, where every account
@@ -324,20 +356,23 @@ registered is listed, as on `main`; §6:3, the evaluation in the Context; §6:4,
 | §4 | Does not end: a reading of merged text after a mechanism it names is removed |
 | §5, §6 | At the latest the last lane |
 | Row K2 | Never by a lane of the build: ADR-0420 §4:3's covering, as V11 is |
-| Row K3 | With ADR-0438 §2:2's leaving out of a digest's run, at the latest the last lane |
+| Row K3 | Its digest's run's case with ADR-0438's leaving out of a digest's run (its §2:2, which its §7's note groups with §2:5 and §2:6), at the latest the last lane; its other cases never by a lane of the build, as K1, K2 and V11 |
+| Row K4 | Never by a lane of the build: ADR-0429 §6's own outcome |
 
 ### 9. Relationship to earlier decisions
 
 > **Normative.** This numbered draft records its partial supersession on the status line of
 > ADR-0456 and in a dated header note there, and its amendments in dated header notes on ADR-0451,
-> ADR-0444, ADR-0455 and ADR-0449, with a qualifier on the status line of ADR-0451, atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the
-> changes take effect on this ADR's ratification.
+> ADR-0444, ADR-0455 and ADR-0449, with a qualifier on the status line of ADR-0451, atomically with
+> this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies; the changes take effect
+> on this ADR's ratification.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
 | ADR-0456 §5:1, in *and the send's check* | **Partially superseded** from PO-d2's merge, for the length of the build: the privacy check | §4:1 |
-| ADR-0451 §9's row V11, *The one row that sends where `main` refuses*, its note's heading, and the Consequence *One row sends where `main` refuses (V11)* | **Amended**: rows K1 and K2 also send where `main` refuses from PO-d2 | §3, §7 |
-| ADR-0444's header record from ADR-0451, in *the one row where the swap sends what `main` refuses* | **Amended**, as above | §7 |
+| ADR-0451 §9's row V11, *The one row that sends where `main` refuses*, its note's heading, and the Consequence *One row sends where `main` refuses (V11)* | **Amended**: from PO-d2, rows K1, K2 and K3 also send what `main` refuses or holds back, and row K4 runs unasked what `main` asks about | §3, §7 |
+| ADR-0444's header record from ADR-0451, in *the one row where the swap sends what `main` refuses*; ADR-0444's Consequence *What changes for a person is §15's rows*, as that record leaves it | **Amended**, as above | §7 |
+| ADR-0444 §15's bullet *An email*, in *it asks either way, whatever its row or its kind's audience* | **Amended**: covered where the work's privacy covers its linked provider and linked recipients, then decided by its row, which the owner's command may lower | §7, row K4 |
 | ADR-0455's Consequence *A first-pass block at people no one never causes a re-run on its own ground*, and §11's row on ADR-0449's rows U5 and U6 | **Amended**: from PO-d2's merge such a block causes one | §3 |
 | ADR-0449's header record from ADR-0455, *Rows U5 and U6 do not occur on the ground of a block whose people are no one* | **Amended**: from PO-d2's merge they occur as written on that ground | §3 |
 | ADR-0451 §2:1, §2:3 and §2's note | Applied: PO-d2 is one change; §3:1 a stacked addition | §2, §3 |
@@ -348,13 +383,16 @@ registered is listed, as on `main`; §6:3, the evaluation in the Context; §6:4,
 | ADR-0451 §3:1, §3:2, §5's note; ADR-0444 §9:5; ADR-0458 §9:5 | Applied: the reason words' conditions | §5 |
 | ADR-0420 §3:3; ADR-0451 §3:1 and its note; ADR-0441 §10:1; ADR-0451 §4:3, §8:2; ADR-0457 §7:2 | Read, each where it leaves two readings | §6 |
 | ADR-0444 §6's note on row 9, §15's rows 8 and 9; ADR-0438 §2:2, §2:5, §2:6 | Read: what the mark meets that the score leaves out | §7 |
+| ADR-0429 §6:1, §6:2 and its note; ADR-0415 §5:9, §6:7; ADR-0420 §2:1, §6:1, §8:2, §8:4 | Applied: rows K2 and K4, the covering as written | §7 |
 | ADR-0451 §12; ADR-0459 §2:6 | Read: which change rewires the shared test helpers | §10 |
 
 **Why these records, and no others.** ADR-0082 §1's test, clause by clause. A reader holding
 ADR-0456 §5:1 alone would expect a text stopped by the check of a send (§4's note): a partial
 supersession, recorded on its status line and in a dated note. ADR-0451's three sentences calling
 V11 the one row that sends where `main` refuses, and the record ADR-0451 wrote on ADR-0444 saying
-the same of the swap, are false from PO-d2's merge by K1 and K2; ADR-0455's Consequence and §11's
+the same of the swap, are false from PO-d2's merge by K1, K2 and K3; ADR-0444's Consequence on what
+changes for a person, as that record leaves it, is false by K1 to K4, and ADR-0444 §15's bullet on
+an email by K4; ADR-0455's Consequence and §11's
 row, and the record ADR-0455 wrote on ADR-0449, say without an end that a block at people no one
 causes no re-run, false from the same merge. Each is unmarked and binds nothing (ADR-0089 §3:1), so
 each is amended in a dated note under ADR-0070 §1. ADR-0449's, ADR-0444's and ADR-0455's status
@@ -365,23 +403,26 @@ ADR-0455 on §7:1 states its end, "until the check of a send against the mark is
 and §10 time §6:1's end and stay true. **What was searched**: ADR-0451 and ADR-0444 whole; ADR-0455
 §2, §6, §9 to §12 and its Consequences; ADR-0449 §4, §5, §8, §9 and its header; ADR-0456 §4, §5
 and its rows; ADR-0420 §2 to §4, §7 and §12; ADR-0438 §2 and §7; ADR-0394 §4; ADR-0414 §9;
-ADR-0418 §6; ADR-0441 §7, §8 and §10; ADR-0450 §3; ADR-0457's header and §7; ADR-0458 §2 and §9; ADR-0459 §2;
-and every marked clause of ADR-0445 to ADR-0458 for the check of a send and the mark. A sentence not read may still name the
-check of a send as present; §4:1 reads it.
+ADR-0418 §6; ADR-0429 §6; ADR-0441 §7, §8 and §10; ADR-0450 §3; ADR-0457's header and §7;
+ADR-0458 §2 and §9; ADR-0459 §2; and every marked clause of ADR-0445 to ADR-0459 for the check of
+a send and the mark. A sentence not read may still name the check of a send as present; §4:1 reads
+it.
 
 ### 10. What this decision leaves to others
 
-- **The coordinator**, as duties owed and not rules: telling the owner rows K1, K2 and K3, with
-  ADR-0455's row X14 and ADR-0451's row V11, as outcomes they can overrule, and naming them in the
-  list owed before any deploy; how a change larger than one external review window, PO-d2 among
-  them, is reviewed, which is the review rule's in force and not this decision's (§2); and, when PI-b3b and PI-b3c merge, re-checking
+- **The coordinator**, as duties owed and not rules: telling the owner rows K1, K2, K3 and K4,
+  with ADR-0455's row X14 and ADR-0451's row V11, as outcomes they can overrule, and naming each in
+  the list owed before any deploy, K4 with whether the deployment registers `send_email` and links
+  its account; how a change larger than one external review window, PO-d2 among them, is reviewed,
+  which is the review rule's in force and not this decision's (§2); and, when PI-b3b and PI-b3c
+  merge, re-checking
   where the withholding lives and in which modules, so PO-d2's fence holds them; X14's tests and
   ADR-0455 §8's fixture for reuse; PI-b1's named test as PI-b3b leaves it; which sight `authorize`
   is handed once the `covers` bound is built (ADR-0451 §3:2's reads go through it); and whether
   PW-a0's `holder_ticket` has merged (ADR-0458 §2:2), which PO-d2's fixed-ground outcome then meets
   and words as neither of its own grounds (§5:1).
 - **PO-d2's brief**: every name, module and test; the points §6's last list names; the fixed-ground
-  outcome's shape (ADR-0444 §17); a test for each of rows K1 to K3 where one can be made, K1 on
+  outcome's shape (ADR-0444 §17); a test for each of rows K1 to K4 where one can be made, K1 on
   PI-b3c's fixture; the change committed clause by clause, so it can be reviewed in parts, and the
   diff's size (`git diff origin/main...HEAD | wc -c`) in every report; and the shared test helpers
   (ADR-0451 §12): `tests/orchestration/say_support.py` imports `test_authorizer_send_check.py`'s
@@ -391,9 +432,12 @@ check of a send as present; §4:1 reads it.
   second rewires what the swaps change in them, and PT-b3 makes `say_support.py` and
   `test_authorizer_say_check_decides.py` read no `WouldCarry` in step with PO-d2's use of
   `say_support.py`; whichever of PO-d2 and PT-b3 merges second rewires the other's part.
-- **The owner**, as the merged decisions already leave to them: ADR-0420 §19's fifth question
-  (ADR-0444 §17, ADR-0451 §12); and whether a place that takes text may be set to an audience of no
-  one or of persons who are not the owner (ADR-0451 §12, rows V11 and K2).
+- **The owner**, as the merged decisions already leave to them: ADR-0420 §19's fifth question,
+  "Which other providers get an entity at deploy, the email account's among them?" (ADR-0444 §17,
+  ADR-0451 §12), on which row K4's known case turns.
+- **The finished design**, as ADR-0451 §12 leaves to it: whether a place that takes text may be
+  set to an audience of no one (row V11); and, this decision's own addition, whether it may be set
+  to an audience that names neither the owner nor no one (row K2).
 - **The last lane**: ADR-0438 §2:2's digest's run (row K3) and the endings §8 names.
 
 > **Normative.** This decision may not be cited to settle any matter the list above leaves to
@@ -414,6 +458,12 @@ to this decision's lane:
   PO-d2's lane; and §10's duties.
 - §7's search for what the mark meets that the score leaves out, which found K3; the lane found K2
   by the same class.
+- Given on 2026-12-16 after a pre-review of this decision's draft: K2 by its condition, entities
+  alone among its cases, the line's card and who reads it; K4 and the record on ADR-0444's bullet
+  on an email; K3 by its condition; §6:2 following the latch as built, as ADR-0451 §3's note has
+  §3:1 follow it, with no record on ADR-0451; §5's words naming what the call names, and §5:1
+  limited to a person's work; the conditions in the records on ADR-0451 and ADR-0455; ADR-0444's
+  Consequence recorded; and §10's attribution.
 - Given anew on 2026-12-15, after this decision's lane stopped on it: §2, first given as a cut of
   PO-d2 into the swap and a later removal of what it leaves with no reader; the lane found that the
   removal could hold one module and its test, 20,120 bytes, every other test naming the mechanism
@@ -432,10 +482,10 @@ which form.
 - **What a person would see**, were `main` deployed after PO-d2 (it is not, ADR-0417 §9:5): a work
   shown another work's entry or a block whose reading is missing, at people no one, re-runs and
   then replies where `main` held its reply back; a reply into a chat whose audience the owner set to
-  name only someone else is sent; and "couldn't finish" written where a digest's run had narrowed
-  what `main` let it reach.
-- Three rows send where `main` refuses beside ADR-0451's V11 and ADR-0455's X14, each told to the
-  owner as one they can overrule.
+  name only someone else, or only entities, is sent; "couldn't finish" written where `main` held it;
+  and, once the owner has linked and lowered as K4 says, an email to a linked address sent unasked.
+- Rows K1 to K4 send what `main` refuses, holds back or asks about, beside ADR-0451's V11 and
+  ADR-0455's X14, each told to the owner as one they can overrule.
 - No `core` value, Protocol member or wire frame moves.
 - **Revisit** if PI-b3c builds the withholding in a
   form that a change removing it cannot keep within PO-d2's fence, or if a send not in §7 is found
@@ -466,6 +516,16 @@ which form.
   addition).
 - **Reading the clauses that name the check of a send with no record (for §4).** A reader holding
   ADR-0456 §5:1 alone would expect the mark's check; ADR-0444 §13 recorded the same kind of limb.
-- **A fault latched for the rest of the round (for §6:2).** It would leave not done a later call
+- **A fault stopping only the call it was read for (for §6:2).** It departs from the habit ADR-0451
+  §3's note has §3:1 follow; ruled against. The latch's cost is §6:2's known limit.
+- **The hand-off to the authorizer's round first, read by nothing (for §2).** As PO-d1 landed the
+  reads: the engine attaching the stores and `PhasePath` handing the round its activation score and
+  the reads' callables, with no reader. Measured against today's hand-off of the check of a send
+  (`attach_audiences` and `_heard` in `phase_path.py`, the four fields' documentation on
+  `RoundToAuthorize`: 55 lines, 3,139 bytes, by `wc`), PO-d2's, with five reads, would run to a few
+  hundred lines with its test, some 10,000 to 25,000 bytes (an estimate), against tests that alone
+  touch 357,008 bytes of files: not a material part of the swap's diff, so not taken.
+- **A fault latched for the rest of the round whatever the call needs (for §6:2).** It would leave
+  not done a later call
   that needs no such read, against ADR-0451 §3:1's *the call*.
 - **Pins as expected failures (for §6:4).** An expected failure passes whether the row holds or not.
