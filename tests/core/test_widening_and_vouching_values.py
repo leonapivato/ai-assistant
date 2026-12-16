@@ -12,6 +12,7 @@ readers are the later changes of ADR-0458 §2 (PW-a1 to PW-c2).
 from __future__ import annotations
 
 import ast
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -176,9 +177,18 @@ def test_a_stamp_whose_named_viewers_lack_the_voucher_is_refused() -> None:
         vouched(Score.of(_stamp(OWNER_PERSON_ID, _THE_OWNER)), _SECOND)
 
 
-@pytest.mark.parametrize("voucher", [HUB_ENTITY_ID, _ENTITY, UNKNOWN, "not-an-identity"])
+class _Text(StrEnum):
+    """Text of another type than ``str``, as a ``StrEnum`` member is."""
+
+    OWNER = OWNER_PERSON_ID
+
+
+@pytest.mark.parametrize(
+    "voucher", [HUB_ENTITY_ID, _ENTITY, UNKNOWN, "not-an-identity", _Text.OWNER, None]
+)
 def test_a_voucher_is_a_person(voucher: object) -> None:
-    """ADR-0420 §11:5: the voucher is a confirmer or a work's one person requester."""
+    """ADR-0420 §11:5: the voucher is a confirmer or a work's one person requester; a value
+    that is not exactly a ``str``, a ``StrEnum`` member among them, is refused alike."""
     with pytest.raises(ValueError, match="a voucher is a person"):
         vouched(Score.of(_stamp(OWNER_PERSON_ID, Viewers.anyone())), voucher)  # type: ignore[arg-type]
 
@@ -411,30 +421,38 @@ def test_the_validators_refusal_names_no_memory() -> None:
 # --- nothing in src reads what this change adds ------------------------------------------
 
 
-#: What PW-a0 adds, by the attribute or name a reader would use, and the modules allowed
-#: to name it: ``core/types.py``, where it is defined, and for the label kind planning's
-#: table of the things a refusal names, which enumerates every kind (ADR-0458 §2:2).
-_ADDED: Final[dict[str, frozenset[str]]] = {
-    "person_requesters": frozenset({"core/types.py"}),
-    "takes_vouch": frozenset({"core/types.py"}),
-    "vouched": frozenset({"core/types.py"}),
-    "HOLDER_TICKET": frozenset({"core/types.py"}),
-    "holder_ticket": frozenset({"core/types.py"}),
-    "HUB_CHAT_MESSAGE": frozenset({"core/types.py", "orchestration/planning.py"}),
-    "hub_chat_message": frozenset({"core/types.py"}),
-    "widen_record": frozenset({"core/types.py"}),
-    "vouch_for_record": frozenset({"core/types.py"}),
-}
+#: What PW-a0 adds, by the attribute, name or string a reader would use, and the modules
+#: allowed to name it: ``core/types.py`` alone, where it is defined.
+_ADDED: Final = frozenset(
+    {
+        "person_requesters",
+        "takes_vouch",
+        "vouched",
+        "HOLDER_TICKET",
+        "holder_ticket",
+        "HUB_CHAT_MESSAGE",
+        "hub_chat_message",
+        "widen_record",
+        "vouch_for_record",
+    }
+)
+_DEFINED_IN: Final = "core/types.py"
 
-#: The names read as attributes alone: ``orchestration/person_block.py`` has a function
-#: ``person_requesters`` of its own, over a work's stored requesters, which reads no sight.
-_ATTRIBUTES_ALONE: Final = frozenset({"person_requesters", "takes_vouch"})
+#: ``orchestration/person_block.py`` has a function ``person_requesters`` of its own, over a
+#: work's stored requesters, which reads no sight: it is called and imported by its bare
+#: name (``engine.py`` among the importers), and named by a string in its own ``__all__``.
+#: So a bare name or an import of ``person_requesters`` is passed over everywhere, and a
+#: string of it in that one module; an attribute read of it, and a string of it anywhere
+#: else, is a read.
+_NAMESAKE: Final = "person_requesters"
+_NAMESAKES_MODULE: Final = "orchestration/person_block.py"
 
 
-def _names_used(tree: ast.AST) -> Iterator[str]:
+def _names_used(tree: ast.AST, module: str = "") -> Iterator[str]:
     """Every name, attribute and string constant a module's code holds, docstrings aside.
 
-    A name of :data:`_ATTRIBUTES_ALONE` is yielded only where it is an attribute read.
+    :data:`_NAMESAKE` is passed over as a bare name or an import anywhere, and as a string
+    in :data:`_NAMESAKES_MODULE` alone.
     """
     docstrings = {
         id(node.body[0].value)
@@ -447,42 +465,60 @@ def _names_used(tree: ast.AST) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute):
             yield node.attr
-            continue
-        if isinstance(node, ast.Name):
-            names: tuple[str, ...] = (node.id,)
+        elif isinstance(node, ast.Name):
+            if node.id != _NAMESAKE:
+                yield node.id
         elif isinstance(node, ast.alias):
-            names = (node.name, node.asname or node.name)
+            yield from (one for one in (node.name, node.asname or node.name) if one != _NAMESAKE)
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
             and id(node) not in docstrings
+            and not (node.value == _NAMESAKE and module == _NAMESAKES_MODULE)
         ):
-            names = (node.value,)
-        else:
-            continue
-        yield from (one for one in names if one not in _ATTRIBUTES_ALONE)
+            yield node.value
 
 
 def test_nothing_in_src_reads_what_this_change_adds() -> None:
     """ADR-0458 §2:2, §8:2: no store reads ``person_requesters`` or calls ``takes_vouch``
     before PW-b, nothing hands ``holder_ticket`` before PW-c1, nothing mints a hub chat
     message's label before PW-c1, nothing calls ``vouched`` before PW-c2, and no tool
-    declares either capability."""
+    declares either capability.
+
+    **What it cannot see**, being a reading of each module's code: a name built at run time
+    (``FixedGround("holder_" + "ticket")``); an enumeration of an enum, which reaches every
+    member without naming one (``for kind in LabelKind``, as planning's label book counts
+    each kind's labels); and a dump of a whole model, which carries every field without
+    naming one (``sight.model_dump_json()``, as ``sight_key`` binds a sight in the memory
+    and plan stores). Neither of the last two decides anything by the new values.
+    """
     found: dict[str, set[str]] = {}
     for path in sorted(_SRC.rglob("*.py")):
         module = path.relative_to(_SRC).as_posix()
-        for name in _names_used(ast.parse(path.read_text())):
-            if name in _ADDED and module not in _ADDED[name]:
+        if module == _DEFINED_IN:
+            continue
+        for name in _names_used(ast.parse(path.read_text()), module):
+            if name in _ADDED:
                 found.setdefault(name, set()).add(module)
     assert found == {}
 
 
-def test_the_scan_finds_a_read_and_passes_over_a_namesake() -> None:
-    """The scan above would see a reader: an attribute read, a call by name, a constant."""
-    read = set(_names_used(ast.parse("sight.person_requesters\nvouched(s, v)\nx = 'C'")))
-    assert {"person_requesters", "vouched"} <= read
-    namesake = set(
-        _names_used(ast.parse("def person_requesters(r):\n    '''x'''\nperson_requesters(())"))
+def test_the_scan_finds_a_read_and_passes_over_the_namesake_alone() -> None:
+    """The scan above sees a reader by attribute, by name and by string, and passes over
+    ``person_block``'s function alone."""
+    read = set(
+        _names_used(
+            ast.parse(
+                "sight.person_requesters\nvouched(s, v)\n"
+                "getattr(sight, 'takes_vouch')\nsight.model_dump()['person_requesters']\n"
+                "g = FixedGround('holder_ticket')"
+            ),
+            "memory/conversation_store.py",
+        )
     )
-    assert "person_requesters" not in namesake
-    assert "holder_ticket" in set(_names_used(ast.parse("g = FixedGround('holder_ticket')")))
+    assert {"person_requesters", "takes_vouch", "vouched", "holder_ticket"} <= read
+    namesake = (
+        "from x import person_requesters\nperson_requesters(())\n__all__ = ['person_requesters']"
+    )
+    assert "person_requesters" not in set(_names_used(ast.parse(namesake), _NAMESAKES_MODULE))
+    assert "person_requesters" in set(_names_used(ast.parse(namesake), "orchestration/engine.py"))
