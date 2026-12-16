@@ -32954,13 +32954,13 @@ def vouched(score: Score, voucher: str) -> Score:
 
     Raises:
         TypeError: If ``score`` is not a score.
-        ValueError: If ``voucher`` is no person, or a stamp's named viewers lack the
-            voucher.
+        ValueError: If ``voucher`` is no person's identifier, a value that is not
+            exactly a ``str`` among them, or a stamp's named viewers lack the voucher.
     """
     held = _a_score(score)
     try:
         person = isinstance(voucher, str) and _is_person(voucher)
-    except ValueError:  # not of the identifier scheme
+    except ValueError, TypeError:  # not of the scheme, or text of another type than str
         person = False
     if not person:
         msg = "a voucher is a person (ADR-0420 §11:5)"
