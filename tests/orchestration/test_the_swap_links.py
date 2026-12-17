@@ -100,7 +100,8 @@ def _window_links(planning: FakeToolCallingCompleter, words: str) -> list[dict[s
 async def test_a_b3_the_hub_chat_links_a_message_only_where_its_episode_is_held(
     *, left_out: bool
 ) -> None:
-    """ADR-0420 §6:6, the hub chat's route (``ChatReader._links``, ``_held_links``).
+    """ADR-0420 §6:6, the hub chat's route (``ChatReader._links``, ``_held_links``). The
+    narrowing is ADR-0461's row T7 (in draft).
 
     The chat set to anyone, a turn there, its episode at the owner alone (restamped so, as a
     later narrowing leaves it). The next turn's work, its ``covers`` bound anyone, is shown
@@ -173,11 +174,12 @@ async def _reader_links(memory: FakeMemoryStore) -> dict[int, str]:
 
 async def test_a_b3_the_reader_keeps_a_bookkeeping_or_effect_link_only_to_a_held_episode() -> None:
     """ADR-0420 §6:6, the hub chat's route at the reader (``ChatReader._window``,
-    ``_held_links``). A's episode is held and B's is not returned by the memory store bound to
-    the work's sight (here, never written). ``main`` (read): the window linked 3 to A by the
-    effect record, 4 to B by the bookkeeping and 5 to B by the effect record, as
-    ``test_chat_reader`` pins with both held. From PI-b3b only 3 is linked, by either route;
-    and a memory store that cannot be read links nothing, the turn still read."""
+    ``_held_links``); the narrowing is ADR-0461's row T7 (in draft). A's episode is held and
+    B's is not returned by the memory store bound to the work's sight (here, never written).
+    ``main`` (read): the window linked 3 to A by the effect record, 4 to B by the bookkeeping
+    and 5 to B by the effect record, as ``test_chat_reader`` pins with both held. From PI-b3b
+    only 3 is linked, by either route; and a memory store that cannot be read links nothing,
+    the turn still read."""
     memory = FakeMemoryStore(now=lambda: AT)
     await memory.add(episode(_WRITER_A))
 
@@ -195,6 +197,7 @@ async def test_a_b3_an_approvals_context_links_its_asking_episode_only_where_it_
     *, left_out: bool
 ) -> None:
     """ADR-0420 §6:6, the approvals' route (``Engine._approval_context``, ``_approval_link``).
+    The narrowing is ADR-0461's row T7 (in draft).
 
     The chat set to anyone and the mark kept, so the request is scored at anyone and the
     approve's work's ``covers`` bound is anyone (ADR-0449 §3:1, §4:1). The asking work's

@@ -322,10 +322,18 @@ async def test_a_task_the_assistant_set_is_told_in_the_persons_zone_in_input_and
     """§6:1, §10:4: its activation's input and the schedule's window, in the profile's zone,
     not ``Settings.timezone``'s.
 
-    ADR-0457 §5:5 (with ADR-0461, in draft): the step is at anyone, so its firing's sight
-    holds the zone's part only where the part is at anyone; there the zone is named, as on
-    ``main``. Where the part is the owner's alone the times are still the person's zone's,
-    and bare: no rendering names the zone (on ``main`` both named it)."""
+    ADR-0457 §5:5 (with ADR-0461, in draft): the step is at anyone, and the push decides from
+    the stamps alone (``Engine._zone_told``), so the zone is named only where its part's
+    privacy covers the step's, at anyone; there it is named, as on ``main``. Where the part is
+    the owner's alone the times are still the person's zone's, and bare: no rendering names
+    the zone (on ``main`` both named it).
+
+    This is not the firing's own sight's answer (the second read's MAJ-1, ruled kept): Unknown
+    requests the step, so that sight holds no person (``Sight.holds_person``, ADR-0442 §9:3)
+    and would give the hub's zone at either privacy of the part. The push names the person's
+    zone where the part covers the step's privacy, as ``main`` does and as §5:5's words have
+    it (the writing sight §5:4 reads through holds no person either), and so names only what
+    the step's whole audience may see."""
     inputs = _Inputs()
     harness = await _harness(inputs, zone_score=_ANYONES_ZONE if held else OWNERS_STAMPS)
     above = await _step(harness.plans, activation(), due=AT - timedelta(hours=1))
@@ -365,7 +373,7 @@ async def test_with_no_profile_zone_the_input_is_told_in_the_hubs() -> None:
     assert "due Thu 01 Jan 2026 00:00 (UTC)" in text
 
 
-#: The zone's part at anyone, which every firing's sight holds (ADR-0457 §5:5).
+#: The zone's part at anyone, whose privacy covers every task's (ADR-0457 §5:5).
 _ANYONES_ZONE: Final = Score.of(
     Stamp(speaker=OWNER_PERSON_ID, viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
 )

@@ -1015,6 +1015,30 @@ def _chosen_before(
     return processing.ended_at <= chosen_at
 
 
+def _as_read_at(task: ScheduledTask, read_at: datetime) -> ScheduledTask:
+    """``task`` as a read at ``read_at`` held it (ADR-0455 §5:2).
+
+    Nothing "ended ... after its first read": each occurrence that ended after that moment is
+    not ended, pushed where it names an activation and pending where it names none, so a
+    lineage read again shows no step done, or its end time, that the first read showed
+    running (second read MIN-1).
+    """
+    occurrences = tuple(
+        one.model_copy(
+            update={
+                "state": OccurrenceState.PUSHED if one.activations else OccurrenceState.PENDING,
+                "ended_at": None,
+            }
+        )
+        if one.ended_at is not None and one.ended_at > read_at
+        else one
+        for one in task.occurrences
+    )
+    if occurrences == task.occurrences:
+        return task
+    return task.model_copy(update={"occurrences": occurrences})
+
+
 def _chat_window_again(
     reader: ChatReader, taken: ChatInput, marked: list[int]
 ) -> Callable[[Sight], Awaitable[TranscriptWindow]]:
@@ -1752,8 +1776,8 @@ class _OccurrencePush:
         skipped: How many occurrences the push records skipped (ADR-0340 §7:1).
         told: The zone its input and its work's window are told in: ``zone``, or ``zone``
             unnamed (:class:`~ai_assistant.orchestration.task_rules.UnnamedZone`) where
-            the firing's sight would not hold the zone's part (ADR-0457 §5:5); ``None``
-            reads as ``zone``.
+            the zone's part's privacy does not cover the task's (ADR-0457 §5:5,
+            ``Engine._zone_told``); ``None`` reads as ``zone``.
     """
 
     zone: ZoneInfo
@@ -9042,7 +9066,7 @@ class Engine:
         **Whether its input names the zone** (ADR-0457 §5:5): the input is built before the
         work is admitted, where no sight may be made (ADR-0383 §9:2), so the push decides it
         from stamps alone (:meth:`_zone_told`), and tells the input in the zone unnamed where
-        the firing's sight would not hold the zone's part. ``main`` named it always.
+        the zone's part's privacy does not cover the task's. ``main`` named it always.
         """
         task = due.task
         occurrence = task.occurrence(due.number)
@@ -9070,17 +9094,28 @@ class Engine:
     async def _zone_told(self, task: ScheduledTask, zone: ZoneInfo) -> ZoneInfo:
         """The zone ``task``'s firing's input is told in: ``zone``, named or not (§5:5).
 
-        ADR-0457 §5:5 reaches a firing's input by its condition (§5's note): where the zone
-        the person-model store bound to the firing's sight would give is not ``zone``, the
-        input names neither the zone nor its offset. The firing's sight's ``covers`` bound is
-        its task's privacy (ADR-0412 §7:2; ADR-0449 §4:1), and that store holds the zone's
-        part only where the part's privacy covers it (``SightBound.sees_privacy``), so the
-        push's own unbound read (ADR-0383 §7:8) decides it by the hub's code from the
-        stamps alone, with no sight made: where the profile sets a zone whose part's
-        privacy does not cover the task's, that sight would read the hub's zone, and where
-        that is not ``zone``, ``zone`` is returned unnamed
-        (:class:`~ai_assistant.orchestration.task_rules.UnnamedZone`), computing as itself.
-        ``main`` named the zone in every input.
+        ADR-0457 §5:5 reaches a firing's input by its condition (§5's note). The input is
+        built before the work is admitted, where no sight may be made (ADR-0383 §9:2), so the
+        push's own unbound read (ADR-0383 §7:8) decides it by the hub's code from the stamps
+        alone: where the profile sets a zone whose part's privacy does not cover the task's
+        (``viewers_cover``), and ``zone`` is not the hub's, ``zone`` is returned unnamed
+        (:class:`~ai_assistant.orchestration.task_rules.UnnamedZone`), computing as itself;
+        otherwise it is named. ``main`` named the zone in every input.
+
+        **What it is, and what it is not.** It names only a zone whose part the task's whole
+        audience may see: the firing's work starts at its task's privacy (ADR-0412 §7:2).
+        For a task a person set, its requesters that person, it is also the firing's own
+        sight's answer: that sight's ``covers`` bound is the task's privacy (ADR-0449 §4:1),
+        and the person-model store bound to it holds the part exactly where the part's
+        privacy covers it (``SightBound.sees_privacy``). For a task with no person among its
+        requesters, one the assistant set (Unknown requesting it) or an entity's, it is not:
+        that sight holds no person (``Sight.holds_person``, ADR-0442 §9:3), so the store bound
+        to it holds no profile and would give the hub's zone, while this names the person's
+        zone where the part covers the task's privacy. That is kept, on the coordinator's
+        ruling of the second read's MAJ-1 (#4186): it is as ``main`` names it; it is §5:5 by
+        its words, since for such a task the writing sight §5:4's read goes through holds no
+        person either, so the two zones §5:5 compares agree and the zone is named as built;
+        and it names nothing the task's whole audience may not see.
 
         Raises:
             PersonModelStoreError: If the person-model store cannot be read, as the push's
@@ -9119,7 +9154,7 @@ class Engine:
             task,
             due_at=due_at,
             second_try=push.second_try,
-            # ADR-0457 §5:5: named only where the firing's sight would hold its part.
+            # ADR-0457 §5:5: named only where its part's privacy covers the task's.
             zone=push.zone_told,
             late_at=pushed_at if late else None,
             skipped=push.skipped,
@@ -9234,8 +9269,9 @@ class Engine:
 
         Its window's times are told in ``zone``, the zone its push told its input in: the
         person's, as the push read it (ADR-0340 §6:1, ADR-0457 §5:3), unnamed by the same
-        decision from the stamps where the firing's sight would not hold the zone's part
-        (§5:5, :meth:`_zone_told`). ``TaskManager.zone_of`` is not read here: for a task the
+        decision from the stamps, where the zone's part's privacy does not cover the task's
+        (§5:5, :meth:`_zone_told`, which says where that is the firing's own sight's answer
+        and where it is not). ``TaskManager.zone_of`` is not read here: for a task the
         assistant set, its work's writing sight names no person, so the person-model store
         bound to it holds no profile and would give the hub's zone, against §5:3. Its
         lineage and links are read again at a re-run's start once understanding's ask has
@@ -9256,11 +9292,7 @@ class Engine:
             # ADR-0455 §5:2 and its note: no episode that ended after the first read, and
             # one with no end only where the first read held it (ADR-0457 §7:1's reading).
             again = await self._lineage(
-                task,
-                activation_id,
-                zone,
-                sight=sight,
-                admits=lambda record: _chosen_before(record, read_at, window.held),
+                task, activation_id, zone, sight=sight, first=(read_at, window.held)
             )
             return _lineage_window(task, text, *again)
 
@@ -9327,25 +9359,28 @@ class Engine:
         zone: ZoneInfo,
         *,
         sight: Sight,
-        admits: Callable[[EpisodicMemory], bool] | None = None,
+        first: tuple[datetime, frozenset[str]] | None = None,
     ) -> tuple[tuple[LineageStep, ...], tuple[str, ...]]:
         """The schedule's window for ``activation_id``, and the episodes its input links to.
 
         Its times are told in ``zone``, the person's as the push read it (ADR-0340 §6:1),
-        unnamed where the work's sight would not hold its part (ADR-0457 §5:5). Every read
-        is the task's work's, through the plan and memory stores bound to ``sight``, its
-        sight (ADR-0383 §7:7): a task, a step or an episode it does not see is read as one
-        never written (§8:2).
+        unnamed where its part's privacy does not cover the task's (ADR-0457 §5:5,
+        :meth:`_zone_told`). Every read is the task's work's, through the plan and memory
+        stores bound to ``sight``, its sight (ADR-0383 §7:7): a task, a step or an episode it
+        does not see is read as one never written (§8:2).
 
         The lineage is read from the tasks the Task Scheduler keeps (§6:5, §7:8); the
         links are its task's parent's episode and each waited-on task's (§6:5). On the
         first read a store that cannot be read leaves the current step alone, and links
         nothing it could not read.
 
-        **Read again** (``admits`` given; ADR-0455 §5:2): at a re-run's start after
-        understanding's ask, through the re-run's sight, each frozen episode it returns is
-        kept only where ``admits`` admits it, and a store that cannot be read raises, so
-        the first read's window stands.
+        **Read again** (``first`` given, the first read's moment and the episodes it held;
+        ADR-0455 §5:2 and its note): at a re-run's start after understanding's ask, through
+        the re-run's sight, each frozen episode it returns is kept only where it ended by
+        that moment, or, with no end, where the first read held it (:func:`_chosen_before`,
+        ADR-0457 §7:1's reading); each lineage task's occurrence that ended after that
+        moment is shown as that read held it (:func:`_as_read_at`); and a store that cannot
+        be read raises, so the first read's window stands.
 
         Raises:
             PlanningError: On a read again, if the plan store cannot be read.
@@ -9360,11 +9395,13 @@ class Engine:
                 else ()
             )
         except PlanningError:
-            if admits is not None:
+            if first is not None:
                 raise
             _log.warning("task_lineage_unread", stage="task_scheduler", reason="store_failed")
             lineage, waited = (task,), ()
         lineage = lineage or (task,)
+        if first is not None:
+            lineage = tuple(_as_read_at(one, first[0]) for one in lineage)
         linked = (
             f"activation:{task.parent}",
             *(f"activation:{one.activations[-1]}" for one in waited if one.activations),
@@ -9382,14 +9419,15 @@ class Engine:
         try:
             found = without_open_episodes(await self._stores.memory(sight).get_many(addresses))
         except MemoryStoreError:
-            if admits is not None:
+            if first is not None:
                 raise
             _log.warning("task_lineage_unread", stage="task_scheduler", reason="store_failed")
             found = {}
         episodes = {
             address: record
             for address, record in found.items()
-            if isinstance(record, EpisodicMemory) and (admits is None or admits(record))
+            if isinstance(record, EpisodicMemory)
+            and (first is None or _chosen_before(record, *first))
         }
         return lineage_steps(lineage, episodes, zone), tuple(
             one for one in linked if one in episodes

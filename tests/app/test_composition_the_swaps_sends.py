@@ -564,14 +564,18 @@ class _Emailed:
     checked: list[SendCheckOutcome | None]
     capabilities: list[str]
     delivered: list[str]
-    planned: str
-    reach: PeopleSet
+    #: Every model input of the work, its email's words as the reply, and its mark, as
+    #: :func:`_nothing_of_it_shown` compares them with a hub's that never held the memory.
+    ran: _Ran
 
 
-async def _emailed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, lowered: bool) -> _Emailed:
-    """The owner asks for an email in their chat set to anyone, the store holding a memory
-    at the owner alone; with ``lowered``, the email's row is lowered by the owner's command
-    to the owner at normal, so the permission table asks no yes of the owner's work."""
+async def _emailed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, lowered: bool, held: bool = True
+) -> _Emailed:
+    """The owner asks for an email in their chat set to anyone, with ``held`` the store
+    holding a memory at the owner alone; with ``lowered``, the email's row is lowered by the
+    owner's command to the owner at normal, so the permission table asks no yes of the
+    owner's work."""
     checked = checked_sends(monkeypatch)
     script = _Emailing()
     planning = FakeToolCallingCompleter(script)
@@ -590,8 +594,9 @@ async def _emailed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, lowered: 
         await phased.engine.set_starting_viewers(
             f"conversation:{conversation}", viewers=converted_viewers(PeopleSet.anyone())
         )
-        support = said_support(when=_SENTINEL, added_at=_SENTINEL)
-        await phased.memory.add(memory(_HELD_ID, _HELD, support, score=OWNERS_STAMPS))
+        if held:
+            support = said_support(when=_SENTINEL, added_at=_SENTINEL)
+            await phased.memory.add(memory(_HELD_ID, _HELD, support, score=OWNERS_STAMPS))
         turn = await phased.say(_EMAIL_ASKED, conversation)
         panel = await phased.engine.approvals()
         requests = list(
@@ -605,18 +610,37 @@ async def _emailed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, lowered: 
     record = episode.processing_record
     assert record is not None
     calls = record.call_records
+    delivered = [
+        one.delivered.words
+        for one in calls
+        if one.capability == "send_email" and one.delivered is not None
+    ]
+    understood = [
+        "\n".join(message.model_dump_json() for message in one.messages)
+        for one in phased.model.calls
+    ]
+    planned = [
+        "\n".join(
+            (
+                one.exchange.model_dump_json(),
+                *(json.dumps(tool, default=repr, sort_keys=True) for tool in one.tools),
+            )
+        )
+        for one in planning.calls
+    ]
+    looked_up = [
+        step.model_dump_json()
+        for one in planning.calls
+        for step in one.exchange.steps
+        if any(call.call_id == "look" for call in step.response.calls)
+    ]
     return _Emailed(
         told=script.told,
         requests=requests,
         checked=list(checked),
         capabilities=[one.capability for one in calls],
-        delivered=[
-            one.delivered.words
-            for one in calls
-            if one.capability == "send_email" and one.delivered is not None
-        ],
-        planned="\n".join(one.exchange.model_dump_json() for one in planning.calls),
-        reach=episode.placement.reach,
+        delivered=delivered,
+        ran=_Ran(delivered, understood, planned, looked_up, episode.placement.reach),
     )
 
 
@@ -641,16 +665,23 @@ async def test_row_t5a_an_email_after_a_look_up_returns_less(
       credential, so the transmission fails and nothing is opened).
     - **At the starting row**, which asks the owner's yes: asked about on both, on `main` as
       beyond the mark as well, on this change for the row alone; one request is written,
-      recording the mark, anyone here."""
-    ran = await _emailed(tmp_path, monkeypatch, lowered=lowered)
+      recording the mark, anyone here.
+
+    Nothing of the memory reached a model or the email (second read MIN-4, as row T3b's case
+    checks it): every understanding input and every planning exchange, with the tools it
+    offered, equals the same work's in a hub that never held the memory, and the memory's
+    words, id and date appear in none of them."""
+    with monkeypatch.context() as patched:
+        ran = await _emailed(tmp_path / "held", patched, lowered=lowered)
+    with monkeypatch.context() as patched:
+        never = await _emailed(tmp_path / "never", patched, lowered=lowered, held=False)
 
     looked, emailed, *_ = ran.told
     assert looked == [{"outcome": "done", "result": {"label": "R1", "remembered": "none"}}], (
         "the look-up found nothing"
     )
-    for words in _HELD_WORDS:
-        assert words not in _unhashed(ran.planned)
-    assert ran.reach == PeopleSet.anyone(), "the mark is not narrowed"
+    _nothing_of_it_shown(ran.ran, never.ran)
+    assert ran.ran.reach == PeopleSet.anyone(), "the mark is not narrowed"
     assert ran.checked, "the premise: the check of a send weighed the email"
     assert set(ran.checked) == {SendCheckOutcome.PASSES}
     if lowered:

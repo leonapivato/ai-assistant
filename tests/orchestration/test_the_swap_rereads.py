@@ -37,7 +37,7 @@ from phases_support import (
     until,
 )
 from sight_support import OWNERS_DEFAULT_CHAT, SIGHT, covers_of
-from story_support import activation, episode, story, work_of
+from story_support import OWNER_ONLY, activation, episode, story, work_of
 from structured_support import structured
 from telegram_support import CASE_START_WAIT, CHAT, REFERENCE, YieldingTelegram, text
 from test_engine import AT
@@ -101,10 +101,11 @@ from ai_assistant.testing import (
     FakeStoryStore,
     FakeTelegramBotClient,
     FakeTelegramIntakeRecord,
+    FakeToolCallingCompleter,
     default_prompt,
 )
 from ai_assistant.testing.parties import OWNER_SENDER
-from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps
+from ai_assistant.testing.scores import OWNERS_SAY, placed_home_stamps, with_its_parts
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -534,6 +535,8 @@ async def test_a_channel_read_again_that_fails_keeps_the_first_and_the_other_rea
 
 #: The heading of the channel window, in what understanding and planning are shown.
 WINDOW: Final = "## Stimulus origin knowledge"
+#: The heading the line's window is shown to understanding under: Telegram gives no history.
+LINE_WINDOW: Final = "## Stimulus origin memory"
 
 
 def _section(rendered: str, heading: str) -> str:
@@ -721,6 +724,10 @@ ASKED_ON_THE_LINE: Final = "What is on today?"
 #: An episode of the line that froze between the first read and the re-run's start.
 LATE_LINE: Final = "Lunch with the neighbours was settled."
 LATE_LINE_POSITION: Final = 800
+#: The owner's earlier words on the line, their episode at the owner alone, before the line
+#: was set to anyone.
+EARLIER_ON_THE_LINE: Final = "The plumber comes on Friday."
+EARLIER_LINE_POSITION: Final = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -804,8 +811,14 @@ class _Line:
         self.settings = FakePlaceSettingsStore()
         self.reads: list[_LineRead] = []
 
-    def harness(self, model: _Understanding, windows: _Windows) -> Harness:
+    def harness(
+        self,
+        model: _Understanding,
+        windows: _Windows,
+        planning: FakeToolCallingCompleter | None = None,
+    ) -> Harness:
         return phases_harness(
+            planning,
             memory=self.memory,
             plans=self.plans,
             telegram=self.seams,
@@ -835,6 +848,37 @@ class _Line:
             return read
 
         monkeypatch.setattr(reader, "windowed", watched)
+
+    async def earlier(self) -> None:
+        """An earlier episode of the line, frozen an hour before, at the owner alone."""
+        sent = AT - timedelta(hours=1)
+        record = episode(
+            "earlier-line", at=sent, channel=LINE, text=EARLIER_ON_THE_LINE, placement=OWNER_ONLY
+        )
+        made = record.processing_record
+        assert made is not None
+        message = RecordedInputMessage(
+            text=EARLIER_ON_THE_LINE,
+            sent_at=sent,
+            position=EARLIER_LINE_POSITION,
+            score=said_score(OWNERS_SAY, LOWERS_NOTHING),
+        )
+        trigger = made.trigger.model_copy(update={"messages": (message,)})
+        await self.memory.add(
+            with_its_parts(
+                record.model_copy(
+                    update={"processing_record": made.model_copy(update={"trigger": trigger})}
+                )
+            )
+        )
+
+    async def asked_elsewhere(self) -> None:
+        """The frozen episode of the work that asks the late card's request, ``act-ask``, in
+        the owner's chat: a card is shown, and linked, only where the work's sight returns its
+        asking episode (ADR-0420 §6:12; second read BLK-1)."""
+        await self.memory.add(
+            episode("act-ask", at=AT - timedelta(hours=2), text="Book a table for Friday.")
+        )
 
     async def late(self) -> int:
         """An episode of the line frozen, and a card posted, after the first read's moment;
@@ -868,8 +912,16 @@ async def test_row_x6_on_the_line_an_episode_and_a_card_arriving_are_in_neither_
     at the re-run's start through the re-run's sight (no ``covers`` bound), handed the first
     read's moment, so an episode of the line that froze, and a card whose request was
     written, after that moment are in neither its second read nor the episode window chosen
-    again, though the same sight, unbounded, returns each."""
+    again, though the same sight, unbounded, returns each.
+
+    The owner's earlier words on the line, their episode at the owner alone, are left out of
+    the first read by its ``covers`` bound and shown by the second. Row X6 (pre-review A-B1,
+    second read MIN-3): planning is shown the second read too, its place window made from it
+    (``PhaseWorking.window_read_again``), as understanding is; without it planning's place
+    stays the first read's."""
     line = _Line()
+    await line.earlier()
+    await line.asked_elsewhere()
     await line.settings.set_starting_viewers(LINE_PLACE, ANYONE)
     positions: list[int] = []
 
@@ -878,7 +930,8 @@ async def test_row_x6_on_the_line_an_episode_and_a_card_arriving_are_in_neither_
 
     windows = _Windows(line.memory, _Reads())
     model = _Understanding(ASKING, meanwhile={0: arrive})
-    harness = line.harness(model, windows)
+    planning = replying()
+    harness = line.harness(model, windows, planning)
     line.watch(harness, monkeypatch)
     line.fake.hold(text(1, ASKED_ON_THE_LINE, message_id=40))
     await harness.engine.start()
@@ -911,9 +964,35 @@ async def test_row_x6_on_the_line_an_episode_and_a_card_arriving_are_in_neither_
     assert chosen_again.unbounded is not None
     assert _address("late-line") in chosen_again.unbounded
     assert _address("late-line") not in chosen_again.ids
-    _, second_pass = model.shown(work.activation_id)
-    for words in (LATE_LINE, dict(line.fake.messages)[card_position]):
+    assert EARLIER_LINE_POSITION not in {one.position for one in first.window.messages}
+    assert EARLIER_LINE_POSITION in shown_again
+    first_pass, second_pass = model.shown(work.activation_id)
+    late_words = (LATE_LINE, dict(line.fake.messages)[card_position])
+    for words in late_words:
         assert words not in second_pass, words
+    # Understanding is shown the line's window as what the system remembers of the origin.
+    assert EARLIER_ON_THE_LINE not in _section(first_pass, LINE_WINDOW)
+    assert EARLIER_ON_THE_LINE in _section(second_pass, LINE_WINDOW)
+    _planned_from_the_second_read(planning, late_words)
+
+
+def _planned_from_the_second_read(
+    planning: FakeToolCallingCompleter, late_words: Sequence[str]
+) -> None:
+    """Row X6 (pre-review A-B1): planning's place window is made from the line's second read,
+    so the situation names the owner's earlier stimulus on the line, which only the second
+    read holds; made from the first, it says the system holds none. Nothing that arrived
+    after the first read's moment is remembered."""
+    planned = [call.exchange.briefing for call in planning.calls]
+    assert planned, "the premise: the line's work planned"
+    for briefing in planned:
+        situation = _section(briefing, "## The situation")
+        assert "the system holds none earlier than this one" not in situation
+        assert "The owner's last stimulus: Thu 23 Jul 2026, 8:00 am, on Telegram." in situation
+        remembered = _section(briefing, LINE_WINDOW)
+        assert EARLIER_ON_THE_LINE in remembered
+        for words in late_words:
+            assert words not in remembered, words
 
 
 # --- rows X4 and X13: the cut's link reads -----------------------------------------------------

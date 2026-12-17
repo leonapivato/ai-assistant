@@ -676,8 +676,9 @@ class TaskParents:
 
     Attributes:
         found: Each parent the read describes a task by, by its activation.
-        read: Whether the episodes could be read; where they could not, each task is
-            described from where and when it was set, its parent unread.
+        read: Whether the read was made: ``False`` where the episodes, or the waits
+            through the plan store, could not be read; each task is then described from
+            where and when it was set, its parent unread.
         held: The parents whose episode the read's sight holds, finished or not, which
             alone an entry names (ADR-0457 §4:5); ``None`` where the read was not made
             through a sight that can leave one out, and each is named as built.
