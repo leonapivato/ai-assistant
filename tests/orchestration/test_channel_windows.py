@@ -28,6 +28,7 @@ from phases_support import (
     until,
 )
 from sight_support import OWNER_WEAK, UNIDENTIFIED, sight_of
+from story_support import episode
 from structlog.testing import capture_logs
 from task_support import schedule_episode
 from task_support import seams as task_seams
@@ -190,6 +191,11 @@ async def _chat_input(mode: SightMode, sight: Sight) -> ChatInput:
     store = FakeConversationStore(now=lambda: AT, new_id=lambda: "c-1", sight_mode=mode)
     plans = FakePlanStore(now=lambda: AT, sight_mode=mode)
     conversation = await _chat(store, plans)
+    # ADR-0420 §6:6 (pre-review A-B3): a message is linked only where the memory store bound
+    # to the work's sight returns its activation's episode, so each is held.
+    memory = FakeMemoryStore(now=lambda: AT, sight_mode=mode)
+    for activation_id in (_A, _B):
+        await memory.add(episode(activation_id))
     taken: list[ChatInput] = []
     tasks: list[asyncio.Future[None]] = []
 
@@ -207,7 +213,7 @@ async def _chat_input(mode: SightMode, sight: Sight) -> ChatInput:
         mint=lambda: "00000000-0000-4000-8000-00000000000c",
         window_size=2,
         stores=BoundStores(
-            memory=FakeMemoryStore(now=lambda: AT, sight_mode=mode),
+            memory=memory,
             stories=FakeStoryStore(now=lambda: AT, sight_mode=mode),
             conversations=store,
             plans=plans,

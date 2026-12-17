@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 from exchange_support import says
 from phases_support import hold_start_waits, phases_harness
 from sight_support import sight_of
+from story_support import episode
 from test_engine import AT, Harness
 from understanding_support import STATED_PROPOSAL, Rendered, rendered, understanding_stage
 
@@ -753,6 +754,11 @@ class _Writers:
         self._table = table
         self.asked: list[tuple[tuple[str, ...], tuple[int, ...]]] = []
 
+    @property
+    def writers(self) -> frozenset[str]:
+        """Every activation the table names as a writer."""
+        return frozenset(self._table.values())
+
     async def __call__(
         self,
         conversation_id: str,
@@ -819,6 +825,11 @@ async def _window(
         taken.append(await reader.windowed(one, sight=sight_of(at=AT)))
         return False
 
+    # ADR-0420 §6:6 (pre-review A-B3): a message is linked only where the memory store
+    # bound to the work's sight returns its activation's episode, so each is held.
+    memory = FakeMemoryStore(now=lambda: AT)
+    for activation_id in {_WRITER_A, _WRITER_B, *(() if written is None else written.writers)}:
+        await memory.add(episode(activation_id))
     reader = ChatReader(
         conversations=store,
         activate=activate,
@@ -827,7 +838,7 @@ async def _window(
         mint=lambda: "00000000-0000-4000-8000-00000000000c",
         window_size=window_size,
         stores=BoundStores(
-            memory=FakeMemoryStore(now=lambda: AT),
+            memory=memory,
             stories=FakeStoryStore(now=lambda: AT),
             conversations=store,
             plans=FakePlanStore(now=lambda: AT),

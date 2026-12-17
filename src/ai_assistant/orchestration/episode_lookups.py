@@ -335,11 +335,18 @@ class EpisodeLookUpReads:
             conversation_id,
             positions=[one.position for one in messages if one.author is MessageAuthor.USER],
         )
-        items = tuple(_item(one, links) for one in messages)
         # ADR-0351 §5:7: a user's message whose episode marks its input relayed is
         # outside, read off that episode as it is held, whichever window shows it.
-        linked = sorted({one.episode_id for one in items if one.episode_id is not None})
+        linked = sorted({episode_address(one) for one in links.values()})
         held = await memory.get_many(linked) if linked else {}
+        # ADR-0420 §6:6: a message links only an episode the store bound to the work's
+        # sight returned, so no label names an episode it leaves out.
+        kept = {
+            position: activation
+            for position, activation in links.items()
+            if episode_address(activation) in held
+        }
+        items = tuple(_item(one, kept) for one in messages)
         return OlderHistory(
             readable=True,
             items=items,

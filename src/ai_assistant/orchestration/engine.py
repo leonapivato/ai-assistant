@@ -8410,6 +8410,26 @@ class Engine:
             asked=asked,
         )
 
+    async def _approval_link(self, context: PlaceItem) -> PlaceItem:
+        """The context :meth:`_approval_context` built, linked only where the work holds it.
+
+        ADR-0420 §6:6, pre-review A-B3: read inside the approve's work, through the memory
+        store bound to its sight, since the context is built before that work is admitted
+        and its asking episode read unbound. Where that store does not return the asking
+        episode, or cannot be read, the request is shown with no link, so neither planning's
+        place window nor understanding's supplied item names it by a label. ``main`` linked
+        the asking episode whatever the work's sight held.
+        """
+        address = context.episode_id
+        if address is None:
+            return context
+        try:
+            held = await self._stores.memory(work_sight()).get_many([address])
+        except MemoryStoreError:
+            _log.warning("approval_link_unread", stage="approvals")
+            held = {}
+        return context if address in held else replace(context, episode_id=None)
+
     async def _task_places(self, activation_id: str) -> tuple[str, ...]:
         """The places the task an activation the Task Scheduler started suggests."""
         try:
@@ -8527,7 +8547,7 @@ class Engine:
         only into places on its place list (§6:7), and a text into a place its request
         was asked from stays outside the check (ADR-0382 §2:1).
         """
-        context = brings.context
+        context = await self._approval_link(brings.context)
         phases = self._phases
         assert phases is not None  # noqa: S101 — the Approvals channel is wired only beside them
         state = active_state()

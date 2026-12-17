@@ -2449,6 +2449,9 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
     )
     await store.append_message(conversation, old)
     await store.take_in(conversation, positions=[1], activation_id=_OLD_PATH)
+    # ADR-0420 §6:6 (pre-review A-B3): a message is linked only where the memory store bound
+    # to the work's sight returns its activation's episode, so the old path's is held.
+    old_episode = await harness.memory.add(episode(_OLD_PATH))
     await store.append_message(
         conversation,
         NewMessage(
@@ -2459,10 +2462,10 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
     )
 
     await _say(harness, conversation, "hi")
-    first = await _settled(harness, conversation)
+    first = await _settled(harness, conversation, seeded=frozenset({old_episode}))
     again = UserMessage(device_id=_PHONE.device_id, message_id="m-2", text="again")
     await harness.engine.write_message(conversation, message=again)
-    await _all_settled(harness, conversation, 2)
+    await _all_settled(harness, conversation, 3)
 
     knowledge = section(completer.calls[2].exchange.briefing, "## Stimulus origin knowledge")
     shown = tags(knowledge, "message")

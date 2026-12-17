@@ -372,7 +372,8 @@ async def test_a_place_with_no_window_has_no_older_history_to_read() -> None:
 async def test_a_conversations_older_history_is_its_transcript_before_the_window() -> None:
     """§9:2-§9:3: newest page first, a deleted message or one already shown not at all.
 
-    A user's message is linked to the activation that took it in.
+    A user's message is linked to the activation that took it in, whose episode the store
+    bound to the work's sight returns (ADR-0420 §6:6).
     """
     entries: list[TranscriptMessage | DeletedMessage] = [
         _message(1, MessageAuthor.USER, "oldest"),
@@ -383,7 +384,9 @@ async def test_a_conversations_older_history_is_its_transcript_before_the_window
     ]
     conversations = _Conversations(entries, taken={1: "old-activation"})
     source = OlderSource(conversation_id="conv-1", before=5, shown=frozenset({4, 5}))
-    reads = _reads(conversations=conversations)
+    reads = _reads(
+        _Memory(held=(_episode("activation:old-activation"),)), conversations=conversations
+    )
 
     first = await reads.older(source, 1, sight=OWNERS_SIGHT, audience=BOUNDED)
     second = await reads.older(source, 2, sight=OWNERS_SIGHT, audience=BOUNDED)
@@ -608,6 +611,26 @@ async def test_an_unreadable_store_makes_an_episode_look_up_not_done() -> None:
     assert answer.failure is not None
     assert answer.failure.kind is ToolFailureKind.UNAVAILABLE
     assert scope.found == {}
+
+
+async def test_a_b3_an_older_message_links_no_episode_the_store_left_out() -> None:
+    """ADR-0420 §6:6 (PR #4175's pre-review, A-B3, the older history's route): a user's
+    message whose taking activation's episode the memory store bound to the work's sight
+    does not return carries no link, so no label names that episode. On ``main`` it was
+    linked whatever the store returned (read)."""
+    entries: list[TranscriptMessage | DeletedMessage] = [
+        _message(1, MessageAuthor.USER, "oldest"),
+        _message(2, MessageAuthor.USER, "in the window"),
+    ]
+    conversations = _Conversations(entries, taken={1: "left-out"})
+    source = OlderSource(conversation_id="conv-1", before=2, shown=frozenset({2}))
+    reads = _reads(_Memory(held=()), conversations=conversations)
+
+    older = await reads.older(source, 1, sight=OWNERS_SIGHT, audience=BOUNDED)
+
+    (item,) = older.items
+    assert item.text == "oldest"
+    assert item.episode_id is None
 
 
 # --- review round 1 -------------------------------------------------------------------
