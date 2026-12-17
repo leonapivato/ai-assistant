@@ -33,6 +33,8 @@ every note, summary, version, log line and member of it (§3:2), and a story it 
 hold answers every member as one never written, as the durable store does. A ``covers``
 bound among the sight's bounds is decided by the same predicate as every other, for a
 story and for each note and version by its own stamps (ADR-0442 §10:2; ADR-0455 §3:4).
+A version it does not hold took nothing in for it, so a held note or episode only such a
+version took in is pending for it, as the durable store reads it (ADR-0452 §2:2).
 
 **Atomic by construction.** Every write computes its refusal and applies its changes
 with no ``await`` in between, so on one event loop a write is never interleaved with
@@ -647,6 +649,34 @@ class FakeStoryStore:
             sid == story_id and one.version == version and sight.sees_carried(one.score, home)
             for sid, one in self._state.versions
         )
+
+    def _pending(
+        self,
+        state: _State,
+        story_id: str,
+        stored: bool,
+        *,
+        note: int | None = None,
+        episode: str | None = None,
+    ) -> bool:
+        """Whether a held note or activation member is pending on ``story_id``, as read here.
+
+        ``stored`` is whether it is pending store-wide. Unbound, that alone, as the durable
+        store reads its column. Bound, a version the sight does not hold is one never
+        written (ADR-0452 §2:2), so it took nothing in for that sight: the record is
+        pending where ``stored`` says so, and also where the version that took in its
+        present stay, the newest of the story's versions naming it, is not one the sight
+        holds, or where no version names it (ADR-0300 §3:8).
+        """
+        if stored or self._sight is None:
+            return stored
+        took = [
+            one.version
+            for sid, one in state.versions
+            if sid == story_id
+            and (note in one.took_in_notes if note is not None else episode in one.took_in_episodes)
+        ]
+        return not took or not self._sees_version(story_id, max(took))
 
     def _story(self, state: _State, story_id: str) -> _Story | None:
         """The story ``story_id`` names where this fake, as bound, holds it; else ``None``."""
@@ -1614,12 +1644,15 @@ class FakeStoryStore:
         story = self._story(state, target)
         if story is None:
             return None
+        # What is pending is read against the versions the sight holds (ADR-0452 §2:2).
         notes = sorted(
             (
                 held.note
                 for held in state.notes.values()
                 if held.story_id == target
-                and held.pending_since is not None
+                and self._pending(
+                    state, target, held.pending_since is not None, note=held.note.note_id
+                )
                 and self._sees_note(held.note, held.story_id)
             ),
             key=lambda note: note.note_id,
@@ -1633,7 +1666,10 @@ class FakeStoryStore:
         episodes = [
             entry.member.id
             for entry in sorted(story.entries.values(), key=lambda entry: entry.position)
-            if entry.member.kind is StoryMemberKind.ACTIVATION and entry.member.id in story.pending
+            if entry.member.kind is StoryMemberKind.ACTIVATION
+            and self._pending(
+                state, target, entry.member.id in story.pending, episode=entry.member.id
+            )
         ]
         return StorySummaryState(
             story=self._header_of(target, story),

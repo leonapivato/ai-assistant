@@ -100,7 +100,10 @@ a summary, a version, a log line and a member row are held with their story (§3
 ADR-0442 §9:5). Every read finds a story by id and lists stories only among those held,
 and every write finds the stories it names alike, so a story the sight does not see
 answers as one never written; a write's own check that a minted id is fresh reads every
-story (§7:11).
+story (§7:11). A version it does not hold took nothing in for it (ADR-0452 §2:2): a held
+note or episode is pending for the sight where ``pending_since`` says so, and also where
+the newest version that names it as taken in is not one the sight holds, or no version
+names it. ``pending_since`` itself, and every write, are the store's alone.
 
 The file is created owner-only (ADR-0004 §4). The membership records hold
 identities and instants only (ADR-0289 §2:7); the notes and the summary hold
@@ -2588,6 +2591,33 @@ class SqliteStoryStore:
             ),
         )
 
+    def _pending(self, table: str, took_in: str, record: str) -> tuple[str, list[object]]:
+        """The condition that a ``notes`` or ``members`` row is pending, as this store reads it.
+
+        Unbound, the stored column alone: pending from when the record came to its story
+        until a version took it in. Bound, a version the sight does not hold is one never
+        written (ADR-0452 §2:2), so it took nothing in for that sight: a record is pending
+        where the column says so, and also where the version that took in its present stay
+        on the story, the newest of the story's versions naming it in ``took_in``, is not
+        one the sight holds, or where no version names it. A record that came to the story
+        again after a version took it in is pending there afresh (ADR-0300 §3:8), so an
+        earlier version that took in an earlier stay does not count.
+
+        Args:
+            table: The table read, whose row is the record: ``notes`` or ``members``.
+            took_in: The version record's list naming such records as taken in.
+            record: The row's column holding the identity that list names.
+        """
+        stored = f"{table}.pending_since IS NOT NULL"
+        if self._sight is None:
+            return stored, []
+        took = (
+            f"(SELECT MAX(tv.version) FROM versions tv, json_each(tv.record, '$.{took_in}') tj "  # noqa: S608 — module text; values bound
+            f"WHERE tv.story_id = {table}.story_id AND tj.value = {table}.{record})"
+        )
+        held, params = self._version_seen(took)
+        return f"({stored} OR NOT {held})", params
+
     def _summary_refusal(
         self, conn: sqlite3.Connection, story_id: str
     ) -> StorySummaryRefusal | None:
@@ -2988,15 +3018,21 @@ class SqliteStoryStore:
                 (story_id, *kept_params),
             ).fetchone()
             seen, seen_params = self._note_seen()
+            # What is pending is read against the versions the sight holds (ADR-0452
+            # §2:2): a record only a version it does not hold took in is pending for it.
+            notes_pending, notes_params = self._pending("notes", "took_in_notes", "id")
             note_rows = conn.execute(
                 f"SELECT {_NOTE_COLUMNS} FROM notes "  # noqa: S608 — module text; values bound
-                f"WHERE story_id = ? AND pending_since IS NOT NULL AND {seen} ORDER BY id",
-                (story_id, *seen_params),
+                f"WHERE story_id = ? AND {notes_pending} AND {seen} ORDER BY id",
+                (story_id, *notes_params, *seen_params),
             ).fetchall()
+            members_pending, members_params = self._pending(
+                "members", "took_in_episodes", "member_id"
+            )
             episode_rows = conn.execute(
-                "SELECT member_id FROM members WHERE story_id = ? AND kind = ? "
-                "AND pending_since IS NOT NULL ORDER BY position",
-                (story_id, _ACTIVATION),
+                "SELECT member_id FROM members WHERE story_id = ? AND kind = ? "  # noqa: S608 — module text; values bound
+                f"AND {members_pending} ORDER BY position",
+                (story_id, _ACTIVATION, *members_params),
             ).fetchall()
         summary = None if summary_row is None else _decoded(_summary_from, summary_row)
         notes = tuple(_decoded(_note_from, row) for row in note_rows)

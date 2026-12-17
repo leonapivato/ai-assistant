@@ -368,6 +368,16 @@ async def noted(  # noqa: PLR0913 — the store, the story, the text, and the no
     return outcome.note
 
 
+async def _anyones_note(store: StoryStore, story_id: str, text: str) -> StoryNote:
+    """Append a note anyone may see, during ``a1``, and return it."""
+    outcome = await store.append_note(
+        story_id, text, author=StoryNoteAuthor.PLANNING, written_during="a1", score=_ANYONES
+    )
+    assert outcome.refusal is None, outcome
+    assert outcome.note is not None
+    return outcome.note
+
+
 async def state_of(store: StoryStore, story_id: str) -> StorySummaryState:
     """A story's summary with what is pending on it."""
     state = await store.current_summary(story_id)
@@ -4062,6 +4072,195 @@ class StoryStoreContract:
             first.version,
             second.version,
         ]
+
+    async def _taken_in_by_two_versions(self, store: StoryStore) -> tuple[str, dict[str, int]]:
+        """A story of anyone whose second version, the owner's alone, took in records of anyone.
+
+        Three episodes and three notes, each anyone's: anyone's version takes in the first
+        of each, then a version the owner's alone takes in the second, and the third of
+        each stays pending. Returns the story and the notes by name.
+        """
+        story = await scored(store, _ANYONES, act("a1"), act("a2"), act("a3"))
+        ids: dict[str, int] = {}
+        for name in ("n1", "n2", "n3"):
+            noted = await store.append_note(
+                story, f"The {name}.", author=_PLANNING, written_during="a1", score=_ANYONES
+            )
+            assert noted.note is not None, noted
+            ids[name] = noted.note.note_id
+        for took, score in (("1", _ANYONES), ("2", _OWNERS_NARROW)):
+            read = await state_of(store, story)
+            await written(
+                store,
+                story,
+                draft(
+                    line(f"Took in {took}."),
+                    score=score,
+                    took_in_notes=(ids[f"n{took}"],),
+                    took_in_episodes=(f"a{took}",),
+                ),
+                as_of=read.as_of,
+            )
+        return story, ids
+
+    async def test_a_bound_store_reads_what_is_pending_against_the_versions_its_sight_holds(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0452 §2:1, §2:2 (#4182): a record only an unheld version took in is pending.
+
+        A version a bound store does not hold is one never written, so it took nothing in
+        for that sight: a note or an episode it alone took in is pending there, beside
+        what is pending store-wide. A sight holding the older version and not the newest
+        is given the older summary with the newer version's records pending; a sight
+        holding both, and the unbound store, are given what was always given.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        story, ids = await self._taken_in_by_two_versions(store)
+        versions = [one.version for one in await versions_of(store, story)]
+        rows = {
+            # The newest held: unchanged.
+            "owners-work": (versions[1], {"n3"}, ("a3",)),
+            # The older held and not the newest: the newest's records pending.
+            "unidentified-senders-work": (versions[0], {"n2", "n3"}, ("a2", "a3")),
+            "entitys-work": (versions[0], {"n2", "n3"}, ("a2", "a3")),
+        }
+        for name, (current, notes, episodes) in rows.items():
+            state = await state_of(store.bound(SIGHTS[name]), story)
+            assert state.summary is not None, name
+            assert state.summary.version == current, name
+            assert {one.note_id for one in state.pending_notes} == {ids[n] for n in notes}, name
+            assert state.pending_episodes == episodes, name
+        whole = await state_of(store, story)
+        assert whole.summary is not None
+        assert whole.summary.version == versions[1]
+        assert [one.note_id for one in whole.pending_notes] == [ids["n3"]]
+        assert whole.pending_episodes == ("a3",)
+
+    async def test_a_bound_store_holding_no_version_reads_every_held_record_as_pending(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0452 §2:2 (#4182): where the sight holds no version, nothing was taken in.
+
+        A story of anyone whose one version is the owner's alone: a sight that does not
+        see it is given no summary and every episode and every note it holds as pending,
+        in link order and in note order.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        story = await scored(store, _ANYONES, act("a1"), act("a2"))
+        first = await _anyones_note(store, story, "First.")
+        second = await _anyones_note(store, story, "Second.")
+        read = await state_of(store, story)
+        await written(
+            store,
+            story,
+            draft(
+                line("The owner's."),
+                score=_OWNERS_NARROW,
+                took_in_notes=(first.note_id, second.note_id),
+                took_in_episodes=("a1", "a2"),
+            ),
+            as_of=read.as_of,
+        )
+        state = await state_of(store.bound(SIGHTS["unidentified-senders-work"]), story)
+        assert state.summary is None
+        assert [one.note_id for one in state.pending_notes] == [first.note_id, second.note_id]
+        assert state.pending_episodes == ("a1", "a2")
+        owners = await state_of(store.bound(SIGHTS["owners-work"]), story)
+        assert owners.summary is not None
+        assert (owners.pending_notes, owners.pending_episodes) == ((), ())
+
+    async def test_a_bound_store_reads_pending_as_the_same_store_never_given_the_unheld_version(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0383 §9:3 for what is pending (ADR-0452 §2:2): as though never written.
+
+        The same history given to a second store save the owner's version: the first
+        store bound to a sight that does not hold that version reads a story's summary as
+        the second reads it, the summary, the pending notes and episodes alike; only the
+        store-wide ``as_of`` differs, by the one number the version drew (ADR-0383 §8:5).
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        story, _ = await self._taken_in_by_two_versions(store)
+        never = sight_store_factory(SightMode.WITHHOLD)
+        alike = await scored(never, _ANYONES, act("a1"), act("a2"), act("a3"))
+        assert alike == story
+        for name in ("n1", "n2", "n3"):
+            await never.append_note(
+                story, f"The {name}.", author=_PLANNING, written_during="a1", score=_ANYONES
+            )
+        read = await state_of(never, story)
+        notes = [one.note_id for one in read.pending_notes]
+        await written(
+            never,
+            story,
+            draft(
+                line("Took in 1."),
+                score=_ANYONES,
+                took_in_notes=(notes[0],),
+                took_in_episodes=("a1",),
+            ),
+            as_of=read.as_of,
+        )
+        for name in ("unidentified-senders-work", "unknowns-work-with-no-sender"):
+            bound = await state_of(store.bound(SIGHTS[name]), story)
+            holding_only = await state_of(never.bound(SIGHTS[name]), story)
+            assert bound.as_of == holding_only.as_of + 1, name
+            assert bound.model_copy(update={"as_of": 0}) == holding_only.model_copy(
+                update={"as_of": 0}
+            ), name
+
+    async def test_a_record_pending_again_and_taken_in_only_by_an_unheld_version_is_pending(
+        self, sight_store_factory: Callable[[SightMode], StoryStore]
+    ) -> None:
+        """ADR-0452 §2:2 (#4182): what counts is the version that took in its present stay.
+
+        A note and an episode anyone's version took in come to the story again, the note
+        moved out and back and the episode unlinked and linked again, so each is pending
+        there afresh (ADR-0300 §3:8); a version the owner's alone then takes both in. A
+        sight holding anyone's version and not the owner's reads both as pending: the
+        held version took in an earlier stay, not this one.
+        """
+        store = sight_store_factory(SightMode.WITHHOLD)
+        story = await scored(store, _ANYONES, act("a1"))
+        other = await scored(store, _ANYONES, act("b1"))
+        note = await _anyones_note(store, story, "Once.")
+        read = await state_of(store, story)
+        await written(
+            store,
+            story,
+            draft(
+                line("Anyone's."),
+                score=_ANYONES,
+                took_in_notes=(note.note_id,),
+                took_in_episodes=("a1",),
+            ),
+            as_of=read.as_of,
+        )
+        for source, target in ((story, other), (other, story)):
+            moved = await store.move(source, target, [], actor=_OWNER, notes=[note.note_id])
+            assert moved.refusal is None, moved
+        assert (await store.unlink(story, [act("a1")], actor=_OWNER)).refusal is None
+        assert (await store.link(story, [act("a1")], actor=_OWNER)).refusal is None
+        read = await state_of(store, story)
+        assert [one.note_id for one in read.pending_notes] == [note.note_id]
+        assert read.pending_episodes == ("a1",)
+        await written(
+            store,
+            story,
+            draft(
+                line("The owner's."),
+                score=_OWNERS_NARROW,
+                took_in_notes=(note.note_id,),
+                took_in_episodes=("a1",),
+            ),
+            as_of=read.as_of,
+        )
+        state = await state_of(store.bound(SIGHTS["unidentified-senders-work"]), story)
+        assert state.summary is not None
+        assert [one.note_id for one in state.pending_notes] == [note.note_id]
+        assert state.pending_episodes == ("a1",)
+        owners = await state_of(store.bound(SIGHTS["owners-work"]), story)
+        assert (owners.pending_notes, owners.pending_episodes) == ((), ())
 
     async def test_a_write_naming_a_note_or_version_not_held_is_as_for_one_never_written(
         self, sight_store_factory: Callable[[SightMode], StoryStore]
