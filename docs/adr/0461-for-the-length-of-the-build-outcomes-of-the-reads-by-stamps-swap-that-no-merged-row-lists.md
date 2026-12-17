@@ -135,8 +135,9 @@ a link to an episode the sight does not hold no longer show; that PI-b3b follows
 > **Normative.** A lane building this decision changes no Protocol member's signature and adds no
 > `core` type, field, value, member, stored shape or wire frame.
 
-> **Normative.** PI-b3b does not merge before #4182 is closed by a change that has a bound story
-> store read what is pending on a story against the newest summary version its sight holds.
+> **Normative.** PI-b3b does not merge before #4182 is closed by a change to the story store that
+> mends what a bound story store gives as pending on a story whose newest summary version its sight
+> does not hold, so that no read of it tells the reader of a version it does not hold.
 
 ### 2. T1: a send after a look-up returns less
 
@@ -324,9 +325,10 @@ bound among them, so row T3b is for visibility, as T5d is, and takes no record.
 > **Normative.** For the length of the build it is accepted, from PI-b3b and once #4182 is closed by
 > a change, as ADR-0452 §2:1's and §2:2's own outcome, that where the newest version of a matter's
 > summary is one the work's sight does not hold, the matter shows the newest version its sight
-> holds, or no summary, and every note and episode its sight holds that no held version took in as
-> pending, where `main` renders the summary withheld; and that no stage tells the reader that a
-> summary was withheld.
+> holds, or no summary, with what is then pending for that sight as the story store answers it,
+> where `main` renders the summary withheld; and that no stage tells the reader that a summary was
+> withheld, or that a note or an episode was taken in by a version the reader's sight does not
+> hold.
 
 **ADR-0353 §8:2 is not made false.** It reads "A note never says that anything was withheld from
 the pass's audience ... Where withholding alone may have emptied a section, its note says only that
@@ -341,9 +343,10 @@ a full view shows notes the unheld version took in as taken in at instants after
 version's `last_tidied`, or under a summary "written: not yet", and counts changes from the unheld
 version, so a model can read that a newer summary exists, against ADR-0452 §2:2 ("so it leaves no
 gap, no count") in merged code. Where no newer version than the one held exists, nothing of it
-arises (*read*; #4182). *Once mended*, the work has the story's content less the newer summary's
-words: the older version shown as the summary, and every note and episode since it as pending.
-What stays, and what the mending does not cure:
+arises (*read*; #4182). *Once mended*, the work is shown the older version as the summary, with
+what is then pending for its sight as the story store answers it; how that is reckoned is not this
+decision's, and the newer summary's words are not shown. What stays, and what the mending does not
+cure:
 
 - a superseded summary is shown as current, and nothing says a newer one exists, where `main`'s tag
   told the model a summary was withheld (ADR-0304 §4:2, which §9 records superseded in that part);
@@ -517,7 +520,7 @@ composition with one person admitted, against `main` at `687427076`. Marked with
 | T3 | A default-chat work with providers, and a record naming the owner and not every provider (at the owner and another person; not exhaustive) | Shown; the mark not narrowed | Not shown | Only narrows what is shown | §3:3; ADR-0420 §6:3 | ADR-0442's B1 and ADR-0457's Y3 for their cases; no row for this one | Evaluated |
 | T3b | A work whose sender is identified as an entity, its starting privacy naming more than that entity (a new conversation at anyone; not exhaustive), and a record naming the entity that does not cover that privacy (at the entity alone) | Held (ADR-0442's A3); kept back from every run by the floor keeping; returned by a look-up, narrowing the mark to no one, the reply not sent | Not held: not shown, not returned; the reply sent | Only narrows what is shown, save a look-up's: there a send `main` holds back goes out | §3's note; §2:1; ADR-0420 §6:3; ADR-0442's A3 | ADR-0442's A3, by its *other bounds* | Holding evaluated; the code lane drives it at anyone; the look-up's send driven on both trees by the code lane |
 | T4 | A section a keeping emptied of stored records, in a work whose starting privacy is wider than they (a place set to anyone before the ask answers; not exhaustive) | "Nothing is shown." | The section's text for nothing found | Only narrows what is shown: no trace of a record left out | §4:1; ADR-0420 §6:6; ADR-0383 §8:2 | No | Read; the code lane reports it driven |
-| T4b | A matter whose summary's newest version the `covers` bound leaves out | Rendered withheld, the reader told so; within T1, the newest returned by the look-up | Until #4182 is mended, a stop (§2:3); then the newest version the sight holds, older, or none, with every note and episode since it pending; no one told a summary was withheld | Something is now shown that was not: a superseded summary as current; within T1, a reply states it, and a call to named addresses run unasked (row T5a) may | §4:3; ADR-0452 §2:1, §2:2; ADR-0304 §4:2 as §9 records it | ADR-0452's first row of §9, from PI-a, for the newest held | Read, not driven |
+| T4b | A matter whose summary's newest version the `covers` bound leaves out | Rendered withheld, the reader told so; within T1, the newest returned by the look-up | Until #4182 is mended, a stop (§2:3); then the newest version the sight holds, older, or none, with what is then pending for that sight as the story store answers it; no one told a summary was withheld or a note taken in by a version not held | Something is now shown that was not: a superseded summary as current; within T1, a reply states it, and a call to named addresses run unasked (row T5a) may | §4:3; ADR-0452 §2:1, §2:2; ADR-0304 §4:2 as §9 records it | ADR-0452's first row of §9, from PI-a, for the newest held | Read, not driven |
 | T4c | A matter's count of changes where `main`'s keeping kept back something of its view | Not shown | Shown, counting what the sight holds | Something is now shown that was not | §4's note; ADR-0452 §6:2 | No | Read |
 | T5a | Within T1, the starting privacy anyone and nothing else narrowing the mark: a call naming a recipient through a connection that reaches named addresses (`send_email` alone today), its audience anyone | Asked about: beyond a mark of the owner, and on its row where the row asks | The check of a send no longer a ground: asked about on its row where the row asks, as at the starting row (ADR-0415 §5:9); run unasked where the owner's command lowered the row to a level the work's voices meet | At the starting rows, no change against `main`; where the row was lowered, a send `main` holds back goes out | §2:1; §5; `email_audience`; ADR-0415 §5:9 | No | Read; the check evaluated; the code lane reports both cases driven on both trees |
 | T5b | Within T1: ADR-0412 §4:6's line, and, where ADR-0317 §3:2 to §3:4 name a case, the fixed message, for a place whose audience, as its kind declares it, is the owner's | Line not given; message written: a mark of the owner covers the owner | The same | No change against `main` | §5; ADR-0317 §3 | ADR-0460's draft K3 for PO-d2 | Read; the check evaluated |
@@ -616,8 +619,9 @@ ADR-0369 §10; ADR-0438 §2, §3.
 
 - **The coordinator**: §6's duties, and #4182's lane.
 - **PI-b3b's change**: every name, module and test, and §7's rows pinned by name.
-- **#4182**, a change in the story store before PI-b3b merges (§1:4): a bound store reads what is
-  pending against the newest version its sight holds. On `main` it is reached only where a sight
+- **#4182**, a change in the story store before PI-b3b merges (§1:4): what a bound store gives as
+  pending on a story whose newest version its sight does not hold; how it is reckoned for a reader
+  is not this decision's. On `main` it is reached only where a sight
   does not hold the newest version by its stamps (a version at privacy no one after ADR-0448 §3:1's
   fault, or another person's); from PI-b3b wherever the `covers` bound leaves the newest out.
 - **#4179**, owed a fix or a ruling before any deploy, with #4145: a held story with a story member
