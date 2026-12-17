@@ -27,6 +27,7 @@ from dataclasses import replace
 from typing import Final
 
 import pytest
+from sight_support import OWNERS_DEFAULT_CHAT
 from story_support import AT, activation, memory_of
 from test_cut_grounds import (
     BOTH,
@@ -117,6 +118,7 @@ def _strangers_work(*, decides: bool = True) -> ActivationState:
         senders=(UNIDENTIFIED,),
         labels=(ANYONE,),
         check_decides=decides,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 
@@ -252,17 +254,23 @@ async def test_the_starting_privacy_still_bounds_what_a_stranger_s_work_is_put_i
     None
 ):
     """§2:4's last limb, ADR-0412 §3:2, §3:5: nothing is shed on the voices' ground, and a
-    chat set to anyone still keeps the owner's own records back from the stranger's work: the
-    profile, a pinned memory and the owner's name as whose place it is."""
+    chat set to anyone still keeps the owner's own running work back from the stranger's.
+
+    ADR-0449 §5:2, ADR-0457 §2:1: the keeping no longer keeps back the owner's profile or a
+    pinned memory, kinds a bound store returns; the store bound to the work's sight holds
+    them to its ``covers`` bound (ADR-0449 §4:1). On ``main`` the floor keeping's people
+    limb kept them back."""
     state = _strangers_work()
     await _first_pass(state, (OWNERS_INPUT,), counting=False)
     held = _keeping(state, counting=False, decides=True)
     assert held is not None
 
+    owners_work = Block(kind=BlockKind.WORK, people=OWNER, said=OWNERS_MESSAGE.said)
     owners_profile = Block(kind=BlockKind.PROFILE, people=OWNER, said=OWNERS_MESSAGE.said)
     owners_pin = Block(kind=BlockKind.MEMORY, people=OWNER, said=OWNERS_MESSAGE.said)
-    assert not held.keeps(owners_profile)
-    assert not held.keeps(owners_pin)
+    assert not held.keeps(owners_work)
+    assert held.keeps(owners_profile)
+    assert held.keeps(owners_pin)
     assert held.keeps(OWNERS_WORDS_THERE)
 
 
@@ -420,10 +428,14 @@ async def test_a_forward_is_shown_a_pin_naming_the_owner_at_weak() -> None:
     assert [one.memory.id for one in plain.kept] == ["m:diet"]
 
 
-async def test_a_stranger_s_voices_leave_out_no_name_and_its_privacy_keeps_it_back() -> None:
+async def test_a_stranger_s_voices_leave_out_no_name_and_the_keeping_keeps_its_profile() -> None:
     """§2:4, as ADR-0410 §5's unknown-sender row now reads: the stranger's own voices leave
-    the owner's name out on no ground; in a chat set to anyone, its starting privacy keeps
-    the profile it is read from back (ADR-0412 §3:5), so the name is still not shown."""
+    the owner's name out on no ground.
+
+    ADR-0449 §5:2, ADR-0457 §2:1: the keeping no longer keeps back the profile the name is
+    read from, a kind a bound store returns; the person-model store bound to the work's
+    sight holds it to its ``covers`` bound (ADR-0449 §4:1). On ``main`` the floor keeping's
+    people limb kept it back."""
     world = await _World().field(ProfileField.NAME, "Robin", level=Sureness.NORMAL)
     state = _strangers_work()
     chosen = shown_chosen_by(state, CutMode.DECIDE)
@@ -438,4 +450,4 @@ async def test_a_stranger_s_voices_leave_out_no_name_and_its_privacy_keeps_it_ba
     assert name == "Robin"
     held = _keeping(state, counting=False, decides=True)
     assert held is not None
-    assert not held.keeps_source(BlockKind.PROFILE, profile)
+    assert held.keeps_source(BlockKind.PROFILE, profile)

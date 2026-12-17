@@ -4,6 +4,10 @@ Where the mode decides, a fetched record below a work with no sender's floor is 
 what the fetch shows, record by record, before it renders and before a label is minted; a
 result left out whole is shown in its existing empty form, or, where it has none, as
 ADR-0353 §8:2 has a section withholding emptied. A work with a sender is never bounded so.
+
+From PI-b3b the fetch floor stays over the kinds no bound store returns, a call's result and
+another work's entry among them, and a ``task`` block's live part alone (ADR-0449 §5:1,
+ADR-0457 §7:4); a fetched record a bound store returns is shown below it (ADR-0449 §5:2).
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from ai_assistant.core.types import (
     PlacementSetter,
     RoundResponse,
     StorySummaryLine,
+    Sureness,
 )
 from ai_assistant.orchestration.cut import RUN_DECIDED, Keeping
 from ai_assistant.orchestration.planning import (
@@ -40,8 +45,9 @@ from ai_assistant.orchestration.planning import (
     PlaceItem,
     PlanningStory,
 )
+from ai_assistant.orchestration.said import Said
 from ai_assistant.orchestration.task_scheduler import StillLive, TaskListing
-from ai_assistant.testing import OWNERS_SCORE
+from ai_assistant.testing import OWNERS_SAY, OWNERS_SCORE
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.scores import NO_ONES_STAMPS, OWNERS_STAMPS
 
@@ -108,7 +114,9 @@ def _labels(planned: PlannedRound, kind: Any) -> list[str]:
 # --- each result renderer -----------------------------------------------------------------
 
 
-async def test_a_memory_search_keeps_what_is_not_below_the_floor() -> None:
+async def test_a_memory_search_shows_a_memory_below_the_floor() -> None:
+    """ADR-0449 §5:2: a memory is a bound store's, held to the work's ``covers`` bound by
+    that store. On ``main`` the fetch floor kept it back and minted it no label."""
     from ai_assistant.core.types import LabelKind  # noqa: PLC0415
 
     records = (
@@ -117,11 +125,8 @@ async def test_a_memory_search_keeps_what_is_not_below_the_floor() -> None:
     )
     text, planned = await _report("search_memories", records=records)
     assert "Eats no meat." in text
-    assert "4512" not in text
-    assert _labels(planned, LabelKind.MEMORY) == ["m-1"]
-
-    text, _ = await _report("search_memories", records=records[1:])
-    assert '"remembered": "none"' in text, "left out whole: the existing empty form"
+    assert "4512" in text
+    assert _labels(planned, LabelKind.MEMORY) == ["m-1", "m-2"]
 
 
 async def test_a_work_with_a_sender_is_never_bounded_by_its_floor() -> None:
@@ -130,7 +135,10 @@ async def test_a_work_with_a_sender_is_never_bounded_by_its_floor() -> None:
     assert "4512" in text
 
 
-async def test_a_listing_below_the_floor_is_left_out_whole_as_the_empty_listing() -> None:
+async def test_a_listing_whose_live_part_is_below_the_floor_is_the_empty_listing() -> None:
+    """Left out whole, by its live part's people alone (ADR-0457 §7:4): a listing whose
+    other records are below the floor is shown (ADR-0449 §5:2), which on ``main`` the
+    fetch floor kept back whole."""
     from ai_assistant.orchestration.task_scheduler import TaskEntry  # noqa: PLC0415
 
     task = TaskEntry(
@@ -145,8 +153,12 @@ async def test_a_listing_below_the_floor_is_left_out_whole_as_the_empty_listing(
         author="",
     )
     listing = TaskListing(listed=True, scheduled=(task,))
-    kept, _ = await _report("list_tasks", tasks=listing, tasks_from=built(OWNER))
-    left, _ = await _report("list_tasks", tasks=listing, tasks_from=built(NO_ONE))
+    kept, _ = await _report(
+        "list_tasks", tasks=listing, tasks_from=built(NO_ONE), tasks_live_from=built(OWNER)
+    )
+    left, _ = await _report(
+        "list_tasks", tasks=listing, tasks_from=built(OWNER), tasks_live_from=built(NO_ONE)
+    )
 
     assert "T1" in kept
     assert "T1" not in left
@@ -174,6 +186,8 @@ def _task(instruction: str) -> Any:
 async def test_a_stop_s_set_up_below_the_floor_is_nothing_set_up(
     people: PeopleSet, shown: bool
 ) -> None:
+    """Decided by its live part's people alone (ADR-0457 §7:4); its other records, below the
+    floor in both, keep nothing back (ADR-0449 §5:2), as on ``main`` they kept it back."""
     from ai_assistant.core.types import LabelKind  # noqa: PLC0415
 
     peer = PeerShown(
@@ -183,7 +197,9 @@ async def test_a_stop_s_set_up_below_the_floor_is_nothing_set_up(
         built_from=built(OWNER),
         set_up=StillLive(tasks=(_task("feed the cat"),)),
     )
-    text, planned = await _report("stop_work", peer=peer, tasks_from=built(people))
+    text, planned = await _report(
+        "stop_work", peer=peer, tasks_from=built(NO_ONE), tasks_live_from=built(people)
+    )
     assert ("feed the cat" in text) is shown
     assert ("task:left" in _labels(planned, LabelKind.SCHEDULED_TASK)) is shown
     assert ("nothing it set up is still live" in text) is not shown
@@ -209,7 +225,9 @@ async def test_a_peer_below_the_floor_is_shown_unread_with_the_call_s_own_outcom
     assert "stopped_by_this_call" in text
 
 
-async def test_an_episode_search_keeps_its_episodes_and_matters_above_the_floor() -> None:
+async def test_an_episode_search_shows_its_episodes_and_matters_below_the_floor() -> None:
+    """ADR-0449 §5:2: an episode and a matter's own record are a bound store's. On ``main``
+    the fetch floor kept each back, and the page said nothing of more."""
     from ai_assistant.core.types import LabelKind  # noqa: PLC0415
 
     found = EpisodesFound(
@@ -240,13 +258,14 @@ async def test_an_episode_search_keeps_its_episodes_and_matters_above_the_floor(
     )
     text, planned = await _report("search_episodes", episodes=found)
     assert "A camping trip." in text
-    assert "A surprise." not in text
-    assert _labels(planned, LabelKind.STORY) == ["story:1"]
-    assert "activation:a-2" not in _labels(planned, LabelKind.EPISODE)
-    assert '"more"' not in text, "a page that kept something back says nothing of more"
+    assert "A surprise." in text
+    assert _labels(planned, LabelKind.STORY) == ["story:1", "story:2"]
+    assert "activation:a-2" in _labels(planned, LabelKind.EPISODE)
+    assert '"more"' in text
 
 
-async def test_a_look_up_s_matter_whose_summary_is_below_the_floor_is_withheld() -> None:
+async def test_a_look_up_s_matter_whose_summary_is_below_the_floor_is_shown() -> None:
+    """ADR-0449 §5:2: a summary is a bound store's. On ``main`` the fetch floor withheld it."""
     found = EpisodesFound(
         page=1,
         episodes=(
@@ -265,11 +284,13 @@ async def test_a_look_up_s_matter_whose_summary_is_below_the_floor_is_withheld()
         ),
     )
     text, _ = await _report("search_episodes", episodes=found)
-    assert "A secret trip." not in text
-    assert "withheld" in text
+    assert "A secret trip." in text
+    assert "withheld" not in text
 
 
-async def test_an_older_history_page_keeps_what_is_not_below_the_floor() -> None:
+async def test_an_older_history_page_shows_what_is_below_the_floor() -> None:
+    """ADR-0449 §5:2: a message is a bound store's. On ``main`` the fetch floor kept it back,
+    and the page said nothing of more."""
     from datetime import UTC, datetime  # noqa: PLC0415
 
     at = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
@@ -285,11 +306,13 @@ async def test_an_older_history_page_keeps_what_is_not_below_the_floor() -> None
     )
     text, _ = await _report("read_origin_history", history=history)
     assert "the owner's words" in text
-    assert "a secret" not in text
-    assert '"more"' not in text
+    assert "a secret" in text
+    assert '"more"' in text
 
 
-async def test_an_episode_read_below_the_floor_shows_nothing() -> None:
+async def test_an_episode_read_below_the_floor_shows_it() -> None:
+    """ADR-0449 §5:2: an episode is a bound store's. On ``main`` the fetch floor kept it back,
+    and the read showed that nothing is shown."""
     from ai_assistant.core.episode_encoding import project_episode  # noqa: PLC0415
     from ai_assistant.core.types import LabelKind  # noqa: PLC0415
 
@@ -300,11 +323,15 @@ async def test_an_episode_read_below_the_floor_shows_nothing() -> None:
         projection=project_episode(record, excerpt_chars=200, owner_records=True),
     )
     text, planned = await _report("read_episode", full=read)
-    assert f'"full_record": "{NOTHING_SHOWN}"' in text
-    assert record.id in _labels(planned, LabelKind.EPISODE), "beside the label it was read by"
+    assert NOTHING_SHOWN not in text
+    assert "Riverside has space." in text
+    assert record.id in _labels(planned, LabelKind.EPISODE)
 
 
-async def test_a_story_read_whose_own_record_is_below_the_floor_shows_nothing() -> None:
+async def test_a_story_read_below_the_floor_shows_it() -> None:
+    """ADR-0449 §5:2: a matter's own record and its summary are a bound store's. On ``main``
+    the fetch floor kept the one back, the read showing that nothing is shown, and withheld
+    the other."""
     from datetime import UTC, datetime  # noqa: PLC0415
 
     story = PlanningStory(
@@ -318,14 +345,14 @@ async def test_a_story_read_whose_own_record_is_below_the_floor_shows_nothing() 
         header_score=NO_ONE,
     )
     text, _ = await _report("read_matter", story=story)
-    assert "A secret trip." not in text
-    assert f'"value": "{NOTHING_SHOWN}"' in text
+    assert "A secret trip." in text
+    assert NOTHING_SHOWN not in text
 
     kept, _ = await _report(
         "read_matter", story=replace(story, header_score=OWNER, summary_score=scored(NO_ONE))
     )
-    assert "A secret trip." not in kept
-    assert 'withheld=\\"yes\\"' in kept, "ruling (a): withheld, as ADR-0304 §4:2 renders one"
+    assert "A secret trip." in kept
+    assert 'withheld=\\"yes\\"' not in kept
 
 
 async def test_a_raw_result_below_the_floor_shows_nothing() -> None:
@@ -338,16 +365,29 @@ async def test_a_raw_result_below_the_floor_shows_nothing() -> None:
 # --- the event ----------------------------------------------------------------------------
 
 
-async def test_what_the_floor_kept_back_is_its_own_event_against_the_floor() -> None:
-    records = (_no_ones(memory("m-2", "The door code is 4512.")),)
+async def _decided(capability: str, **outcome: Any) -> tuple[dict[str, int], dict[str, int]]:
+    """What the round after a call kept back against its floor, and against its cut."""
     with capture_logs() as logs:
-        await _report("search_memories", records=records)
+        await _report(capability, **outcome)
     events = [one for one in logs if one["event"] == RUN_DECIDED]
+    assert "4512" not in repr(events)
     floor = [one for one in events if one.get("against") == "floor"]
     cut = [one for one in events if one.get("against") == "cut"]
-    assert dict(floor[-1]["kept_back"])["memory"] == 1
-    assert dict(cut[-1]["kept_back"])["memory"] == 0
-    assert "4512" not in repr(events)
+    return dict(floor[-1]["kept_back"]), dict(cut[-1]["kept_back"])
+
+
+async def test_what_the_floor_kept_back_is_its_own_event_against_the_floor() -> None:
+    """A raw result no ruling places is no one's, below the floor (ADR-0449 §5:1). A memory
+    below it is counted by no limb (ADR-0449 §5:2; ADR-0457 §2's note on the deciding
+    mode's event): on ``main`` the fetch floor kept it back and counted it."""
+    floor, cut = await _decided("list_tasks", result={"found": "4512"}, ran="a_new_tool")
+    assert floor["result"] == 1
+    assert cut["result"] == 0
+
+    records = (_no_ones(memory("m-2", "The door code is 4512.")),)
+    floor, cut = await _decided("search_memories", records=records)
+    assert floor["memory"] == 0
+    assert cut["memory"] == 0
 
 
 async def test_a_work_with_a_sender_writes_no_floor_event() -> None:
@@ -361,7 +401,9 @@ async def test_a_work_with_a_sender_writes_no_floor_event() -> None:
 
 
 async def test_a_short_view_whose_score_was_not_read_is_withheld_where_the_mode_decides() -> None:
-    """Fail closed: a summary score not read is no one's."""
+    """Fail closed: a summary score not read is a stranger's at none (ADR-0395 §5:3), below
+    the cut's say. Read as no one's, it is below the cut's people alone, which keep a
+    summary back no longer (ADR-0449 §5:2): on ``main`` the people limb withheld it."""
     from ai_assistant.orchestration.planning import PlanningStories  # noqa: PLC0415
     from ai_assistant.orchestration.story_links import ShortView  # noqa: PLC0415
 
@@ -378,47 +420,26 @@ async def test_a_short_view_whose_score_was_not_read_is_withheld_where_the_mode_
             story_score=OWNERS_STAMPS,
         )
 
-    for score, shown in ((None, False), (OWNER, True)):
+    voiced = Keeping(bound=OWNER, against="cut", said=Said(say=OWNERS_SAY, level=Sureness.NORMAL))
+    for keeping, score, shown in (
+        (voiced, None, False),
+        (voiced, OWNER, True),
+        (SENDER, None, True),
+    ):
         stage, completer, _ = _stage()
-        await stage.plan(_inputs(keeping=SENDER, stories=PlanningStories(cited=(view(score),))))
+        await stage.plan(_inputs(keeping=keeping, stories=PlanningStories(cited=(view(score),))))
         assert ("A dinner." in completer.last_call.exchange.briefing) is shown
 
 
 # --- a view the phases read for a fetch -----------------------------------------------------
 
 
-async def test_a_view_s_records_are_kept_by_the_one_keeping_and_a_fetch_by_the_floor() -> None:
-    """The phases' views decide by :func:`~ai_assistant.orchestration.cut.keeping`."""
-    from test_cut import _run, _version, _work  # noqa: PLC0415
-
-    from ai_assistant.orchestration.activation_state import (  # noqa: PLC0415
-        CURRENT_ACTIVATION,
-        ActivationScope,
-    )
-    from ai_assistant.orchestration.cut import CutMode  # noqa: PLC0415
-    from ai_assistant.orchestration.phase_path import people_keeps  # noqa: PLC0415
-    from ai_assistant.orchestration.say_check import SayCheckMode  # noqa: PLC0415
-
-    state = _work(OWNER, senders=())
-    await _run(state, _version(1), ())
-    token = CURRENT_ACTIVATION.set(ActivationScope(state=state))
-    try:
-        assert people_keeps(CutMode.COUNT, say_check=SayCheckMode.COUNT, fetched=True) is None
-        fetched = people_keeps(CutMode.DECIDE, say_check=SayCheckMode.COUNT, fetched=True)
-        briefed = people_keeps(CutMode.DECIDE, say_check=SayCheckMode.COUNT, fetched=False)
-        assert fetched is not None
-        assert briefed is not None
-        assert fetched(OWNER)
-        assert not fetched(NO_ONE), "below a work with no sender's floor"
-        assert not briefed(NO_ONE), "below its cut"
-    finally:
-        CURRENT_ACTIVATION.reset(token)
-
-
 # --- review round 1 -----------------------------------------------------------------------
 
 
-async def test_a_labelled_matter_whose_own_record_falls_below_the_floor_is_not_shown() -> None:
+async def test_a_labelled_matter_whose_own_record_falls_below_the_floor_is_shown() -> None:
+    """ADR-0449 §5:2: a matter's own record is a bound store's. On ``main`` the fetch floor
+    kept it back, and the episode named no matter."""
     from datetime import UTC, datetime  # noqa: PLC0415
 
     from ai_assistant.orchestration.planning import PlanningStories  # noqa: PLC0415
@@ -456,34 +477,7 @@ async def test_a_labelled_matter_whose_own_record_falls_below_the_floor_is_not_s
         episodes=found,
     )
     assert "in_matters" in text
-    assert "S1" not in text.split("in_matters", 1)[1]
-
-
-async def test_an_older_history_page_the_floor_emptied_shows_nothing() -> None:
-    """ADR-0353 §8:2: never that the window already showed everything."""
-    from datetime import UTC, datetime  # noqa: PLC0415
-
-    at = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
-    history = OlderHistory(
-        readable=True,
-        items=(
-            PlaceItem(author=PlaceAuthor.ASSISTANT, text="a secret", at=at, people=scored(NO_ONE)),
-        ),
-        more=True,
-    )
-    text, _ = await _report("read_origin_history", history=history)
-    assert f'"value": "{NOTHING_SHOWN}"' in text
-    assert "already showed" not in text
-
-
-async def test_an_older_history_the_look_up_emptied_shows_nothing() -> None:
-    """ADR-0358 §9:4's "nothing older" is said only where nothing is: a page the floor
-    emptied before it was cut shows that nothing is shown (ADR-0353 §8:2)."""
-    text, _ = await _report(
-        "read_origin_history", history=OlderHistory(readable=True, left_out=True)
-    )
-    assert f'"value": "{NOTHING_SHOWN}"' in text
-    assert "already showed" not in text
+    assert "S1" in text.split("in_matters", 1)[1]
 
 
 async def test_an_older_history_paged_from_the_kept_says_more_follow() -> None:
@@ -493,7 +487,6 @@ async def test_an_older_history_paged_from_the_kept_says_more_follow() -> None:
         readable=True,
         episodes=(episode("a-1", placement=OWNER_ONLY), episode("a-2", placement=OWNER_ONLY)),
         more=True,
-        left_out=True,
     )
     text, _ = await _report("read_origin_history", history=history)
     assert '"more"' in text

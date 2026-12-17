@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Final
 from zoneinfo import ZoneInfo
 
 import pytest
+from sight_support import OWNERS_DEFAULT_CHAT
 
 from ai_assistant.core.channel_validation import arrived_message_score
 from ai_assistant.core.types import (
@@ -266,6 +267,7 @@ def _hub_chat(
         message_scores=message_scores,
         said=None,
         check_decides=decides,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
     state.sender_reads = SenderReads(
         trigger={position: one.link for position, one in enumerate(senders)}
@@ -309,6 +311,7 @@ def _task_work(task: ScheduledTask) -> ActivationState:
         id_factory=lambda: "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
         task=task,
         check_decides=True,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 
@@ -480,6 +483,7 @@ def test_row_1_an_events_work_is_unknowns_and_reads_unknowns_row_alone() -> None
         clock=lambda: AT,
         id_factory=lambda: WORK_ID,
         check_decides=True,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
     assert state.requesters == (UNKNOWN,)
@@ -529,6 +533,7 @@ def test_row_2_a_tap_at_normal_of_a_weak_request_works_at_weak_and_the_ticket_is
         said=tap_said(request, tap),
         tap=tap,
         check_decides=True,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
     assert state.requesters == (OWNER_PERSON_ID,)

@@ -597,7 +597,13 @@ class WindowsStage:
         self._stores = stores
 
     async def assemble(
-        self, channel: ChannelWindow, *, sight: Sight, audience: TurnSupply, episodes: bool
+        self,
+        channel: ChannelWindow,
+        *,
+        sight: Sight,
+        audience: TurnSupply,
+        episodes: bool,
+        admits: Callable[[EpisodicMemory], bool] | None = None,
     ) -> Windows:
         """The window decision for one pass.
 
@@ -607,6 +613,11 @@ class WindowsStage:
             audience: The pass's audience posture, which filters both windows (§4:9).
             episodes: Whether the pass takes an episode window at all; with ``False``
                 it takes none (ADR-0276 §4:13), and then no store is read.
+            admits: For the episode window chosen again at a re-run's start after
+                understanding's ask (ADR-0455 §5:1), whether an episode the selector
+                returns is one the first choice could have held, applied to what it
+                returns, so the window may hold fewer than its size; ``None`` admits
+                every one.
 
         Returns:
             The windows, with the episode window as ids.
@@ -618,6 +629,8 @@ class WindowsStage:
             return Windows(channel=channel, episode_ids=None, shared=shared)
         walked = await self._episodes(self._stores.memory(sight), shared)
         selected = admitted_to_understanding(audience, walked)
+        if admits is not None:
+            selected = tuple(one for one in selected if admits(one))
         return Windows(
             channel=channel, episode_ids=tuple(record.id for record in selected), shared=shared
         )

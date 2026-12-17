@@ -3,6 +3,10 @@
 A call's result and a digest of one are what a fetch returned: the cut never keeps them
 back, and a work with no sender's floor does. A raw result's people are reading 5's, by
 what its tool is.
+
+The floor keeping's people limb and fetch floor, and their counts, test only a kind no bound
+store returns (ADR-0449 §5:1, §5:2; ADR-0457 §2:1), so the cases below keep a digest's
+findings back, and a memory is kept back by neither.
 """
 
 from __future__ import annotations
@@ -38,6 +42,9 @@ pytestmark = pytest.mark.anyio
 
 FETCHED_OWNERS: Final = Block(kind=BlockKind.MEMORY, people=OWNER, fetched=True)
 SHOWN_OWNERS: Final = Block(kind=BlockKind.MEMORY, people=OWNER)
+#: The owner's findings, of a result's digest and of recall's: a kind no bound store returns.
+FETCHED_FINDINGS: Final = Block(kind=BlockKind.EVIDENCE, people=OWNER, fetched=True)
+SHOWN_FINDINGS: Final = Block(kind=BlockKind.EVIDENCE, people=OWNER)
 
 
 # --- reading 5 ----------------------------------------------------------------------------
@@ -75,11 +82,18 @@ def test_a_result_read_through_a_person_s_account_is_its_home_s_people(
 
 
 def test_what_a_fetch_returned_is_kept_back_by_a_floor_and_never_by_a_cut() -> None:
-    assert not kept_back(FETCHED_OWNERS, ANYONE)
-    assert kept_back(SHOWN_OWNERS, ANYONE)
-    assert fetch_kept_back(FETCHED_OWNERS, ANYONE)
-    assert not fetch_kept_back(SHOWN_OWNERS, ANYONE)
-    assert not fetch_kept_back(FETCHED_OWNERS, OWNER)
+    assert not kept_back(FETCHED_FINDINGS, ANYONE)
+    assert kept_back(SHOWN_FINDINGS, ANYONE)
+    assert fetch_kept_back(FETCHED_FINDINGS, ANYONE)
+    assert not fetch_kept_back(SHOWN_FINDINGS, ANYONE)
+    assert not fetch_kept_back(FETCHED_FINDINGS, OWNER)
+
+
+def test_a_memory_below_the_cut_or_the_floor_is_kept_back_by_neither() -> None:
+    """ADR-0449 §5:2: both limbs are removed over a memory, a kind a bound store returns.
+    On ``main`` the cut kept the shown one back and the floor the fetched one."""
+    assert not kept_back(SHOWN_OWNERS, ANYONE)
+    assert not fetch_kept_back(FETCHED_OWNERS, ANYONE)
 
 
 def test_a_block_list_marks_what_a_fetch_returned() -> None:
@@ -107,9 +121,9 @@ async def test_a_round_s_fetched_blocks_are_never_kept_back_for_a_work_with_a_se
     state = _work(ANYONE)
     await _run(state, _version(1), ())
     with capture_logs() as logs:
-        counted_round(state, (SHOWN_OWNERS, FETCHED_OWNERS), briefing=True, counting=True)
+        counted_round(state, (SHOWN_FINDINGS, FETCHED_FINDINGS), briefing=True, counting=True)
     (event,) = _counted(logs)
-    assert (event["against"], event["blocks"], event["kept"]) == ("cut", 2, _zeros(memory=1))
+    assert (event["against"], event["blocks"], event["kept"]) == ("cut", 2, _zeros(evidence=1))
 
 
 async def test_a_work_with_no_sender_counts_its_fetches_against_its_floor() -> None:
@@ -117,11 +131,11 @@ async def test_a_work_with_no_sender_counts_its_fetches_against_its_floor() -> N
     state = _work(ANYONE, senders=())
     await _run(state, _version(1), ())
     with capture_logs() as logs:
-        counted_round(state, (SHOWN_OWNERS, FETCHED_OWNERS), briefing=True, counting=True)
+        counted_round(state, (SHOWN_FINDINGS, FETCHED_FINDINGS), briefing=True, counting=True)
     cut_event, floor_event = _counted(logs)
-    assert (cut_event["against"], cut_event["kept"]) == ("cut", _zeros(memory=1))
+    assert (cut_event["against"], cut_event["kept"]) == ("cut", _zeros(evidence=1))
     assert (floor_event["against"], floor_event["bound"]) == ("floor", "anyone")
-    assert (floor_event["blocks"], floor_event["kept"]) == (1, _zeros(memory=1))
+    assert (floor_event["blocks"], floor_event["kept"]) == (1, _zeros(evidence=1))
 
 
 async def test_a_digest_is_a_run_of_its_own_kept_and_counted() -> None:
@@ -137,14 +151,16 @@ async def test_a_digest_is_a_run_of_its_own_kept_and_counted() -> None:
     assert (floor_event["stage"], floor_event["kept"]) == ("digesting", _zeros(result=1))
 
 
-async def test_recall_s_digest_is_counted_against_the_cut() -> None:
-    """Recall is no fetch: what its digest read is cut as recall's records are."""
+async def test_recall_s_digest_counts_no_memory_below_the_cut() -> None:
+    """ADR-0457 §2:1: recall is no fetch, so what its digest read is counted against the
+    cut, and a memory below it is counted as kept by nothing, a kind a bound store returns.
+    On ``main`` the count counted it."""
     state = _work(ANYONE)
     await _run(state, _version(1), ())
     with capture_logs() as logs:
         counted_digest(state, (SHOWN_OWNERS,), counting=True)
     (event,) = _counted(logs)
-    assert event["kept"] == _zeros(memory=1)
+    assert (event["against"], event["kept"]) == ("cut", _zeros())
 
 
 async def test_a_digest_before_any_cut_or_while_deciding_is_kept_and_not_counted() -> None:

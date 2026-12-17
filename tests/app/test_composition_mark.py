@@ -89,22 +89,22 @@ async def _two_turns(
     return first, handed[len(first) :], logs, answered
 
 
-async def test_in_a_chat_set_to_anyone_the_mark_narrows_once_the_owners_record_is_shown(
+async def test_in_a_chat_set_to_anyone_the_mark_stays_anyone_where_no_narrower_record_is_held(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """§3:3: the first turn, shown nothing narrower, carries anyone; the second, shown the
-    earlier reply scored for the owner alone, carries the owner. Each reply is sent inside
-    its mark, and nothing is counted. With the cut counting, by hand, so the second work
-    does not re-run; deciding, it re-runs and its mark is met afresh from its floor
-    (``test_composition_audience_decides``)."""
+    """§3:3, with ADR-0449's row U7 (test-only): in the counting build the work's ``covers``
+    bound, the chat's starting privacy, anyone, decides whatever the mode, so the second
+    turn's store does not return the earlier reply scored for the owner alone: neither turn
+    is shown anything narrower, and both carry anyone. Each reply is sent inside its mark,
+    and nothing is counted. On ``main`` the second turn was shown that reply and its mark
+    narrowed to the owner; production decides (``test_composition_audience_decides``)."""
     monkeypatch.setattr(composition, "CUT_MODE", CutMode.COUNT)
     first, second, logs, answered = await _two_turns(tmp_path, monkeypatch, level=ANYONE)
 
     assert answered == [REPLY, REPLY]
     assert first
     assert second
-    assert [one.mark for one in first] == [ANYONE] * len(first)
-    assert [one.mark for one in second] == [OWNER] * len(second)
+    assert [one.mark for one in (*first, *second)] == [ANYONE] * (len(first) + len(second))
     assert all(one.writes_for == OWNER for one in (*first, *second))
     assert [m.audience for one in (*first, *second) for m in one.call_messages] == [OWNER, OWNER]
     assert logs, "the turns' logs are captured"

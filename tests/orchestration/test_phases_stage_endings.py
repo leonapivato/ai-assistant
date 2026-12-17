@@ -54,7 +54,7 @@ from ai_assistant.orchestration.understanding import RecentEpisodes, WindowsStag
 from ai_assistant.testing import FakeMemoryStore, FakeModelProvider, FakeToolCallingCompleter
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from test_engine import Harness
 
@@ -268,10 +268,18 @@ class _UnyieldingWindows(WindowsStage):
     """A windows stage that holds the loop past a short deadline, then returns."""
 
     async def assemble(
-        self, channel: ChannelWindow, *, sight: Sight, audience: TurnSupply, episodes: bool
+        self,
+        channel: ChannelWindow,
+        *,
+        sight: Sight,
+        audience: TurnSupply,
+        episodes: bool,
+        admits: Callable[[EpisodicMemory], bool] | None = None,
     ) -> Windows:
         time.sleep(0.06)  # noqa: ASYNC251 — the point: no timer can fire while it runs
-        return await super().assemble(channel, sight=sight, audience=audience, episodes=episodes)
+        return await super().assemble(
+            channel, sight=sight, audience=audience, episodes=episodes, admits=admits
+        )
 
 
 async def test_windows_that_cross_the_deadline_without_yielding_are_the_expiry() -> None:

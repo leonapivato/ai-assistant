@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Final, Self
 from zoneinfo import ZoneInfo
 
 import pytest
-from sight_support import UNIDENTIFIED, a_works_scoring, holder, in_a_work
+from sight_support import UNIDENTIFIED, a_works_scoring, by_whom, holder, in_a_work
 from story_support import AT, WORK_ACTIVATION, address, episode, owners_work, work_of
 from structlog.testing import capture_logs
 from task_support import CHAT, LIMITS, activation, pushed, spawn_effect, write_task
@@ -393,7 +393,7 @@ def test_a_work_with_no_facts_has_a_works_sight_of_an_anyone_bound(
 
     sight = _sight(state)
     assert sight.reader is SightReader.WORK
-    assert sight.bounds == (SightBound.anyone(),)
+    assert by_whom(sight) == (SightBound.anyone(),)
     assert sight.activation == WORK_ACTIVATION
     assert {"event": "work_sight_degraded", "at": "start", "reason": "facts"} in [
         {key: one[key] for key in ("event", "at", "reason") if key in one} for one in logs
@@ -425,7 +425,7 @@ def test_a_join_into_a_work_with_no_facts_never_widens_its_sight(
     after = _sight(state)
     assert after.reader is SightReader.WORK
     assert after.activation == before.activation
-    assert set(after.bounds) == {SightBound.anyone()}
+    assert set(by_whom(after)) == {SightBound.anyone()}
 
 
 def _taken_from(opened: EpisodicMemory, taken: str) -> EpisodicMemory:

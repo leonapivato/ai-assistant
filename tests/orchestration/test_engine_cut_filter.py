@@ -18,6 +18,7 @@ import json
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
+from sight_support import OWNERS_DEFAULT_CHAT
 from story_support import AT, OWNER_ONLY, episode
 from structlog.testing import capture_logs
 from test_engine import Harness
@@ -34,8 +35,10 @@ from ai_assistant.core.types import (
     NewConversation,
     PeopleSet,
     Placement,
+    Sureness,
     TextChannelPayload,
     UnderstandingProducer,
+    Viewers,
     WholeTextReply,
     converted_score,
     reach_score,
@@ -50,12 +53,13 @@ from ai_assistant.orchestration.channels import ResolvedChannelInput
 from ai_assistant.orchestration.cut import RUN_DECIDED, BlockKind, CutMode, TakenCut
 from ai_assistant.orchestration.disclosure import BoundedAudienceSupply
 from ai_assistant.orchestration.person_block import KeptInMind, PersonBlock
+from ai_assistant.orchestration.said import Said
 from ai_assistant.orchestration.understanding import SuppliedWindow, Windows
 from ai_assistant.testing import OWNERS_SCORE, FakeMemoryStore, FakeModelProvider
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNER_READ
 from ai_assistant.testing.person_model import profile_of
-from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.scores import OWNERS_SAY, rescored
 
 if TYPE_CHECKING:
     from collections.abc import MutableMapping
@@ -77,8 +81,9 @@ PRIVATE: Final = "activation:a-1"
 PUBLIC: Final = "activation:a-2"
 
 
-def _work(*senders: ReadSender) -> ActivationState:
-    """A work whose floor is anyone, as one in a chat set to anyone, or an event's."""
+def _work(*senders: ReadSender, starting_privacy: Viewers = OWNERS_DEFAULT_CHAT) -> ActivationState:
+    """A work whose floor is anyone, as one in a chat set to anyone, or an event's; its
+    ``covers`` bound from ``starting_privacy``."""
     return admit_channel(
         ChannelInput(target=NewConversation(), payload=TextChannelPayload(text="hello")),
         WholeTextReply(),
@@ -86,6 +91,7 @@ def _work(*senders: ReadSender) -> ActivationState:
         id_factory=lambda: WORK_ID,
         senders=senders,
         labels=(ANYONE,),
+        starting_privacy=starting_privacy,
     )
 
 
@@ -157,6 +163,21 @@ def _version(version: int, *, relayed: bool) -> ActivationUnderstanding:
     )
 
 
+def _weak(record: Memory) -> Memory:
+    """``record`` naming the owner at weak: below :func:`_voices_cut`'s on strength alone."""
+    return rescored(record, level=Sureness.WEAK)
+
+
+def _voices_cut(state: ActivationState) -> None:
+    """Take ``state``'s cut of anyone where the voices' ground decides (ADR-0409 §2:5).
+
+    Its say and level are its own input's, the owner's at normal, so a record naming the
+    owner at weak is below it on strength (§2:1), whatever its people.
+    """
+    state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=(), grounds_decide=True))
+    assert state.cut_said == Said(say=OWNERS_SAY, level=Sureness.NORMAL)
+
+
 def _episodes() -> tuple[MemoryRecord, ...]:
     return (
         episode("a-1", placement=OWNER_ONLY, text="Ada's surprise party"),
@@ -194,9 +215,15 @@ async def test_a_work_with_no_sender_is_shown_on_its_first_pass_nothing_below_it
 
 async def test_a_work_with_a_sender_is_bounded_by_its_floor_on_its_first_pass() -> None:
     """ADR-0412 §3:2, superseding §2:2: in a chat set to anyone the owner's work is not
-    shown the owner's episode on its first pass, and the run counts what it kept back."""
+    shown the owner's episode on its first pass.
+
+    From the swap the store bound to the work's sight, whose ``covers`` bound is the chat's
+    starting privacy, anyone, does not return it (ADR-0449 §4:1, ADR-0420 §6:3), and the
+    run counts nothing kept back (ADR-0449 §5:2, ADR-0457 §2:1). On ``main`` the store
+    returned it and the floor keeping's people limb kept it back, counting it.
+    """
     harness, model = await _deciding(*_episodes())
-    state = _work(OWNER_READ)
+    state = _work(OWNER_READ, starting_privacy=Viewers.anyone())
 
     events = await _understood(harness, state)
 
@@ -205,13 +232,18 @@ async def test_a_work_with_a_sender_is_bounded_by_its_floor_on_its_first_pass() 
     assert state.mark == ANYONE
     (event,) = events
     assert (event["against"], event["bound"]) == ("floor", "anyone")
-    assert ("episode", 1) in event["kept_back"]
+    assert ("episode", 0) in event["kept_back"]
 
 
 async def test_after_the_first_pass_an_understanding_run_is_bounded_by_the_cut() -> None:
-    """§2:3: a later version, after a join, is shown only what is not below the cut."""
+    """§2:3: a later version, after a join, is shown only what is not below the cut.
+
+    From the swap the store bound to the work's sight leaves the owner's episode out by
+    the ``covers`` bound (ADR-0449 §4:1), and the run counts nothing kept back (ADR-0449
+    §5:2, ADR-0457 §2:1). On ``main`` the floor keeping's people limb kept it back.
+    """
     harness, model = await _deciding(*_episodes())
-    state = _work(OWNER_READ)
+    state = _work(OWNER_READ, starting_privacy=Viewers.anyone())
     state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
 
     events = await _understood(harness, state)
@@ -219,12 +251,14 @@ async def test_after_the_first_pass_an_understanding_run_is_bounded_by_the_cut()
     assert "Ada" not in _shown(model).content
     (event,) = events
     assert (event["against"], event["bound"]) == ("cut", "anyone")
+    assert ("episode", 0) in event["kept_back"]
 
 
 async def test_a_pinned_memory_is_recorded_as_given_only_where_shown() -> None:
     """What code records of the person block as seen is what the run rendered (ADR-0309
-    §5:10's supply); the state keeps the block whole for planning."""
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    §5:10's supply); the state keeps the block whole for planning. The memory is kept
+    back on the voices' limb (:func:`_voices_cut`)."""
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
     plain = memory("m-2", "Eats no meat.")
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
@@ -244,7 +278,7 @@ async def test_a_pinned_memory_is_recorded_as_given_only_where_shown() -> None:
     state = _work(OWNER_READ)
     state.person_block_assembled = True
     state.person_block = block
-    state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
+    _voices_cut(state)
 
     await _understood(harness, state)
 
@@ -255,7 +289,8 @@ async def test_a_pinned_memory_is_recorded_as_given_only_where_shown() -> None:
 
 
 async def _always_in_mind(*pinned: Memory) -> str:
-    """Always in mind, as a run after the cut of anyone renders the owner's block."""
+    """Always in mind, as a run after the cut of anyone where the voices' ground decides
+    renders the owner's block."""
     block = PersonBlock(
         person_id=OWNER_PERSON_ID,
         profile=profile_of(
@@ -274,16 +309,16 @@ async def _always_in_mind(*pinned: Memory) -> str:
     state = _work(OWNER_READ)
     state.person_block_assembled = True
     state.person_block = block
-    state.take_cut(TakenCut(people=ANYONE, links=0, unread=0, first_pass=()))
+    _voices_cut(state)
     await _understood(harness, state)
     return _shown(model).section("Always in mind")
 
 
 async def test_the_run_is_handed_where_its_filter_kept_records_back() -> None:
     """ADR-0353 §8:2, wired: what :class:`Shown` kept back reaches the renderer, so a person
-    whose every pinned memory the cut kept back is not said to have pinned nothing; one
-    who truly pinned nothing still is."""
-    secret = memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE)
+    whose every pinned memory the cut kept back, here on the voices' limb, is not said to
+    have pinned nothing; one who truly pinned nothing still is."""
+    secret = _weak(memory("m-1", "Ada's party is a surprise.", placement=OWNERS_SCORE))
 
     emptied = await _always_in_mind(secret)
     assert "has pinned nothing" not in emptied
@@ -315,19 +350,29 @@ async def test_recall_s_first_run_for_a_work_with_no_sender_keeps_nothing_below_
     assert ("memory", 0) in event["kept_back"]
 
 
-async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_nothing_below_its_floor() -> None:
-    """ADR-0412 §3:2: recall's first run is bounded by the starting privacy too."""
+async def test_recall_s_first_run_for_a_work_with_a_sender_keeps_back_no_stored_find() -> None:
+    """ADR-0412 §3:2: recall's first run is bounded by the starting privacy too.
+
+    From the swap the bound is the ``covers`` bound: in a chat whose starting privacy is
+    anyone, as its labels say, the store bound to the work's sight does not return the
+    owner's memory (ADR-0449 §4:1, ADR-0420 §6:3), so nothing is found, nothing is held
+    back and the run counts nothing kept back (ADR-0449 §5:2, ADR-0457 §2:1). On ``main``
+    the store returned it and the floor keeping's people limb held it back.
+    """
     secret = memory("m-1", "camping trip with Ada", placement=OWNERS_SCORE)
     harness, _ = await _deciding(secret, recall=True)
-    state = _work(OWNER_READ)
+    state = _work(OWNER_READ, starting_privacy=Viewers.anyone())
     working = _pass(state)
 
-    with _Active(state):
+    with _Active(state), capture_logs() as logs:
         await harness.engine._recall_stage(working)
 
     assert working.recalled is not None
     assert [item.id for item in working.recalled.result.items] == []
-    assert working.recalled.held_back == frozenset({BlockKind.MEMORY})
+    assert working.recalled.held_back == frozenset()
+    (event,) = [one for one in logs if one["event"] == RUN_DECIDED]
+    assert (event["stage"], event["against"]) == ("recall", "floor")
+    assert ("memory", 0) in event["kept_back"]
 
 
 async def _recalled_section(*records: MemoryRecord) -> str:

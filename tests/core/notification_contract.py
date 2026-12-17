@@ -195,13 +195,26 @@ AN_ENTITYS_STAMPS: Final = Score.of(
     Stamp(speaker=AN_ENTITY, viewers=Viewers.named((AN_ENTITY,)), sureness=Sureness.NORMAL)
 )
 
+#: A candidate's score of the owner's voice, its viewers the owner and the entity: the
+#: owner's in a default chat with providers (ADR-0449 §4:1). A record holding it, its rule at
+#: anyone, has a privacy naming both, which a ``covers`` bound of the two sees (ADR-0455 §3:4).
+OWNERS_DEFAULT_STAMPS: Final = Score.of(
+    Stamp(
+        speaker=OWNER_PERSON_ID,
+        viewers=Viewers.named((OWNER_PERSON_ID, AN_ENTITY)),
+        sureness=Sureness.NORMAL,
+    )
+)
+
 #: Each privacy a sight history's record takes (ADR-0420 §6:7), as the candidate's score and
 #: the rule's placement that make it: the owner's alone, deriving the owner's domain; anyone,
-#: a stranger's, deriving the shared things; and an entity's alone, deriving them too.
+#: a stranger's, deriving the shared things; an entity's alone, deriving them too; and the
+#: owner's and the entity's, deriving the owner's domain.
 PRIVACY_OFFERS: Final[dict[str, tuple[Score, Placement]]] = {
     "owners": (OWNERS_STAMPS, OWNERS_SCORE),
     "anyones": (_STRANGERS_AT_ANYONE, ANYONE_SCORE),
     "entitys": (AN_ENTITYS_STAMPS, ANYONE_SCORE),
+    "owners-and-entitys": (OWNERS_DEFAULT_STAMPS, ANYONE_SCORE),
 }
 
 #: The candidate score that makes a record of each home (ADR-0417 §9's derivations).
@@ -2545,7 +2558,7 @@ class NotificationStoreContract(ABC):
         """
         clock = MutableClock()
         store = sight_factory(mode=SightMode.WITHHOLD, now=clock)
-        await _sight_history(store, clock, policy)
+        ids = await _sight_history(store, clock, policy)
         records = await store.export()
         privacies = {one.id: privacy_of(one.score) for one in records}
         anyones = {name for name, one in privacies.items() if one.is_anyone}
@@ -2561,6 +2574,7 @@ class NotificationStoreContract(ABC):
         assert anyones
         assert owners - anyones
         assert entitys - owners
+        assert defaults - anyones == {ids["owners-and-entitys-held"]}
         held = {
             name: {one.id for one in await store.bound(sight).export()}
             for name, sight in SIGHTS.items()
@@ -2982,8 +2996,9 @@ async def _sight_history(
 ) -> dict[str, str]:
     """Write one history of records of each privacy into ``store``, by the unbound doors.
 
-    The owner's alone, anyone's and an entity's alone (:data:`PRIVACY_OFFERS`, ADR-0420
-    §6:7), of both derived homes. Records held for a quiet window and so due once it
+    The owner's alone, anyone's, an entity's alone (:data:`PRIVACY_OFFERS`, ADR-0420 §6:7)
+    and the owner's and the entity's, which a ``covers`` bound of the two sees (ADR-0455
+    §3:4), of both derived homes. Records held for a quiet window and so due once it
     closes, held at a class's reach and due never, one dismissed, a duplicate dropped, one
     reconsidered into an interruption and one interrupting, so every read member has
     records of each privacy to give back. Returns each record's id by name.
@@ -3004,6 +3019,11 @@ async def _sight_history(
             "owners",
         ),
         ("entitys-held", candidate(key="en-1", notification_class=OTHER_CLASS), "entitys"),
+        (
+            "owners-and-entitys-held",
+            candidate(key="oe-1", notification_class=OTHER_CLASS),
+            "owners-and-entitys",
+        ),
         ("shared-due", candidate(key="sh-2", expires_at=perishes), "anyones"),
         ("shared-kept", candidate(key="sh-3", notification_class=OTHER_CLASS), "anyones"),
     ]

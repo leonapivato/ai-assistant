@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 import pytest
+from sight_support import OWNERS_DEFAULT_CHAT
 from test_engine import tool
 from test_engine_phases import _BOOK
 from understanding_support import bound_stores
@@ -200,6 +201,7 @@ def _running(  # noqa: PLR0913 — the place, the id, and one knob per fact a ca
         id_factory=lambda: activation_id,
         senders=(OWNER_READ,) if sent_by_a_person(target.channel_type) else (),
         task=task,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
     state.standing = standing
     state.input_messages = (_said(text),)

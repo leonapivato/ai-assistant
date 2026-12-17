@@ -69,6 +69,7 @@ from ai_assistant.orchestration import cut, read_allowance
 from ai_assistant.orchestration.activation_state import admit_channel
 from ai_assistant.orchestration.cut import (
     CUT_COUNTED,
+    NO_BOUND_STORE,
     RUN_COUNTED,
     Block,
     BlockKind,
@@ -313,9 +314,15 @@ def test_another_work_s_entry_is_the_meet_of_its_labels_and_its_episode_s_score(
 def test_a_block_is_below_a_set_its_people_do_not_take_in(
     people: PeopleSet, bound: PeopleSet, is_below: bool
 ) -> None:
-    """ADR-0372 §6:4: below where its people do not take in everyone in the set."""
+    """ADR-0372 §6:4: below where its people do not take in everyone in the set.
+
+    The floor keeping tests it so over a kind no bound store returns, as built (ADR-0449
+    §5:1), and never over a kind a bound store returns, which the work's ``covers`` bound
+    holds to (§5:2): an episode is kept back by no cut."""
     assert below(people, bound) is is_below
-    assert kept_back(Block(kind=BlockKind.EPISODE, people=people), bound) is is_below
+    for kind in NO_BOUND_STORE:
+        assert kept_back(Block(kind=kind, people=people), bound) is is_below
+    assert not kept_back(Block(kind=BlockKind.EPISODE, people=people), bound)
 
 
 def test_a_work_s_own_input_is_never_kept_back() -> None:
@@ -514,7 +521,9 @@ async def test_a_deadline_that_passes_leaves_the_cut_its_floor() -> None:
 
 
 def test_the_first_pass_was_below_its_cut_where_any_of_its_blocks_but_an_input_was() -> None:
-    """§4:3's condition, which a later build's rule reads."""
+    """§4:3's condition, which a later build's rule reads, as the floor keeping reads it
+    from the swap (ADR-0457 §2:1): over a kind no bound store returns alone, so the owner's
+    memory leaves the first pass not below and another work's entry of theirs does."""
     taken = TakenCut(
         people=ANYONE,
         links=0,
@@ -531,8 +540,15 @@ def test_the_first_pass_was_below_its_cut_where_any_of_its_blocks_but_an_input_w
         unread=0,
         first_pass=(*taken.first_pass, Block(kind=BlockKind.MEMORY, people=OWNER)),
     )
-    assert with_memory.first_pass_below(ANYONE)
-    assert not with_memory.first_pass_below(OWNER)
+    assert not with_memory.first_pass_below(ANYONE)
+    with_work = TakenCut(
+        people=ANYONE,
+        links=0,
+        unread=0,
+        first_pass=(*with_memory.first_pass, OWNERS_WORK),
+    )
+    assert with_work.first_pass_below(ANYONE)
+    assert not with_work.first_pass_below(OWNER)
 
 
 # --- the cut on the activation's state, and the count (§4:1, §6:2 to §6:4) ---------------
@@ -599,6 +615,10 @@ def _as_logged(event: Mapping[str, Any]) -> dict[str, Any]:
 
 OWNERS_EPISODE: Final = Block(kind=BlockKind.EPISODE, people=OWNER)
 OWNERS_INPUT: Final = Block(kind=BlockKind.INPUT, people=OWNER)
+#: Another work's entry of the owner's: a kind no bound store returns, which the floor
+#: keeping still tests and counts (ADR-0449 §5:1, ADR-0457 §2:1), where the owner's episode
+#: beside it is counted by no cut and no floor (§5:2).
+OWNERS_WORK: Final = Block(kind=BlockKind.WORK, people=OWNER)
 
 
 def _zeros(**counts: int) -> list[list[Any]]:
@@ -632,12 +652,18 @@ async def test_a_work_s_cut_is_taken_at_its_first_pass_and_counted() -> None:
 
 
 async def test_a_wide_work_shown_a_narrower_record_would_have_re_run() -> None:
-    """§4:3's condition, counted: a chat set to anyone, its first pass shown the owner's."""
+    """§4:3's condition, counted: a chat set to anyone, its first pass shown the owner's,
+    over the kinds the floor keeping still tests (ADR-0457 §2:1): the owner's episode alone
+    would not have re-run it, and is counted below nothing; another work's entry of theirs
+    would have."""
+    alone = _work(ANYONE)
+    (event,) = await _run(alone, _version(1), (OWNERS_INPUT, OWNERS_EPISODE))
+    assert (event["would_rerun"], event["below"]) == (False, _zeros())
     state = _work(ANYONE)
-    events = await _run(state, _version(1), (OWNERS_INPUT, OWNERS_EPISODE))
+    events = await _run(state, _version(1), (OWNERS_INPUT, OWNERS_EPISODE, OWNERS_WORK))
     (event,) = events
     assert (event["floor"], event["cut"], event["would_rerun"]) == ("anyone", "anyone", True)
-    assert event["below"] == _zeros(episode=1)
+    assert event["below"] == _zeros(work=1)
 
 
 async def test_a_story_link_narrows_no_cut_the_event_counts() -> None:
@@ -649,7 +675,7 @@ async def test_a_story_link_narrows_no_cut_the_event_counts() -> None:
     events = await _run(
         state,
         _version(1, story(trip)),
-        (OWNERS_EPISODE,),
+        (OWNERS_EPISODE, OWNERS_WORK),
         memory=memory,
         stories=stories,
     )
@@ -664,9 +690,11 @@ async def test_a_story_link_narrows_no_cut_the_event_counts() -> None:
 
 
 async def test_a_work_with_no_sender_counts_its_first_pass_against_its_floor() -> None:
-    """§2:2, §6:3: on a first pass a floor under §2:2 would have kept from the run."""
+    """§2:2, §6:3: on a first pass a floor under §2:2 would have kept from the run, over
+    the kinds the floor keeping still tests (ADR-0457 §2:1): another work's entry, and not
+    the owner's episode."""
     state = _work(ANYONE, senders=())
-    events = await _run(state, _version(1), (OWNERS_INPUT, OWNERS_EPISODE))
+    events = await _run(state, _version(1), (OWNERS_INPUT, OWNERS_EPISODE, OWNERS_WORK))
     cut_event, run_event = events
     assert cut_event["event"] == CUT_COUNTED
     assert cut_event["sender"] is False
@@ -676,8 +704,8 @@ async def test_a_work_with_no_sender_counts_its_first_pass_against_its_floor() -
         "stage": "understanding",
         "against": "floor",
         "bound": "anyone",
-        "blocks": 2,
-        "kept": _zeros(episode=1),
+        "blocks": 3,
+        "kept": _zeros(work=1),
         "reader": "work",
         "bounds": list(state.sight.codes) if state.sight is not None else [],
     }
@@ -688,11 +716,12 @@ async def test_a_later_run_is_counted_against_the_cut_as_it_stands() -> None:
     await _run(state, _version(1), (OWNERS_INPUT,))
     assert state.cut == ANYONE
 
-    events = await _run(state, _version(2), (OWNERS_INPUT, OWNERS_EPISODE))
+    events = await _run(state, _version(2), (OWNERS_INPUT, OWNERS_EPISODE, OWNERS_WORK))
 
     (event,) = events
     assert (event["event"], event["against"], event["bound"]) == (RUN_COUNTED, "cut", "anyone")
-    assert event["kept"] == _zeros(episode=1)
+    # ADR-0457 §2:1: over the kinds the floor keeping still tests alone.
+    assert event["kept"] == _zeros(work=1)
     assert state.taken_cut is not None
     assert state.taken_cut.first_pass == (OWNERS_INPUT,)
 
@@ -736,7 +765,7 @@ async def test_a_work_whose_input_records_no_label_takes_its_cut_at_anyone() -> 
         id_factory=lambda: WORK_ID,
         senders=(OWNER_READ,),
     )
-    (event,) = await _run(state, _version(1), (OWNERS_EPISODE,))
+    (event,) = await _run(state, _version(1), (OWNERS_EPISODE, OWNERS_WORK))
     assert (event["floor"], event["cut"], event["would_rerun"]) == ("anyone", "anyone", True)
     assert state.taken_cut is not None
     assert state.cut == ANYONE

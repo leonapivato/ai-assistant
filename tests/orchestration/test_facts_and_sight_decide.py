@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 import pytest
 from exchange_support import reported, tags
 from phases_support import chat_turn, phases_harness, processing, replying
+from sight_support import OWNERS_DEFAULT_CHAT, by_whom
 from structlog.testing import capture_logs
 from task_support import seams
 from test_engine import AT as HARNESS_AT
@@ -168,6 +169,7 @@ def _on_the_line(*messages: RecordedInputMessage, decides: bool) -> ActivationSt
         id_factory=lambda: _ID,
         messages=messages,
         check_decides=decides,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 
@@ -180,6 +182,7 @@ def _in_the_chat(sender: ReadSender = _OWNER, *, decides: bool) -> ActivationSta
         id_factory=lambda: _ID,
         senders=(sender,),
         check_decides=decides,
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 
@@ -766,7 +769,7 @@ async def test_the_owners_own_chat_turn_through_the_engine_is_the_same_in_both_m
     # store writes a count (§6:10).
     works = [one for one in memory.sights if one.reader is SightReader.WORK]
     assert works
-    assert {one.bounds for one in works} == {(SightBound.person(OWNER_PERSON_ID),)}
+    assert {by_whom(one) for one in works} == {(SightBound.person(OWNER_PERSON_ID),)}
     assert _events(logs, "sight_counted") == []
     assert _events(logs, _CAPPED_SIGHT_COUNTED) == []
 

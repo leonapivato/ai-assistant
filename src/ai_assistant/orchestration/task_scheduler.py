@@ -92,6 +92,7 @@ from ai_assistant.orchestration.task_rules import (
     day_text,
     rule_text,
     task_zone,
+    zone_said,
 )
 
 if TYPE_CHECKING:
@@ -665,7 +666,9 @@ class TaskEntry:
         outside: Whether it carries the outside-content mark.
         places: The places it suggests, by place.
         parent: The activation that spawned it, which planning names by its episode's
-            ``E`` label, so tasks spawned together read together (§4:6).
+            ``E`` label, so tasks spawned together read together (§4:6); ``None`` where
+            that episode is one the work's sight does not hold, so it is not named
+            (ADR-0457 §4:5).
         parent_text: The hub's short description of that parent, from the record.
         author: Who set it: the person or the assistant.
         repeats: For a task with a rule, its rule in words (ADR-0340 §8:2); ``None``
@@ -684,7 +687,7 @@ class TaskEntry:
     instruction: str | None
     outside: bool
     places: tuple[str, ...]
-    parent: str
+    parent: str | None
     parent_text: str
     author: str
     waits_on: tuple[str, ...] = ()
@@ -773,6 +776,15 @@ class TaskListing:
         )
         return tuple(people for one in entries for people in one.built_from)
 
+    @property
+    def live_from(self) -> tuple[Recorded, ...]:
+        """The people of its live part: its running entries (ADR-0457 §7:4).
+
+        Read from the engine's live states and from no bound store, which the floor
+        keeping stays over.
+        """
+        return tuple(people for one in self.running for people in one.built_from)
+
 
 @dataclass(frozen=True, slots=True)
 class StartingEntry:
@@ -809,8 +821,10 @@ class StillLive:
         more_activations: How many more such activations there are than are shown.
         read: Whether what is below could be read; where it could not, nothing else
             here says anything, since the stop itself was made.
-        more_from: The people of each task and activation the counts count and no entry
-            shows, as the reads that counted them gave them (ADR-0394 §2:1).
+        more_from: The people of each task the counts count and no entry shows, as the
+            reads that counted them gave them (ADR-0394 §2:1).
+        more_live_from: The same, of each activation the counts count and no entry shows:
+            the live part's (:attr:`live_from`).
     """
 
     tasks: tuple[TaskEntry, ...] = ()
@@ -819,6 +833,7 @@ class StillLive:
     more_activations: int = 0
     read: bool = True
     more_from: tuple[Recorded, ...] = ()
+    more_live_from: tuple[Recorded, ...] = ()
 
     @property
     def built_from(self) -> tuple[Recorded, ...]:
@@ -828,7 +843,23 @@ class StillLive:
         or nothing could be read, which is built from no record.
         """
         entries = (*self.tasks, *self.activations)
-        return (*(people for one in entries for people in one.built_from), *self.more_from)
+        return (
+            *(people for one in entries for people in one.built_from),
+            *self.more_from,
+            *self.more_live_from,
+        )
+
+    @property
+    def live_from(self) -> tuple[Recorded, ...]:
+        """The people of its live part: its running and starting activations (ADR-0457 §7:4).
+
+        Those shown and those counted, read from the engine's live states, which the
+        floor keeping stays over.
+        """
+        return (
+            *(people for one in self.activations for people in one.built_from),
+            *self.more_live_from,
+        )
 
     @property
     def nothing(self) -> bool:
@@ -1009,7 +1040,7 @@ def _task_of(value: object) -> TaskEntry:
         instruction=_optional_str(held, "instruction"),
         outside=bool(held["outside"]),
         places=_strs(held, "places"),
-        parent=_str(held, "parent"),
+        parent=_optional_str(held, "parent"),
         parent_text=_str(held, "parent_text"),
         author=_str(held, "author"),
         repeats=_later_str(held, "repeats"),
@@ -1095,9 +1126,14 @@ def decode_listing(output: FrozenJsonValue) -> TaskListing | None:
 
 
 def local_time(instant: datetime, zone: ZoneInfo) -> str:
-    """``instant`` in ``zone``, to the minute, with its weekday and its zone's name."""
+    """``instant`` in ``zone``, to the minute, with its weekday and its zone's name.
+
+    A bare local time, naming no zone, in an unnamed zone (ADR-0457 §5:5).
+    """
     local = instant.astimezone(zone)
-    return f"{local:%a %d %b %Y %H:%M} ({zone.key})"
+    named = zone_said(zone)
+    told = f"{local:%a %d %b %Y %H:%M}"
+    return told if named is None else f"{told} ({named})"
 
 
 def shown_occurrence(task: ScheduledTask) -> ScheduledOccurrence:
@@ -1144,14 +1180,18 @@ def _elsewhere(rule: DueOnRule, due_at: datetime, zone: ZoneInfo) -> str:
 
     ADR-0340 §4:3: an occurrence pending when the person's zone changed keeps its
     instant, so it comes at the rule's time in the zone it was computed in, and the
-    ones after it follow the person's zone now (#3451). Nothing where it did not.
+    ones after it follow the person's zone now (#3451). Nothing where it did not, and
+    nothing in an unnamed zone (ADR-0457 §5:5, pre-review B-m4): its sentence would tell
+    a work whose sight does not hold the zone's part that such a part exists and changed,
+    where ``main`` named both zones; the bare ``next at`` time stands alone.
     """
-    if not computed_elsewhere(rule, due_at, zone):
+    named = zone_said(zone)
+    if named is None or not computed_elsewhere(rule, due_at, zone):
         return ""
     clock = clock_text(rule.time_of_day)
     return (
         f", computed while the person's zone was an earlier one, so this one comes at "
-        f"{clock} in that zone, and the ones after it at {clock} in {zone.key}"
+        f"{clock} in that zone, and the ones after it at {clock} in {named}"
     )
 
 
@@ -1403,7 +1443,9 @@ def lineage_steps(
     by its place, its local time and its input in brief, with its episode's link; then
     each ancestor step in order, when it ran, its outcome and its instruction in one
     line; then the current activation, marked as current. A text resting on outside
-    content is withheld, its mark shown. An episode still open is never linked.
+    content is withheld, its mark shown. An episode still open is never linked. Where
+    ``episodes`` holds no episode of the starting activation, as where the work's sight
+    does not hold it, there is no start line (ADR-0457 §4:5).
 
     Args:
         lineage: The current task last, and each task above it before it.
@@ -1416,7 +1458,11 @@ def lineage_steps(
     steps: list[LineageStep] = []
     start = _frozen(episodes, lineage[0].parent)
     processing = None if start is None else start.processing_record
-    if processing is None:
+    if f"activation:{lineage[0].parent}" not in episodes:
+        # ADR-0457 §4:5: an activation whose episode the read did not return is rendered
+        # as though it were never written, so the lineage names no start.
+        pass
+    elif processing is None:
         steps.append(LineageStep(text="Start: an activation whose episode is not to be read"))
     else:
         payload = getattr(processing.trigger.payload, "text", None)

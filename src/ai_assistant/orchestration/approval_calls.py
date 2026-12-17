@@ -61,7 +61,7 @@ from ai_assistant.core.types import (
     ToolResult,
 )
 from ai_assistant.orchestration.acting import Unwritten
-from ai_assistant.orchestration.activation_state import active_state, writing_sight
+from ai_assistant.orchestration.activation_state import active_state, work_sight, writing_sight
 from ai_assistant.orchestration.approvals import REQUEST_APPROVAL_CAPABILITY, WHY_ARGUMENT
 from ai_assistant.orchestration.person_calls import NotDone, recorded_wording
 from ai_assistant.orchestration.planning import exact_line
@@ -218,8 +218,8 @@ class CardPoster(Protocol):
         """Post ``request``'s card, showing ``facts`` beside it, and say how it went.
 
         The card is recorded on its request through ``plans``, the plan store bound to the
-        sight of the work that asked: the request is that work's own (ADR-0383 §7:4,
-        §7:5).
+        sight of the work that asked, never its writing sight: the request is that work's
+        own, which that store holds (ADR-0383 §7:4, §7:5; ADR-0457 §5:1).
         """
         ...
 
@@ -415,7 +415,10 @@ class ApprovalCalls:
             _log.info("approval_card_unposted", stage="acting", reason="off_the_line")
             posted = CardPosted(CardOutcome.NOT_POSTED)
         else:
-            posted = await self._card(written, asker, plans)
+            # ADR-0457 §5:1: the card is posted and recorded through the plan store bound
+            # to the work's sight, which holds the request its activation asked (ADR-0383
+            # §7:4); the writing sight is read by the two write checks alone.
+            posted = await self._card(written, asker, self._stores.plans(work_sight()))
         card = posted.outcome
         if posted.delivered is not None:
             self._delivered[str(call.decision.id)] = posted.delivered
@@ -430,8 +433,8 @@ class ApprovalCalls:
 
         ADR-0383 §7:7: read after the clock, through the store bound to the work's writing
         sight, its bounds by requester and by sender alone (ADR-0452 §4:3, ADR-0455 §3:3,
-        :func:`~ai_assistant.orchestration.activation_state.writing_sight`), which equals
-        the work's sight until PI-b3b.
+        :func:`~ai_assistant.orchestration.activation_state.writing_sight`); the card is
+        then posted through the work's sight's store (ADR-0457 §5:1).
         ADR-0388 §6:2: the store checks the write for an equal request already waiting, a
         figure of the requests it holds (§6:1), so it is made only where that sight, as
         it stands at the write, sees the request, which from ADR-0420's PI-a it

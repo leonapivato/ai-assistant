@@ -1205,18 +1205,22 @@ def _attribute_uses(tree: ast.Module) -> dict[tuple[str, str], set[str]]:
 
 
 def test_only_the_person_block_reads_the_values_or_the_start_test() -> None:
-    """ADR-0449 §2:2 as PI-b2 leaves it (§2:3, ADR-0454 §2:2): of the package, the person
-    block alone imports the start test's module, and only its test of a whole score, under
-    that name; no module but the start test's refers to its one-stamp function; none but the
-    start test's and the check's imports or refers to the skip rule, under its own name or an
-    alias; and no module uses a value, or the field the starting privacy is held in, as an
-    attribute, in a function, async or not, a class body or at module level, save two: the
-    state's own, where the cut's privacy alone reads the starting privacy, the starting
-    privacy alone reads its field, and ``admit_channel`` alone writes it; and the person
-    block, where ``start_test`` alone reads the start and the starting privacy, and nothing
-    reads the present privacy or the cut's privacy. The engine's approve admission hands the
-    starting privacy in by keyword, which writes it and reads nothing; a docstring naming a
-    value is no read. A further reader, PT-b's among them, fails this until it is named here.
+    """ADR-0449 §2:2 as PI-b2 and PI-b3b leave it (§2:3, ADR-0454 §2:2, ADR-0455 §12): of the
+    package, the person block alone imports the start test's module, and only its test of a
+    whole score, under that name; no module but the start test's refers to its one-stamp
+    function; none but the start test's and the check's imports or refers to the skip rule,
+    under its own name or an alias; and no module uses a value, or the field the starting
+    privacy is held in, as an attribute, in a function, async or not, a class body or at
+    module level, save two: the state's own, where the cut's privacy alone reads the starting
+    privacy, the starting privacy alone reads its field, ``admit_channel`` alone writes it,
+    and ``_see`` alone reads the cut's privacy, to make the work's ``covers`` bound from it
+    (PI-b3b, ADR-0449 §4:1, ADR-0455 §4:1); and the person block, where ``start_test`` alone
+    reads the start and the starting privacy, and nothing reads the present privacy or the
+    cut's privacy. So what it still pins: no reader of the present privacy anywhere, the
+    cut's privacy read by the sight's maker alone, and the start test read by the person
+    block alone. The engine's approve admission hands the starting privacy in by keyword,
+    which writes it and reads nothing; a docstring naming a value is no read. A further
+    reader, PT-b's and PO-d2's among them, fails this until it is named here.
 
     What this cannot see: a read by a name built at run time, ``getattr(state,
     "starting_privacy")`` or the like, and a read through ``vars`` or ``__dict__``."""
@@ -1241,6 +1245,7 @@ def test_only_the_person_block_reads_the_values_or_the_start_test() -> None:
                 ("starting_privacy", "read"): {"cut_privacy"},
                 ("_starting_privacy", "read"): {"starting_privacy"},
                 ("_starting_privacy", "written"): {"admit_channel"},
+                ("cut_privacy", "read"): {"_see"},
             }
             continue
         if module == _PERSON_BLOCK:

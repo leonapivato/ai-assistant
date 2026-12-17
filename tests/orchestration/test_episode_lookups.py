@@ -372,7 +372,8 @@ async def test_a_place_with_no_window_has_no_older_history_to_read() -> None:
 async def test_a_conversations_older_history_is_its_transcript_before_the_window() -> None:
     """§9:2-§9:3: newest page first, a deleted message or one already shown not at all.
 
-    A user's message is linked to the activation that took it in.
+    A user's message is linked to the activation that took it in, whose episode the store
+    bound to the work's sight returns (ADR-0420 §6:6).
     """
     entries: list[TranscriptMessage | DeletedMessage] = [
         _message(1, MessageAuthor.USER, "oldest"),
@@ -383,7 +384,9 @@ async def test_a_conversations_older_history_is_its_transcript_before_the_window
     ]
     conversations = _Conversations(entries, taken={1: "old-activation"})
     source = OlderSource(conversation_id="conv-1", before=5, shown=frozenset({4, 5}))
-    reads = _reads(conversations=conversations)
+    reads = _reads(
+        _Memory(held=(_episode("activation:old-activation"),)), conversations=conversations
+    )
 
     first = await reads.older(source, 1, sight=OWNERS_SIGHT, audience=BOUNDED)
     second = await reads.older(source, 2, sight=OWNERS_SIGHT, audience=BOUNDED)
@@ -610,6 +613,26 @@ async def test_an_unreadable_store_makes_an_episode_look_up_not_done() -> None:
     assert scope.found == {}
 
 
+async def test_a_b3_an_older_message_links_no_episode_the_store_left_out() -> None:
+    """ADR-0420 §6:6 (PR #4175's pre-review, A-B3, the older history's route): a user's
+    message whose taking activation's episode the memory store bound to the work's sight
+    does not return carries no link, so no label names that episode. On ``main`` it was
+    linked whatever the store returned (read)."""
+    entries: list[TranscriptMessage | DeletedMessage] = [
+        _message(1, MessageAuthor.USER, "oldest"),
+        _message(2, MessageAuthor.USER, "in the window"),
+    ]
+    conversations = _Conversations(entries, taken={1: "left-out"})
+    source = OlderSource(conversation_id="conv-1", before=2, shown=frozenset({2}))
+    reads = _reads(_Memory(held=()), conversations=conversations)
+
+    older = await reads.older(source, 1, sight=OWNERS_SIGHT, audience=BOUNDED)
+
+    (item,) = older.items
+    assert item.text == "oldest"
+    assert item.episode_id is None
+
+
 # --- review round 1 -------------------------------------------------------------------
 
 
@@ -795,100 +818,3 @@ def _owners_only(record: EpisodicMemory) -> EpisodicMemory:
     from ai_assistant.testing import OWNERS_SCORE  # noqa: PLC0415
 
     return rescored(record, placement=OWNERS_SCORE)
-
-
-async def test_a_search_s_pages_are_cut_from_the_episodes_kept() -> None:
-    """A floor's keeping leaves episodes out before the pages are cut, so a kept episode
-    past a page of kept-back ones is on the first page, and more follow only if kept."""
-    records = [
-        _scored(_owners_only(_episode("activation:0")), 0.9),
-        _scored(_owners_only(_episode("activation:1")), 0.9),
-        _scored(_episode("activation:2"), 0.9),
-    ]
-    store = _Memory(bands={BeliefBand.ASSERTED: records})
-
-    found = await _reads(store).search(
-        "x",
-        1,
-        sight=OWNERS_SIGHT,
-        audience=BOUNDED,
-        owner_records=True,
-        keeps=lambda people: people.is_anyone,
-    )
-
-    assert [one.record.id for one in found.episodes] == ["activation:2"]
-    assert not found.more
-
-
-async def test_an_older_history_s_earlier_episodes_are_paged_from_those_kept() -> None:
-    channel = [
-        _episode("activation:0"),
-        _owners_only(_episode("activation:1")),
-        _episode("activation:2"),
-        _episode("activation:3"),
-    ]
-    store = _Memory(channel=channel)
-    source = OlderSource(channel=LINE, episodes=frozenset({"activation:3"}))
-
-    older = await _reads(store).older(
-        source, 1, sight=OWNERS_SIGHT, audience=BOUNDED, keeps=lambda people: people.is_anyone
-    )
-
-    assert [one.id for one in older.episodes] == ["activation:2", "activation:0"]
-    assert not older.more
-
-
-async def test_a_look_up_scope_s_keeping_reaches_the_search_it_runs() -> None:
-    """The phases open the scope with the work's keeping; the look-up reads by it."""
-    records = [
-        _scored(_owners_only(_episode("activation:0")), 0.9),
-        _scored(_episode("activation:1"), 0.9),
-    ]
-    look_ups = LookUps(
-        stores=bound_stores(FakeMemoryStore()),
-        views=None,
-        search_limit=5,
-        episodes=_reads(_Memory(bands={BeliefBand.ASSERTED: records})),
-    )
-    with LookUps.scope(
-        audience=BOUNDED,
-        owner_records=True,
-        sight=owners_sight,
-        keeps=lambda people: people.is_anyone,
-    ) as scope:
-        await look_ups.run(_call(SEARCH_EPISODES, decision="d1", query="dentist"))
-
-    found = scope.found["d1"]
-    assert isinstance(found, EpisodesFound)
-    assert [one.record.id for one in found.episodes] == ["activation:1"]
-
-
-async def test_a_search_s_limit_counts_only_the_episodes_kept() -> None:
-    """Episodes refused do not use up the limit, so a later band is still asked."""
-    refused = [_scored(_owners_only(_episode(f"activation:owner-{at}")), 0.9) for at in range(6)]
-    allowed = _scored(_episode("activation:allowed"), 0.9)
-    store = _Memory(bands={BeliefBand.ASSERTED: refused, BeliefBand.ATTESTED: (allowed,)})
-
-    found = await _reads(store).search(
-        "x",
-        1,
-        sight=OWNERS_SIGHT,
-        audience=BOUNDED,
-        owner_records=True,
-        keeps=lambda people: people.is_anyone,
-    )
-
-    assert [one.record.id for one in found.episodes] == ["activation:allowed"]
-
-
-async def test_an_older_history_whose_every_earlier_episode_is_kept_back_says_so() -> None:
-    channel = [_owners_only(_episode("activation:0")), _episode("activation:1")]
-    store = _Memory(channel=channel)
-    source = OlderSource(channel=LINE, episodes=frozenset({"activation:1"}))
-
-    older = await _reads(store).older(
-        source, 1, sight=OWNERS_SIGHT, audience=BOUNDED, keeps=lambda people: people.is_anyone
-    )
-
-    assert older.episodes == ()
-    assert older.left_out

@@ -85,6 +85,7 @@ import structlog
 from ai_assistant.core.errors import (
     ConfigurationError,
     ConversationStoreError,
+    MemoryStoreError,
     UnknownConversationError,
 )
 from ai_assistant.core.types import (
@@ -101,6 +102,7 @@ from ai_assistant.orchestration.conversations import (
     conversation_channel,
     fitted_message,
 )
+from ai_assistant.orchestration.stories import episode_address
 from ai_assistant.orchestration.understanding import TranscriptWindow, WrittenBy
 
 if TYPE_CHECKING:
@@ -796,8 +798,13 @@ class ChatReader:
                 one.cancel()
             await asyncio.gather(napping, closed, return_exceptions=True)
 
-    async def windowed(self, taken: ChatInput, *, sight: Sight) -> ChatInput:
+    async def windowed(self, taken: ChatInput, *, sight: Sight, again: bool = False) -> ChatInput:
         """``taken`` with its window, read for its activation by the work's sight (§6:4).
+
+        With ``again``, the second read ADR-0455 §5:2 makes at a re-run's start once
+        understanding's ask has answered, through the re-run's sight: bounded to what the
+        first read could have held, the transcript read before the input's last position
+        plus one (ADR-0455 §5's note), so nothing written after the input is in it.
 
         Called by the activation once it is admitted, its sight made, and its input
         marked taken in (ADR-0383 §7:9, ADR-0293 §6:8): every read the window needs is
@@ -818,27 +825,34 @@ class ChatReader:
             taken.messages,
             conversations=self._stores.conversations(sight),
             plans=None if self._written is None else self._stores.plans(sight),
-            memory=None if self._writers is None else self._stores.memory(sight),
+            memory=self._stores.memory(sight),
+            before=(
+                max(one.position for one in taken.messages) + 1
+                if again and taken.messages
+                else None
+            ),
         )
         return replace(taken, window=window)
 
-    async def _window(
+    async def _window(  # noqa: PLR0913 — the conversation, the input, the three stores and the second read's bound
         self,
         conversation_id: str,
         waiting: Sequence[TranscriptMessage],
         *,
         conversations: Bound[ConversationStore],
         plans: Bound[PlanStore] | None,
-        memory: Bound[MemoryStore] | None,
+        memory: Bound[MemoryStore],
+        before: int | None = None,
     ) -> TranscriptWindow:
         """The conversation's recent transcript and what the input replies to (§6:4).
 
         The recent messages without the input's own; then each earlier message an
-        input message replies to that they do not show, read by its position.
+        input message replies to that they do not show, read by its position. With
+        ``before``, the recent messages are those below that position (ADR-0455 §5:2).
         """
         positions = {message.position for message in waiting}
         page = await conversations.transcript(
-            conversation_id, limit=self._window_size + len(positions)
+            conversation_id, before=before, limit=self._window_size + len(positions)
         )
         entries = () if page is None else page.entries
         recent = tuple(
@@ -860,14 +874,14 @@ class ChatReader:
             replied,
             conversations=conversations,
             plans=plans,
-            memory=memory,
+            memory=None if self._writers is None else memory,
         )
         return TranscriptWindow(
             conversation=conversation_channel(conversation_id),
             messages=recent,
             input_messages=tuple(waiting),
             replied_to=tuple(replied),
-            links=links,
+            links=await _held_links(links, memory),
         )
 
     async def _links(  # noqa: PLR0913 — the window's messages, and the three stores bound to its sight
@@ -944,6 +958,27 @@ class ChatReader:
                 )
             )
         return links
+
+
+async def _held_links(links: Mapping[int, str], memory: Bound[MemoryStore]) -> dict[int, str]:
+    """``links``, each kept only where ``memory`` returns its activation's episode.
+
+    ADR-0420 §6:6, pre-review A-B3: a store bound to the work's sight gives "no count, no
+    label and no name of a record left out", so a held message is linked, and named by its
+    episode's label, only where the memory store bound to that sight returns the episode,
+    as the line's window links a hub's line (ADR-0420 §6:12). A read that fails links
+    nothing, the conservative direction (ADR-0303 §7:5). ``main`` kept every link the
+    bookkeeping and the effect records gave.
+    """
+    if not links:
+        return {}
+    addresses = {position: episode_address(activation) for position, activation in links.items()}
+    try:
+        held = await memory.get_many(sorted(set(addresses.values())))
+    except MemoryStoreError:
+        _log.warning("chat_links_unread", reason="memory_store")
+        return {}
+    return {position: links[position] for position, one in addresses.items() if one in held}
 
 
 def _loop_time() -> float:

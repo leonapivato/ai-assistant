@@ -30,7 +30,7 @@ from channel_receiver_contract import event_input
 from exchange_support import labels as shown_labels
 from exchange_support import reported, says, section, shown_text, tag, tags, text_call
 from remember_support import RememberRunner
-from sight_support import sight_of
+from sight_support import OWNERS_DEFAULT_CHAT, sight_of
 from story_support import episode, owners_work
 from structlog.testing import capture_logs
 from structured_support import structured
@@ -344,6 +344,7 @@ def _admitted() -> ActivationState:
         clock=lambda: AT,
         id_factory=lambda: str(unsent.activation_id),
         senders=(OWNER_READ,),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 
@@ -2448,6 +2449,9 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
     )
     await store.append_message(conversation, old)
     await store.take_in(conversation, positions=[1], activation_id=_OLD_PATH)
+    # ADR-0420 §6:6 (pre-review A-B3): a message is linked only where the memory store bound
+    # to the work's sight returns its activation's episode, so the old path's is held.
+    old_episode = await harness.memory.add(episode(_OLD_PATH))
     await store.append_message(
         conversation,
         NewMessage(
@@ -2458,10 +2462,10 @@ async def test_a_later_activation_sees_what_an_earlier_one_wrote_under_its_episo
     )
 
     await _say(harness, conversation, "hi")
-    first = await _settled(harness, conversation)
+    first = await _settled(harness, conversation, seeded=frozenset({old_episode}))
     again = UserMessage(device_id=_PHONE.device_id, message_id="m-2", text="again")
     await harness.engine.write_message(conversation, message=again)
-    await _all_settled(harness, conversation, 2)
+    await _all_settled(harness, conversation, 3)
 
     knowledge = section(completer.calls[2].exchange.briefing, "## Stimulus origin knowledge")
     shown = tags(knowledge, "message")

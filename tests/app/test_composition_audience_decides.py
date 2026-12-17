@@ -440,17 +440,47 @@ async def test_in_a_chat_set_to_anyone_a_request_whose_understanding_asks_re_run
     assert not record.is_open
 
 
-async def test_a_first_pass_says_only_that_nothing_is_shown_where_its_privacy_emptied_recall(
+async def test_row_t4_a_first_pass_whose_store_returned_no_find_says_recall_found_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3879, ADR-0353 §8:2: a section the starting privacy emptied says only that nothing is
-    shown. The first pass's recall found the owner's memory and kept it back."""
-    phased, _, _, models, _ = await _asked_in_a_chat_set_to_anyone(
+    """ADR-0461's row T4 (in draft): the notice. In a chat set to anyone the store bound to
+    the first pass's sight does not return the owner's memory (ADR-0420 §6:3), so recall
+    found nothing and its section reads as an empty one, with no trace that anything was
+    left out (ADR-0420 §6:6). On ``main`` recall found the memory, the floor keeping kept it
+    back, and the section said only "Nothing is shown." (#3879, ADR-0353 §8:2).
+
+    §4:2's "no stage says that anything was withheld" is checked over every stage that
+    could: each understanding run and each planning round of the work, its briefing, every
+    result and every news it was handed, none holding the bare note or a withheld tag;
+    planning's recalled section reads as one for nothing recalled."""
+    phased, _, _, models, rounds = await _asked_in_a_chat_set_to_anyone(
         tmp_path, monkeypatch, asks=False
     )
 
     (first_pass,) = understood(phased, models)
-    assert recalled(first_pass).strip() == "Nothing is shown."
+    assert recalled(first_pass).strip() == (
+        "Nothing is shown: recall found no memory for this stimulus."
+    )
+    planned = [one.exchange for one in phased.completer.calls[rounds:]]
+    assert planned, "the premise: the work was planned"
+    assert "no memory was recalled for this stimulus that can be shown here." in (
+        planned[0].briefing
+    )
+    every = [
+        first_pass,
+        *(
+            text
+            for exchange in planned
+            for text in (
+                exchange.briefing,
+                *(step.report.news for step in exchange.steps),
+                *(one.text for step in exchange.steps for one in step.report.results),
+            )
+        ),
+    ]
+    for shown in every:
+        assert "Nothing is shown." not in shown
+        assert "withheld" not in shown
 
 
 async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_unasked(
@@ -458,9 +488,15 @@ async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_u
 ) -> None:
     """ADR-0412 §3:3 (§10: the owner's next message there, and a request after a private
     exchange): the first turn asks to look narrower and is answered from the owner's memory,
-    so its reply keeps the owner's privacy (§6:1). A later work whose understanding links
-    that turn takes no privacy from the link, so its cut stays anyone, it does not re-run,
-    and it is not shown the private reply or the memory; its mark is anyone."""
+    so its reply keeps the owner's privacy (§6:1). A later work takes no privacy from that
+    turn, so its cut stays anyone, it does not re-run, and it is not shown the private reply
+    or the memory; its mark is anyone.
+
+    From PR #4175's pre-review fix A-B3 (ADR-0420 §6:6): the first turn's episode is the
+    owner's, which the later work's sight, bounded at anyone, does not hold, so its window
+    links that turn's message to no episode and its understanding is offered no label to
+    link it by: it continues no story. On ``main`` the message carried that episode's label
+    and the later work linked it."""
     phased = build(tmp_path, monkeypatch, link=True, asks=True)
     try:
         await phased.engine.start()
@@ -479,7 +515,7 @@ async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_u
     assert asked.rerun is not None, "the premise: the first turn looked narrower"
     replies = [one for one in written if one.author is MessageAuthor.ASSISTANT]
     assert replies[0].placement.reach == OWNER, "the premise: its reply is the owner's"
-    assert record.understanding[-1].story_links, "the premise: it continues the first's story"
+    assert record.understanding[-1].story_links == (), "no label of an episode it does not hold"
     assert record.rerun is None
     assert [one.version for one in record.understanding] == [1]
     briefing = "".join(briefed(phased, rounds))

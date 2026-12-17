@@ -209,6 +209,7 @@ if TYPE_CHECKING:
         ActivationEffect,
         ApprovalRequest,
         ChannelEpisodePage,
+        EpisodeProcessingRecord,
         Sight,
         TelegramCallback,
         TelegramMessage,
@@ -978,6 +979,16 @@ _POST_FAILED: Final = {
 }
 
 
+def _ended_by(episode: EpisodicMemory, moment: datetime) -> bool:
+    """Whether ``episode``'s processing ended at or before ``moment`` (ADR-0455 §5:2)."""
+    processing = episode.processing_record
+    return (
+        processing is not None
+        and processing.ended_at is not None
+        and (processing.ended_at <= moment)
+    )
+
+
 class TelegramCards:
     """The line's approval cards: the post, the edits and the tap (ADR-0361 §4).
 
@@ -1086,7 +1097,8 @@ class TelegramCards:
         """Post ``request``'s card into the line's chat, and say how it went (§2:7, §4:2).
 
         The card is recorded on its request through ``plans``, the plan store bound to the
-        sight of the work that asked, whose own request it is (ADR-0383 §7:4, §7:5).
+        sight of the work that asked, never its writing sight, whose own request it is and
+        which that store holds (ADR-0383 §7:4, §7:5; ADR-0457 §5:1).
 
         Returns:
             Sent, with what it sent; *not done* or *unknown*, as ADR-0323 §6:2-§6:5
@@ -1147,7 +1159,8 @@ class TelegramCards:
     ) -> None:
         """Record the card on its request, with its token (§4:10); a fault is logged.
 
-        Through ``plans``, bound to the asking work's sight (ADR-0383 §7:5): a work's write.
+        Through ``plans``, bound to the asking work's sight, never its writing sight
+        (ADR-0383 §7:5, ADR-0457 §5:1): a work's write.
         """
         try:
             await plans.record_approval_card(
@@ -1237,7 +1250,13 @@ class TelegramCards:
 
         For a work's window, so read through the plan store and the memory store bound to
         the work's sight (ADR-0383 §7:7): a request, or the episode its card's words are
-        read from, that the sight does not see is no card here (§8:3).
+        read from, that the sight does not see is no card here (§8:3). A card is its
+        asking activation's message, recorded by that episode's call entry (ADR-0361
+        §4:3), and shows what its request does not record from it (``CardFacts``), so
+        it is shown, and linked to that activation, only where the bound memory store
+        returns that episode (ADR-0420 §6:3, §6:6), whether its words are this process's
+        own or read from the entry: a card this process posted is read so as one after a
+        start is (pre-review BLK-1).
 
         The newest, as many as a window shows, whatever place asked (§4:2), each at its
         position, linked to its request's asking activation by the card's own record,
@@ -1269,9 +1288,26 @@ class TelegramCards:
             ),
             key=lambda item: item[0],
         )[-CHAT_WINDOW_SIZE:]
+        if not placed:
+            return {}
+        try:
+            asked = await memory.get_many(
+                list(dict.fromkeys(f"activation:{one.activation_id}" for _, one, _ in placed))
+            )
+        except MemoryStoreError:
+            _log.warning("approval_card_facts_unread", stage="reader", reason="store_failed")
+            return {}
         shown: dict[int, tuple[LineMessage, str]] = {}
         for position, request, card in placed:
-            text = await self._posted_words(request, card, memory=memory)
+            episode = asked.get(f"activation:{request.activation_id}")
+            processing = episode.processing_record if isinstance(episode, EpisodicMemory) else None
+            if processing is None:
+                # ADR-0420 §6:3, §6:6: its asking episode is not returned, so neither the
+                # card nor its link is shown, from this process's words or the entry's.
+                continue
+            text = self._posted.get(str(request.id))
+            if text is None:
+                text = self._entry_words(request, card, processing)
             if text is None:
                 continue
             message = LineMessage(
@@ -1329,14 +1365,14 @@ class TelegramCards:
     async def _posted_words(
         self, request: ApprovalRequest, card: ApprovalCard, *, memory: MemoryStore
     ) -> str | None:
-        """The words a card was posted with: as this process sent them, or by its entry.
+        """For an edit, the words a card was posted with: as this process sent them, or by entry.
 
-        After a start, from the asking episode, read through ``memory``: the store bound
-        to a work's sight for its window (:meth:`on_line`), or the cards' own for an edit.
-        The ``request_approval`` entry of the request's round delivered into the line's
-        chat whose words are this card as it was posted, pending, with the origin its
-        trigger records and with or without the outside line, so two cards of one round
-        are never confused. ``None`` where no entry holds them.
+        After a start, from the asking episode, read through ``memory``, the cards' own
+        store, an edit being the hub's own (§4:5); a work's window reads the episode
+        through the store bound to its sight instead, whatever this process holds
+        (:meth:`on_line`). The ``request_approval`` entry of the request's round, as
+        :meth:`_entry_words` finds it, so two cards of one round are never confused.
+        ``None`` where no entry holds them.
         """
         held = self._posted.get(str(request.id))
         if held is not None:
@@ -1349,6 +1385,18 @@ class TelegramCards:
         processing = record.processing_record if isinstance(record, EpisodicMemory) else None
         if processing is None:
             return None
+        return self._entry_words(request, card, processing)
+
+    def _entry_words(
+        self, request: ApprovalRequest, card: ApprovalCard, processing: EpisodeProcessingRecord
+    ) -> str | None:
+        """The words the asking episode's entry holds this card posted with (§4:3).
+
+        The ``request_approval`` entry of the request's round delivered into the line's
+        chat whose words are this card as it was posted, pending, with the origin its
+        trigger records and with or without the outside line; held for the process once
+        found. ``None`` where no entry holds them.
+        """
         sent = {
             one.delivered.words
             for one in processing.call_records
@@ -2286,8 +2334,18 @@ class TelegramReader:
 
     # --- the window (§10) ---
 
-    async def windowed(self, taken: TelegramInput, *, sight: Sight) -> TelegramInput:
+    async def windowed(
+        self, taken: TelegramInput, *, sight: Sight, read_at: datetime | None = None
+    ) -> TelegramInput:
         """``taken`` with its window, read for its activation by the work's sight (§10).
+
+        With ``read_at``, the first read's moment, it is the second read ADR-0455 §5:2
+        makes at a re-run's start once understanding's ask has answered, through the
+        re-run's sight, bounded to what the first read could have held: no episode whose
+        processing ended after that moment (``EpisodeProcessingRecord.ended_at``), no card
+        whose request was written after it (``ApprovalRequest.written_at``), and no hub's
+        line claimed after it (ADR-0455 §5's note); nor any card or hub's line at a position
+        past the input's last, the hub chat's own bound, which only narrows.
 
         Called by the activation once it is admitted, its sight made, and its updates
         marked taken in (ADR-0383 §7:9, §5:8): every read the window needs is of a store
@@ -2308,7 +2366,9 @@ class TelegramReader:
         memory = self._stores.memory(sight)
         page = await memory.channel_episodes(self._channel, limit=_WINDOW_EPISODES)
         plans = self._stores.plans(sight)
-        window = await self._window(taken.messages, page, memory=memory, plans=plans)
+        window = await self._window(
+            taken.messages, page, memory=memory, plans=plans, read_at=read_at
+        )
         return replace(taken, window=window)
 
     async def _window(
@@ -2318,6 +2378,7 @@ class TelegramReader:
         *,
         memory: Bound[MemoryStore],
         plans: Bound[PlanStore],
+        read_at: datetime | None = None,
     ) -> TranscriptWindow:
         """The line's window, with what the input replies to (§10, §4:12).
 
@@ -2325,7 +2386,8 @@ class TelegramReader:
         hub's own lines from their records of what was sent, each read on its own score
         and in the words it holds, and linked to its activation only where the sight
         returns that activation's episode (ADR-0420 §6:12, ADR-0414 §10:15); and each
-        card as its asking activation's message (ADR-0442 §12:1).
+        card as its asking activation's message (ADR-0442 §12:1), shown and linked only
+        where the sight returns that activation's episode (:meth:`TelegramCards.on_line`).
 
         Args:
             messages: The input's messages.
@@ -2335,6 +2397,9 @@ class TelegramReader:
                 episodes and the cards' are read through.
             plans: The plan store bound to the work's sight, the hub's lines, the effect
                 records and the cards' requests are read through.
+            read_at: The first read's moment, for a second read (ADR-0455 §5:2): nothing
+                ended, written or claimed after it is admitted, nor a card or a hub's line
+                past the input's last position. ``None`` for the first.
 
         Raises:
             MemoryStoreError: If the episodes cannot be read.
@@ -2365,6 +2430,32 @@ class TelegramReader:
         carded = (
             {} if self._cards is None else await self._cards.on_line(plans=plans, memory=memory)
         )
+        lines = await self._lines(plans)
+        if read_at is not None:
+            # ADR-0455 §5:2 and its note: what the first read could have held, and nothing
+            # ended, written or claimed since; and, as the hub chat's second read is bound
+            # (``ChatReader.windowed``), no card or hub's line past the input's last
+            # position (pre-review B-M2, B-m2): a line claimed before the first read and
+            # sent after it, or a card recorded after it, is at a later position, since a
+            # chat's message ids only increase and the input came before the first read.
+            last = max((one.message_id for one in messages), default=None)
+            episodes = [one for one in episodes if _ended_by(one, read_at)]
+            returned = {
+                activation: one for activation, one in returned.items() if _ended_by(one, read_at)
+            }
+            carded = {
+                position: one
+                for position, one in carded.items()
+                if one[0].written_at is not None
+                and one[0].written_at <= read_at
+                and (last is None or position <= last)
+            }
+            lines = tuple(
+                one
+                for one in lines
+                if one.claimed_at <= read_at
+                and (last is None or (one.position is not None and one.position <= last))
+            )
         inputs = tuple(self._input_message(one) for one in messages)
         taken = {one.position for one in inputs}
         shown: dict[int, LineMessage] = {}
@@ -2372,7 +2463,7 @@ class TelegramReader:
         forwarded: dict[int, ClaimedAuthor] = {}
         for episode in episodes:
             self._episode_items(episode, shown, links, forwarded)
-        for line in await self._lines(plans):
+        for line in lines:
             self._line_item(line, returned, shown, links)
         for position, (card, asked_by) in carded.items():
             shown[position] = card

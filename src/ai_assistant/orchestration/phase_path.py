@@ -398,7 +398,6 @@ from ai_assistant.orchestration.could_use import (
 )
 from ai_assistant.orchestration.cut import (
     Block,
-    BlockKind,
     BuiltFrom,
     ChosenBy,
     CutMode,
@@ -1630,23 +1629,6 @@ class _RunningMeanings(Mapping[str, str]):
         return sum(1 for _ in self)
 
 
-def people_keeps(
-    mode: CutMode, *, say_check: SayCheckMode, fetched: bool
-) -> Callable[[PeopleSet], bool] | None:
-    """Where the mode decides, whether a record of given people a view reads is kept.
-
-    By the work's one keeping (:func:`~ai_assistant.orchestration.cut.keeping`), as
-    planning decides each block (ADR-0394 §2:3): what a fetch returned, ``fetched``, is
-    kept back below a work with no sender's floor alone (§2:4), which of a task's work
-    the check's mode decides (ADR-0398 §5:1). ``None`` where it keeps nothing back, which
-    keeps every one.
-    """
-    held = keeping(active_state(), mode, say_check=say_check)
-    if held is None:
-        return None
-    return lambda people: held.keeps(Block(kind=BlockKind.STANDING, people=people, fetched=fetched))
-
-
 class StoryReads:
     """What planning is shown of stories, read under the pass's audience (ADR-0307 §6:1).
 
@@ -1685,8 +1667,8 @@ class StoryReads:
         self._stores = stores
         self._short = short_views
         self._episodes = episodes
-        # ADR-0394 §6:1: the engine's mode, by which a story read decides what it shows,
-        # and ADR-0397 §7:1's, by which a task's work's fetch does (ADR-0398 §5:1).
+        # ADR-0394 §6:1: the engine's mode, by which a story read decides what it shows;
+        # and ADR-0397 §7:1's, held as ADR-0457 §3:1 keeps it, which no read decides by.
         self._cut_mode = CutMode.COUNT
         self._say_check = SayCheckMode.COUNT
 
@@ -1699,7 +1681,6 @@ class StoryReads:
         audience: TurnSupply,
         owner_records: bool,
         deadline: float | None = None,
-        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> PlanningStories:
         """The views of the activation's stories, and of the stories understanding cited.
 
@@ -1715,9 +1696,6 @@ class StoryReads:
                 (ADR-0394 §5, :func:`~ai_assistant.orchestration.story_privacy.story_visibility`).
             deadline: The pass's deadline on the running loop's clock, within which each
                 summary version's score is read for the count (ADR-0394 §2:1, §6:2).
-            keeps: Where the mode decides, whether a record of given people is kept,
-                by which each matter's standing is built from the records it keeps
-                (ADR-0394 §2:3); ``None`` keeps every one.
 
         Returns:
             The views, or none with ``unreadable`` set where the story store or the
@@ -1751,7 +1729,6 @@ class StoryReads:
                         visibility,
                         scored=True,
                         until=until,
-                        keeps=keeps,
                     )
                 )
                 is not None
@@ -1877,16 +1854,16 @@ class StoryReads:
             # scores read within one allowance; a look-up holds no pass deadline.
             scored=True,
             until=reads_until(None),
-            # §2:4: what a fetch returned, kept back below a work with no sender's floor
-            # before its older notes are paged or its standing is built.
-            keeps=people_keeps(self._cut_mode, say_check=self._say_check, fetched=True),
         )
 
     def attach_cut_mode(self, mode: CutMode, *, say_check: SayCheckMode) -> None:
-        """Decide a story read by the engine's mode (ADR-0394 §6:1) and the check's.
+        """Decide a story read's posture by the engine's mode (ADR-0394 §6:1).
 
-        The check's, its phases' authorizer's (ADR-0397 §7:1), decides whether a task's
-        work fetches what is below its floor (ADR-0398 §5:1).
+        The check's mode, its phases' authorizer's (ADR-0397 §7:1), is handed and held as
+        ADR-0457 §3:1 keeps this member, with the one value production passes; from
+        PI-b3b no story read decides by it. On ``main`` it decided whether a task's work
+        fetched what is below its floor (ADR-0398 §5:1), by the people limb PI-b3b
+        removes over the blocks a bound store returns (ADR-0449 §5:2).
         """
         self._cut_mode = mode
         self._say_check = say_check
@@ -1901,7 +1878,6 @@ class StoryReads:
         older_page: int | None = None,
         scored: bool = False,
         until: float | None = None,
-        keeps: Callable[[PeopleSet], bool] | None = None,
     ) -> PlanningStory | None:
         """One story's view, or ``None`` where the store no longer holds it.
 
@@ -1925,16 +1901,6 @@ class StoryReads:
             if state is None:
                 return None
         standing_from: BuiltFrom | None = None
-        # Whether the view's reads left any record out (ADR-0394 §2:3, §2:4), so its matter's
-        # count of changes is not shown.
-        left_out: list[PeopleSet] = []
-
-        def kept(people: PeopleSet) -> bool:
-            if keeps is None or keeps(people):
-                return True
-            left_out.append(people)
-            return False
-
         if scored:
             read = await story_standing_scored(
                 stories,
@@ -1942,7 +1908,6 @@ class StoryReads:
                 story_id,
                 reader=audience,
                 plans=self._stores.plans(sight),
-                keeps=None if keeps is None else kept,
             )
             standing = None if read is None else read[0]
             standing_from = None if read is None else BuiltFrom(read[1])
@@ -1984,9 +1949,6 @@ class StoryReads:
         older: tuple[StoryNote, ...] | None = None
         more = 0
         if older_page is not None and taken_in is not None:
-            if keeps is not None:
-                # ADR-0394 §2:4: the page is cut from the older notes kept alone.
-                taken_in = tuple(note for note in taken_in if kept(note.placement.reach))
             start = (older_page - 1) * OLDER_NOTES_PAGE
             older = taken_in[start : start + OLDER_NOTES_PAGE]
             more = max(0, len(taken_in) - start - OLDER_NOTES_PAGE)
@@ -2013,7 +1975,6 @@ class StoryReads:
             else await summary_score(stories, story_id, summary.version, until=until),
             standing_from=standing_from,
             header_score=state.story.placement.reach,
-            standing_whole=not left_out,
             # ADR-0417 §6:2: the story's own record's score as read here.
             story_score=state.story.score,
         )
@@ -2908,6 +2869,31 @@ class PhaseWorking:
         self.looked: dict[str, EpisodeLookedUp] = {}
         self.older: OlderSource | None = None
 
+    def window_read_again(self, window: TranscriptWindow) -> None:
+        """The place window and its older history, made again from the channel's second read.
+
+        ADR-0455 §5:2, row X6: once understanding's ask has answered, the hub chat's or the
+        line's reader reads the window again at the re-run's start through the re-run's
+        sight, and planning is shown that read, as every other stage is: the place window
+        and the older history are made from it as :meth:`PhasePath.begin` and
+        :meth:`PhasePath.begin_line` made them from the first read, keeping whether the
+        place takes a message and its description. ``main`` read the window once, through
+        a sight with no ``covers`` bound, so planning was shown that read.
+
+        Args:
+            window: The channel window as the second read gave it, narrowed to what the
+                work took in.
+        """
+        place = place_window(window, description=self.place.description)
+        self.place = replace(place, takes_message=self.place.takes_message)
+        if self.conversation_id is not None:
+            self.older = _chat_older(window, self.conversation_id)
+        else:
+            state = self._activation
+            self.older = _line_older(
+                self.place, window, None if state is None else state.started_at
+            )
+
     # --- what the rules read (PhaseFacts) ---
 
     @property
@@ -3700,10 +3686,16 @@ def listings_scored(outcomes: tuple[CallOutcome, ...]) -> tuple[CallOutcome, ...
         outcomes: A round's call outcomes.
 
     Returns:
-        ``outcomes``, each listing with ``tasks_from`` set.
+        ``outcomes``, each listing with ``tasks_from`` and ``tasks_live_from`` set.
     """
     return tuple(
-        replace(one, tasks_from=BuiltFrom(_listed_from(one))) if _lists(one) else one
+        replace(
+            one,
+            tasks_from=BuiltFrom(_listed_from(one)),
+            tasks_live_from=BuiltFrom(_live_from(one)),
+        )
+        if _lists(one)
+        else one
         for one in outcomes
     )
 
@@ -3718,6 +3710,20 @@ def _listed_from(outcome: CallOutcome) -> tuple[Recorded, ...]:
     return (
         *(() if listing is None else listing.built_from),
         *(() if set_up is None else set_up.built_from),
+    )
+
+
+def _live_from(outcome: CallOutcome) -> tuple[Recorded, ...]:
+    """Each record a call's listing's live part was built from (ADR-0457 §7:4).
+
+    A list pull's running entries, and a stopped work's running and starting activations,
+    each read from the engine's live states and from no bound store.
+    """
+    listing = outcome.tasks
+    set_up = None if outcome.peer is None else outcome.peer.set_up
+    return (
+        *(() if listing is None else listing.live_from),
+        *(() if set_up is None else set_up.live_from),
     )
 
 
@@ -3811,6 +3817,36 @@ def place_window(
         for position, one in sorted(shown.items())
     )
     return PlaceWindow(takes_message=True, description=description, items=items)
+
+
+def _chat_older(window: TranscriptWindow, conversation_id: str) -> OlderSource:
+    """Where the hub chat's older history is read from, given its window (ADR-0358 §9:2).
+
+    The chat's window is read from its transcript, so its older history is the transcript
+    before the oldest recent message the window showed.
+    """
+    taken = window.input_messages
+    return OlderSource(
+        conversation_id=conversation_id,
+        before=min((one.position for one in (*window.messages, *taken)), default=None),
+        shown=frozenset(one.position for one in (*window.messages, *taken, *window.replied_to)),
+    )
+
+
+def _line_older(
+    place: PlaceWindow, window: TranscriptWindow, started: datetime | None
+) -> OlderSource:
+    """Where a line's older history is read from, given its place window (ADR-0358 §9:2).
+
+    ADR-0323 §10:1: a line's window is its recent episodes on the channel and place, so its
+    older history is the earlier episodes there, bounded by the activation's start,
+    ``started``, where the window showed none.
+    """
+    return OlderSource(
+        channel=window.conversation,
+        episodes=frozenset(item.episode_id for item in place.items if item.episode_id is not None),
+        started=started,
+    )
 
 
 def call_outcomes(  # noqa: PLR0913 — each decision a round holds, and what acting handed back
@@ -5064,8 +5100,9 @@ class PhasePath:
     def attach_cut_mode(self, mode: CutMode) -> None:
         """Count by the engine's mode for ADR-0394's reads (§6:1), fixed at its construction.
 
-        The story reads, which a story read's look-up shares, decide by it too, and by
-        the check's mode (:attr:`say_check_mode`).
+        The story reads, which a story read's look-up shares, decide their posture by it
+        too, and are handed the check's mode (:attr:`say_check_mode`), which they hold and
+        no read of theirs decides by from PI-b3b (ADR-0457 §3:1).
         """
         self._cut_mode = mode
         if self._story_reads is not None:
@@ -5292,13 +5329,7 @@ class PhasePath:
             own_input=bool(taken) and all(one.author is MessageAuthor.USER for one in taken),
             activation=active_state(),
         )
-        # ADR-0358 §9:2: the chat's window is read from its transcript, so its older
-        # history is the transcript before the oldest recent message the window showed.
-        working.older = OlderSource(
-            conversation_id=conversation_id,
-            before=min((one.position for one in (*window.messages, *taken)), default=None),
-            shown=frozenset(one.position for one in (*window.messages, *taken, *window.replied_to)),
-        )
+        working.older = _chat_older(window, conversation_id)
         return working
 
     def begin_line(  # noqa: PLR0913 — the activation, its window, its place, its kind's two facts, its trigger, its audience and its recorded labels
@@ -5357,16 +5388,9 @@ class PhasePath:
             activation=active_state(),
             target=target,
         )
-        # ADR-0358 §9:2, ADR-0323 §10:1: a line's window is its recent episodes on the
-        # channel and place, so its older history is the earlier episodes there, bounded
-        # by this activation's start where the window showed none.
         state = active_state()
-        working.older = OlderSource(
-            channel=window.conversation,
-            episodes=frozenset(
-                item.episode_id for item in working.place.items if item.episode_id is not None
-            ),
-            started=None if state is None else state.started_at,
+        working.older = _line_older(
+            working.place, window, None if state is None else state.started_at
         )
         return working
 
@@ -6830,15 +6854,10 @@ class PhasePath:
             owner_records=working.owner_records,
             # ADR-0394 §6:2: each summary's score is read for the count within it.
             deadline=given.deadline,
-            keeps=self._standing_keeps(),
         )
         # Held as they are read, whatever becomes of the round (ADR-0309 §5:10).
         working.supplied.obtained(_story_records(read))
         return read
-
-    def _standing_keeps(self) -> Callable[[PeopleSet], bool] | None:
-        """Where the mode decides, whether a record a matter's briefing view reads is kept."""
-        return people_keeps(self._cut_mode, say_check=self.say_check_mode, fetched=False)
 
     async def _recall_again(self, given: PhasePass, recall: RecallStage | None) -> StageResult:
         """Recall's second run, on what understanding found (ADR-0308 §2).
@@ -7627,8 +7646,6 @@ class PhasePath:
                 older=working.older,
                 # ADR-0368 §8:2: a connections search finds only what the work could use.
                 shows=None if working.could_show is None else working.could_show.finds,
-                # ADR-0394 §2:4: an episode look-up's pages are made over what it keeps.
-                keeps=people_keeps(self._cut_mode, say_check=self.say_check_mode, fetched=True),
                 # ADR-0394 §5: what of a matter the posture admits, where the cut decides.
                 deciding=self._cut_mode is CutMode.DECIDE,
             ) as scope:

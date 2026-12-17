@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 import pytest
 from exchange_support import section, tags
 from phases_support import chat_turn, event, phases_harness
+from sight_support import OWNERS_DEFAULT_CHAT
 from test_activation_state import _admitted as _admitted_unsent
 from test_engine import AT as HARNESS_AT
 from test_engine import Harness
@@ -245,6 +246,7 @@ def _admitted() -> ActivationState:
         clock=lambda: at,
         id_factory=lambda: str(unsent.activation_id),
         senders=(OWNER_READ,),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
 
 

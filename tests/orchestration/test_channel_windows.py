@@ -28,6 +28,7 @@ from phases_support import (
     until,
 )
 from sight_support import OWNER_WEAK, UNIDENTIFIED, sight_of
+from story_support import episode
 from structlog.testing import capture_logs
 from task_support import schedule_episode
 from task_support import seams as task_seams
@@ -61,6 +62,7 @@ from ai_assistant.core.types import (
     RecordedInputMessage,
     RecordHome,
     SightBound,
+    SightBoundKind,
     SightMode,
     TelegramIntakeKind,
     ToolOutcome,
@@ -189,6 +191,11 @@ async def _chat_input(mode: SightMode, sight: Sight) -> ChatInput:
     store = FakeConversationStore(now=lambda: AT, new_id=lambda: "c-1", sight_mode=mode)
     plans = FakePlanStore(now=lambda: AT, sight_mode=mode)
     conversation = await _chat(store, plans)
+    # ADR-0420 §6:6 (pre-review A-B3): a message is linked only where the memory store bound
+    # to the work's sight returns its activation's episode, so each is held.
+    memory = FakeMemoryStore(now=lambda: AT, sight_mode=mode)
+    for activation_id in (_A, _B):
+        await memory.add(episode(activation_id))
     taken: list[ChatInput] = []
     tasks: list[asyncio.Future[None]] = []
 
@@ -206,7 +213,7 @@ async def _chat_input(mode: SightMode, sight: Sight) -> ChatInput:
         mint=lambda: "00000000-0000-4000-8000-00000000000c",
         window_size=2,
         stores=BoundStores(
-            memory=FakeMemoryStore(now=lambda: AT, sight_mode=mode),
+            memory=memory,
             stories=FakeStoryStore(now=lambda: AT, sight_mode=mode),
             conversations=store,
             plans=plans,
@@ -421,10 +428,14 @@ async def test_the_hub_chats_window_is_read_inside_the_admitted_work_by_its_sigh
     # The second window shows the first reply, so it reads the schedule for its writer.
     assert scheduled, "the Task Scheduler's episodes were read for a writer"
     assert all(bound is not None and bound == working for _, _, bound, working in scheduled)
-    # Each a work's sight, the owner's ``person`` bound alone (ADR-0420 §6:8); no store
-    # writes a count (§6:10).
+    # Each a work's sight, the owner's ``person`` bound alone (ADR-0420 §6:8), and from
+    # PI-b3b one ``covers`` bound, made from the work's cut's privacy (ADR-0449 §4:1,
+    # ADR-0455 §4); no store writes a count (§6:10).
     assert all(
-        bound is not None and bound.bounds == (SightBound.person(OWNER_PERSON_ID),)
+        bound is not None
+        and tuple(one for one in bound.bounds if one.kind is not SightBoundKind.COVERS)
+        == (SightBound.person(OWNER_PERSON_ID),)
+        and sum(one.kind is SightBoundKind.COVERS for one in bound.bounds) == 1
         for bound, _ in reads
     )
     assert not [one for one in logs if one["event"] == "sight_counted"]

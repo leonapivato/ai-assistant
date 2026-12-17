@@ -154,7 +154,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
     from ai_assistant.core.protocols import ConversationStore, MemoryStore
-    from ai_assistant.core.types import FrozenJson, PeopleSet, Sight, ToolCall
+    from ai_assistant.core.types import FrozenJson, Sight, ToolCall
     from ai_assistant.orchestration.acting import OwnRecordsAnswer
     from ai_assistant.orchestration.bound_stores import Bound, BoundStores
     from ai_assistant.orchestration.disclosure import TurnSupply
@@ -737,9 +737,6 @@ class LookUpScope:
         found: What the round's episode look-ups read, by the deciding decision's id.
         shows: Whether a connections search may find a place, by the place: only one the
             work's authority could use (ADR-0368 §8:2); ``None`` where nothing narrows it.
-        keeps: Where the mode decides, whether a record of given people an episode
-            look-up returns is kept, so its pages are made over those kept (ADR-0394
-            §2:4); ``None`` keeps every one.
         deciding: Whether the engine's cut mode decides, by which an episode look-up
             shows a matter's summary as the posture admits it rather than by
             ``owner_records`` (ADR-0394 §5's row for ``SummaryVisibility``).
@@ -752,7 +749,6 @@ class LookUpScope:
     older: OlderSource | None = None
     found: dict[str, EpisodeLookedUp] = field(default_factory=dict)
     shows: Callable[[str], Awaitable[bool]] | None = None
-    keeps: Callable[[PeopleSet], bool] | None = None
     deciding: bool = False
 
 
@@ -814,7 +810,6 @@ class LookUps:
         sight: Callable[[], Sight],
         older: OlderSource | None = None,
         shows: Callable[[str], Awaitable[bool]] | None = None,
-        keeps: Callable[[PeopleSet], bool] | None = None,
         deciding: bool = False,
     ) -> Iterator[LookUpScope]:
         """Open the scope a round's look-ups run under, around acting.
@@ -826,8 +821,6 @@ class LookUps:
                 §6:6, §7:7).
             older: Where the place window came from, which the older history reads.
             shows: Whether a connections search may find a place; ``None`` for any.
-            keeps: Whether an episode look-up keeps a record of given people (ADR-0394
-                §2:4); ``None`` keeps every one.
             deciding: Whether the engine's cut mode decides (ADR-0394 §5, §6:5).
 
         Yields:
@@ -840,7 +833,6 @@ class LookUps:
             sight=sight,
             older=older,
             shows=shows,
-            keeps=keeps,
             deciding=deciding,
         )
         token = _SCOPE.set(opened)
@@ -1002,7 +994,6 @@ class LookUps:
                     sight=sight,
                     audience=scope.audience,
                     owner_records=scope.owner_records,
-                    keeps=scope.keeps,
                     deciding=scope.deciding,
                 )
             elif capability == READ_EPISODE_CAPABILITY:
@@ -1015,9 +1006,7 @@ class LookUps:
                     deciding=scope.deciding,
                 )
             else:
-                found = await reads.older(
-                    scope.older, page, sight=sight, audience=scope.audience, keeps=scope.keeps
-                )
+                found = await reads.older(scope.older, page, sight=sight, audience=scope.audience)
         except MemoryStoreError, StoryStoreError, ConversationStoreError:
             _log.warning("look_up_not_done", stage="acting", reason="unreadable")
             return _not_done(ToolFailureKind.UNAVAILABLE, "the records could not be read")

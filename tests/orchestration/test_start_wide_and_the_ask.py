@@ -10,6 +10,11 @@ than that person (:func:`~ai_assistant.orchestration.cut.ask_answers`), and nowh
 Where the voices' ground also applies, the one re-run serves both. A chat set wider stands
 in for a group, as §10's rows read for one person.
 
+From PI-b3b the keeping bounds by the starting privacy only the kinds no bound store returns
+(another work's entry, a call's result, a digest's findings) and a ``task`` block's live
+part; every other record is held to it by the store bound to the work's sight, its
+``covers`` bound (ADR-0449 §4:1, §5:1, §5:2; ADR-0457 §2:1).
+
 The engine's end of it, each row of §10 through a chat turn, is ``test_engine_rerun``'s.
 """
 
@@ -96,6 +101,11 @@ OWNERS_PROFILE: Final = Block(
 )
 #: What planning's look-up returned: the owner's memory.
 OWNERS_FIND: Final = Block(kind=BlockKind.MEMORY, people=OWNER, fetched=True)
+#: The owner's running work, another work's entry: a kind no bound store returns, which the
+#: keeping as built stays over (ADR-0449 §5:1).
+OWNERS_WORK: Final = Block(kind=BlockKind.WORK, people=OWNER)
+#: A call's result of the owner's, as a fetch returned it: a kind no bound store returns.
+OWNERS_RESULT: Final = Block(kind=BlockKind.RESULT, people=OWNER, fetched=True)
 #: The work's own input, at the place's privacy.
 ANYONES_INPUT: Final = Block(kind=BlockKind.INPUT, people=ANYONE)
 ANYONES_MESSAGE: Final = Block(kind=BlockKind.MESSAGE, people=ANYONE)
@@ -180,27 +190,36 @@ def test_a_first_pass_in_a_place_set_wider_is_bounded_by_its_starting_privacy(
     label: PeopleSet,
 ) -> None:
     """§3:2: its first pass is put in front of only what its starting privacy admits, its
-    own input and what a fetch returned never kept back; ADR-0394 §2:2 retires."""
+    own input and what a fetch returned never kept back; ADR-0394 §2:2 retires.
+
+    The keeping holds the owner's running work to it; the owner's episode, a kind a bound
+    store returns, it now keeps, the store bound to the work's sight holding it (ADR-0449
+    §5:2, ADR-0457 §2:1). On ``main`` the floor keeping's people limb kept it back."""
     state = _work(label)
 
     held = _keeping(state)
 
     assert held is not None
     assert (held.bound, held.against, held.fetch_floor) == (label, "floor", None)
-    assert not held.keeps(OWNERS_EPISODE)
+    assert not held.keeps(OWNERS_WORK)
+    assert held.keeps(OWNERS_EPISODE)
     assert held.keeps(ANYONES_MESSAGE)
     assert held.keeps(Block(kind=BlockKind.INPUT, people=OWNER))
+    assert held.keeps(OWNERS_RESULT)
     assert held.keeps(OWNERS_FIND)
 
 
-def test_what_is_shown_without_asking_is_bounded_by_the_starting_privacy_too() -> None:
+def test_what_is_shown_without_asking_is_bounded_by_the_stores_not_the_keeping() -> None:
     """§3:5: the profile and pinned memories are put in front only where the starting
-    privacy admits them, as well as the voices; in a chat set to anyone it does not."""
+    privacy admits them; ADR-0449 §5:2, ADR-0457 §2:1: in a chat set to anyone the keeping
+    keeps the owner's, kinds a bound store returns, the stores bound to the work's sight
+    holding them to its ``covers`` bound. On ``main`` the floor keeping's people limb kept
+    them back."""
     held = _keeping(_work(ANYONE))
 
     assert held is not None
-    assert not held.keeps(OWNERS_PROFILE)
-    assert not held.keeps(Block(kind=BlockKind.MEMORY, people=OWNER))
+    assert held.keeps(OWNERS_PROFILE)
+    assert held.keeps(Block(kind=BlockKind.MEMORY, people=OWNER))
 
 
 @pytest.mark.parametrize("decides", [False, True], ids=["voices-count", "voices-decide"])
@@ -283,7 +302,9 @@ def test_an_approvals_work_and_a_counting_build_are_never_asked_into_a_re_run() 
 
 async def test_the_ask_re_runs_the_work_once_naming_the_ask() -> None:
     """§4:3, §12:3: one re-run, ``reading_grounds_reran`` naming the ask; from its second
-    pass on, the work is bounded by its sight alone and is shown the owner's records."""
+    pass on, the work is bounded by its sight alone and is shown the owner's records and
+    running work, which the cut kept back until then (the running work being a kind the
+    keeping stays over, ADR-0449 §5:1)."""
     state = _work(ANYONE)
 
     logs = await _first_pass(state, ANYONES_INPUT, asked=True)
@@ -293,7 +314,7 @@ async def test_the_ask_re_runs_the_work_once_naming_the_ask() -> None:
     assert _reran(logs) == [["ask"]]
     before = _keeping(state)
     assert before is not None
-    assert not before.keeps(OWNERS_EPISODE), "the cut stands until the re-run begins"
+    assert not before.keeps(OWNERS_WORK), "the cut stands until the re-run begins"
 
     state.rerun_begins()
 
@@ -302,6 +323,7 @@ async def test_the_ask_re_runs_the_work_once_naming_the_ask() -> None:
     after = _keeping(state)
     assert after is not None
     assert (after.bound, after.against) == (NO_ONE, "sight")
+    assert after.keeps(OWNERS_WORK)
     assert after.keeps(OWNERS_EPISODE)
     assert after.keeps(OWNERS_PROFILE)
 

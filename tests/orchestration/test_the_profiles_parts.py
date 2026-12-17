@@ -33,6 +33,7 @@ from phases_support import (
     replying,
     said,
     until,
+    written,
 )
 from structlog.testing import capture_logs
 from tables_support import started_tables
@@ -56,6 +57,7 @@ from ai_assistant.core.types import (
     DueNow,
     LinkAct,
     LinkActHow,
+    MessageAuthor,
     NewConversation,
     PeopleSet,
     PersonActHow,
@@ -109,6 +111,7 @@ from ai_assistant.testing import (
 from ai_assistant.testing.memories import memory
 from ai_assistant.testing.parties import OWNERS_FACTS
 from ai_assistant.testing.scores import OWNERS_SAY
+from ai_assistant.testing.tool_calling import DEFAULT_ROUND_TEXT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, MutableMapping, Sequence
@@ -349,18 +352,39 @@ def _says_nothing_of_the_fields(text: str) -> None:
     assert "not set a name for" not in text
 
 
+#: How a stage renders each field whose part the work's sight does not hold (ADR-0454 §4:2).
+NOT_SET: Final = (
+    "has not set a name, nor one for the system",
+    "has not set how they like to be addressed",
+    "has not set the language they write in",
+    "has not set a time zone, so every time below is in the system's zone",
+)
+
+
+def _renders_every_field_not_set(text: str) -> None:
+    """ADR-0454 §4:2, row Y4: no field's value, and each field said to be not set."""
+    for value in (NAME, ADDRESS, ASSISTANT, LANGUAGE, ZONE):
+        assert value not in text, value
+    for sentence in NOT_SET:
+        assert sentence in text, sentence
+
+
 def _event(logs: list[MutableMapping[str, Any]], name: str) -> list[MutableMapping[str, Any]]:
     return [one for one in logs if one["event"] == name]
 
 
-# --- W1: a default chat with providers --------------------------------------------------------
+# --- Y4 (W1's parts): a default chat with providers -------------------------------------------
 
 
-async def test_w1_parts_at_the_owner_alone_are_left_out_of_a_default_chat_with_providers() -> None:
-    """Row W1, §2:2, §4:1: every part at the owner alone fails the test's viewers limb in a
-    default chat whose starting viewers name the providers, so no stage is shown it: the name,
-    the assistant's name, the address and the language are said nothing of, never said to be
-    not set, and the time zone falls back to the system's, in understanding and planning."""
+async def test_y4_parts_at_the_owner_alone_render_as_not_set_in_a_default_chat_with_providers() -> (
+    None
+):
+    """ADR-0457's row Y4 (W1's parts), ADR-0454 §4:2: in a default chat whose starting viewers
+    name the providers, ``main``'s start test left every part at the owner alone out, rendered
+    as withheld (said nothing of, row W1). From PI-b3b the store bound to the work's sight, its
+    ``covers`` bound the owner and the providers, returns none of them, so the name, the name
+    for the system, the address, the language and the time zone each render as not set, in
+    understanding and planning, and the start test has nothing to leave out."""
     hub = await _every_field_at(await _Hub().with_providers(), ALONE)
 
     with capture_logs() as logs:
@@ -370,18 +394,20 @@ async def test_w1_parts_at_the_owner_alone_are_left_out_of_a_default_chat_with_p
     assert start is not None
     assert start.start_privacy == hub.with_the_providers, "the premise: a default chat"
     assert block is not None
-    assert block.at_start == frozenset(ProfileField)
+    assert block.at_start == block.withheld == frozenset()
+    assert block.profile.parts == ()
     for shown in (hub.understood(), hub.briefing()):
-        _says_nothing_of_the_fields(shown)
-        assert "in the system's time zone" in shown
+        _renders_every_field_not_set(shown)
     (assembled,) = _event(logs, "person_block")
-    assert assembled["start_left_out_fields"] == len(ProfileField)
+    assert assembled["start_left_out_fields"] == 0
 
 
-async def test_w1_parts_at_the_owner_and_the_providers_are_shown_beside_one_left_out() -> None:
-    """Row W1's other side, §2:2: a part whose viewers name the owner and the providers covers
-    the default chat's starting privacy and is shown, the zone with it; a part at the owner
-    alone beside them is left out alone, said nothing of."""
+async def test_y4_parts_at_the_owner_and_the_providers_are_shown_beside_one_not_set() -> None:
+    """Row Y4 beside W1's other side, ADR-0454 §2:2 and §4:2: a part whose viewers name the
+    owner and the providers covers the default chat's starting privacy and is shown, the zone
+    with it. A part at the owner alone beside them was, on ``main``, left out by the start
+    test and said nothing of; from PI-b3b the work's sight does not hold it, so its field
+    renders as not set."""
     hub = await _Hub().with_providers()
     wide = _owners(hub.with_the_providers)
     await hub.part(ProfileField.NAME, NAME, wide)
@@ -394,7 +420,7 @@ async def test_w1_parts_at_the_owner_and_the_providers_are_shown_beside_one_left
         assert NAME in shown
         assert ZONE in shown
         assert ADDRESS not in shown
-        assert "not set how they like to be addressed" not in shown
+        assert f"{NAME} has not set how they like to be addressed" in shown
     hub.shown_cover_the_start()
 
 
@@ -412,10 +438,14 @@ async def test_a_sensitive_chat_shows_every_part_at_the_owner_alone() -> None:
     hub.shown_cover_the_start()
 
 
-async def test_the_counting_mode_leaves_out_what_the_deciding_mode_does() -> None:
-    """§2:5: the test decides whatever the mode the engine was built in, while the voices'
-    choice counts as built: in the counting build a part at the owner alone is still left
-    out of a default chat with providers, and the voices count nothing left out."""
+async def test_u7_the_covers_bound_leaves_out_in_the_counting_mode_what_it_does_deciding() -> None:
+    """ADR-0449's row U7 with ADR-0457's row Y9: the ``covers`` bound decides whatever the mode
+    the engine was built in, while the voices' choice counts as built (§2:5). On ``main`` the
+    counting build's start test left each part at the owner alone out of a default chat with
+    providers, rendered as withheld, five fields counted left out at the start. From PI-b3b
+    the store bound to the work's sight returns none of them in the counting build too, so
+    each renders as not set (row Y4), the start test counts nothing left out, and the voices,
+    counting over every kind (Y9), count nothing left out."""
     hub = await _every_field_at(
         await _Hub(mode=CutMode.COUNT, decides=False).with_providers(), ALONE
     )
@@ -424,10 +454,10 @@ async def test_the_counting_mode_leaves_out_what_the_deciding_mode_does() -> Non
         await hub.turn()
 
     for shown in (hub.understood(), hub.briefing()):
-        _says_nothing_of_the_fields(shown)
+        _renders_every_field_not_set(shown)
     (assembled,) = _event(logs, "person_block")
     assert (assembled["voices"], assembled["voices_left_out_fields"]) == ("count", 0)
-    assert assembled["start_left_out_fields"] == len(ProfileField)
+    assert assembled["start_left_out_fields"] == 0
 
 
 # --- W8: the present privacy ------------------------------------------------------------------
@@ -470,10 +500,12 @@ async def test_w8_a_shown_profile_no_longer_narrows_the_present_privacy(
 # --- W3: a place whose starting viewers are anyone or name another person ----------------------
 
 
-async def test_w3_an_owners_work_in_a_place_at_anyone_is_shown_its_parts_at_anyone() -> None:
-    """Row W3, §6: in a place the owner set to anyone, the parts at the owner alone fail the
-    test and the rest pass the keeping, so the block is shown with the name at anyone where
-    ``main`` kept the whole block back; every part shown covers the starting privacy."""
+async def test_w3_a_place_at_anyone_shows_the_name_and_renders_narrower_parts_not_set() -> None:
+    """Row W3 (ADR-0454 §6, §8: its outcome stays) with §4:2: in a place the owner set to
+    anyone the block is shown with the name at anyone. On ``main`` the start test left the
+    parts at the owner alone out, rendered as withheld (said nothing of); from PI-b3b the
+    store bound to the work's sight, its ``covers`` bound anyone, does not return them, so
+    the address and the time zone render as not set. Every part shown covers the start."""
     hub = await _Hub().with_providers()
     await hub.part(ProfileField.NAME, NAME, ANYONES)
     await hub.part(ProfileField.ADDRESS, ADDRESS, ALONE)
@@ -486,17 +518,24 @@ async def test_w3_an_owners_work_in_a_place_at_anyone_is_shown_its_parts_at_anyo
         assert NAME in shown
         assert ADDRESS not in shown
         assert ZONE not in shown
-        assert "not set how they like to be addressed" not in shown
-        assert "not set a time zone" not in shown
+        assert f"{NAME} has not set how they like to be addressed" in shown
+        assert f"{NAME} has not set a time zone" in shown
+    (_, block) = hub.blocks.assembled[0]
+    assert block is not None
+    assert block.at_start == frozenset(), "left out by the store's sight, not by the test"
     hub.shown_cover_the_start()
 
 
-async def test_w3p_a_pin_at_two_persons_is_shown_in_a_place_naming_them_and_the_providers() -> None:
-    """Row W3p, pinned as it stands: in a place whose starting viewers name the owner, another
-    person and the common providers, a pin whose memory names the two persons is kept by the
-    keeping on people sets, so once the block is shown its pin is shown, where ``main`` kept
-    the block back for the address at the owner alone; the memory's viewers do not cover the
-    starting privacy, which names the providers (ADR-0454 §6's note)."""
+async def test_w3p_a_pin_at_two_persons_is_not_shown_in_a_place_naming_them_and_the_providers() -> (
+    None
+):
+    """Row W3p, ended "With PI-b3's `covers` bound on the memory store bound to the work's
+    sight" (ADR-0454 §8, §6's note: row B1's kind for a pin): in a place whose starting viewers
+    name the owner, another person and the common providers, ``main`` showed a pin whose memory
+    names the two persons, kept by the keeping on people sets. From PI-b3b the memory store
+    bound to the work's sight does not return that memory, whose viewers do not cover the
+    starting privacy, so it is shown neither as a pin nor otherwise; the block is shown, the
+    address at the owner alone rendered as not set (ADR-0454 §4:2)."""
     hub = await _Hub().with_providers()
     await hub.part(ProfileField.NAME, NAME, ANYONES)
     await hub.part(ProfileField.ADDRESS, ADDRESS, ALONE)
@@ -506,13 +545,60 @@ async def test_w3p_a_pin_at_two_persons_is_shown_in_a_place_naming_them_and_the_
 
     await hub.turn()
 
-    assert NAME in hub.understood()
-    assert PINNED in hub.understood()
-    assert ADDRESS not in hub.understood()
+    for shown in (hub.understood(), hub.briefing()):
+        assert NAME in shown
+        assert PINNED not in shown
+        assert ADDRESS not in shown
+    assert f"{NAME} has pinned nothing for the system to keep in mind" in hub.understood()
     (start, _) = hub.blocks.assembled[0]
     assert start is not None
     assert not viewers_cover(privacy_of(two), start.start_privacy), "the premise of W3p"
     hub.shown_cover_the_start()
+
+
+# --- ADR-0461's row T3 (in draft): the narrowing in a default chat with providers -----------
+
+
+@pytest.mark.parametrize(
+    "with_providers", [False, True], ids=["owner-and-another", "and-providers"]
+)
+async def test_row_t3_a_record_naming_the_owner_and_another_and_not_the_providers_is_not_shown(
+    *, with_providers: bool
+) -> None:
+    """ADR-0461's row T3 (in draft), only a narrowing: in the owner's default chat with
+    providers, a record whose privacy names the owner and another person and not the
+    providers, a pinned memory and a profile part alike, does not cover the work's
+    ``covers`` bound, so the stores bound to its sight do not return it and it is shown
+    nowhere, the part rendering as not set (ADR-0454 §4:2); the same records naming the
+    providers too are shown. On ``main`` the stores bound to the owner's sight returned both
+    (its bound by requester sees a record naming the owner), and what the stages then showed
+    of them was the start test's and the floor keeping's (ADR-0454's rows W1, W5p)."""
+    hub = await _Hub().with_providers()
+    named = (OWNER_PERSON_ID, OTHER, *((hub.provider, hub.carrier) if with_providers else ()))
+    await hub.part(ProfileField.NAME, NAME, ANYONES)
+    await hub.part(ProfileField.ADDRESS, ADDRESS, _owners(Viewers.named(named)))
+    # The memory and the owner's pin of it alike at those viewers.
+    await hub.store.add(memory("m-pinned", PINNED, score=_owners(Viewers.named(named))))
+    pin = await hub.people.add_pin(
+        OWNER_PERSON_ID, "m-pinned", act=PANEL, score=_owners(Viewers.named(named))
+    )
+    assert pin.kind.value == "written"
+    await hub.open()
+
+    await hub.turn()
+
+    for shown in (hub.understood(), hub.briefing()):
+        assert NAME in shown
+        assert (ADDRESS in shown) is with_providers
+        assert (PINNED in shown) is with_providers
+    if not with_providers:
+        assert f"{NAME} has not set how they like to be addressed" in hub.understood()
+    # ADR-0461 §3:4: and its reply is sent, in both cases.
+    assert hub.conversation is not None
+    sent = await written(hub.harness, hub.conversation)
+    assert [one.text for one in sent if one.author is MessageAuthor.ASSISTANT] == [
+        DEFAULT_ROUND_TEXT
+    ]
 
 
 # --- W4 and §3:2: the verdict lifted at the ask, and not before -------------------------------
@@ -561,35 +647,47 @@ async def test_w5_a_part_at_no_one_is_left_out_and_its_siblings_shown_after_the_
     assert "has not set the language they write in" in hub.understood()
 
 
-async def test_w5p_a_pin_at_the_owner_alone_is_shown_after_the_cut_in_a_default_chat() -> None:
-    """Row W5p, pinned as it stands: in a default chat with providers, with a part at no one
-    beside a name at the owner and the providers, ``main`` kept the block back after the cut,
-    its pin with it; from PI-b2 the block is shown, and its pin at the owner alone is kept
-    by the people-set keeping and shown to planning."""
+async def test_w5p_a_pin_at_the_owner_alone_is_not_shown_in_a_default_chat() -> None:
+    """Row W5p, ended "With PI-b3's `covers` bound on the memory store bound to the work's
+    sight" (ADR-0454 §8, §6's note: row B1's kind for a pin): in a default chat with providers,
+    with a part at no one beside a name at the owner and the providers, ``main`` showed the
+    block after the cut with its pin at the owner alone, kept by the people-set keeping. From
+    PI-b3b the memory store bound to the work's sight, its ``covers`` bound the owner and the
+    providers, does not return that memory, so the pin is shown to neither understanding nor
+    planning; the name is shown and the part at no one renders as not set (row W5, §4:2)."""
     hub = await (await _Hub().with_providers()).no_ones_part()
     await hub.part(ProfileField.NAME, NAME, _owners(hub.with_the_providers))
     await hub.pinned(PINNED, ALONE)
 
     await hub.turn()
 
-    assert NAME in hub.briefing()
-    assert PINNED in hub.briefing()
-    assert HIDDEN not in hub.briefing()
+    for shown in (hub.understood(), hub.briefing()):
+        assert NAME in shown
+        assert PINNED not in shown
+        assert HIDDEN not in shown
+        assert f"{NAME} has not set the language they write in" in shown
+    assert f"{NAME} keeps nothing in mind for the system yet" in hub.briefing()
 
 
 # --- §3:1: planning's re-read tells no part the start left out as news ------------------------
 
 
-async def test_the_news_re_read_tells_no_part_the_start_left_out() -> None:
-    """§3:1: planning's re-read for news takes the same start, so a later round's news names
-    no part the start left out, and says none is not set."""
+async def test_y4_the_news_re_read_tells_no_part_the_sight_does_not_hold() -> None:
+    """Row Y4 at planning's re-read for news, with §3:1 and §4:2: on ``main`` the re-read took
+    the same start, so no round named a part at the owner alone, nor said any field not set.
+    From PI-b3b the store bound to the work's sight does not hold those parts, so every
+    round's briefing renders each field as not set, and no round's news names one."""
     hub = await _every_field_at(await _Hub().with_providers(), ALONE)
 
     await hub.turn()
 
     assert len(hub.planning.calls) >= 2, "the premise: a later round with its news"
     for call in range(len(hub.planning.calls)):
-        _says_nothing_of_the_fields(hub.exchange(call))
+        exchange = hub.planning.calls[call].exchange
+        _renders_every_field_not_set(exchange.briefing)
+        news = json.dumps([step.model_dump(mode="json") for step in exchange.steps])
+        _says_nothing_of_the_fields(news)
+    assert "Nothing else has changed since the last round" in hub.exchange(1)
 
 
 # --- a work that is no person's ---------------------------------------------------------------

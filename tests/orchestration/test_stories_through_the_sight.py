@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from phases_support import phases_harness
+from sight_support import by_whom
 from story_support import (
     AT,
     OWNER_ONLY,
@@ -550,7 +551,7 @@ async def test_the_engines_pass_hands_the_story_stages_its_works_sight(
         await chat_turn(harness, _TURN)
     works = [one for one in sights if one.reader is SightReader.WORK]
     assert works
-    assert all(one.bounds == (SightBound.person(OWNER_PERSON_ID),) for one in works)
+    assert all(by_whom(one) == (SightBound.person(OWNER_PERSON_ID),) for one in works)
     assert not [one for one in logs if one["event"] == "sight_counted"]
 
 

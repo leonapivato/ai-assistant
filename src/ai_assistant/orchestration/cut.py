@@ -319,6 +319,18 @@ class BlockKind(StrEnum):
     """A call's listing of scheduled tasks and works."""
 
 
+#: The kinds of block no bound store returns (ADR-0449's Words): another work's entry or an
+#: offer's view, a call's result as the tool returned it, and a digest's findings. The
+#: floor keeping's people limb and its fetch floor stay over these alone (ADR-0449 §5:1),
+#: and are removed over every kind a bound store returns, whose records the work's
+#: ``covers`` bound already holds to (§5:2, ADR-0457 §7's table): "the list of kinds
+#: decides". A ``task`` block is a bound store's in part, and the keeping stays over its
+#: live part alone (:attr:`Block.live`, ADR-0457 §7:4).
+NO_BOUND_STORE: Final[frozenset[BlockKind]] = frozenset(
+    {BlockKind.WORK, BlockKind.RESULT, BlockKind.EVIDENCE}
+)
+
+
 class PeopleKind(StrEnum):
     """A people set's kind, as §6:3's events name a floor and a cut."""
 
@@ -349,6 +361,12 @@ class Block:
     built. A block built with none, as one built only to decide whether it is kept is,
     contributes the conversion of the people and the say and level it was built with
     (:attr:`contribution`).
+
+    ``live`` is, for a ``task`` block alone, the people of its live part, built from the
+    engine's live states: a listing's running entries and a stop's account's running and
+    starting activations (ADR-0457 §7:4). The floor keeping tests those people alone for
+    such a block, and keeps it back whole where they fail; ``None`` where it has no live
+    part. Like ``score``, it takes no part in a block's equality.
     """
 
     kind: BlockKind
@@ -357,6 +375,7 @@ class Block:
     said: Said = NOTHING
     lowers: str | None = None
     score: Score | None = field(default=None, compare=False, repr=False)
+    live: PeopleSet | None = field(default=None, compare=False, repr=False)
 
     @property
     def said_as(self) -> str:
@@ -842,18 +861,46 @@ def below(people: PeopleSet, bound: PeopleSet) -> bool:
     return people_meet(bound, people) != bound
 
 
+def _floor_tested(block: Block) -> PeopleSet | None:
+    """The people the floor keeping tests ``block`` by, or ``None`` where it tests none.
+
+    A block of a kind no bound store returns (:data:`NO_BOUND_STORE`) by its own people,
+    as built (ADR-0449 §5:1); a ``task`` block by its live part's alone (ADR-0457 §7:4);
+    and a block of every other kind by none: the work's ``covers`` bound holds what a bound
+    store returns, and the people limb and fetch floor are removed over it (ADR-0449 §5:2).
+    """
+    if block.kind in NO_BOUND_STORE:
+        return block.people
+    if block.kind is BlockKind.TASK:
+        return block.live
+    return None
+
+
 def kept_back(block: Block, bound: PeopleSet) -> bool:
     """Whether the cut ``bound`` would keep ``block`` back.
 
     Below it, and neither the work's own input (§2:3) nor what a fetch returned, which
-    nothing leaves out for being below the cut (§2:4).
+    nothing leaves out for being below the cut (§2:4). Tested over a kind no bound store
+    returns, and a ``task`` block's live part, alone (:func:`_floor_tested`, ADR-0449 §5,
+    ADR-0457 §7:4): a block of any other kind is never kept back by it, nor counted.
     """
-    return block.kind is not BlockKind.INPUT and not block.fetched and below(block.people, bound)
+    people = _floor_tested(block)
+    return (
+        block.kind is not BlockKind.INPUT
+        and not block.fetched
+        and people is not None
+        and below(people, bound)
+    )
 
 
 def fetch_kept_back(block: Block, floor: PeopleSet) -> bool:
-    """Whether a work with no sender's ``floor`` would keep back what a fetch returned (§2:4)."""
-    return block.fetched and below(block.people, floor)
+    """Whether a work with no sender's ``floor`` would keep back what a fetch returned (§2:4).
+
+    Over a kind no bound store returns, and a ``task`` block's live part, alone
+    (:func:`_floor_tested`; ADR-0449 §5:1, §5:2; ADR-0457 §7:4).
+    """
+    people = _floor_tested(block)
+    return block.fetched and people is not None and below(people, floor)
 
 
 def say_below(say: SayField, cut: SayField) -> bool:
@@ -968,7 +1015,13 @@ class BlockList:
         self._held: dict[object, Block] = {}
 
     def add(
-        self, key: object, kind: BlockKind, source: HeldSource, *, fetched: bool = False
+        self,
+        key: object,
+        kind: BlockKind,
+        source: HeldSource,
+        *,
+        fetched: bool = False,
+        live: PeopleSet | None = None,
     ) -> None:
         """Hold the block ``source`` is rendered from under ``key``, once.
 
@@ -984,6 +1037,7 @@ class BlockList:
             kind: Its kind of record.
             source: What it is rendered from.
             fetched: Whether a fetch returned it (§2:4).
+            live: For a ``task`` block, the people of its live part (:attr:`Block.live`).
         """
         people = people_of(source)
         said = said_of(source)
@@ -997,6 +1051,7 @@ class BlockList:
                 said=said,
                 lowers=_lowers(source),
                 score=score,
+                live=live,
             )
             return
         joined = held.said.taken_with(said)
@@ -1090,7 +1145,11 @@ class TakenCut:
     grounds_decide: bool = False
 
     def first_pass_below(self, cut: PeopleSet) -> bool:
-        """Whether its first pass was put in front of a block below ``cut`` (§4:3)."""
+        """Whether its first pass was put in front of a block below ``cut`` (§4:3).
+
+        As the floor keeping reads it (:func:`kept_back`): over the kinds no bound store
+        returns and a ``task`` block's live part alone (ADR-0457 §2:1).
+        """
         return any(kept_back(one, cut) for one in self.first_pass)
 
     def below_on(self, said: Said | None, *, asked: bool = False) -> tuple[RerunGround, ...]:
@@ -1356,7 +1415,9 @@ def _by_kind(
 ) -> tuple[tuple[str, int], ...]:
     """How many of ``blocks`` ``bound`` would keep back, by kind, every kind named.
 
-    The cut's, or with ``fetches`` a floor's of what a fetch returned. Pairs of a kind's
+    The cut's, or with ``fetches`` a floor's of what a fetch returned; over the kinds no
+    bound store returns and a ``task`` block's live part alone, a count of every other kind
+    being zero (ADR-0457 §2:1). Pairs of a kind's
     code and its count, never a mapping keyed by kind: the hub log's redaction masks every
     value under a key naming a message or a memory, a count included, so a kind is
     carried as a value.
@@ -1374,7 +1435,8 @@ def cut_counted(
     In codes and numbers alone (§6:4): the floor's and the cut's kinds, how many links the
     first pass named and how many could not be read, whether the work would have re-run
     (its first pass was put in front of a block below its cut, §4:3), how many blocks of
-    its first pass were below the cut, by kind, whether the work has a sender, and the
+    its first pass were below the cut, by kind, each over the kinds the floor keeping
+    still tests (:func:`kept_back`, ADR-0457 §2:1), whether the work has a sender, and the
     work's kind and bounds as ADR-0383 §11:2 codes them. No text, no person's words and
     no identifier, and to the hub's log alone.
     """
@@ -1406,7 +1468,8 @@ def run_counted(  # noqa: PLR0913 — the run's blocks, its bound and which, the
     """Write §6:3's event at a run, while the mode counts.
 
     How many of the run's blocks the cut, or on a first pass of a work with no sender
-    its floor (§2:2), would have kept from it, by kind; in codes and numbers alone (§6:4).
+    its floor (§2:2), would have kept from it, by kind, over the kinds the floor keeping
+    still tests (ADR-0457 §2:1); in codes and numbers alone (§6:4).
 
     Args:
         blocks: The run's blocks.
@@ -1445,7 +1508,9 @@ def grounds_cut_counted(state: ActivationState, *, stage: str) -> None:
     pass named and how many could not be read; how many blocks of its first pass were
     below the cut on the people limb (``say_below``) and on the strength limb
     (``level_below``), by kind (ADR-0409 §7:1); and whether the work would have re-run on
-    either where the audience alone would not have had it re-run. Nothing reads it, and
+    either where the audience alone would not have had it re-run, the audience's read as
+    the floor keeping reads it (:meth:`TakenCut.first_pass_below`, ADR-0457 §2:1); the
+    limbs over every kind (§2:2). Nothing reads it, and
     nothing decides on it (§6:2). Written for a work whose cut is taken and that has a
     sight, only while the ground counts (§6:3): nothing where it decides
     (:attr:`TakenCut.grounds_decide`), and nothing otherwise. Each limb is counted as
@@ -1843,8 +1908,12 @@ class Keeping:
     A block below :attr:`bound` is kept back, but the work's own inputs, never below it
     (§2:3), and what a fetch returned, which nothing leaves out for being below the cut
     (§2:4); what a fetch returned below :attr:`fetch_floor` is kept back, a work with no
-    sender's floor (§2:4). Where the voices' ground decides, a block below the cut's say
-    and level (:attr:`said`) on either limb is kept back too, with the same two exceptions
+    sender's floor (§2:4). Both limbs test a block of a kind no bound store returns, and a
+    ``task`` block's live part, alone (:func:`kept_back`, :func:`fetch_kept_back`;
+    ADR-0449 §5, ADR-0457 §7:4): what a bound store returns is held to the work's
+    ``covers`` bound by the store itself. Where the voices' ground decides, a block below
+    the cut's say and level (:attr:`said`) on either limb is kept back too, with the same
+    two exceptions
     (ADR-0398 §4:6, ADR-0409 §2:5); what a work is shown without asking among them, with no
     block exempt (ADR-0409 §3:1). Where the cut's voices as they stand hold anyone's voice,
     a join's among them, no block is below them on that ground (ADR-0406 §2:1, §2:3). A
@@ -1876,15 +1945,25 @@ class Keeping:
             return False
         return self.fetch_floor is None or not fetch_kept_back(block, self.fetch_floor)
 
-    def keeps_source(self, kind: BlockKind, source: BlockSource, *, fetched: bool = False) -> bool:
+    def keeps_source(
+        self,
+        kind: BlockKind,
+        source: BlockSource,
+        *,
+        fetched: bool = False,
+        live: PeopleSet | None = None,
+    ) -> bool:
         """Whether the block ``source`` is rendered from is put in front of the run.
 
         Its people are :func:`people_of`'s, and its say and level :func:`said_of`'s, as a
         :class:`BlockList` lists it; a source that is a people set alone, as a story's
-        header's score, adds no one and lowers nothing.
+        header's score, adds no one and lowers nothing. ``live`` is a ``task`` block's live
+        part's people (:attr:`Block.live`).
         """
         said = NOTHING if isinstance(source, PeopleSet) else said_of(source)
-        return self.keeps(Block(kind=kind, people=people_of(source), fetched=fetched, said=said))
+        return self.keeps(
+            Block(kind=kind, people=people_of(source), fetched=fetched, said=said, live=live)
+        )
 
     def decided(self, kept_back: Iterable[BlockKind], *, stage: str, blocks: int) -> None:
         """Write the deciding mode's one event for a run bounded by this keeping.
@@ -1948,8 +2027,12 @@ def keeping(
     is taken, and the cut as it stands after, which is that floor met with each later join
     (§3:3). A work's own inputs and what a fetch returned are never kept back by it
     (:func:`kept_back`); a work with no sender's fetches are bounded by its floor too
-    (§2:4, ADR-0412 §4:2). Which work has a sender is :func:`has_a_sender`'s to say, by
-    both modes: one whose inputs hold none, a task's occurrence, an approval's outcome, an
+    (§2:4, ADR-0412 §4:2). From PI-b3b both limbs bound only the blocks no bound store
+    returns and a ``task`` block's live part (ADR-0449 §5, ADR-0457 §7:4); every other
+    block is held to the work's ``covers`` bound by the store bound to its sight (ADR-0449
+    §4:1), and the voices' limb stays over every kind (§5:2). Which work has a sender is
+    :func:`has_a_sender`'s to say, by both modes: one whose inputs hold none, a task's
+    occurrence, an approval's outcome, an
     event, is one with no sender, save, from the check's switch, a task's work whose author
     in advance is a person (ADR-0398 §5:1). A work with no floor, as a pass built with no
     labels has, takes no cut and keeps nothing back, as it counts nothing. Before the cut,

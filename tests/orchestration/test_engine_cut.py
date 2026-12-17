@@ -6,6 +6,7 @@ import asyncio
 from typing import Any, Final
 
 import pytest
+from sight_support import OWNERS_DEFAULT_CHAT
 from story_support import AT, OWNER_ONLY, activation, episode, story
 from test_engine import Harness
 
@@ -53,6 +54,7 @@ async def test_a_story_store_handed_in_the_holder_alone_is_read_for_the_cut() ->
         id_factory=lambda: WORK_ID,
         senders=(OWNER_READ,),
         labels=(PeopleSet.anyone(),),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
     version = ActivationUnderstanding(
         version=1,
@@ -103,6 +105,7 @@ async def test_a_stalled_story_read_leaves_the_pass_its_time(
         id_factory=lambda: WORK_ID,
         senders=(OWNER_READ,),
         labels=(PeopleSet.anyone(),),
+        starting_privacy=OWNERS_DEFAULT_CHAT,
     )
     version = ActivationUnderstanding(
         version=1,

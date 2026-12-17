@@ -760,8 +760,9 @@ async def test_the_schedules_window_tells_a_rules_step_by_the_occurrence_that_sp
 
     steps = lineage_steps((held, step.task), {}, NEW_YORK)
 
-    # The occurrence pushed to the step's parent is the second, still running.
-    assert steps[1].text.startswith("Step 1, running, or about to start: ")
+    # The occurrence pushed to the step's parent is the second, still running. No episode
+    # was read for the start, so there is no start line (ADR-0457 §4:5).
+    assert steps[0].text.startswith("Step 1, running, or about to start: ")
 
 
 def test_read_back_of_a_task_due_now() -> None:
