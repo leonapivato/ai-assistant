@@ -40,7 +40,8 @@ both trees, found two that did not hold, stopped on them, and was given its read
 rulings; a pre-review of the draft found two more routes and a merged sentence, ruled on (§11).
 
 **As read**, on `main` at `687427076`, whose code is that of `3815572e6` (the commits since change
-decisions alone), and on the swap's branch, PR #4175's head, at `9e4b4054f`, which is not merged
+decisions alone), and on the swap's branch, PR #4175's head, at `9e4b4054f` (for row T7b and the
+card's route, at `c15878c5d`), which is not merged
 and is read here only for what it would do: first read at `ae02d918c`, its code since then mended
 on pre-reviews of its own, each mending named where it moves a row (*read*, `git diff`). Each fact
 is marked *read* (from the text or the code), *evaluated* (by running `core`'s functions), or *not
@@ -172,10 +173,11 @@ a link to an episode the sight does not hold no longer show; that PI-b3b follows
 **§2:3's routes, on the swap's head** (*read* at `9e4b4054f`). Mended there: a hub chat's window
 message, an approval's context and the older history carry no label or link for an episode the
 bound memory store does not return (`chat._held_links`, `Engine._approval_link`,
-`EpisodeLookUpReads._medium`; row T7). **Still a stop there**: the line's window links a card to the
-episode that asked for it without testing that the work's sight holds that episode
-(`TelegramReader._window`), so a card a running process posted carries its asking episode's label
-where the bound store does not return it; the code lane is mending it. **A task's firing's zone**,
+`EpisodeLookUpReads._medium`; row T7). And at the head `c15878c5d`, the line's window's cards: a
+card is shown, and linked to its asking activation, only where the memory store bound to the work's
+sight returns that activation's episode, whether its words are the process's own or read from the
+episode's entry, and a failed read shows no card (`TelegramCards.on_line`; rows T7 and T7b). No
+known route is left a stop at that head. **A task's firing's zone**,
 not a route of §2:3's: its input and window are computed in the zone its push read and name it only
 where the zone's part's privacy covers the task's (`Engine._zone_told`, `zone_said`). That is not
 always the firing's own sight's answer: where no requester is a person (an assistant-set task, an
@@ -473,8 +475,8 @@ work's sight holds the asking episode (`Engine._approval_link`); an older-histor
 the bound store returned its episode (`EpisodeLookUpReads._medium`). `main` kept every link its
 bookkeeping and effect records gave. The condition is any label or link to an episode the bound
 store does not return; the routes known, not exhaustive, are those three and the line's window's
-card linked to its asking episode (`TelegramReader._window`), which is §2:3's stop at the head read
-until the code lane's mending. **What reads the link**: understanding gives a linked message
+card linked to its asking episode, mended at `c15878c5d` by leaving out the card itself (row T7b).
+**What reads the link**: understanding gives a linked message
 its episode's identifier, so the episode window's record of the same exchange is rendered with it
 under its label (ADR-0276 §3; `understanding._ChannelItem`), and a label so shown is what a work
 cites to continue a story through that exchange, which the links stage then joins; planning renders
@@ -485,6 +487,22 @@ is the owner's alone, so it continues no story by it, where `main` linked an epi
 its expectation inverted). **The same branch** drops a link to an episode never written, and to one
 not live or expired, which `get_many` does not return either way; an open episode is returned where
 the sight holds it and linked as on `main`. Only narrows what is shown.
+
+**T7b, a card whose asking episode the sight does not hold** (*read* at `c15878c5d`; the code
+lane's pin, `test_the_swap_card_links`). A card is its asking activation's message, recorded by
+that episode's call entry (ADR-0361 §4:3), and shows what its request does not record. From PI-b3b
+`TelegramCards.on_line` shows a card in the line work's window, and links it, only where the memory
+store bound to the work's sight returns its asking activation's episode with its processing record,
+whether the words are this process's own or read from the entry; where the read fails, no card is
+shown. On `main` a card this process posted was shown and linked whatever the sight held; one read
+after a start was already left out where the bound store did not return its episode
+(`_posted_words` through the bound memory store). So **the card itself is not in the line work's
+window** where its asking episode is not returned. Known cases, not exhaustive: an episode narrowed
+after the ask; one never written; one expired; one open at a score the sight does not hold. It only
+narrows what is shown, as ADR-0420 §6:3's and §6:6's own outcome; ADR-0442 §12:1's "shown as built"
+stays true, the built mechanism after a start being the one now applied to every card, and takes no
+record. **Unchanged**: the tap, the approvals panel, which lists and taps every request by the
+owner's sight, and the card as posted in the chat.
 
 **T8 and T9, after the ask** (*read* at `9e4b4054f`; not driven). Row X6 of ADR-0455 has the
 windows read again "bounded to what the first reads could have held", fewer than a window's size
@@ -513,7 +531,7 @@ Duties, not rules:
   ground for asking; the email unasked only where its row was lowered), T5d and T5e; that under the audiences the check of a send reads,
   no reply or card `main` holds back goes out on T1's ground; with ADR-0455's row X14, ADR-0457's row Y12, and that what the routes put into a sent reply
   is written into its work's episode at the wider privacy (T5c).
-- **Rows T6 to T9**, with T7's story continued by no label; and that ADR-0455's row X14
+- **Rows T6 to T9, T7b among them**, with T7's story continued by no label; and that ADR-0455's row X14
   remains told as not driven: the code lane attempted it, did not drive it, and reads it as unable to
   occur on today's routes, which is read and not established.
 - **Before PI-b3b merges**: #4182 closed by a change in the story store, dispatched as its own lane
@@ -559,7 +577,8 @@ composition with one person admitted, against `main` at `687427076`. Marked with
 | T5d | An owner's work in a place set to anyone, and a profile part narrower than anyone | Left out by the start test, rendered said nothing of | Not held, rendered not set | Only narrows what is shown; a set field said to be not set | ADR-0454's W3, §4:1, §4:2 | ADR-0454's W3 for the start test; ADR-0457's Y4 for a default chat | Read, not driven |
 | T5e | An owner's work in a place set to anyone, the zone's part narrower than anyone, and a task's times | The zone named | Bare local times in the person's zone | Only narrows what is shown | ADR-0457 §5:5 | ADR-0457's Y1 for a default chat | Read, not driven |
 | T6 | A task's firing, before the ask answers, and a lineage task, or a lineage, parent or waited-on episode, that does not cover its task's privacy (a task set at anyone whose lineage began in a sensitive chat; not exhaustive); and, for the start line alone, a starting activation still running or a memory store that cannot be read | Shown: the start line, each step's run time and episode link, the parent's and waited-on episodes linked | Left out: no start line, a step without its run time and link, no such links | Only narrows what is shown | §5:2; ADR-0420 §6:3, §6:6 | No | Read; the code lane reports its pin |
-| T7 | A hub chat's window message, an approval's context or an older-history message linked to an episode the memory store bound to the work's sight does not return (a later turn in a chat set to anyone, its earlier turn's episode the owner's alone; an episode never written or not live; the line's card linked to its asking episode, mended after the head read; not exhaustive) | Linked and labelled; a later work may continue a story by it | No link and no label; no story continued by it | Only narrows what is shown | §5:3; ADR-0420 §6:6, §6:12 | No | Read; the code lane reports its pins and the story case driven |
+| T7 | A hub chat's window message, an approval's context or an older-history message linked to an episode the memory store bound to the work's sight does not return (a later turn in a chat set to anyone, its earlier turn's episode the owner's alone; an episode never written or not live; the line's card linked to its asking episode (row T7b); not exhaustive) | Linked and labelled; a later work may continue a story by it | No link and no label; no story continued by it | Only narrows what is shown | §5:3; ADR-0420 §6:6, §6:12 | No | Read; the code lane reports its pins and the story case driven |
+| T7b | A card in the line work's window whose asking activation's episode the memory store bound to the work's sight does not return (an episode narrowed after the ask, never written, expired, or open at a score the sight does not hold; not exhaustive) | A card this process posted shown and linked whatever the sight held; one read after a start left out | Not shown and not linked, whoever's words; a failed read shows no card | Only narrows what is shown; the tap, the panel and the card in the chat unchanged | §5's note on T7b; ADR-0420 §6:3, §6:6; ADR-0442 §12:1 | No | Read; the code lane's pin `test_the_swap_card_links` |
 | T8 | After understanding's ask, the second read of a channel window, and a hub's line, a line message or a card written between the input and the first read | Shown whole, the keeping's bound no one | Not in the second read, which admits nothing past the input's last position | Only narrows what is shown | §5's note on T8 and T9; ADR-0455 §5:2 | No: X6 names records arriving since the first read | Read |
 | T9 | A task's firing whose input and window were told with no zone named (ADR-0457 §5:5), after understanding's ask answers | The zone named | Still no zone named, the input and the re-read window told as on the first pass, though the re-run's sight holds the part | Only narrows what is shown | §5's note on T8 and T9; ADR-0457 §5:5 | No: X6 speaks of what is read again, not of naming | Read |
 
@@ -577,7 +596,7 @@ sight holds; the empty-section notes still given by a stage's keeping.
 | §4:1, §4:2 and rows T4, T4c | Never by a lane of the build: ADR-0420 §6:6's own outcome |
 | §4:3, row T4b and §9's record on ADR-0304 §4:2 | With ADR-0452 §2:1, at the latest the last lane |
 | Rows T5d, T5e | As ADR-0457 §11 has rows Y4 and Y1 |
-| §5:2, §5:3 and rows T6, T7 | Never by a lane of the build: ADR-0420 §6:3's and §6:6's own outcome |
+| §5:2, §5:3 and rows T6, T7, T7b | Never by a lane of the build: ADR-0420 §6:3's and §6:6's own outcome |
 | Rows T8, T9 | With ADR-0455 §5:2 and ADR-0457 §5:5, at the latest the last lane |
 | §9:2 | With ADR-0457 §7:4, at the latest the last lane |
 | §5:1 | With PI-b3b's merge and review, and at the latest the last lane |
@@ -704,6 +723,8 @@ ADR-0369 §10; ADR-0438 §2, §3.
 - Of 2026-12-17, on an independent second read of the swap's fixes: the line's card as a route of
   T7 and §2:3's stop; the firing's zone kept as ADR-0457 §5:5 by its words; T6's start line widened;
   rows T8 and T9 after the ask.
+- Of 2026-12-17, on the code lane's mending of the card route: row T7b, the card itself left out
+  where its asking episode is not returned, and §2:3's note with no known route left a stop.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
 the notes; the conditions and known cases; §7's rows and marks; §8's endings; and §9's account of
