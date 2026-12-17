@@ -1,6 +1,6 @@
 # 460. For the length of the build, how the authorizer's swap is read, and what it changes that ADR-0451's rows do not list
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Scope: lane PO-d2, the swap at the authorizer (ADR-0451 §2:3), and what it does that ADR-0444
   §15's, ADR-0451 §9's and ADR-0455 §9's rows do not name, holding for the length of the build
