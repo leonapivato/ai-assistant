@@ -156,9 +156,9 @@ a link to an episode the sight does not hold no longer show; that PI-b3b follows
 > **Normative.** A route found later by which anything more of a record left out reaches the pass
 > that writes such a reply, card or call is no case of §2:1: it is a stop for the lane that finds
 > it, and the coordinator's to rule; until #4182 is closed by a change, its route is such a stop,
-> and so, until PI-b3b's own change mends each, are a held line window message linked to an episode
-> its sight does not hold (ADR-0420 §6:12) and a task's firing that names the person's zone where
-> its sight does not hold the zone's part (ADR-0457 §5:5).
+> and so, until PI-b3b's own change mends each, is every route by which a window message, a card,
+> an approval's context or an older-history message carries a label or a link for an episode the
+> memory store bound to the work's sight does not return (ADR-0420 §6:6, §6:12).
 
 > **Normative.** PI-b3b pins §2:1 by a test named for row T1, in which an owner's work in a place
 > whose starting viewers the owner set to anyone, on a fixture holding no memory, story, request or
@@ -169,11 +169,20 @@ a link to an episode the sight does not hold no longer show; that PI-b3b follows
 > row set by the owner's command to a level the work's voices meet, asked about on `main` as beyond
 > the mark and run unasked from PI-b3b.
 
-**§2:3's two mendings, on the swap's head** (*read* at `9e4b4054f`): a hub chat's window message,
-an approval's context and the older history carry no label or link for an episode the bound memory
-store does not return (`chat._held_links`, `Engine._approval_link`, `EpisodeLookUpReads._medium`; row
-T7); and a task's firing's input and window are computed in the zone its push read and name it only
-where the zone's part's privacy covers the task's (`Engine._zone_told`, `zone_said`; ADR-0457 §5:5).
+**§2:3's routes, on the swap's head** (*read* at `9e4b4054f`). Mended there: a hub chat's window
+message, an approval's context and the older history carry no label or link for an episode the
+bound memory store does not return (`chat._held_links`, `Engine._approval_link`,
+`EpisodeLookUpReads._medium`; row T7). **Still a stop there**: the line's window links a card to the
+episode that asked for it without testing that the work's sight holds that episode
+(`TelegramReader._window`), so a card a running process posted carries its asking episode's label
+where the bound store does not return it; the code lane is mending it. **A task's firing's zone**,
+not a route of §2:3's: its input and window are computed in the zone its push read and name it only
+where the zone's part's privacy covers the task's (`Engine._zone_told`, `zone_said`). That is not
+always the firing's own sight's answer: where no requester is a person (an assistant-set task, an
+entity's), the firing's sight holds no person and so reads the hub's zone, while the person's zone is
+named where its part covers the task's privacy, as on `main`. The coordinator ruled it kept: it is
+ADR-0457 §5:5 by its words, which compare the work's sight's zone with §5:4's read, both the hub's
+there, and it names only what the task's whole audience may see.
 
 **The condition, and the cases known; this list is not exhaustive** (*read*; *evaluated* on
 `core`; the code lane reports T1's reply driven on both trees through the production root). The
@@ -431,7 +440,8 @@ condition, with §2:2's clause:
 > §6:6's own outcome, that a task's firing, on its first pass and on every pass where understanding's
 > ask does not answer, is shown no start line, no run time and no episode link for a lineage step,
 > and no link to its parent's or a waited-on task's episode, where its sight does not hold the
-> episode or the task concerned.
+> episode or the task concerned; and no start line where the starting activation is still running
+> or the memory store cannot be read.
 
 > **Normative.** For the length of the build it is accepted, from PI-b3b, as ADR-0420 §6:3's and
 > §6:6's own outcome, that a hub chat's window message, an approval's context and the older history
@@ -444,7 +454,10 @@ its waited-on tasks are read through the plan and memory stores bound to that si
 and again at a re-run's start after the ask, `_TaskPass.lineage_again`). Where a lineage task, or a
 lineage, parent or waited-on episode, does not cover the task's privacy: the start line is left
 out where the starting activation's episode is not returned (`lineage_steps`), where `main` gave it
-or said "Start: an activation whose episode is not to be read"; an ancestor step whose run's episode
+or said "Start: an activation whose episode is not to be read". The start line is also left out
+where the starting activation is still running, its open episode being dropped
+(`without_open_episodes`), and where the memory store cannot be read; in both `main` said its
+episode was not to be read; an ancestor step whose run's episode
 is not returned is told without its run's start time and episode link; a lineage task not returned
 is not a step; and the parent's and waited-on tasks' episodes are not linked. Known cases, not
 exhaustive: a task set at anyone from a place set to anyone whose lineage began in the owner's
@@ -458,7 +471,10 @@ episode's label, only where the memory store bound to the work's sight returns t
 (`chat._held_links`; a failed read links nothing); an approval's context only where the approve's
 work's sight holds the asking episode (`Engine._approval_link`); an older-history message only where
 the bound store returned its episode (`EpisodeLookUpReads._medium`). `main` kept every link its
-bookkeeping and effect records gave. **What reads the link**: understanding gives a linked message
+bookkeeping and effect records gave. The condition is any label or link to an episode the bound
+store does not return; the routes known, not exhaustive, are those three and the line's window's
+card linked to its asking episode (`TelegramReader._window`), which is §2:3's stop at the head read
+until the code lane's mending. **What reads the link**: understanding gives a linked message
 its episode's identifier, so the episode window's record of the same exchange is rendered with it
 under its label (ADR-0276 §3; `understanding._ChannelItem`), and a label so shown is what a work
 cites to continue a story through that exchange, which the links stage then joins; planning renders
@@ -469,6 +485,21 @@ is the owner's alone, so it continues no story by it, where `main` linked an epi
 its expectation inverted). **The same branch** drops a link to an episode never written, and to one
 not live or expired, which `get_many` does not return either way; an open episode is returned where
 the sight holds it and linked as on `main`. Only narrows what is shown.
+
+**T8 and T9, after the ask** (*read* at `9e4b4054f`; not driven). Row X6 of ADR-0455 has the
+windows read again "bounded to what the first reads could have held", fewer than a window's size
+where records arrived since. Two further narrowings arise, neither of them X6's words:
+
+- **T8.** The second read of a channel window admits nothing past the input's last position, on the
+  hub chat as on the line, so a hub's line, a line message or a card written between the input and
+  the first read, which the first read held, is not in it. ADR-0455 §5:2 admits "nothing written,
+  frozen, ended or asked after its first read"; reading less is within its bound. It needs a row of
+  its own, only narrowing.
+- **T9.** A task's firing whose input and window were told with no zone named stays so after the
+  ask: the input is not read again, and its window is read again in the zone the push gave it,
+  though the re-run's sight then holds the part. Neither X6 nor ADR-0455 §5:2 speaks of naming; it is
+  ADR-0457 §5:5's rendering at the firing's admission carried past the ask. A row of its own, only
+  narrowing.
 
 ### 6. What the coordinator owes
 
@@ -482,7 +513,7 @@ Duties, not rules:
   ground for asking; the email unasked only where its row was lowered), T5d and T5e; that under the audiences the check of a send reads,
   no reply or card `main` holds back goes out on T1's ground; with ADR-0455's row X14, ADR-0457's row Y12, and that what the routes put into a sent reply
   is written into its work's episode at the wider privacy (T5c).
-- **Row T6 and row T7**, with T7's story continued by no label; and that ADR-0455's row X14
+- **Rows T6 to T9**, with T7's story continued by no label; and that ADR-0455's row X14
   remains told as not driven: the code lane attempted it, did not drive it, and reads it as unable to
   occur on today's routes, which is read and not established.
 - **Before PI-b3b merges**: #4182 closed by a change in the story store, dispatched as its own lane
@@ -527,8 +558,10 @@ composition with one person admitted, against `main` at `687427076`. Marked with
 | T5c | Within T1: the work's writes, and a work starting from one or shown it later | Written at a privacy the record narrowed | Written wider, holding no text of the record and what §2:2's routes put into the reply; a later work's call to named addresses is no longer asked about on the mark's ground, as in T5a | A work writes otherwise; a later call whose row was lowered may run unasked | §2:1; §5; ADR-0438 §3:2 | No | Read, not driven |
 | T5d | An owner's work in a place set to anyone, and a profile part narrower than anyone | Left out by the start test, rendered said nothing of | Not held, rendered not set | Only narrows what is shown; a set field said to be not set | ADR-0454's W3, §4:1, §4:2 | ADR-0454's W3 for the start test; ADR-0457's Y4 for a default chat | Read, not driven |
 | T5e | An owner's work in a place set to anyone, the zone's part narrower than anyone, and a task's times | The zone named | Bare local times in the person's zone | Only narrows what is shown | ADR-0457 §5:5 | ADR-0457's Y1 for a default chat | Read, not driven |
-| T6 | A task's firing, before the ask answers, and a lineage task, or a lineage, parent or waited-on episode, that does not cover its task's privacy (a task set at anyone whose lineage began in a sensitive chat; not exhaustive) | Shown: the start line, each step's run time and episode link, the parent's and waited-on episodes linked | Left out: no start line, a step without its run time and link, no such links | Only narrows what is shown | §5:2; ADR-0420 §6:3, §6:6 | No | Read; the code lane reports its pin |
-| T7 | A hub chat's window message, an approval's context or an older-history message linked to an episode the memory store bound to the work's sight does not return (a later turn in a chat set to anyone, its earlier turn's episode the owner's alone; an episode never written or not live; not exhaustive) | Linked and labelled; a later work may continue a story by it | No link and no label; no story continued by it | Only narrows what is shown | §5:3; ADR-0420 §6:6, §6:12 | No | Read; the code lane reports its pins and the story case driven |
+| T6 | A task's firing, before the ask answers, and a lineage task, or a lineage, parent or waited-on episode, that does not cover its task's privacy (a task set at anyone whose lineage began in a sensitive chat; not exhaustive); and, for the start line alone, a starting activation still running or a memory store that cannot be read | Shown: the start line, each step's run time and episode link, the parent's and waited-on episodes linked | Left out: no start line, a step without its run time and link, no such links | Only narrows what is shown | §5:2; ADR-0420 §6:3, §6:6 | No | Read; the code lane reports its pin |
+| T7 | A hub chat's window message, an approval's context or an older-history message linked to an episode the memory store bound to the work's sight does not return (a later turn in a chat set to anyone, its earlier turn's episode the owner's alone; an episode never written or not live; the line's card linked to its asking episode, mended after the head read; not exhaustive) | Linked and labelled; a later work may continue a story by it | No link and no label; no story continued by it | Only narrows what is shown | §5:3; ADR-0420 §6:6, §6:12 | No | Read; the code lane reports its pins and the story case driven |
+| T8 | After understanding's ask, the second read of a channel window, and a hub's line, a line message or a card written between the input and the first read | Shown whole, the keeping's bound no one | Not in the second read, which admits nothing past the input's last position | Only narrows what is shown | §5's note on T8 and T9; ADR-0455 §5:2 | No: X6 names records arriving since the first read | Read |
+| T9 | A task's firing whose input and window were told with no zone named (ADR-0457 §5:5), after understanding's ask answers | The zone named | Still no zone named, the input and the re-read window told as on the first pass, though the re-run's sight holds the part | Only narrows what is shown | §5's note on T8 and T9; ADR-0457 §5:5 | No: X6 speaks of what is read again, not of naming | Read |
 
 **Changes that move nothing shown:** the older history's word that more is older, over what the
 sight holds; the empty-section notes still given by a stage's keeping.
@@ -545,6 +578,7 @@ sight holds; the empty-section notes still given by a stage's keeping.
 | §4:3, row T4b and §9's record on ADR-0304 §4:2 | With ADR-0452 §2:1, at the latest the last lane |
 | Rows T5d, T5e | As ADR-0457 §11 has rows Y4 and Y1 |
 | §5:2, §5:3 and rows T6, T7 | Never by a lane of the build: ADR-0420 §6:3's and §6:6's own outcome |
+| Rows T8, T9 | With ADR-0455 §5:2 and ADR-0457 §5:5, at the latest the last lane |
 | §9:2 | With ADR-0457 §7:4, at the latest the last lane |
 | §5:1 | With PI-b3b's merge and review, and at the latest the last lane |
 
@@ -667,6 +701,9 @@ ADR-0369 §10; ADR-0438 §2, §3.
   T7 (§5:2, §5:3), as hypotheses the lane verified on the swap's head; ADR-0457 §7:5 superseded in
   part and its note and row Y11 amended (§9:2), as a hypothesis the lane verified; row X14 left as
   merged and told as not driven (§6).
+- Of 2026-12-17, on an independent second read of the swap's fixes: the line's card as a route of
+  T7 and §2:3's stop; the firing's zone kept as ADR-0457 §5:5 by its words; T6's start line widened;
+  rows T8 and T9 after the ask.
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
 the notes; the conditions and known cases; §7's rows and marks; §8's endings; and §9's account of
