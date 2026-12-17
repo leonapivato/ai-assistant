@@ -38,7 +38,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sight_support import admitted, covers_of, holder
-from story_support import AT, WORK_ACTIVATION, activation, episode, story, work_of
+from story_support import AT, OWNER_ONLY, WORK_ACTIVATION, activation, episode, story, work_of
 from task_support import LIMITS, OWNERS_SIGHT, pushed, write_task
 from test_a_works_stop_and_tickets_sight import _ENDED, _ended
 from test_a_works_stop_and_tickets_sight import _engine as _stop_engine
@@ -460,6 +460,11 @@ async def test_row_x2_the_line_windows_card_of_the_earlier_works_request() -> No
     rig = _Rig()
     _, request = await rig.ask()
     assert privacy_of(request.score) == _PLACES["sensitive"]
+    # The asking work's episode, at the owner alone as its request is: a card is shown only
+    # where the sight returns its asking episode (second read BLK-1).
+    asking = episode(str(request.activation_id), placement=OWNER_ONLY)
+    assert privacy_of(asking.score) == _PLACES["sensitive"]
+    await rig.memory.add(asking)
 
     shown: dict[str, list[str]] = {}
     for place in _PLACES:

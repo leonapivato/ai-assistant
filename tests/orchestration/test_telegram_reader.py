@@ -1987,8 +1987,11 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
     """ADR-0361 §4:3: a card is linked to its request by its own record, never by order,
     so two cards one round posted out of its order each show their own words (review
     round 2)."""
+    memory = FakeMemoryStore(now=lambda: AT)
     plans = FakePlanStore(now=lambda: AT)
-    line = _Line(plans=plans)
+    line = _Line(memory=memory, plans=plans)
+    # A card is shown only where the sight returns its asking episode (second read BLK-1).
+    await memory.add(episode("act-ask", text="Book both"))
     asked: list[ApprovalRequest] = []
     for n, date in ((1, "2026-11-02"), (2, "2026-11-03")):
         request = ApprovalRequest(
@@ -2039,8 +2042,11 @@ async def test_two_cards_of_one_round_each_show_their_own_request() -> None:
 async def test_the_window_shows_a_card_as_posted_when_its_edit_did_not_land() -> None:
     """ADR-0361 §4:3, §4:5: an edit is no message, so the window shows the card in the
     words it was posted with, even where its edit was refused (review round 3)."""
+    memory = FakeMemoryStore(now=lambda: AT)
     plans = FakePlanStore(now=lambda: AT)
-    line = _Line(plans=plans)
+    line = _Line(memory=memory, plans=plans)
+    # A card is shown only where the sight returns its asking episode (second read BLK-1).
+    await memory.add(episode("act-ask", text="Book the table"))
     request = await _card_on_the_line(line, plans)
     (card,) = request.cards
     posted = dict(line.fake.messages)[card.position or 0]

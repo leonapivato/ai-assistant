@@ -209,6 +209,7 @@ if TYPE_CHECKING:
         ActivationEffect,
         ApprovalRequest,
         ChannelEpisodePage,
+        EpisodeProcessingRecord,
         Sight,
         TelegramCallback,
         TelegramMessage,
@@ -1249,7 +1250,13 @@ class TelegramCards:
 
         For a work's window, so read through the plan store and the memory store bound to
         the work's sight (ADR-0383 §7:7): a request, or the episode its card's words are
-        read from, that the sight does not see is no card here (§8:3).
+        read from, that the sight does not see is no card here (§8:3). A card is its
+        asking activation's message, recorded by that episode's call entry (ADR-0361
+        §4:3), and shows what its request does not record from it (``CardFacts``), so
+        it is shown, and linked to that activation, only where the bound memory store
+        returns that episode (ADR-0420 §6:3, §6:6), whether its words are this process's
+        own or read from the entry: a card this process posted is read so as one after a
+        start is (pre-review BLK-1).
 
         The newest, as many as a window shows, whatever place asked (§4:2), each at its
         position, linked to its request's asking activation by the card's own record,
@@ -1281,9 +1288,26 @@ class TelegramCards:
             ),
             key=lambda item: item[0],
         )[-CHAT_WINDOW_SIZE:]
+        if not placed:
+            return {}
+        try:
+            asked = await memory.get_many(
+                list(dict.fromkeys(f"activation:{one.activation_id}" for _, one, _ in placed))
+            )
+        except MemoryStoreError:
+            _log.warning("approval_card_facts_unread", stage="reader", reason="store_failed")
+            return {}
         shown: dict[int, tuple[LineMessage, str]] = {}
         for position, request, card in placed:
-            text = await self._posted_words(request, card, memory=memory)
+            episode = asked.get(f"activation:{request.activation_id}")
+            processing = episode.processing_record if isinstance(episode, EpisodicMemory) else None
+            if processing is None:
+                # ADR-0420 §6:3, §6:6: its asking episode is not returned, so neither the
+                # card nor its link is shown, from this process's words or the entry's.
+                continue
+            text = self._posted.get(str(request.id))
+            if text is None:
+                text = self._entry_words(request, card, processing)
             if text is None:
                 continue
             message = LineMessage(
@@ -1341,14 +1365,14 @@ class TelegramCards:
     async def _posted_words(
         self, request: ApprovalRequest, card: ApprovalCard, *, memory: MemoryStore
     ) -> str | None:
-        """The words a card was posted with: as this process sent them, or by its entry.
+        """For an edit, the words a card was posted with: as this process sent them, or by entry.
 
-        After a start, from the asking episode, read through ``memory``: the store bound
-        to a work's sight for its window (:meth:`on_line`), or the cards' own for an edit.
-        The ``request_approval`` entry of the request's round delivered into the line's
-        chat whose words are this card as it was posted, pending, with the origin its
-        trigger records and with or without the outside line, so two cards of one round
-        are never confused. ``None`` where no entry holds them.
+        After a start, from the asking episode, read through ``memory``, the cards' own
+        store, an edit being the hub's own (§4:5); a work's window reads the episode
+        through the store bound to its sight instead, whatever this process holds
+        (:meth:`on_line`). The ``request_approval`` entry of the request's round, as
+        :meth:`_entry_words` finds it, so two cards of one round are never confused.
+        ``None`` where no entry holds them.
         """
         held = self._posted.get(str(request.id))
         if held is not None:
@@ -1361,6 +1385,18 @@ class TelegramCards:
         processing = record.processing_record if isinstance(record, EpisodicMemory) else None
         if processing is None:
             return None
+        return self._entry_words(request, card, processing)
+
+    def _entry_words(
+        self, request: ApprovalRequest, card: ApprovalCard, processing: EpisodeProcessingRecord
+    ) -> str | None:
+        """The words the asking episode's entry holds this card posted with (§4:3).
+
+        The ``request_approval`` entry of the request's round delivered into the line's
+        chat whose words are this card as it was posted, pending, with the origin its
+        trigger records and with or without the outside line; held for the process once
+        found. ``None`` where no entry holds them.
+        """
         sent = {
             one.delivered.words
             for one in processing.call_records
@@ -2350,7 +2386,8 @@ class TelegramReader:
         hub's own lines from their records of what was sent, each read on its own score
         and in the words it holds, and linked to its activation only where the sight
         returns that activation's episode (ADR-0420 §6:12, ADR-0414 §10:15); and each
-        card as its asking activation's message (ADR-0442 §12:1).
+        card as its asking activation's message (ADR-0442 §12:1), shown and linked only
+        where the sight returns that activation's episode (:meth:`TelegramCards.on_line`).
 
         Args:
             messages: The input's messages.

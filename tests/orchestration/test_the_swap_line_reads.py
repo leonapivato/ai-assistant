@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from story_support import episode
 from telegram_support import AT, text
 from test_telegram_reader import _card_on_the_line, _Line, _said
 
@@ -49,6 +50,8 @@ async def test_b_m2_a_line_and_a_card_arriving_after_the_input_are_not_in_the_se
     plans = FakePlanStore(now=lambda: AT)
     line = _Line(memory=memory, plans=plans)
     await _said(plans, "act-earlier", EARLIER_LINE, "Saturday is free.", at=AT)
+    # A card is shown only where the sight returns its asking episode (second read BLK-1).
+    await memory.add(episode("act-ask", text="Book the table"))
     request = await _card_on_the_line(line, plans)
     (card,) = request.cards
     assert card.position is not None
