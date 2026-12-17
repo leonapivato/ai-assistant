@@ -488,20 +488,27 @@ its expectation inverted). **The same branch** drops a link to an episode never 
 not live or expired, which `get_many` does not return either way; an open episode is returned where
 the sight holds it and linked as on `main`. Only narrows what is shown.
 
-**T7b, a card whose asking episode the sight does not hold** (*read* at `c15878c5d`; the code
-lane's pin, `test_the_swap_card_links`). A card is its asking activation's message, recorded by
+**T7b, a card whose asking episode the sight does not hold** (*read* at `c15878c5d`; *driven* by
+the code lane's pin, `test_the_swap_card_links`, at that head, and by this decision's lane against
+the `src` of `9e4b4054f` and of `main`). A card is its asking activation's message, recorded by
 that episode's call entry (ADR-0361 §4:3), and shows what its request does not record. From PI-b3b
 `TelegramCards.on_line` shows a card in the line work's window, and links it, only where the memory
 store bound to the work's sight returns its asking activation's episode with its processing record,
 whether the words are this process's own or read from the entry; where the read fails, no card is
-shown. On `main` a card this process posted was shown and linked whatever the sight held; one read
-after a start was already left out where the bound store did not return its episode
-(`_posted_words` through the bound memory store). So **the card itself is not in the line work's
-window** where its asking episode is not returned. Known cases, not exhaustive: an episode narrowed
-after the ask; one never written; one expired; one open at a score the sight does not hold. It only
-narrows what is shown, as ADR-0420 §6:3's and §6:6's own outcome; ADR-0442 §12:1's "shown as built"
-stays true, the built mechanism after a start being the one now applied to every card, and takes no
-record. **Unchanged**: the tap, the approvals panel, which lists and taps every request by the
+shown. **On `main`, and on the head before the mending, driven**: the pin's six cases run against
+each `src` (a `git archive` copy, the pin file from `c15878c5d`) pass three and fail three. A card
+this process posted, its asking episode never written or at the owner alone, was shown and linked;
+after a restart a card whose asking episode is at the owner alone was still shown and linked, the
+reader's unbound refresh having filled the words' cache first; only a card whose asking episode was
+never written stayed hidden after a restart. So **the card itself is not in the line work's window**
+where its asking episode is not returned, where `main` showed it. Known cases, not exhaustive: an
+episode narrowed after the ask; one never written; one expired; one open at a score the sight does
+not hold. It only narrows what is shown, as ADR-0420 §6:3's and §6:6's own outcome. **ADR-0442
+§12:1** has the cards "shown as built (`TelegramCards.on_line`)", and `on_line`'s documented meaning,
+the same on `main` since before ADR-0442 was written, already says that "a request, or the episode its
+card's words are read from, that the sight does not see is no card here (§8:3)"; the code did not
+meet those words for a card whose words were cached. The mending makes the code meet what §12:1
+adopted, so §12:1 is not made false and takes no record (as the code lane reads it). **Unchanged**: the tap, the approvals panel, which lists and taps every request by the
 owner's sight, and the card as posted in the chat.
 
 **T8 and T9, after the ask** (*read* at `9e4b4054f`; not driven). Row X6 of ADR-0455 has the
@@ -578,7 +585,7 @@ composition with one person admitted, against `main` at `687427076`. Marked with
 | T5e | An owner's work in a place set to anyone, the zone's part narrower than anyone, and a task's times | The zone named | Bare local times in the person's zone | Only narrows what is shown | ADR-0457 §5:5 | ADR-0457's Y1 for a default chat | Read, not driven |
 | T6 | A task's firing, before the ask answers, and a lineage task, or a lineage, parent or waited-on episode, that does not cover its task's privacy (a task set at anyone whose lineage began in a sensitive chat; not exhaustive); and, for the start line alone, a starting activation still running or a memory store that cannot be read | Shown: the start line, each step's run time and episode link, the parent's and waited-on episodes linked | Left out: no start line, a step without its run time and link, no such links | Only narrows what is shown | §5:2; ADR-0420 §6:3, §6:6 | No | Read; the code lane reports its pin |
 | T7 | A hub chat's window message, an approval's context or an older-history message linked to an episode the memory store bound to the work's sight does not return (a later turn in a chat set to anyone, its earlier turn's episode the owner's alone; an episode never written or not live; the line's card linked to its asking episode (row T7b); not exhaustive) | Linked and labelled; a later work may continue a story by it | No link and no label; no story continued by it | Only narrows what is shown | §5:3; ADR-0420 §6:6, §6:12 | No | Read; the code lane reports its pins and the story case driven |
-| T7b | A card in the line work's window whose asking activation's episode the memory store bound to the work's sight does not return (an episode narrowed after the ask, never written, expired, or open at a score the sight does not hold; not exhaustive) | A card this process posted shown and linked whatever the sight held; one read after a start left out | Not shown and not linked, whoever's words; a failed read shows no card | Only narrows what is shown; the tap, the panel and the card in the chat unchanged | §5's note on T7b; ADR-0420 §6:3, §6:6; ADR-0442 §12:1 | No | Read; the code lane's pin `test_the_swap_card_links` |
+| T7b | A card in the line work's window whose asking activation's episode the memory store bound to the work's sight does not return (an episode narrowed after the ask, never written, expired, or open at a score the sight does not hold; not exhaustive) | Shown and linked whatever the sight held, a card this process posted and, its words' cache filled by the reader's refresh, one after a restart; only one whose asking episode was never written hidden after a restart | Not shown and not linked, whoever's words; a failed read shows no card | Only narrows what is shown; the tap, the panel and the card in the chat unchanged | §5's note on T7b; ADR-0420 §6:3, §6:6; ADR-0442 §12:1 | No | Driven: the pin `test_the_swap_card_links` passes at `c15878c5d` and fails three of six on `main`'s and `9e4b4054f`'s `src` |
 | T8 | After understanding's ask, the second read of a channel window, and a hub's line, a line message or a card written between the input and the first read | Shown whole, the keeping's bound no one | Not in the second read, which admits nothing past the input's last position | Only narrows what is shown | §5's note on T8 and T9; ADR-0455 §5:2 | No: X6 names records arriving since the first read | Read |
 | T9 | A task's firing whose input and window were told with no zone named (ADR-0457 §5:5), after understanding's ask answers | The zone named | Still no zone named, the input and the re-read window told as on the first pass, though the re-run's sight holds the part | Only narrows what is shown | §5's note on T8 and T9; ADR-0457 §5:5 | No: X6 speaks of what is read again, not of naming | Read |
 
@@ -750,6 +757,11 @@ why each record is owed or not.
   sender's look-up being the exception found (§3's note on T3b). That exception was first
   evaluated on `core` and not driven; the code lane then drove it on both trees, and the result
   agreed.
+- **Row T7b's `main` column was first read, not driven**: it said a card read after a restart was
+  already left out where the bound store did not return its episode, and rested §12:1's standing on
+  that. Driven, after a restart such a card was still shown, its words' cache filled by the reader's
+  refresh, and only one whose asking episode was never written stayed hidden; §12:1 stands instead
+  on `on_line`'s documented meaning (§5's note on T7b).
 - **ADR-0457 §7:5 named a test no route can build**, and §7's note and row Y11 an approve's work's
   stop's account that no production route gives; the code lane found it in building the test
   (§9:2).
