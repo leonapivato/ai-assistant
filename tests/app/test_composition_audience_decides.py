@@ -488,9 +488,15 @@ async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_u
 ) -> None:
     """ADR-0412 §3:3 (§10: the owner's next message there, and a request after a private
     exchange): the first turn asks to look narrower and is answered from the owner's memory,
-    so its reply keeps the owner's privacy (§6:1). A later work whose understanding links
-    that turn takes no privacy from the link, so its cut stays anyone, it does not re-run,
-    and it is not shown the private reply or the memory; its mark is anyone."""
+    so its reply keeps the owner's privacy (§6:1). A later work takes no privacy from that
+    turn, so its cut stays anyone, it does not re-run, and it is not shown the private reply
+    or the memory; its mark is anyone.
+
+    From PR #4175's pre-review fix A-B3 (ADR-0420 §6:6): the first turn's episode is the
+    owner's, which the later work's sight, bounded at anyone, does not hold, so its window
+    links that turn's message to no episode and its understanding is offered no label to
+    link it by: it continues no story. On ``main`` the message carried that episode's label
+    and the later work linked it."""
     phased = build(tmp_path, monkeypatch, link=True, asks=True)
     try:
         await phased.engine.start()
@@ -509,7 +515,7 @@ async def test_a_request_continuing_a_story_is_not_shown_its_more_private_part_u
     assert asked.rerun is not None, "the premise: the first turn looked narrower"
     replies = [one for one in written if one.author is MessageAuthor.ASSISTANT]
     assert replies[0].placement.reach == OWNER, "the premise: its reply is the owner's"
-    assert record.understanding[-1].story_links, "the premise: it continues the first's story"
+    assert record.understanding[-1].story_links == (), "no label of an episode it does not hold"
     assert record.rerun is None
     assert [one.version for one in record.understanding] == [1]
     briefing = "".join(briefed(phased, rounds))
