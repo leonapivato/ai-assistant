@@ -10,7 +10,7 @@
   how a case of it no row names is read (§5); what the coordinator owes (§6); what changes against
   `main` (§7); what ends when (§8); earlier decisions (§9); what it leaves (§10); whose each
   point is (§11); and what was got wrong (§12).
-- Authorization: the coordinator's rulings of 2026-12-15 and 2026-12-16, given to the lane that
+- Authorization: the coordinator's rulings of 2026-12-15 to 2026-12-17, given to the lane that
   wrote this decision, which the coordinator assigned 0461: six with its brief, two of them given
   anew after that lane stopped on them, the rest confirmed with the lane's findings, and those given
   on a pre-review of its draft (§11). The work is owner-directed and under no milestone, by the
@@ -22,8 +22,10 @@
   merged clause it follows from has it, so that the lane building PI-b3b may pin each by a named
   test, and orders PI-b3b after the change that closes #4182 (§1:4).
 - **Partially supersedes**, for the length of the build: ADR-0304 (§4:2, in *and the reader is told
-  that a summary was withheld*, for a summary version the reader's bound story store does not hold)
-  (§9). It sets aside no part of ADR-0420 §6:6 or ADR-0369 §10:6, and amends nothing.
+  that a summary was withheld*, for a summary version the reader's bound story store does not hold);
+  and ADR-0457 (§7:5, its test, for PI-b3b) (§9). It **amends** the unmarked text of ADR-0457 (§7's
+  note on §7:4, in its approve's work, and §9's row Y11's example) (§9). It sets aside no part of
+  ADR-0420 §6:6 or ADR-0369 §10:6, and amends nothing else.
 
 ## Context
 
@@ -37,9 +39,10 @@ hypotheses; the lane writing this decision checked each against the merged text 
 both trees, found two that did not hold, stopped on them, and was given its readings back as
 rulings; a pre-review of the draft found two more routes and a merged sentence, ruled on (§11).
 
-**As read**, on `main` at `3815572e6`, and on the swap's branch, PR #4175's head, at `b8273a4f6`,
-which is not merged and is read here only for what it would do: its `src` is that of `ae02d918c`,
-first read for this decision, the commits since adding tests alone (*read*, `git diff`). Each fact
+**As read**, on `main` at `687427076`, whose code is that of `3815572e6` (the commits since change
+decisions alone), and on the swap's branch, PR #4175's head, at `9e4b4054f`, which is not merged
+and is read here only for what it would do: first read at `ae02d918c`, its code since then mended
+on pre-reviews of its own, each mending named where it moves a row (*read*, `git diff`). Each fact
 is marked *read* (from the text or the code), *evaluated* (by running `core`'s functions), or *not
 driven* (no run through the engine or the composition root establishes it); where the code lane
 reports a row driven by a test on its branch, the row says so.
@@ -117,8 +120,9 @@ this decision.
 We will record, against `main`, the reply and card a work sends after a look-up returns less, and
 what that reply can still hold; that a first pass in the owner's own chats moves no send and in a
 default chat with providers only narrows; the notice, a matter's summary and its count of changes;
-the class those sends belong to and how a case of it no row names is read; that PI-b3b follows the
-mending of #4182; and what the coordinator owes and when each point ends.
+the class those sends belong to and how a case of it no row names is read; what a task's firing and
+a link to an episode the sight does not hold no longer show; that PI-b3b follows the mending of
+#4182; how ADR-0457 §7:4 is pinned; and what the coordinator owes and when each point ends.
 
 ### 1. Status and scope
 
@@ -163,6 +167,12 @@ mending of #4182; and what the coordinator owes and when each point ends.
 > recipient: with the email's row as the hub starts it, asked about on both trees; and with that
 > row set by the owner's command to a level the work's voices meet, asked about on `main` as beyond
 > the mark and run unasked from PI-b3b.
+
+**§2:3's two mendings, on the swap's head** (*read* at `9e4b4054f`): a hub chat's window message,
+an approval's context and the older history carry no label or link for an episode the bound memory
+store does not return (`chat._held_links`, `Engine._approval_link`, `EpisodeLookUpReads._medium`; row
+T7); and a task's firing's input and window are computed in the zone its push read and name it only
+where the zone's part's privacy covers the task's (`Engine._zone_told`, `zone_said`; ADR-0457 §5:5).
 
 **The condition, and the cases known; this list is not exhaustive** (*read*; *evaluated* on
 `core`; the code lane reports T1's reply driven on both trees through the production root). The
@@ -259,7 +269,7 @@ bound of the owner alone leaves out no record they hold; and the records a defau
 leaves out name the owner, so their people never narrow the owner's mark. A record the work's own
 activation made is held by its maker on both trees alike. None of these is T2's case: ADR-0455's
 row X8, a block whose reading is missing, which no store returns; ADR-0454's row W5, a profile part
-at privacy no one, not held since PI-b2; ADR-0460's draft row K1, a converted block whose people
+at privacy no one, not held since PI-b2; ADR-0460's row K1, a converted block whose people
 are no one, shed from PO-d2, on which no rule here rests. *Evaluated*; the code lane reports T2
 driven on its branch.
 
@@ -288,12 +298,14 @@ by condition:
   §5:11), so it is offered. On `main` the record narrows the mark to no one, and the work's reply
   into its place, whose audience as its kind declares it is the owner's, is not sent: it is no
   person's work, outside the mark (`send_outcome`, `NO_PERSONS_WORK`). From PI-b3b the record is not
-  returned, the mark stays as the starting privacy gives it, and the reply is sent (*evaluated* on
-  `core`: an audience of the owner passes a mark of anyone in a work no person's, and not a mark of
-  no one; *read*; **not driven**). It is §2:1's case, with §2:2's clause. **This case is evaluated
-  on `core` and awaits the code lane's driven result on both trees** (whether the work is offered
-  the look-up, whether `main` returns the record, what the mark becomes, whether the reply is sent),
-  pinned by a test named for row T3b; until then it is not told or reviewed as fact.
+  returned, the mark stays as the starting privacy gives it, and the reply is sent. It is §2:1's
+  case, with §2:2's clause. **Driven on both trees** by the code lane, in a test named for row T3b
+  (`test_composition_the_swaps_sends.py`, on the swap's head and on `main`'s tree): an entity
+  sender's work in a hub chat set to anyone looks up a memory at the entity alone; on `main` the
+  look-up is offered and returns the record, the mark becomes a named set of no people and no
+  groups, and the reply is refused as no person's work; from PI-b3b it is offered and returns
+  nothing, its answer equal to a hub's that never held the record, the mark stays anyone, the reply
+  is sent, and every input understanding and planning are given equals the never-held hub's.
 
 ADR-0442's row A3 is not made false: its *Held where its other bounds see it* holds with the `covers`
 bound among them, so row T3b is for visibility, as T5d is, and takes no record.
@@ -377,12 +389,16 @@ condition, with §2:2's clause:
   email is asked about on both trees; it runs unasked from PI-b3b only where the owner's command has set the email's row below `confirmed`, to a level the work's voices meet. Where the floor names the owner and another person, the mark does not
   cover anyone on either tree, and nothing moves. This needs no audience the owner set. A
   `send_text` and a ticket's text are checked against their place's audience as its kind declares
-  it, the owner's, and do not move.
+  it, the owner's, and do not move. Driven on both trees by the code lane
+  (`test_composition_the_swaps_sends.py`, row T5a, the row lowered and the starting row): `main`
+  asks in both; from PI-b3b the email runs unasked with the row lowered and is asked about at the
+  starting row. ADR-0460's row K4, from PO-d2, is the same call where the score covers its provider
+  and target.
 - **T5b, the line to planning and the fixed message: no move.** ADR-0412 §4:6's line and the fixed
   "couldn't finish" message, where ADR-0317 §3:2 to §3:4 name a case, read the place's audience as
   its kind declares it (`PhasePath._covers`, `PhasePath._not_covered`), the owner's, which a mark of
   the owner covers: given and written alike on both trees. An audience the owner set is read from PO
-  (ADR-0460's draft row K3).
+  (ADR-0460's row K3).
 - **T5c, the work's writes, and later works.** Each record the work writes at a privacy from its
   mark (`ActivationState.recorded_mark`, ADR-0438 §3:2: its episode, effects, a task it spawns, a
   request, a story it starts or links, a note, a ticketed change) is written at a privacy the
@@ -408,19 +424,64 @@ condition, with §2:2's clause:
   a listing's times name the zone on `main` and are shown as bare local times from PI-b3b, ADR-0457
   §5:5's own outcome by its condition; ADR-0457's row Y1 names only a default chat with providers.
 
+> **Normative.** For the length of the build it is accepted, from PI-b3b, as ADR-0420 §6:3's and
+> §6:6's own outcome, that a task's firing, on its first pass and on every pass where understanding's
+> ask does not answer, is shown no start line, no run time and no episode link for a lineage step,
+> and no link to its parent's or a waited-on task's episode, where its sight does not hold the
+> episode or the task concerned.
+
+> **Normative.** For the length of the build it is accepted, from PI-b3b, as ADR-0420 §6:3's and
+> §6:6's own outcome, that a hub chat's window message, an approval's context and the older history
+> carry no label and no link for an episode the memory store bound to the work's sight does not
+> return, and that a later work is then offered no label by which to continue a story through it.
+
+**T6, a task's firing** (*read* at `9e4b4054f`; not driven). The firing's sight carries the `covers`
+bound of its starting privacy, its task's instruction's (ADR-0420 §6:2); its lineage, its parent and
+its waited-on tasks are read through the plan and memory stores bound to that sight (`Engine._lineage`,
+and again at a re-run's start after the ask, `_TaskPass.lineage_again`). Where a lineage task, or a
+lineage, parent or waited-on episode, does not cover the task's privacy: the start line is left
+out where the starting activation's episode is not returned (`lineage_steps`), where `main` gave it
+or said "Start: an activation whose episode is not to be read"; an ancestor step whose run's episode
+is not returned is told without its run's start time and episode link; a lineage task not returned
+is not a step; and the parent's and waited-on tasks' episodes are not linked. Known cases, not
+exhaustive: a task set at anyone from a place set to anyone whose lineage began in the owner's
+sensitive chat, on every pass where its ask does not answer, an assistant-set task's on every pass,
+its work having no ask. A person's task at that person alone leaves out nothing the person's bounds
+hold, so nothing moves there. Only narrows what is shown.
+
+**T7, a link to an episode the sight does not hold** (*read* at `9e4b4054f`; not driven). A hub
+chat's window message is linked to the activation that took it in or wrote it, and named by its
+episode's label, only where the memory store bound to the work's sight returns that episode
+(`chat._held_links`; a failed read links nothing); an approval's context only where the approve's
+work's sight holds the asking episode (`Engine._approval_link`); an older-history message only where
+the bound store returned its episode (`EpisodeLookUpReads._medium`). `main` kept every link its
+bookkeeping and effect records gave. **What reads the link**: understanding gives a linked message
+its episode's identifier, so the episode window's record of the same exchange is rendered with it
+under its label (ADR-0276 §3; `understanding._ChannelItem`), and a label so shown is what a work
+cites to continue a story through that exchange, which the links stage then joins; planning renders
+the message's episode label. No flag was found reading it (*read*, not exhaustive). **What
+follows**: a later work in a chat set to anyone is offered no label for an earlier turn whose episode
+is the owner's alone, so it continues no story by it, where `main` linked an episode it was not shown
+(the code lane's `test_composition_audience_decides::test_a_request_continuing_a_story_is_not_shown_its_more_private_part_unasked`,
+its expectation inverted). **The same branch** drops a link to an episode never written, and to one
+not live or expired, which `get_many` does not return either way; an open episode is returned where
+the sight holds it and linked as on `main`. Only narrows what is shown.
+
 ### 6. What the coordinator owes
 
 Duties, not rules:
 
 - **Told to the owner**, as outcomes they can overrule: row T1 with §2:2's clause, its four known
-  routes and #4179; row T2, that it cannot occur; rows T4, T4b graded as §4's note grades it (a
+  routes and #4179; row T2, that it cannot occur; row T3b, an entity
+  sender's reply sent after a look-up returns less, driven on both trees; rows T4, T4b graded as §4's note grades it (a
   superseded summary shown as current, within T1 a reply stating it, and a call to named addresses
   whose row the owner lowered run unasked stating it), T4c, T5a (the check of a send no longer a
   ground for asking; the email unasked only where its row was lowered), T5d and T5e; that under the audiences the check of a send reads,
   no reply or card `main` holds back goes out on T1's ground; with ADR-0455's row X14, ADR-0457's row Y12, and that what the routes put into a sent reply
   is written into its work's episode at the wider privacy (T5c).
-- **Row T3b's look-up case**: told to the owner only once the code lane has driven it on both
-  trees and its result agrees with §3's note; until then it is held, and not told or reviewed as fact.
+- **Row T6 and row T7**, with T7's story continued by no label; and that ADR-0455's row X14
+  remains told as not driven: the code lane attempted it, did not drive it, and reads it as unable to
+  occur on today's routes, which is read and not established.
 - **Before PI-b3b merges**: #4182 closed by a change in the story store, dispatched as its own lane
   (§1:4).
 - **Before any deploy**: row T1 re-checked once ADR-0452 §6:1 and ADR-0456 §3:1 have ended, so that
@@ -434,19 +495,18 @@ Duties, not rules:
   cover; no pin is owed for a place whose audience the
   owner set, which `main`'s check does not read; that its pull request names §2:2's four routes as
   routes T1 leaves.
-- **What ADR-0460's lane re-checks**: that row T1 persists under `check_privacy` from PO-d2, the
-  score never taking in the record left out (ADR-0438 §2:2), where ADR-0420 §8's audience, one the
-  owner set among them, is read for the first time, so a reply into a place whose audience the owner
-  set wider may first move there; and that its draft row K3 is the case row T5b finds no move for
-  here.
-- **What PO-d2's brief re-checks**: rows T1 and T5a, the check of a send read from the score in
-  place of the mark.
+- **What PO-d2's brief re-checks**, against ADR-0460 as merged: rows T1, T3b and T5a, the check of
+  a send read from the score in place of the mark, which never takes in the record left out
+  (ADR-0438 §2:2); that from PO-d2 an audience the owner set is read (ADR-0460's row K2), so a reply
+  of T1's condition into a place whose audience the owner set wider is checked on that score; that
+  ADR-0460's row K3 is the case row T5b finds no move for before PO-d2; and that row T5a, with the
+  email's row lowered, meets ADR-0460's row K4.
 
 ### 7. What changes against `main`
 
 Each row is a case where what a model is shown, what a work does or writes, or what a person is
 told, changes as PI-b3b lands, or does not though a reader might expect it to, in production
-composition with one person admitted, against `main` at `3815572e6`. Marked with one of: *a send
+composition with one person admitted, against `main` at `687427076`. Marked with one of: *a send
 `main` holds back goes out*; *only narrows what is shown*; *something is now shown that was not*;
 *a work writes otherwise*; *no change against `main`*. "Listed" says whether a merged row lists it.
 
@@ -455,15 +515,17 @@ composition with one person admitted, against `main` at `3815572e6`. Marked with
 | T1 | A work with a sender, before the ask answers, looks up a record left out (an owner's work in a place whose starting viewers the owner set to anyone or to name another person; a task's firing with a person author; not exhaustive), and its reply and card into places whose audience, as their kind declares it, is the owner's | Returned and shown; the mark narrowed to the owner, which covers those audiences: the reply and card sent | Not returned; the mark not narrowed; the reply and card sent, written without the record, holding no text, count, label or name of it save what §2:2's four routes give | Only narrows what is shown: no reply or card `main` holds back goes out | §2; ADR-0420 §6:3; ADR-0442 §6:1 | ADR-0442's row B2 names the read | Read; the audiences evaluated; the code lane reports it driven on both trees |
 | T2 | A first pass in the owner's own chats, and a stored record at privacy no one or naming no person | Not held by the bounds: not shown | The same | No change against `main`: cannot occur | §3:1; ADR-0420 §6:7; ADR-0442's row A4 | No | Evaluated; the code lane reports it driven |
 | T3 | A default-chat work with providers, and a record naming the owner and not every provider (at the owner and another person; not exhaustive) | Shown; the mark not narrowed | Not shown | Only narrows what is shown | §3:3; ADR-0420 §6:3 | ADR-0442's B1 and ADR-0457's Y3 for their cases; no row for this one | Evaluated |
-| T3b | A work whose sender is identified as an entity, its starting privacy naming more than that entity (a new conversation at anyone; not exhaustive), and a record naming the entity that does not cover that privacy (at the entity alone) | Held (ADR-0442's A3); kept back from every run by the floor keeping; returned by a look-up, narrowing the mark to no one, the reply not sent | Not held: not shown, not returned; the reply sent | Only narrows what is shown, save a look-up's: there a send `main` holds back goes out | §3's note; §2:1; ADR-0420 §6:3; ADR-0442's A3 | ADR-0442's A3, by its *other bounds* | Holding evaluated; the code lane drives it at anyone; the look-up's send evaluated on `core` and awaiting the code lane's driven result |
+| T3b | A work whose sender is identified as an entity, its starting privacy naming more than that entity (a new conversation at anyone; not exhaustive), and a record naming the entity that does not cover that privacy (at the entity alone) | Held (ADR-0442's A3); kept back from every run by the floor keeping; returned by a look-up, narrowing the mark to no one, the reply not sent | Not held: not shown, not returned; the reply sent | Only narrows what is shown, save a look-up's: there a send `main` holds back goes out | §3's note; §2:1; ADR-0420 §6:3; ADR-0442's A3 | ADR-0442's A3, by its *other bounds* | Holding evaluated; the code lane drives it at anyone; the look-up's send driven on both trees by the code lane |
 | T4 | A section a keeping emptied of stored records, in a work whose starting privacy is wider than they (a place set to anyone before the ask answers; not exhaustive) | "Nothing is shown." | The section's text for nothing found | Only narrows what is shown: no trace of a record left out | §4:1; ADR-0420 §6:6; ADR-0383 §8:2 | No | Read; the code lane reports it driven |
 | T4b | A matter whose summary's newest version the `covers` bound leaves out | Rendered withheld, the reader told so; within T1, the newest returned by the look-up | Until #4182 is mended, a stop (§2:3); then the newest version the sight holds, older, or none, with every note and episode since it pending; no one told a summary was withheld | Something is now shown that was not: a superseded summary as current; within T1, a reply states it, and a call to named addresses run unasked (row T5a) may | §4:3; ADR-0452 §2:1, §2:2; ADR-0304 §4:2 as §9 records it | ADR-0452's first row of §9, from PI-a, for the newest held | Read, not driven |
 | T4c | A matter's count of changes where `main`'s keeping kept back something of its view | Not shown | Shown, counting what the sight holds | Something is now shown that was not | §4's note; ADR-0452 §6:2 | No | Read |
-| T5a | Within T1, the starting privacy anyone and nothing else narrowing the mark: a call naming a recipient through a connection that reaches named addresses (`send_email` alone today), its audience anyone | Asked about: beyond a mark of the owner, and on its row where the row asks | The check of a send no longer a ground: asked about on its row where the row asks, as at the starting row (ADR-0415 §5:9); run unasked where the owner's command lowered the row to a level the work's voices meet | At the starting rows, no change against `main`; where the row was lowered, a send `main` holds back goes out | §2:1; §5; `email_audience`; ADR-0415 §5:9 | No | Read; the check evaluated |
+| T5a | Within T1, the starting privacy anyone and nothing else narrowing the mark: a call naming a recipient through a connection that reaches named addresses (`send_email` alone today), its audience anyone | Asked about: beyond a mark of the owner, and on its row where the row asks | The check of a send no longer a ground: asked about on its row where the row asks, as at the starting row (ADR-0415 §5:9); run unasked where the owner's command lowered the row to a level the work's voices meet | At the starting rows, no change against `main`; where the row was lowered, a send `main` holds back goes out | §2:1; §5; `email_audience`; ADR-0415 §5:9 | No | Read; the check evaluated; the code lane reports both cases driven on both trees |
 | T5b | Within T1: ADR-0412 §4:6's line, and, where ADR-0317 §3:2 to §3:4 name a case, the fixed message, for a place whose audience, as its kind declares it, is the owner's | Line not given; message written: a mark of the owner covers the owner | The same | No change against `main` | §5; ADR-0317 §3 | ADR-0460's draft K3 for PO-d2 | Read; the check evaluated |
 | T5c | Within T1: the work's writes, and a work starting from one or shown it later | Written at a privacy the record narrowed | Written wider, holding no text of the record and what §2:2's routes put into the reply; a later work's call to named addresses is no longer asked about on the mark's ground, as in T5a | A work writes otherwise; a later call whose row was lowered may run unasked | §2:1; §5; ADR-0438 §3:2 | No | Read, not driven |
 | T5d | An owner's work in a place set to anyone, and a profile part narrower than anyone | Left out by the start test, rendered said nothing of | Not held, rendered not set | Only narrows what is shown; a set field said to be not set | ADR-0454's W3, §4:1, §4:2 | ADR-0454's W3 for the start test; ADR-0457's Y4 for a default chat | Read, not driven |
 | T5e | An owner's work in a place set to anyone, the zone's part narrower than anyone, and a task's times | The zone named | Bare local times in the person's zone | Only narrows what is shown | ADR-0457 §5:5 | ADR-0457's Y1 for a default chat | Read, not driven |
+| T6 | A task's firing, before the ask answers, and a lineage task, or a lineage, parent or waited-on episode, that does not cover its task's privacy (a task set at anyone whose lineage began in a sensitive chat; not exhaustive) | Shown: the start line, each step's run time and episode link, the parent's and waited-on episodes linked | Left out: no start line, a step without its run time and link, no such links | Only narrows what is shown | §5:2; ADR-0420 §6:3, §6:6 | No | Read; the code lane reports its pin |
+| T7 | A hub chat's window message, an approval's context or an older-history message linked to an episode the memory store bound to the work's sight does not return (a later turn in a chat set to anyone, its earlier turn's episode the owner's alone; an episode never written or not live; not exhaustive) | Linked and labelled; a later work may continue a story by it | No link and no label; no story continued by it | Only narrows what is shown | §5:3; ADR-0420 §6:6, §6:12 | No | Read; the code lane reports its pins and the story case driven |
 
 **Changes that move nothing shown:** the older history's word that more is older, over what the
 sight holds; the empty-section notes still given by a stage's keeping.
@@ -479,13 +541,40 @@ sight holds; the empty-section notes still given by a stage's keeping.
 | §4:1, §4:2 and rows T4, T4c | Never by a lane of the build: ADR-0420 §6:6's own outcome |
 | §4:3, row T4b and §9's record on ADR-0304 §4:2 | With ADR-0452 §2:1, at the latest the last lane |
 | Rows T5d, T5e | As ADR-0457 §11 has rows Y4 and Y1 |
+| §5:2, §5:3 and rows T6, T7 | Never by a lane of the build: ADR-0420 §6:3's and §6:6's own outcome |
+| §9:2 | With ADR-0457 §7:4, at the latest the last lane |
 | §5:1 | With PI-b3b's merge and review, and at the latest the last lane |
 
 ### 9. Relationship to earlier decisions
 
-> **Normative.** This numbered draft records its partial supersession on the status line of
-> ADR-0304 and in a dated header note on it, atomically with this ADR under ADR-0070 and ADR-0082,
-> preserving its ratified body; the change takes effect on this ADR's ratification.
+> **Normative.** This numbered draft records its partial supersessions on the status lines of
+> ADR-0304 and ADR-0457 and in a dated header note on each, and its amendment in a dated header note
+> on ADR-0457, atomically with this ADR under ADR-0070 and ADR-0082, preserving their ratified bodies;
+> the changes take effect on this ADR's ratification.
+
+> **Normative.** PI-b3b pins ADR-0457 §7:4, in place of the test §7:5 names, by a test that
+> `listings_scored` hands on the live part of a listing and a stop's account where production
+> computes it, and by the planning stage's test that a stop's account below a work's floor is kept
+> back as nothing set up; and the case §7:5 describes, a work with no sender shown a stop's account
+> whose running or starting activation is below its floor, is recorded as one no route reaches
+> today, which the floor keeping §7:4 keeps still guards.
+
+**Why §9:2.** ADR-0457 §7:5 asks for "a test in which a work with no sender stops a running work and
+is not shown its account where an activation running from that work's tasks is below its floor". No
+production route gives a work with no sender such an account (*read*, at both trees; not exhaustive):
+a stop's account of what is still live is given only to a viewer whose input's author is
+established (`Matters.still_live`, `_viewer_person`: "none where its author is not set"), and an
+approve's work's input has none, so it carries no account; an assistant-set task's firing has no
+author either, and is shown no running work (`sees_running`); a person's task's firing carries that
+person's authority in advance and is a work with a sender (`has_a_sender`), so no fetch floor holds
+its fetches; an event's work carries no authority, and no stop is offered to it. The code lane
+found the same in building the test (PR #4175's body), and pins §7:4 by the two tests on its
+branch (`test_listing_people`'s test for ADR-0457 §7:4, `test_planning_floor`'s for a stop's set-up
+below the floor). §7:4 stands: the keeping stays over a task
+block's live part, which the two tests pin at the unit that computes it and at the stage that keeps
+it; row Y11 is then an outcome no route reaches today, guarded by that keeping. ADR-0457 §7:5's test
+is superseded in that part, and §7's note, which has an approve's work's stop's account held to its
+floor on `main`, and row Y11's example, an approve's work's stop, are amended.
 
 | Clause | How this decision reads or changes it | Where |
 | --- | --- | --- |
@@ -495,6 +584,9 @@ sight holds; the empty-section notes still given by a stage's keeping.
 | ADR-0452 §2:1, §2:2, §2:5 | Applied once #4182 is mended; contradicted in merged code until then | §1:4, §4:3 |
 | ADR-0353 §8:2; ADR-0383 §8:2 | Read: §8:2 not reached for a record a bound store leaves out | §4 |
 | ADR-0454's row W3, §4:1, §4:2; ADR-0457's rows Y1, Y4, §5:5; ADR-0317 §3 | Read: rows T5b, T5d, T5e within them | §5 |
+| ADR-0457 §7:5 | **Partially superseded** for the length of the build, for PI-b3b: its test replaced by the two §9:2 names, the case recorded as reached by no route today | §9:2 |
+| ADR-0457 §7's note on §7:4, in *an approve's work carries its tapper's authority now and is a work with no sender, so its stop's account was held to its floor on `main`*; §9's row Y11, its example *an approve's work's stop* | **Amended**: an approve's work is shown no stop's account; row Y11 is an outcome no route reaches today, which the keeping guards | §9:2 |
+| ADR-0460's rows K1 to K4 | Read: none is a row of this decision's; PO-d2's brief re-checks rows T1, T3b, T5a and T5b against them | §6 |
 
 **Why a record on ADR-0304 §4:2, and none elsewhere.** ADR-0082 §1's test, clause by clause:
 
@@ -567,6 +659,10 @@ ADR-0369 §10; ADR-0438 §2, §3.
 - Of 2026-12-16, on the pre-review of the code lane's tests: row T3b, given as only narrowing what
   is shown, the lane finding a look-up's send within §2:1 beside it (§3's note); and the code lane's
   mendings of a window message's link and a task's firing's zone named in §2:3.
+- Of 2026-12-17, on the code lane's report: row T3b's look-up case accepted as driven; rows T6 and
+  T7 (§5:2, §5:3), as hypotheses the lane verified on the swap's head; ADR-0457 §7:5 superseded in
+  part and its note and row Y11 amended (§9:2), as a hypothesis the lane verified; row X14 left as
+  merged and told as not driven (§6).
 
 **This decision's own, not a ruling:** every wording; the reading of the code in the Context and
 the notes; the conditions and known cases; §7's rows and marks; §8's endings; and §9's account of
@@ -589,7 +685,12 @@ why each record is owed or not.
 - **Row T3b was ruled to the code lane as "no change against `main`"**, which holds against `main`
   before PI-a and not against `main` as it stands since PI-a's row A3; and the draft's claim that no
   reply `main` holds back goes out on T1's ground held for an owner's work alone, an entity
-  sender's look-up being the exception found (§3's note on T3b).
+  sender's look-up being the exception found (§3's note on T3b). That exception was first
+  evaluated on `core` and not driven; the code lane then drove it on both trees, and the result
+  agreed.
+- **ADR-0457 §7:5 named a test no route can build**, and §7's note and row Y11 an approve's work's
+  stop's account that no production route gives; the code lane found it in building the test
+  (§9:2).
 
 ## Consequences
 
@@ -600,7 +701,8 @@ why each record is owed or not.
   anyone, a reply written without something private a look-up found on `main`, which may carry a
   held memory's count or a held story's member count that takes it in, or an older summary of a
   matter stated as current, sent as on `main`; an email `main` would have asked about sent unasked, where the owner lowered the email's row; and a briefing there that says the owner has not set a field the owner
-  set, beside task times with no zone named.
+  set, beside task times with no zone named; a scheduled task that tells less of how its lineage
+  began; and a later turn there that cannot continue a story through an earlier private turn.
 - **Revisit** if a route is found by which more of a record left out reaches a sent reply (§2:3),
   if #4179 is found reached in production, or if the owner overrules a row.
 

@@ -1,6 +1,6 @@
 # 457. For the length of the build, how the swap is read: the counts, the writing sight of an unminted work, a task's zone, the links stage, and the rows it owes
 
-- Status: Accepted
+- Status: Partially superseded by ADR-0461 (§7:5, for the length of the build, for PI-b3b: its test is replaced by a test of the live part where production computes it and the planning stage's test of a stop's account below a work's floor, the case it describes being one no route reaches today)
 - Date: 2026-12-12
 - Scope: lane PI-b3b, the swap (ADR-0455 §2:3), and what its change does that ADR-0442 §14's,
   ADR-0449 §9's, ADR-0452 §9's, ADR-0454 §7's, ADR-0455 §9's and ADR-0456 §9's rows do not name,
@@ -34,6 +34,8 @@
   unmarked text of ADR-0442 (§12's table, its first, second and seventh rows, and §12's note on
   `owner_records` and a view's posture) and ADR-0454 (§7's note on row W10 and §8's row W10)
   (§12). It amends nothing else.
+- Partially superseded: 2026-12-17 by [ADR-0461](0461-for-the-length-of-the-build-outcomes-of-the-reads-by-stamps-swap-that-no-merged-row-lists.md) — for the length of the build alone, for PI-b3b. §7:5, its test: PI-b3b pins §7:4 by a test that `listings_scored` hands on the live part of a listing and a stop's account where production computes it, and by the planning stage's test that a stop's account below a work's floor is kept back as nothing set up; the case §7:5 describes, a work with no sender shown a stop's account whose running or starting activation is below its floor, is one no route reaches today, which the keeping §7:4 keeps still guards (ADR-0461 §9:2). §7:4 stands, and every other clause. This replacement takes effect on ratification of ADR-0461. This reciprocal header record accompanies the numbered draft under ADR-0070 and ADR-0082; the ratified body below is preserved.
+- Amended: 2026-12-17 by [ADR-0461](0461-for-the-length-of-the-build-outcomes-of-the-reads-by-stamps-swap-that-no-merged-row-lists.md) — unmarked text a later decision makes false. §7's note on §7:4, in *an approve's work carries its tapper's authority now and is a work with no sender, so its stop's account was held to its floor on `main`*, and §9's row Y11, in its example *an approve's work's stop*: an approve's work is shown no stop's account, a stop's account being given only to a viewer whose input's author is established, which an approve's work's is not (`Matters.still_live`); no production route gives a work with no sender such an account, so row Y11 is an outcome no route reaches today, which the keeping guards (ADR-0461 §9:2). The amended text was unmarked and supplied no obligation (ADR-0089 §3:1), so no decision here changes: an amendment under ADR-0070 §1, recorded in this note alone. It takes effect on ratification of ADR-0461. The ratified body below is preserved.
 
 ## Context
 
