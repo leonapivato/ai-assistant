@@ -1,0 +1,291 @@
+{
+ "changes": {
+  "changes": [
+   {
+    "conversation_id": null,
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     }
+    ],
+    "kind": "devices_changed",
+    "seq": 1
+   },
+   {
+    "conversation_id": "c-1",
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     }
+    ],
+    "kind": "conversation_started",
+    "seq": 2
+   },
+   {
+    "conversation_id": "c-1",
+    "devices": [
+     {
+      "access": "read",
+      "device_id": "laptop"
+     },
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     }
+    ],
+    "kind": "devices_changed",
+    "seq": 3
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "user",
+     "conversation_id": "c-1",
+     "cut_off": false,
+     "device_id": "phone",
+     "message_id": "phone-1",
+     "options": [],
+     "position": 1,
+     "replies_to": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "named",
+         "names": [
+          "person:owner"
+         ]
+        }
+       }
+      ]
+     },
+     "text": "When is the dentist?",
+     "written_at": "2026-12-15T09:00:00Z"
+    },
+    "seq": 4
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "assistant",
+     "conversation_id": "c-1",
+     "cut_off": false,
+     "device_id": null,
+     "message_id": null,
+     "options": [],
+     "position": 2,
+     "replies_to": 1,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "person:owner",
+        "sureness": "normal",
+        "viewers": {
+         "kind": "named",
+         "names": [
+          "person:owner"
+         ]
+        }
+       }
+      ]
+     },
+     "text": "Thursday at nine.",
+     "written_at": "2026-12-15T09:01:00Z"
+    },
+    "seq": 5
+   },
+   {
+    "kind": "message_deleted",
+    "marker": {
+     "conversation_id": "c-1",
+     "deleted": true,
+     "position": 3
+    },
+    "seq": 7
+   },
+   {
+    "conversation_id": "c-2",
+    "devices": [
+     {
+      "access": "read_write",
+      "device_id": "phone"
+     }
+    ],
+    "kind": "conversation_started",
+    "seq": 8
+   },
+   {
+    "kind": "message_added",
+    "message": {
+     "author": "user",
+     "conversation_id": "c-2",
+     "cut_off": false,
+     "device_id": "phone",
+     "message_id": "phone-3",
+     "options": [],
+     "position": 1,
+     "replies_to": null,
+     "score": {
+      "stamps": [
+       {
+        "speaker": "unknown",
+        "sureness": null,
+        "viewers": {
+         "kind": "named",
+         "names": [
+          "person:owner"
+         ]
+        }
+       }
+      ]
+     },
+     "text": "Hello?",
+     "written_at": "2026-12-15T09:02:00Z"
+    },
+    "seq": 9
+   },
+   {
+    "conversation_id": "c-3",
+    "kind": "conversation_deleted",
+    "seq": 11
+   }
+  ],
+  "next_after": 11
+ },
+ "export": {
+  "conversations": [
+   {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "c-2",
+    "last_active_at": "2026-12-15T09:02:00Z",
+    "last_turn_at": null,
+    "placement": {
+     "reach": {
+      "groups": [],
+      "kind": "anyone",
+      "people": []
+     },
+     "set_at": null,
+     "set_by": null
+    },
+    "started_at": "2026-12-15T09:02:00Z"
+   },
+   {
+    "deleted_at": null,
+    "home": {
+     "id": "person:owner",
+     "kind": "person"
+    },
+    "id": "c-1",
+    "last_active_at": "2026-12-15T09:00:00Z",
+    "last_turn_at": "2026-12-15T09:01:00Z",
+    "placement": {
+     "reach": {
+      "groups": [],
+      "kind": "named",
+      "people": [
+       "person:owner"
+      ]
+     },
+     "set_at": null,
+     "set_by": "derived"
+    },
+    "started_at": "2026-12-15T09:00:00Z"
+   }
+  ],
+  "exported_at": "2026-12-15T09:03:00Z",
+  "messages": [
+   {
+    "author": "user",
+    "conversation_id": "c-2",
+    "cut_off": false,
+    "device_id": "phone",
+    "effect_id": null,
+    "message_id": "phone-3",
+    "options": [],
+    "position": 1,
+    "replies_to": null,
+    "score": {
+     "stamps": [
+      {
+       "speaker": "unknown",
+       "sureness": null,
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "text": "Hello?",
+    "written_at": "2026-12-15T09:02:00Z"
+   },
+   {
+    "author": "user",
+    "conversation_id": "c-1",
+    "cut_off": false,
+    "device_id": "phone",
+    "effect_id": null,
+    "message_id": "phone-1",
+    "options": [],
+    "position": 1,
+    "replies_to": null,
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "text": "When is the dentist?",
+    "written_at": "2026-12-15T09:00:00Z"
+   },
+   {
+    "author": "assistant",
+    "conversation_id": "c-1",
+    "cut_off": false,
+    "device_id": null,
+    "effect_id": "effect-1",
+    "message_id": null,
+    "options": [],
+    "position": 2,
+    "replies_to": 1,
+    "score": {
+     "stamps": [
+      {
+       "speaker": "person:owner",
+       "sureness": "normal",
+       "viewers": {
+        "kind": "named",
+        "names": [
+         "person:owner"
+        ]
+       }
+      }
+     ]
+    },
+    "text": "Thursday at nine.",
+    "written_at": "2026-12-15T09:01:00Z"
+   }
+  ],
+  "schema_version": 11
+ },
+ "written_by": "3815572e6"
+}

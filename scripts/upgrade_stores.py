@@ -2526,6 +2526,16 @@ async def _write_conversations(directory: Path, moment: Moment) -> None:
             ),
         )
         await store.take_in(conversation.id, positions=(1,), activation_id="act-upgrade-1")
+        # ADR-0458 §7:7: a message's vouch, kept beside the transcript, and a widening of
+        # the message replying to it, so a later build reads both back.
+        await store.vouch_message(conversation.id, 1, voucher=OWNER_PERSON_ID)
+        await store.add_viewers(
+            conversation.id,
+            3,
+            speakers=frozenset({OWNER_PERSON_ID}),
+            viewers=Viewers.anyone(),
+            by=OWNER_PERSON_ID,
+        )
         removed = await store.start(score=score)
         await store.set_conversation_devices(removed.id, (phone,))
         await store.append_message(
@@ -2550,6 +2560,8 @@ async def _read_conversations(directory: Path) -> Records:
         records = _keyed("conversation", exported.conversations, _field("id"))
         for message in exported.messages:
             records[f"message/{message.conversation_id}/{message.position}"] = to_json(message)
+        for vouch in exported.vouches:
+            records[f"vouch/{vouch.conversation_id}/{vouch.position}"] = to_json(vouch)
         for conversation in exported.conversations:
             records[f"devices/{conversation.id}"] = to_json(
                 await store.conversation_devices(conversation.id)

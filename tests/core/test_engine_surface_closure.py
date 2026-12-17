@@ -2286,6 +2286,11 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     label may be of ``LabelKind.hub_chat_message``, members a peer at 172 refuses. **The
     method set does not move and stays at 89.**
 
+    **174 is ADR-0458 §2:3's change PW-a1, on a wire-carried core type** (ADR-0420 §12:5,
+    ADR-0458 §3:2): a domain export's ``ConversationExport`` carries ``vouches`` at its
+    label 12, which a peer at 173 refuses. **The method set does not move and stays at
+    89.**
+
     **ADR-0124 §9 decides no mechanical check and creates none**, saying one is
     owed and leaving its shape open. This is not that check — it is a *pin*, and
     a deliberately crude one: it fails when either number moves, which is the
@@ -2294,9 +2299,9 @@ def test_the_promoted_surface_and_the_protocol_version_are_both_pinned() -> None
     """
     from ai_assistant.wire.envelope import PROTOCOL_VERSION  # noqa: PLC0415 — asserted about
 
-    # PW-a0 (ADR-0458 §2:2): a fixed ground and a label kind a stored episode may name move
-    # the protocol version to 173; PO-b's set_kind_audience left the method set at 89.
-    assert (len(_method_names()), PROTOCOL_VERSION) == (89, 173), (
+    # PW-a1 (ADR-0458 §2:3): the conversation export's vouches move the protocol version to
+    # 174; PO-b's set_kind_audience left the method set at 89.
+    assert (len(_method_names()), PROTOCOL_VERSION) == (89, 174), (
         "the promoted method set and the protocol version are pinned together "
         "(ADR-0124 §9); move either and this pin makes you name the limb you are "
         "under — the method set, or a wire-carried core type"

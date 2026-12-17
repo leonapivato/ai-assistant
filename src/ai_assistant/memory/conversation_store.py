@@ -57,9 +57,10 @@ property but its ids is.
 its row, holding the score's JSON text: ``append_message`` writes the one its message
 carries, judged first with ``ValueError`` before any I/O where
 :func:`~ai_assistant.core.types.checked_stamps` refuses it (§10:1), and no write changes
-it; deleting a message keeps it with the marker's row, though the marker a read gives
-back carries none (ADR-0293 §5:12). **A message's home, placement, say and level are
-derived from it** (§9:2), never stored: its home is the one
+it save ``add_viewers``, which rewrites it with viewers added to the stamps of the speakers
+it names (ADR-0420 §11:3); deleting a message keeps it with the marker's row, though the
+marker a read gives back carries none (ADR-0293 §5:12). **A message's home, placement,
+say and level are derived from it** (§9:2), never stored: its home is the one
 :func:`~ai_assistant.memory._home_columns.score_home` reads, a message's own and not its
 conversation's, and a sight sees it by that score's stamps inside this store's query
 (ADR-0420 §6:7). A row whose score is missing, does not
@@ -119,7 +120,14 @@ and the device rows of each conversation it holds, as the unbound store holds th
 §4:1), :meth:`SqliteConversationStore._holds_device_rows` deciding which. A
 conversation's deletion is held with its conversation (ADR-0442 §9:5). A write's own
 checks still read every record over the whole file (§7:11). A conversation it does not
-hold is, for every member naming it, one never started.
+hold is, for every member naming it, one never started. A message it gives back carries no
+``replies_to`` where the sight does not see the message or marker it names, the statement
+reading that name through :meth:`SqliteConversationStore._reply_named` (ADR-0458 §7:4).
+
+**A message's vouch** (ADR-0458 §6:2, §7:1) is a row of ``message_vouches``, beside the
+transcript and in none of its reads: only the export reads it, a vouch held where the sight
+sees it by its own score and its original too. Deleting the message deletes the row, and
+stamping or dropping the conversation deletes its rows (§7:5).
 
 **There is no observation watermark** (ADR-0285 §4). The schema creates no
 ``observed_through`` column and nothing adds one to an existing file. Nothing drops
@@ -168,10 +176,12 @@ from ai_assistant.core.types import (
     DevicesChangedChange,
     ExportedMessage,
     Identifier,
+    IdentityKind,
     MessageAddedChange,
     MessageAuthor,
     MessageDeletedChange,
     MessageReceipt,
+    MessageVouch,
     Placement,
     RecordHome,
     Score,
@@ -179,9 +189,17 @@ from ai_assistant.core.types import (
     SendOutcome,
     SightMode,
     SightReader,
+    Stamp,
+    Sureness,
     TranscriptMessage,
     TranscriptPage,
+    Unknown,
     UtcInstant,
+    Viewers,
+    ViewersAdded,
+    ViewersAddedKind,
+    ViewersRefusal,
+    VouchRefusal,
     checked_chat_devices,
     checked_score,
     checked_stamps,
@@ -189,13 +207,17 @@ from ai_assistant.core.types import (
     derived_placement,
     describe_untrusted,
     home_may_be_written,
+    identity_kind,
     narrowed_to_the_meet,
     privacy_of,
+    stamp_may_be_stored,
     stored_record_judged,
+    vouched,
 )
 from ai_assistant.memory._episode_format import (
     CONVERSATION_RECORD_FORMAT,
     CONVERSATION_RECORD_FORMATS,
+    FORMATTED_CONVERSATION_RECORD_FORMAT,
     inspect_existing,
     stored_format,
 )
@@ -218,7 +240,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from ai_assistant.core.clock import Clock
-    from ai_assistant.core.types import ChatChange, NewMessage, Sight
+    from ai_assistant.core.types import ChatChange, NewMessage, Sight, Speaker
 
 _OWNER_ONLY = 0o600
 
@@ -313,7 +335,11 @@ _CONVERSATIONS_SCHEMA: Final = (
 #: say and level are derived from that score, never stored (§9:2). A marker's row keeps
 #: its score, which no read gives back. A ``conversation_deleted`` change keeps its
 #: conversation's home in ``home_kind`` and ``home_id`` (ADR-0389 §3:1), which outlives
-#: the conversation's row; ``NULL`` on every other change row.
+#: the conversation's row; ``NULL`` on every other change row. A ``message_vouches`` row
+#: is a message's vouch (ADR-0458 §6:2, §7:1), kept beside the transcript and keyed by its
+#: original's conversation and position, one at most per message: the original's fields
+#: as the vouch copied them and the vouch's own score, its ``vouched_from`` being its
+#: position. It is in no transcript read and no change; only the export reads it.
 _CHAT_SCHEMA: Final = (
     "CREATE TABLE IF NOT EXISTS messages("
     "conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, "
@@ -344,6 +370,13 @@ _CHAT_SCHEMA: Final = (
     "conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, "
     "position INTEGER NOT NULL, activation_id TEXT NOT NULL, "
     "PRIMARY KEY(conversation_id, position))",
+    # ADR-0458 §7:1, §7:7: a message's vouch, beside the transcript.
+    "CREATE TABLE IF NOT EXISTS message_vouches("
+    "conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, "
+    "position INTEGER NOT NULL, author TEXT NOT NULL, written_at INTEGER NOT NULL, "
+    "text TEXT NOT NULL, replies_to INTEGER, options TEXT NOT NULL, "
+    "cut_off INTEGER NOT NULL DEFAULT 0, device_id TEXT, message_id TEXT, came_through TEXT, "
+    "score TEXT NOT NULL, PRIMARY KEY(conversation_id, position))",
     "CREATE INDEX IF NOT EXISTS conversations_activity ON conversations(last_active_at DESC, id)",
 )
 
@@ -389,11 +422,12 @@ _WRITING_ONLY: Final = json.dumps(sorted(one.value for one in DeviceAccess if no
 #: names as ``v``, so ``{held}``, :meth:`SqliteConversationStore._changes_held`'s
 #: condition, is on the batch's own rows and applied before it is limited (ADR-0389
 #: §2:3); the sets a change is judged against are read whole, since every set of a
-#: conversation a bound store holds, and of "my devices", is one it holds. Its
-#: parameters are the cursor, the condition's and the batch bound.
+#: conversation a bound store holds, and of "my devices", is one it holds. ``{replies}``
+#: is :meth:`SqliteConversationStore._reply_named`'s ``replies_to`` (ADR-0458 §7:4). Its
+#: parameters are that expression's, the cursor, the condition's and the batch bound.
 _DEVICE_CHANGES_SQL: Final = (
     "SELECT c.seq, c.kind, c.conversation_id, c.position, c.devices, "
-    "m.conversation_id, m.position, m.author, m.written_at, m.text, m.replies_to, "
+    "m.conversation_id, m.position, m.author, m.written_at, m.text, {replies}, "
     "m.options, m.cut_off, m.device_id, m.message_id, m.deleted, m.came_through, "
     "m.score, "
     "(SELECT COALESCE(p.devices, X'') FROM chat_changes p "
@@ -807,6 +841,108 @@ def _met_placement(score: object) -> Placement | None:
     return checked_score(derived_placement(checked_stamps(score)))
 
 
+def _checked_widening(speakers: object, viewers: object, by: object) -> frozenset[Speaker]:
+    """Refuse a widening's arguments no write may store, before any I/O (ADR-0458 §7:2).
+
+    ``viewers`` are viewers a stamp may hold: of their exact type, naming no group
+    (ADR-0417 §3:7); each speaker one a stored stamp may hold
+    (:func:`~ai_assistant.core.types.stamp_may_be_stored`); ``by`` a person's identifier.
+    The canonical fake keeps a copy of its own (golden rule 1).
+
+    Raises:
+        ValueError: If any of them is not so.
+    """
+    if type(viewers) is not Viewers or not stamp_may_be_stored(viewers) or viewers.groups:
+        msg = f"viewers a stamp may hold, naming no group, expected: {describe_untrusted(viewers)}"
+        raise ValueError(msg)
+    if type(speakers) is not frozenset:
+        msg = f"speakers are a frozen set, not {describe_untrusted(speakers)}"
+        raise ValueError(msg)
+    for one in cast("frozenset[object]", speakers):
+        # Exactly a text or Unknown: a value a stamp's validation would coerce, bytes among
+        # them, is no speaker, and the set handed on is the one judged here.
+        if type(one) is not str and not isinstance(one, Unknown):
+            msg = f"a speaker is expected, not {describe_untrusted(one)}"
+            raise ValueError(msg)
+        try:
+            stamp = Stamp(
+                speaker=one,
+                viewers=Viewers.anyone(),
+                sureness=None if isinstance(one, Unknown) else Sureness.NORMAL,
+            )
+        except (ValidationError, TypeError) as exc:
+            msg = f"a speaker is expected, not {describe_untrusted(one)}"
+            raise ValueError(msg) from exc
+        if not stamp_may_be_stored(stamp):
+            msg = f"a speaker no stored stamp may hold: {describe_untrusted(one)}"
+            raise ValueError(msg)
+    try:
+        person = type(by) is str and identity_kind(by) is IdentityKind.PERSON
+    except ValueError:
+        person = False
+    if not person:
+        msg = f"by is a person's identifier, not {describe_untrusted(by)}"
+        raise ValueError(msg)
+    return cast("frozenset[Speaker]", speakers)
+
+
+def _widened(score: Score, speakers: frozenset[Speaker], viewers: Viewers) -> Score:
+    """``score`` with ``viewers`` added to every stamp of ``speakers`` (ADR-0420 §11:3).
+
+    Each such stamp's viewers become anyone where either is anyone, and otherwise name
+    every identifier either names; no other stamp changes.
+    """
+    stamps = []
+    for one in score.stamps:
+        if one.speaker not in speakers:
+            stamps.append(one)
+            continue
+        wider = (
+            Viewers.anyone()
+            if one.viewers.is_anyone or viewers.is_anyone
+            else Viewers.named((*one.viewers.names, *viewers.names))
+        )
+        stamps.append(one.model_copy(update={"viewers": wider}))
+    return Score(stamps=tuple(stamps))
+
+
+def _checked_voucher(voucher: object) -> str:
+    """Refuse a voucher no stored stamp may name, before any I/O (ADR-0420 §11:5).
+
+    A person's identifier a stored stamp may hold as its speaker
+    (:func:`~ai_assistant.core.types.stamp_may_be_stored`), since every stamp of the vouch
+    is the voucher's (ADR-0458 §6:1). The canonical fake keeps a copy of its own (golden rule 1).
+
+    Raises:
+        ValueError: If it is not so.
+    """
+    try:
+        person = type(voucher) is str and identity_kind(voucher) is IdentityKind.PERSON
+        stamp = (
+            Stamp(speaker=cast("str", voucher), viewers=Viewers.anyone(), sureness=Sureness.NORMAL)
+            if person
+            else None
+        )
+    except ValueError, ValidationError:
+        stamp = None
+    if stamp is None or not stamp_may_be_stored(stamp):
+        msg = f"a voucher is a person a stored stamp may name: {describe_untrusted(voucher)}"
+        raise ValueError(msg)
+    return cast("str", voucher)
+
+
+def _vouched_or_none(score: Score, voucher: str) -> Score | None:
+    """``vouched(score, voucher)``, or ``None`` where the voucher may not see the record.
+
+    ``vouched`` refuses a stamp whose named viewers lack the voucher (ADR-0414 §11:1); the
+    member then answers as for a record never written.
+    """
+    try:
+        return vouched(score, voucher)
+    except ValueError:
+        return None
+
+
 def _home_from(kind: Any, home_id: Any) -> RecordHome:
     """Rebuild a stored home from its two columns.
 
@@ -906,6 +1042,26 @@ def _exported_from(row: Sequence[Any]) -> ExportedMessage:
         return ExportedMessage(**dict(message), effect_id=row[_MESSAGE_COLUMNS])
     except ValidationError as exc:
         msg = f"a stored message's effect id could not be decoded: {exc}"
+        raise ConversationStoreError(msg) from exc
+
+
+def _vouch_from(row: Sequence[Any]) -> TranscriptMessage:
+    """Rebuild a message's vouch from its row (ADR-0458 §6:2, §7:1).
+
+    The columns are :func:`_message_from`'s, a vouch's row holding no marker; its
+    ``vouched_from`` is its position, the original's.
+
+    Raises:
+        ConversationStoreError: If the stored row does not decode.
+    """
+    message = _message_from(row)
+    if not isinstance(message, TranscriptMessage):  # pragma: no cover — the column is 0
+        msg = "a stored vouch was read as a deleted message's marker"
+        raise ConversationStoreError(msg)
+    try:
+        return TranscriptMessage(**{**dict(message), "vouched_from": message.position})
+    except ValidationError as exc:
+        msg = f"a stored vouch could not be decoded: {exc}"
         raise ConversationStoreError(msg) from exc
 
 
@@ -1223,9 +1379,13 @@ class SqliteConversationStore:
                     "INSERT INTO episode_record_format VALUES (?)", (CONVERSATION_RECORD_FORMAT,)
                 )
             elif existing_format != CONVERSATION_RECORD_FORMAT:
-                # ADR-0417's format step, as ADR-0428 §4:1 has it: a file at any earlier
-                # label this store opened loses every record, with no earlier step run.
-                _drop_every_record(conn)
+                if existing_format != FORMATTED_CONVERSATION_RECORD_FORMAT:
+                    # ADR-0417's format step, as ADR-0428 §4:1 has it: a file at any
+                    # earlier label this store opened loses every record, with no earlier
+                    # step run.
+                    _drop_every_record(conn)
+                # ADR-0458 §7:7: a file at 20 holds no vouch and reads as it stands; the
+                # vouches' table is made below with every other, and the label moves.
                 conn.execute(
                     "UPDATE episode_record_format SET version = ?", (CONVERSATION_RECORD_FORMAT,)
                 )
@@ -1413,6 +1573,29 @@ class SqliteConversationStore:
             return "1", []
         return seen_by_score_sql(sight, column=f"{prefix}score")
 
+    def _reply_named(self, prefix: str) -> tuple[str, list[object]]:
+        """A message row's ``replies_to`` as this store, as bound, gives it (ADR-0458 §7:4).
+
+        Unbound, the column itself. Bound, the column where the message or marker at the
+        position it names is one the sight sees by the score its row keeps, and ``NULL``
+        otherwise: a read leaves out a name of a record it does not hold (ADR-0420 §6:6),
+        decided by :meth:`~ai_assistant.core.types.Sight.sees` as every message is.
+
+        Args:
+            prefix: The alias the message row's columns are qualified by, with its dot:
+                ``messages.`` for a statement over the table itself.
+        """
+        sight = self._withholding()
+        if sight is None:
+            return f"{prefix}replies_to", []
+        seen, params = seen_by_score_sql(sight, column="rm.score")
+        return (
+            f"CASE WHEN EXISTS (SELECT 1 FROM messages rm "  # noqa: S608 — module text; values bound
+            f"WHERE rm.conversation_id = {prefix}conversation_id "
+            f"AND rm.position = {prefix}replies_to AND {seen}) THEN {prefix}replies_to END",
+            params,
+        )
+
     def _conversation_seen(self, prefix: str = "") -> tuple[str, list[object]]:
         """The sight's condition over a conversation's row; ``1`` where none is held back.
 
@@ -1506,20 +1689,46 @@ class SqliteConversationStore:
         return row
 
     def _keeps_unheld(self, conn: sqlite3.Connection, conversation_id: str) -> bool:
-        """Whether the conversation keeps a message or marker this store, as bound, does not hold.
+        """Whether the conversation keeps a record this store, as bound, does not hold.
+
+        A message, a marker or a vouch.
 
         A write that would remove it changes a record the bound store does not give
-        back, which is refused (ADR-0383 §7:5).
+        back, which is refused (ADR-0383 §7:5). A vouch is counted by its own score: a
+        widening of its original leaves it as it was (ADR-0420 §11:3), so a sight may
+        hold the original and not its vouch.
         """
         if self._withholding() is None:
             return False
         where, params = self._message_seen()
+        vouch, vouch_params = self._message_seen("v.")
         return bool(
             self._fetch(
                 conn,
-                "read a conversation's messages not held",
-                f"SELECT 1 FROM messages WHERE conversation_id = ? AND NOT {where} LIMIT 1",  # noqa: S608 — module text; values bound
-                [conversation_id, *params],
+                "read a conversation's records not held",
+                f"SELECT 1 FROM messages WHERE conversation_id = ? AND NOT {where} "  # noqa: S608 — module text; values bound
+                "UNION ALL SELECT 1 FROM message_vouches v WHERE v.conversation_id = ? "
+                f"AND NOT {vouch} LIMIT 1",
+                [conversation_id, *params, conversation_id, *vouch_params],
+            )
+        )
+
+    def _vouch_unheld(self, conn: sqlite3.Connection, conversation_id: str, position: int) -> bool:
+        """Whether the message at ``position`` has a vouch this store, as bound, does not hold.
+
+        Deleting the message would delete it, a record the bound store does not give back
+        (ADR-0383 §7:5, ADR-0458 §7:5).
+        """
+        if self._withholding() is None:
+            return False
+        vouch, params = self._message_seen("v.")
+        return bool(
+            self._fetch(
+                conn,
+                "read a message's vouch not held",
+                "SELECT 1 FROM message_vouches v WHERE v.conversation_id = ? "  # noqa: S608 — module text; values bound
+                f"AND v.position = ? AND NOT {vouch}",
+                [conversation_id, position, *params],
             )
         )
 
@@ -1709,6 +1918,7 @@ class SqliteConversationStore:
         gives; the change rows have no key to cascade from.
         """
         conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("DELETE FROM message_vouches WHERE conversation_id = ?", (conversation_id,))
         conn.execute(
             "DELETE FROM conversation_devices WHERE conversation_id = ?", (conversation_id,)
         )
@@ -2206,6 +2416,9 @@ class SqliteConversationStore:
                 # is the change that tells devices so, which stays.
                 conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
                 conn.execute(
+                    "DELETE FROM message_vouches WHERE conversation_id = ?", (conversation_id,)
+                )
+                conn.execute(
                     "DELETE FROM conversation_devices WHERE conversation_id = ?",
                     (conversation_id,),
                 )
@@ -2234,26 +2447,34 @@ class SqliteConversationStore:
     async def _export_read(self) -> ConversationExport:
         """What :meth:`export` reads, as this store is bound and built."""
         async with self._lock:
-            exported_at, conversation_rows, message_rows = await _run_to_completion(
+            exported_at, conversation_rows, message_rows, vouch_rows = await _run_to_completion(
                 self._export_sync
             )
         conversations = tuple(self._decode_conversation(row) for row in conversation_rows)
         order = {one.id: index for index, one in enumerate(conversations)}
-        messages = sorted(
-            (_exported_from(row) for row in message_rows),
-            key=lambda one: (order.get(one.conversation_id, len(order)), one.position),
-        )
+
+        def placed(one: TranscriptMessage) -> tuple[int, int]:
+            return order.get(one.conversation_id, len(order)), one.position
+
+        messages = sorted((_exported_from(row) for row in message_rows), key=placed)
+        vouches = sorted((_vouch_from(row) for row in vouch_rows), key=placed)
         try:
             return ConversationExport(
-                exported_at=exported_at, conversations=conversations, messages=tuple(messages)
+                exported_at=exported_at,
+                conversations=conversations,
+                messages=tuple(messages),
+                vouches=tuple(vouches),
             )
         except ValidationError as exc:
             msg = f"the stored conversations do not make a consistent export: {exc}"
             raise ConversationStoreError(msg) from exc
 
-    def _export_sync(self) -> tuple[datetime, list[Any], list[Any]]:
+    def _export_sync(self) -> tuple[datetime, list[Any], list[Any], list[Any]]:
         held, held_params = self._conversation_seen("c.")
         own, own_params = self._message_seen("m.")
+        named, named_params = self._reply_named("m.")
+        vouch_seen, vouch_params = self._message_seen("v.")
+        vouch_named, vouch_named_params = self._reply_named("v.")
         with self._transaction("export conversations", immediate=False) as conn:
             exported_at = self._now()
             conversations = self._fetch(
@@ -2269,14 +2490,29 @@ class SqliteConversationStore:
                 conn,
                 "export transcripts",
                 "SELECT m.conversation_id, m.position, m.author, m.written_at, m.text, "  # noqa: S608 — module text; values bound
-                "m.replies_to, m.options, m.cut_off, m.device_id, m.message_id, m.deleted, "
+                f"{named}, m.options, m.cut_off, m.device_id, m.message_id, m.deleted, "
                 "m.came_through, m.score, m.effect_id "
                 "FROM messages m JOIN conversations c ON c.id = m.conversation_id "
                 f"WHERE c.deleted_at IS NULL AND m.deleted = 0 AND {held} AND {own} "
                 "ORDER BY m.conversation_id ASC, m.position ASC",
-                [*held_params, *own_params],
+                [*named_params, *held_params, *own_params],
             )
-            return exported_at, conversations, messages
+            # ADR-0458 §7:5: each vouch beside its original, held where the vouch is by
+            # its own score and its original is too, its position naming the original
+            # (§7:4).
+            vouches = self._fetch(
+                conn,
+                "export vouches",
+                "SELECT v.conversation_id, v.position, v.author, v.written_at, v.text, "  # noqa: S608 — module text; values bound
+                f"{vouch_named}, v.options, v.cut_off, v.device_id, v.message_id, 0, "
+                "v.came_through, v.score "
+                "FROM message_vouches v JOIN messages m ON m.conversation_id = v.conversation_id "
+                "AND m.position = v.position JOIN conversations c ON c.id = v.conversation_id "
+                f"WHERE c.deleted_at IS NULL AND m.deleted = 0 AND {held} AND {own} "
+                f"AND {vouch_seen} ORDER BY v.conversation_id ASC, v.position ASC",
+                [*vouch_named_params, *held_params, *own_params, *vouch_params],
+            )
+            return exported_at, conversations, messages, vouches
 
     # --- the chat space (ADR-0293) --------------------------------------------
 
@@ -2479,6 +2715,8 @@ class SqliteConversationStore:
         with self._transaction("delete a message") as conn:
             if self._standing(conn, conversation_id) is None:
                 raise self._unknown(conversation_id)
+            if self._vouch_unheld(conn, conversation_id, position):
+                return False  # its vouch would go with it, a record not held (§7:5)
             # The marker keeps the position, the device's message id (§4:3, §5:12)
             # and the effect record an assistant's message was claimed under (ADR-0350
             # §12:9), and its row its home and its score (ADR-0383 §4:6, ADR-0393 §4:2);
@@ -2493,6 +2731,11 @@ class SqliteConversationStore:
             ).rowcount
             if not deleted:
                 return False
+            # ADR-0458 §7:5: its vouch goes in the same step.
+            conn.execute(
+                "DELETE FROM message_vouches WHERE conversation_id = ? AND position = ?",
+                (conversation_id, position),
+            )
             conn.execute(
                 "DELETE FROM chat_changes WHERE kind = 'message_added' "
                 "AND conversation_id = ? AND position = ?",
@@ -2500,6 +2743,169 @@ class SqliteConversationStore:
             )
             self._record_change(conn, "message_deleted", conversation_id, position=position)
             return True
+
+    async def add_viewers(
+        self,
+        conversation_id: str,
+        position: int,
+        *,
+        speakers: frozenset[Speaker],
+        viewers: Viewers,
+        by: str,
+    ) -> ViewersAdded:
+        """Widen one message's stamps of ``speakers``, in one ``IMMEDIATE`` transaction.
+
+        ADR-0420 §11:3; the Protocol states the rest. The message's row is rewritten in
+        place with its wider score, so every read after it, a change's included, which
+        reads the message with its change, gives the wider score; no change row is written
+        and ``by`` is stored nowhere (ADR-0458 §7:3, §7:5).
+
+        Raises:
+            ValueError: If an argument is one no write may store.
+            ConversationStoreError: If the store cannot be written, or the message's
+                stored score does not decode.
+        """
+        _check_position("position", position)
+        named = _checked_widening(speakers, viewers, by)
+        async with self._lock:
+            return await _run_to_completion(
+                self._add_viewers_sync, conversation_id, position, named, viewers
+            )
+
+    def _add_viewers_sync(
+        self,
+        conversation_id: str,
+        position: int,
+        speakers: frozenset[Speaker],
+        viewers: Viewers,
+    ) -> ViewersAdded:
+        with self._transaction("widen a message") as conn:
+            stored = self._standing_score(conn, conversation_id, position)
+            if stored is None:
+                return ViewersAdded(
+                    kind=ViewersAddedKind.REFUSED, refusal=ViewersRefusal.NO_SUCH_RECORD
+                )
+            if not {one.speaker for one in stored.stamps} & speakers:
+                return ViewersAdded(
+                    kind=ViewersAddedKind.REFUSED, refusal=ViewersRefusal.NO_HOLDER_NAMED
+                )
+            wider = _widened(stored, speakers, viewers)
+            if wider == stored:
+                return ViewersAdded(kind=ViewersAddedKind.ALREADY_HELD)
+            conn.execute(
+                "UPDATE messages SET score = ? WHERE conversation_id = ? AND position = ?",
+                (wider.model_dump_json(), conversation_id, position),
+            )
+            return ViewersAdded(kind=ViewersAddedKind.CHANGED)
+
+    async def vouch_message(
+        self, conversation_id: str, position: int, *, voucher: str
+    ) -> MessageVouch:
+        """Keep ``voucher``'s vouch beside one message, in one ``IMMEDIATE`` transaction.
+
+        ADR-0458 §6:1, §6:2, §7:1; the Protocol states the rest. The vouch's score is
+        ``vouched`` of the original's as the transaction reads it; the vouch is a row of
+        ``message_vouches``; no change row is written.
+
+        Raises:
+            ValueError: If ``position`` or ``voucher`` is one no write may store.
+            ConversationStoreError: If the store cannot be written.
+        """
+        _check_position("position", position)
+        person = _checked_voucher(voucher)
+        async with self._lock:
+            return await _run_to_completion(
+                self._vouch_message_sync, conversation_id, position, person
+            )
+
+    def _vouch_message_sync(
+        self, conversation_id: str, position: int, voucher: str
+    ) -> MessageVouch:
+        with self._transaction("vouch for a message") as conn:
+            stored = self._standing_score(conn, conversation_id, position)
+            score = None if stored is None else _vouched_or_none(stored, voucher)
+            if score is None:
+                return MessageVouch(refusal=VouchRefusal.NO_SUCH_RECORD)
+            # Decided over every record the store holds, a write's own check (§7:11).
+            if self._fetch(
+                conn,
+                "read a message's vouch",
+                "SELECT 1 FROM message_vouches WHERE conversation_id = ? AND position = ?",
+                (conversation_id, position),
+            ):
+                return MessageVouch(refusal=VouchRefusal.ALREADY_VOUCHED)
+            named, named_params = self._reply_named("messages.")
+            rows = self._fetch(
+                conn,
+                "read the message vouched for",
+                "SELECT conversation_id, position, author, written_at, text, "  # noqa: S608 — module text; values bound
+                f"{named}, options, cut_off, device_id, message_id, deleted, came_through, "
+                "score, replies_to FROM messages WHERE conversation_id = ? AND position = ?",
+                (*named_params, conversation_id, position),
+            )
+            original = _message_from(rows[0][:_MESSAGE_COLUMNS])
+            if not isinstance(original, TranscriptMessage):  # pragma: no cover — standing
+                msg = "a standing message read back as deleted"
+                raise ConversationStoreError(msg)
+            # The row keeps every name the original carries; the answer, as every read
+            # through a bound store, none of a record the sight does not hold (§7:4).
+            replies_to = rows[0][_MESSAGE_COLUMNS]
+            try:
+                vouch = TranscriptMessage(
+                    **{**dict(original), "score": score, "vouched_from": position}
+                )
+            except ValidationError as exc:
+                msg = f"the vouch could not be made from the message: {exc}"
+                raise ConversationStoreError(msg) from exc
+            conn.execute(
+                "INSERT INTO message_vouches(conversation_id, position, author, written_at, "
+                "text, replies_to, options, cut_off, device_id, message_id, came_through, "
+                "score) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    conversation_id,
+                    position,
+                    vouch.author.value,
+                    _to_micros(vouch.written_at),
+                    vouch.text,
+                    replies_to,
+                    json.dumps(list(vouch.options)),
+                    int(vouch.cut_off),
+                    vouch.device_id,
+                    vouch.message_id,
+                    vouch.came_through,
+                    score.model_dump_json(),
+                ),
+            )
+            return MessageVouch(vouch=vouch)
+
+    def _standing_score(
+        self, conn: sqlite3.Connection, conversation_id: str, position: int
+    ) -> Score | None:
+        """The score of the standing message at ``position`` this store, as bound, holds.
+
+        ``None`` where the conversation is absent, stamped or not held, the position was
+        never held, it holds a marker, or the message is one this store does not hold: one
+        answer for each, as for a record never written (ADR-0383 §8:2).
+
+        Raises:
+            ConversationStoreError: If the store cannot be read, or the score does not
+                decode.
+        """
+        if self._standing(conn, conversation_id) is None:
+            return None
+        rows = self._fetch(
+            conn,
+            "read a standing message's score",
+            "SELECT score FROM messages WHERE conversation_id = ? AND position = ? AND deleted = 0",
+            (conversation_id, position),
+        )
+        if not rows or not self._holds_message(rows[0][0]):
+            return None
+        try:
+            return _score_from(rows[0][0])
+        except ValueError as exc:
+            msg = f"a stored message's score could not be decoded: {exc}"
+            raise ConversationStoreError(msg) from exc
 
     @classmethod
     def _claimed(cls, conn: sqlite3.Connection, conversation_id: str, effect_id: str) -> int | None:
@@ -2634,14 +3040,15 @@ class SqliteConversationStore:
         self, conversation_id: str, before: int | None, limit: int
     ) -> tuple[RecordHome | None, list[Any], int] | None:
         held, params = self._message_seen()
+        named, named_params = self._reply_named("messages.")
         with self._transaction("read a transcript", immediate=False) as conn:
             row = self._standing(conn, conversation_id)
             if row is None:
                 return None
             columns = (
-                "SELECT conversation_id, position, author, written_at, text, replies_to, "
-                "options, cut_off, device_id, message_id, deleted, came_through, score "
-                "FROM messages "
+                "SELECT conversation_id, position, author, written_at, text, "  # noqa: S608 — module text; values bound
+                f"{named}, options, cut_off, device_id, message_id, deleted, came_through, "
+                "score FROM messages "
             )
             # Bound and withholding, a message or marker it does not hold is not on the
             # page, and the page is the last `limit` of those it holds (ADR-0383 §7:2).
@@ -2651,7 +3058,7 @@ class SqliteConversationStore:
                     "read a transcript",
                     columns
                     + f"WHERE conversation_id = ? AND {held} ORDER BY position DESC LIMIT ?",
-                    (conversation_id, *params, limit),
+                    (*named_params, conversation_id, *params, limit),
                 )
             else:
                 rows = self._fetch(
@@ -2659,7 +3066,7 @@ class SqliteConversationStore:
                     "read a transcript",
                     columns + f"WHERE conversation_id = ? AND position < ? AND {held} "
                     "ORDER BY position DESC LIMIT ?",
-                    (conversation_id, before, *params, limit),
+                    (*named_params, conversation_id, before, *params, limit),
                 )
             # `as_of` is the change stream's head, a store-wide figure that counts
             # writes: alike bound or not, gaps included (ADR-0383 §8:5).
@@ -2717,6 +3124,7 @@ class SqliteConversationStore:
     ) -> tuple[list[Any], int]:
         restriction = None if named is None else json.dumps(list(named))
         held, params = self._changes_held()
+        reply, reply_params = self._reply_named("m.")
         # One statement for both forms: a ``NULL`` restriction reads every change. The
         # message an addition or a deletion names is joined, and the conversation a
         # change names, so a bound store's condition is on the page's own rows.
@@ -2725,7 +3133,7 @@ class SqliteConversationStore:
                 conn,
                 "read the change stream",
                 "SELECT c.seq, c.kind, c.conversation_id, c.position, c.devices, "  # noqa: S608 — module text; values bound
-                "m.conversation_id, m.position, m.author, m.written_at, m.text, m.replies_to, "
+                f"m.conversation_id, m.position, m.author, m.written_at, m.text, {reply}, "
                 "m.options, m.cut_off, m.device_id, m.message_id, m.deleted, m.came_through, "
                 "m.score, v.home_kind, v.home_id, "
                 "c.home_kind, "
@@ -2737,7 +3145,7 @@ class SqliteConversationStore:
                 "WHERE c.seq > ? AND (? IS NULL OR c.conversation_id IS NULL OR "
                 f"c.conversation_id IN (SELECT value FROM json_each(?))) AND {held} "
                 "ORDER BY c.seq ASC LIMIT ?",
-                (after, restriction, restriction or "[]", *params, limit),
+                (*reply_params, after, restriction, restriction or "[]", *params, limit),
             )
             # `next_after`, where the page is not full, is the stream's head: a
             # store-wide figure that counts writes, alike bound or not (ADR-0383 §8:5).
@@ -2989,6 +3397,7 @@ class SqliteConversationStore:
         self, conversation_id: str, limit: int
     ) -> tuple[RecordHome | None, list[Any]]:
         held, params = self._message_seen("m.")
+        named, named_params = self._reply_named("m.")
         with self._transaction("read untaken messages", immediate=False) as conn:
             row = self._standing(conn, conversation_id)
             if row is None:
@@ -2997,13 +3406,13 @@ class SqliteConversationStore:
                 conn,
                 "read untaken messages",
                 "SELECT m.conversation_id, m.position, m.author, m.written_at, m.text, "  # noqa: S608 — module text; values bound
-                "m.replies_to, m.options, m.cut_off, m.device_id, m.message_id, m.deleted, "
+                f"{named}, m.options, m.cut_off, m.device_id, m.message_id, m.deleted, "
                 "m.came_through, m.score "
                 f"FROM messages m WHERE m.conversation_id = ? AND m.deleted = 0 AND {held} "
                 "AND m.author = ? AND NOT EXISTS (SELECT 1 FROM taken_in t WHERE "
                 "t.conversation_id = m.conversation_id AND t.position = m.position) "
                 "ORDER BY m.position ASC LIMIT ?",
-                (conversation_id, *params, MessageAuthor.USER.value, limit),
+                (*named_params, conversation_id, *params, MessageAuthor.USER.value, limit),
             )
 
     async def conversations_awaiting(
@@ -3153,14 +3562,15 @@ class SqliteConversationStore:
                 # changes it passes over (ADR-0383 §3:3, §8:5).
                 return seen, self._head(conn)
             held, params = self._changes_held()
-            statement = _DEVICE_CHANGES_SQL.format(held=held)  # module text; values bound
+            named, named_params = self._reply_named("m.")
+            statement = _DEVICE_CHANGES_SQL.format(held=held, replies=named)  # module text
             cursor = after
             while len(seen) < limit:
                 batch = self._fetch(
                     conn,
                     "read a device's changes",
                     statement,
-                    (cursor, *params, _DEVICE_CHANGES_BATCH),
+                    (*named_params, cursor, *params, _DEVICE_CHANGES_BATCH),
                 )
                 for row in batch:
                     if _reaches(device, row):
@@ -3220,15 +3630,16 @@ class SqliteConversationStore:
                 (conversation_id, seq, *message_params),
             )
             recorded = placed[0][0]
+        named, named_params = self._reply_named("messages.")
         return self._fetch(
             conn,
             "read a conversation's snapshot at a change",
-            "SELECT conversation_id, position, author, written_at, text, replies_to, "  # noqa: S608 — module text; values bound
-            "options, cut_off, device_id, message_id, deleted, came_through, score "
+            "SELECT conversation_id, position, author, written_at, text, "  # noqa: S608 — module text; values bound
+            f"{named}, options, cut_off, device_id, message_id, deleted, came_through, score "
             "FROM messages WHERE conversation_id = ? AND position <= ? "
             f"AND {held} "
             "ORDER BY position DESC LIMIT ?",
-            (conversation_id, recorded, *params, CHAT_SNAPSHOT_ENTRIES),
+            (*named_params, conversation_id, recorded, *params, CHAT_SNAPSHOT_ENTRIES),
         )
 
     async def device_conversations(

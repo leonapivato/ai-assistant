@@ -3232,7 +3232,19 @@ from ai_assistant.wire.overlay import MAX_OVERLAY_IDENTITY_BYTES
 #:     recorded before decodes unchanged. ``WORDED_CAPABILITIES`` gains two capabilities
 #:     no tool declares yet, so no request can carry a ``RequestedCall.wording`` for one;
 #:     ``Sight`` gains ``person_requesters``, carried by no frame. No export label moves.
-PROTOCOL_VERSION: Final[int] = 173
+#: 174: ADR-0124 §9:2 advances the version, as ADR-0420 §12:5 and ADR-0458 §2:1 have each
+#:     lane of the widening's and the vouching's build do, once, in PW-a1's change
+#:     (ADR-0458 §2:3), on the type limb alone; no member a frame reaches changes its
+#:     signature, and ``ConversationStore``'s new ``add_viewers`` and ``vouch_message`` are
+#:     reached by no frame. On every conversation export a frame carries
+#:     (``DomainExport.conversations``), ``ConversationExport`` carries ``vouches``, each
+#:     message's vouch beside its original, and its ``schema_version`` moves from 11 to 12
+#:     for it (ADR-0458 §3:2, §7:5): a peer at 173 refuses the member as extra and the label
+#:     as another, so every such frame is invalid for the older peer. A ``TranscriptMessage``
+#:     may carry ``vouched_from``, left out where it is unset, so every entry a frame carries
+#:     crosses as it did; only a vouch, carried by the export alone, sets it.
+#:     ``ViewersAdded`` and ``MessageVouch`` are carried by no frame (ADR-0458 §3:2).
+PROTOCOL_VERSION: Final[int] = 174
 
 #: ADR-0298 §7:11: the hub writes a heartbeat on a change stream whenever this long
 #: passes without a chunk. **A protocol constant, not a setting**: hub and client

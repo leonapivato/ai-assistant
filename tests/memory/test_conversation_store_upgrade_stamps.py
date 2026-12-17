@@ -64,7 +64,7 @@ _EARLIER: Final = {
 
 #: The label this build writes, restated rather than imported: a step taken without this
 #: test noticing is the drift worth failing on.
-_LABEL: Final = 20
+_LABEL: Final = 21
 
 _NOW: Final = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 

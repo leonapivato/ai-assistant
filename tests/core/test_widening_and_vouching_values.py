@@ -455,6 +455,13 @@ _ADDED: Final = frozenset(
 )
 _DEFINED_IN: Final = "core/types.py"
 
+#: PW-a1 (ADR-0458 §2:3) has the conversation store and its canonical fake make a message's
+#: vouch's score, ``vouched`` of the stored original's, inside ``vouch_message``'s step, as
+#: the coordinator ruled on the pre-review's B1 (ADR-0420 §11:6, ADR-0458 §6:1): those two
+#: modules call ``vouched``, and their member is itself called by nothing before PW-c2
+#: (``tests/memory/test_nothing_calls_the_conversation_stores_widening.py``).
+_CALLS_VOUCHED: Final = frozenset({"memory/conversation_store.py", "testing/conversations.py"})
+
 #: ``orchestration/person_block.py`` has a function ``person_requesters`` of its own, over a
 #: work's stored requesters, which reads no sight: it is called and imported by its bare
 #: name (``engine.py`` among the importers), and named by a string in its own ``__all__``.
@@ -515,7 +522,7 @@ def test_nothing_in_src_reads_what_this_change_adds() -> None:
         if module == _DEFINED_IN:
             continue
         for name in _names_used(ast.parse(path.read_text()), module):
-            if name in _ADDED:
+            if name in _ADDED and not (name == "vouched" and module in _CALLS_VOUCHED):
                 found.setdefault(name, set()).add(module)
     assert found == {}
 

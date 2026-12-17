@@ -37,6 +37,7 @@ from ai_assistant.core.errors import (
 )
 from ai_assistant.core.types import (
     LOWERS_NOTHING,
+    OWNER_PERSON_ID,
     ChatDevice,
     DeletedMessage,
     DeviceAccess,
@@ -112,6 +113,8 @@ _SYNC_METHODS = {
     "device_conversations": "_device_conversations_sync",
     "remove_device": "_remove_device_sync",
     "effect_position": "_effect_position_sync",
+    "add_viewers": "_add_viewers_sync",
+    "vouch_message": "_vouch_message_sync",
 }
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -1447,7 +1450,7 @@ _INCOMPATIBLE_SHAPES: dict[str, str] = {
     "format9": "UPDATE episode_record_format SET version = 9",
     "format10": "UPDATE episode_record_format SET version = 10",
     "format11": "UPDATE episode_record_format SET version = 11",
-    "newer": "UPDATE episode_record_format SET version = 21",
+    "newer": "UPDATE episode_record_format SET version = 22",
     "malformed": "ALTER TABLE episode_record_format RENAME COLUMN version TO invalid",
 }
 
@@ -1930,7 +1933,8 @@ def test_the_set_a_change_was_recorded_under_is_found_without_walking_messages(
     raw = sqlite3.connect(path)
     try:
         plan = raw.execute(
-            "EXPLAIN QUERY PLAN " + conversation_store._DEVICE_CHANGES_SQL.format(held="1"),
+            "EXPLAIN QUERY PLAN "
+            + conversation_store._DEVICE_CHANGES_SQL.format(held="1", replies="m.replies_to"),
             (0, 10),
         ).fetchall()
     finally:
@@ -2173,6 +2177,7 @@ def _keep_only(store: ConversationStore, sight: Sight) -> None:
         "AND conversation_id IS NOT NULL "
         "AND conversation_id NOT IN (SELECT id FROM conversations)"
     )
+    _keep_only_vouches_and_names(conn, sight)
     if sight.reader is not SightReader.OWNERS_ACT:
         conn.execute("DELETE FROM chat_changes WHERE kind = 'devices_changed'")
         conn.execute(
@@ -2182,6 +2187,57 @@ def _keep_only(store: ConversationStore, sight: Sight) -> None:
         conn.execute("DELETE FROM conversation_devices")
         conn.execute("DELETE FROM chat_devices")
     conn.execute("COMMIT")
+
+
+def _keep_only_vouches_and_names(conn: sqlite3.Connection, sight: Sight) -> None:
+    """ADR-0458 §7:4, §7:5, for :func:`_keep_only`: the vouches and the names a file keeps.
+
+    A vouch is kept where ``sight`` sees it by its own score and its original is kept, and
+    no kept message or vouch names a position left with no record.
+    """
+    for conversation_id, position, stored in conn.execute(
+        "SELECT conversation_id, position, score FROM message_vouches"
+    ).fetchall():
+        if not sight.sees(stored_score(stored)):
+            conn.execute(
+                "DELETE FROM message_vouches WHERE conversation_id = ? AND position = ?",
+                (conversation_id, position),
+            )
+    conn.execute(
+        "DELETE FROM message_vouches WHERE NOT EXISTS (SELECT 1 FROM messages m "
+        "WHERE m.conversation_id = message_vouches.conversation_id "
+        "AND m.position = message_vouches.position)"
+    )
+    for table in ("messages", "message_vouches"):
+        conn.execute(
+            f"UPDATE {table} SET replies_to = NULL WHERE replies_to IS NOT NULL "  # noqa: S608 — a constant
+            f"AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.conversation_id = "
+            f"{table}.conversation_id AND r.position = {table}.replies_to)"
+        )
+
+
+async def test_a_conversations_vouch_rows_go_with_it_and_with_its_message() -> None:
+    """ADR-0458 §7:5 in the file: deleting a message deletes its vouch's row, and stamping a
+    conversation deleted, then dropping it, leaves no vouch row of it behind."""
+    clock = MovableClock()
+    store = SqliteConversationStore(path=":memory:", now=clock, tombstone_grace=timedelta(hours=1))
+    try:
+        await store.set_my_devices([_PHONE])
+        conversation = (await store.start(score=OWNERS_STAMPS)).id
+        for index in (1, 2):
+            await store.append_message(conversation, _said(f"m-{index}", f"m-{index}"))
+            assert (await store.vouch_message(conversation, index, voucher=OWNER_PERSON_ID)).vouch
+        rows = "SELECT conversation_id, position FROM message_vouches ORDER BY position"
+        assert store._conn.execute(rows).fetchall() == [(conversation, 1), (conversation, 2)]
+        assert await store.delete_message(conversation, 1) is True
+        assert store._conn.execute(rows).fetchall() == [(conversation, 2)]
+        assert await store.stamp_deleted(conversation) is True
+        assert store._conn.execute(rows).fetchall() == []
+        clock.advance(timedelta(hours=1))
+        assert await store.drop_if_eligible(conversation) is True
+        assert store._conn.execute(rows).fetchall() == []
+    finally:
+        store.close()
 
 
 async def test_a_bound_stores_claim_read_validates_nothing_it_does_not_hold() -> None:

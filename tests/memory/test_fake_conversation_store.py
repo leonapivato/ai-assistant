@@ -31,6 +31,7 @@ from ai_assistant.core.types import (
     ScoreSightMode,
     SightMode,
     SightReader,
+    TranscriptMessage,
 )
 from ai_assistant.testing import FakeConversationStore
 from ai_assistant.testing.cancellation import SuspendedMidWrite, settle
@@ -289,6 +290,7 @@ def _keep_only(store: ConversationStore, sight: Sight) -> None:
         for position in list(held):
             if (conversation_id, position) not in kept_messages:
                 _forget_message(store, conversation_id, position)
+    _forget_names(store, sight)
     store._changes[:] = [
         one.model_copy(update={"devices": ()})
         if isinstance(one, ConversationStartedChange) and not owners
@@ -316,6 +318,39 @@ def _forget_message(store: FakeConversationStore, conversation_id: str, position
         del sent[sent_key]
     for claim in [key for key, at in claimed.items() if at == position]:
         del claimed[claim]
+
+
+def _forget_names(store: FakeConversationStore, sight: Sight) -> None:
+    """Leave out every name of a record no longer held, and every vouch not held (§7:4).
+
+    ADR-0458 §7:4: a kept message's ``replies_to`` naming a position left with no record
+    names nothing, its addition's copy with it; a vouch is kept where ``sight`` sees it by
+    its own score and its original is kept (§7:5).
+    """
+
+    def named(message: TranscriptMessage) -> TranscriptMessage:
+        held = store._messages.get(message.conversation_id, {})
+        if message.replies_to is None or message.replies_to in held:
+            return message
+        return message.model_copy(update={"replies_to": None})
+
+    for held in store._messages.values():
+        for position, one in held.items():
+            if isinstance(one, TranscriptMessage):
+                held[position] = named(one)
+    store._changes[:] = [
+        one.model_copy(update={"message": named(one.message)})
+        if isinstance(one, MessageAddedChange)
+        else one
+        for one in store._changes
+    ]
+    for conversation_id, vouches in store._vouches.items():
+        held = store._messages.get(conversation_id, {})
+        for position in list(vouches):
+            if position in held and sight.sees(vouches[position].score):
+                vouches[position] = named(vouches[position])
+            else:
+                del vouches[position]
 
 
 def _kept(store: FakeConversationStore, change: ChatChange, sight: Sight) -> bool:

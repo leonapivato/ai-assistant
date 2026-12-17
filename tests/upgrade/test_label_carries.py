@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 #: carry is exercised on records directly (``test_the_person_model_s_carry_...``).
 _BEFORE: dict[str, int] = {
     "memory": MEMORY_RECORD_FORMAT,
-    "conversations": 20,
+    "conversations": 21,
     "person_model": 5,
 }
 

@@ -17472,7 +17472,17 @@ class NewMessage(DerivesHome, DerivesPlacement, DerivesSaid):
 
 
 class TranscriptMessage(DerivesHome, DerivesPlacement, DerivesSaid):
-    """One entry of a conversation's transcript (ADR-0293 §5:1, §5:2).
+    """A message of a conversation: an entry of its transcript, or a message's vouch.
+
+    **An entry** of a conversation's transcript (ADR-0293 §5:1, §5:2) carries no
+    ``vouched_from``. **A message's vouch** (ADR-0458 §6:2, §7:1) is no entry of the
+    transcript: the conversation store keeps it beside its messages, keyed by its
+    original's conversation and position, and it carries ``vouched_from``, the original's
+    position in the same conversation, which is its own position too, since a vouch keeps
+    the original's position, written instant, author and device fields (§6:2).
+    ``vouched_from`` is carried wherever its record is and shown to no model (§7:6), and a
+    dump leaves it out where it is absent, so an entry is carried exactly as it was before
+    the field.
 
     Exactly the properties §5:2's table lists, beside what places the message: the
     conversation, its position, which is what *received* answers (§4:4), and when it
@@ -17498,12 +17508,16 @@ class TranscriptMessage(DerivesHome, DerivesPlacement, DerivesSaid):
 
     **Every entry carries its score** (ADR-0417 §6's row): the one the :class:`NewMessage`
     it was written from carried, narrowed, where it replies to a standing message, to
-    that message's privacy (ADR-0390 §5:5, :func:`narrowed_to`). **Its home,
-    placement, say and level are derived from it** (§9:2), never stored or sent: the home
-    is the domain the message landed in (ADR-0383 §3, ADR-0386 §4:2), the message's own
-    and not its conversation's, and no write changes it (ADR-0383 §4:6). A deleted
-    message's marker (:class:`DeletedMessage`) carries nothing of the message (ADR-0293
-    §5:12), its score included.
+    that message's privacy (ADR-0390 §5:5, :func:`narrowed_to`); a vouch's is the score
+    its writer hands it, ``vouched(...)``'s (ADR-0458 §6:1). **A widening changes it**:
+    ``ConversationStore.add_viewers`` adds viewers to every stamp of the speakers it names
+    and changes no other stamp (ADR-0420 §11:3), the one write that changes a message's
+    score once it is written. **Its home, placement, say and level are derived from it**
+    (§9:2), never stored or sent: the home is the domain the message landed in (ADR-0383
+    §3, ADR-0386 §4:2), the message's own and not its conversation's, and no write changes
+    it save a widening, whose wider stamps it is then derived from. A deleted message's
+    marker (:class:`DeletedMessage`) carries nothing of the message (ADR-0293 §5:12), its
+    score included.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -17519,6 +17533,19 @@ class TranscriptMessage(DerivesHome, DerivesPlacement, DerivesSaid):
     device_id: Identifier | None = None
     message_id: Identifier | None = None
     came_through: Identifier | None = None
+    # Left out of a dump where it is absent, so an entry dumps exactly as it did before the
+    # member existed, on every frame and read that carries one.
+    vouched_from: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        lt=_CHAT_INT_BOUND,
+        exclude_if=lambda held: held is None,
+        description=(
+            "A vouch's alone: its original's position in the same conversation (ADR-0458 "
+            "§6:2); absent on every entry of a transcript."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -17544,6 +17571,9 @@ class TranscriptMessage(DerivesHome, DerivesPlacement, DerivesSaid):
         if self.replies_to is not None and self.replies_to >= self.position:
             msg = "a message replies only to an earlier message (ADR-0293 §4:5)"
             raise ValueError(msg)
+        if self.vouched_from is not None and self.vouched_from != self.position:
+            msg = "a message's vouch keeps its original's position (ADR-0458 §6:2)"
+            raise ValueError(msg)
         return self
 
 
@@ -17565,6 +17595,9 @@ class ExportedMessage(TranscriptMessage):
     @model_validator(mode="after")
     def _only_the_assistants_is_claimed(self) -> Self:
         _check_message_claim(self.author, self.effect_id)
+        if self.vouched_from is not None:
+            msg = "an exported message is an entry of its transcript, never a vouch (§7:1)"
+            raise ValueError(msg)
         return self
 
 
@@ -17659,6 +17692,120 @@ class MessageReceipt(BaseModel):
             msg = "a receipt carries a position exactly where the message is recorded"
             raise ValueError(msg)
         return self
+
+
+# --- widening and vouching: the stores' answers (ADR-0458 §3, §6, §7) -------------------
+
+
+class ViewersAddedKind(StrEnum):
+    """What ``add_viewers`` did to the record it names (ADR-0420 §11:3, ADR-0458 §7:2).
+
+    Closed; shared by every store holding a record a widening names (ADR-0458 §3).
+
+    Attributes:
+        CHANGED: The viewers were added to at least one stamp, in one atomic step.
+        ALREADY_HELD: Every stamp of the speakers named already held them, and nothing
+            was written.
+        REFUSED: Nothing was written, for the :class:`ViewersRefusal` the answer carries.
+    """
+
+    CHANGED = "changed"
+    ALREADY_HELD = "already_held"
+    REFUSED = "refused"
+
+
+class ViewersRefusal(StrEnum):
+    """Why ``add_viewers`` wrote nothing (ADR-0420 §11:3, ADR-0458 §7:2). Closed.
+
+    Attributes:
+        NO_SUCH_RECORD: The store holds no such record, or, bound, its sight does not hold
+            it, answered exactly as for a record never written (ADR-0383 §8:2).
+        NO_HOLDER_NAMED: The speakers named include none of the record's holders, the
+            speakers of its stamps.
+    """
+
+    NO_SUCH_RECORD = "no_such_record"
+    NO_HOLDER_NAMED = "no_holder_named"
+
+
+class ViewersAdded(BaseModel):
+    """The answer to ``add_viewers`` (ADR-0420 §11:3, ADR-0458 §3, §7:2).
+
+    Carried on no wire frame in this build (ADR-0458 §3:2). ``refusal`` is present exactly
+    where ``kind`` is ``refused``.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: ViewersAddedKind
+    refusal: ViewersRefusal | None = None
+
+    @model_validator(mode="after")
+    def _a_refusal_exactly_where_refused(self) -> Self:
+        if (self.kind is ViewersAddedKind.REFUSED) != (self.refusal is not None):
+            msg = "an answer to add_viewers carries a refusal exactly where it refused"
+            raise ValueError(msg)
+        return self
+
+
+class VouchRefusal(StrEnum):
+    """Why a vouch member wrote nothing (ADR-0458 §3, §6). Closed.
+
+    Shared by the three vouch members: ``vouch_message``, ``append_note`` naming a note it
+    vouches for, and ``vouch_task`` (§6:4, §6:5, §6:8). A message's vouch can be refused
+    only ``no_such_record`` or ``already_vouched``: its vouch is kept beside the
+    transcript and never named by a position as its original is, so no message is a vouch.
+
+    Attributes:
+        NO_SUCH_RECORD: The store holds no standing record by that name, or, bound, its
+            sight does not hold it, answered exactly as for a record never written.
+        ALREADY_VOUCHED: A vouch of the record is already held.
+        A_VOUCH: The record named is itself a vouch.
+        NO_LONGER_DUE: A task with no pending occurrence never pushed (§6:5).
+        BEING_RETRIED: A task a pending occurrence of which has been pushed (§6:5).
+    """
+
+    NO_SUCH_RECORD = "no_such_record"
+    ALREADY_VOUCHED = "already_vouched"
+    A_VOUCH = "a_vouch"
+    NO_LONGER_DUE = "no_longer_due"
+    BEING_RETRIED = "being_retried"
+
+
+class MessageVouch(BaseModel):
+    """The answer to ``ConversationStore.vouch_message`` (ADR-0458 §3, §6:2, §6:8).
+
+    Exactly one of ``vouch``, the vouch written, carrying ``vouched_from``, and
+    ``refusal``, why nothing was written: ``no_such_record`` or ``already_vouched``, the
+    two the member gives. Carried on no wire frame in this build (§3:2).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    vouch: TranscriptMessage | None = None
+    refusal: VouchRefusal | None = None
+
+    @model_validator(mode="after")
+    def _a_vouch_or_its_refusal(self) -> Self:
+        if (self.vouch is None) == (self.refusal is None):
+            msg = "a message's vouch answers with the vouch or with its refusal, never both"
+            raise ValueError(msg)
+        if self.vouch is not None and self.vouch.vouched_from is None:
+            msg = "a message's vouch carries vouched_from (ADR-0458 §6:2)"
+            raise ValueError(msg)
+        if self.refusal not in {None, *_MESSAGE_VOUCH_REFUSALS}:
+            msg = f"vouch_message never refuses {self.refusal}: it is a note's or a task's"
+            raise ValueError(msg)
+        return self
+
+
+#: The refusals ``vouch_message`` gives (ADR-0458 §6:8): a message's vouch is kept beside
+#: the transcript and never named by a position as its original is, and a message has no
+#: occurrence, so ``a_vouch``, ``no_longer_due`` and ``being_retried`` are a note's or a
+#: task's alone.
+_MESSAGE_VOUCH_REFUSALS: Final = frozenset(
+    {VouchRefusal.NO_SUCH_RECORD, VouchRefusal.ALREADY_VOUCHED}
+)
 
 
 class MessageAddedChange(BaseModel):
@@ -18244,8 +18391,16 @@ class ConversationExport(BaseModel):
     with, for the assistant's, the effect record it was claimed under (ADR-0350 §12:9),
     which no device is shown and the export carries with its message.
 
-    ``schema_version`` is 11 because each message carries one score in place of its home,
-    score, say and level (ADR-0417 §6, §9:1; ADR-0039 §10); it was 10 when each message
+    **The vouches** (ADR-0458 §7:5): each message's vouch, a :class:`TranscriptMessage`
+    carrying ``vouched_from``, in ``vouches``, ordered as ``messages`` are. A vouch is no
+    entry of its transcript (§7:1), so it is carried beside the messages and never among
+    them, and it is carried only with its original: a vouch exists only beside a standing
+    message, deleting the message deletes its vouch (§7:5), and a store bound to a sight
+    gives a vouch only where it gives its original, a vouch's position naming it.
+
+    ``schema_version`` is 12 because the document gained the vouches (ADR-0458 §7:5,
+    ADR-0039 §10); it was 11 when each message came to carry one score in place of its
+    home, score, say and level (ADR-0417 §6, §9:1); it was 10 when each message
     gained its say and its level (ADR-0395 §4:1), 9 when each conversation and each
     message gained its score (ADR-0393 §4:2), 8 when each gained its home (ADR-0386 §4:1,
     §4:2), 7 when each message gained that id
@@ -18258,17 +18413,18 @@ class ConversationExport(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[11] = Field(
-        default=11,
+    schema_version: Literal[12] = Field(
+        default=12,
         description=(
-            "Shape of this export, pinned to exactly 11 (ADR-0039 §10, ADR-0014 §5, "
-            "ADR-0417 §6): an export outlives the code that wrote it, so the label "
+            "Shape of this export, pinned to exactly 12 (ADR-0039 §10, ADR-0014 §5, "
+            "ADR-0458 §7:5): an export outlives the code that wrote it, so the label "
             "must be a fact about the document rather than a producer's unchecked claim."
         ),
     )
     exported_at: UtcInstant
     conversations: tuple[Conversation, ...] = ()
     messages: tuple[ExportedMessage, ...] = ()
+    vouches: tuple[TranscriptMessage, ...] = ()
 
     @model_validator(mode="after")
     def _the_snapshot_is_internally_consistent(self) -> ConversationExport:
@@ -18299,6 +18455,18 @@ class ConversationExport(BaseModel):
         orphaned = sorted({one.conversation_id for one in self.messages} - known)
         if orphaned:
             msg = f"export carries messages of conversations it does not: {', '.join(orphaned)}"
+            raise ValueError(msg)
+
+        # A vouch is carried beside its original alone, once (ADR-0458 §7:1, §7:5).
+        vouched = [(one.conversation_id, one.position) for one in self.vouches]
+        if any(one.vouched_from is None for one in self.vouches):
+            msg = "export carries as a vouch a message that is no vouch"
+            raise ValueError(msg)
+        if len(set(vouched)) != len(vouched):
+            msg = "export carries one message's vouch twice"
+            raise ValueError(msg)
+        if not set(vouched) <= set(placed):
+            msg = "export carries a vouch without the message it vouches for"
             raise ValueError(msg)
 
         return self
