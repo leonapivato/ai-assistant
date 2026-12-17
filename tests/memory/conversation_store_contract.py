@@ -5093,6 +5093,16 @@ class ConversationStoreContract:
                 OWNER_PERSON_ID,
                 id="a-group-speaks",
             ),
+            pytest.param(
+                frozenset({b"person:owner"}), Viewers.anyone(), OWNER_PERSON_ID, id="bytes-only"
+            ),
+            pytest.param(
+                frozenset({OWNER_PERSON_ID, b"entity:hub"}),
+                Viewers.anyone(),
+                OWNER_PERSON_ID,
+                id="bytes-beside-a-holder",
+            ),
+            pytest.param(_OWNERS, Viewers.anyone(), b"person:owner", id="by-bytes"),
             pytest.param(_OWNERS, Viewers.anyone(), HUB_ENTITY_ID, id="by-an-entity"),
             pytest.param(_OWNERS, Viewers.anyone(), "owner", id="by-no-identifier"),
         ],
@@ -5207,6 +5217,7 @@ class ConversationStoreContract:
         "voucher",
         [
             pytest.param(None, id="none"),
+            pytest.param(b"person:owner", id="bytes"),
             pytest.param("owner", id="no-identifier"),
             pytest.param(HUB_ENTITY_ID, id="an-entity"),
             pytest.param(COMMON_PROVIDERS_GROUP_ID, id="a-group"),

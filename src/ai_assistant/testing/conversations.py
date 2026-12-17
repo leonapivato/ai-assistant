@@ -387,9 +387,14 @@ def _checked_widening(speakers: object, viewers: object, by: object) -> frozense
         msg = f"speakers are a frozen set, not {describe_untrusted(speakers)}"
         raise ValueError(msg)
     for one in cast("frozenset[object]", speakers):
+        # Exactly a text or Unknown: a value a stamp's validation would coerce, bytes among
+        # them, is no speaker, and the set handed on is the one judged here.
+        if type(one) is not str and not isinstance(one, Unknown):
+            msg = f"a speaker is expected, not {describe_untrusted(one)}"
+            raise ValueError(msg)
         try:
             stamp = Stamp(
-                speaker=cast("Speaker", one),
+                speaker=one,
                 viewers=Viewers.anyone(),
                 sureness=None if isinstance(one, Unknown) else Sureness.NORMAL,
             )
