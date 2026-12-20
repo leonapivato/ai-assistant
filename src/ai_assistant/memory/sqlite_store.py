@@ -1793,7 +1793,7 @@ class SqliteMemoryStore:
                 msg = "stored memory holds a built field where it stores a score"
                 raise MemoryStoreError(msg)
             record = _ADAPTER.validate_json(data)
-        except (ValidationError, ValueError) as exc:
+        except (ValidationError, ValueError, RecursionError) as exc:
             msg = f"stored memory could not be decoded: {exc}"
             raise MemoryStoreError(msg) from exc
         if not said_may_be_written(record):

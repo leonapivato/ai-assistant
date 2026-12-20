@@ -4469,7 +4469,12 @@ def _stored_record[R: (ActivationEffect, ObservationRecord, ScheduledTask, Appro
         ValueError: If the blob holds no score, or a built field, where it stores a score,
             does not validate, or stores a score no write may store.
     """
-    if not _stores_scores(model, json.loads(text)):
+    try:
+        held = json.loads(text)
+    except RecursionError as exc:
+        msg = "the record JSON is nested too deeply to decode"
+        raise ValueError(msg) from exc
+    if not _stores_scores(model, held):
         msg = "the record holds no score, or a built field, where it stores a score"
         raise ValueError(msg)
     record = model.model_validate_json(text)

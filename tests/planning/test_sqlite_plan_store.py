@@ -2872,3 +2872,24 @@ async def test_a_bound_observation_write_fetches_no_column_of_a_record_it_does_n
             await owners.write_observation(_observed("activation:act-s"), expected_revision=0)
     finally:
         store.close()
+
+
+async def test_deeply_nested_stored_json_is_reported_as_planning_error(tmp_path: Path) -> None:
+    path = tmp_path / "plans.db"
+    store = SqlitePlanStore(path=path, now=_fixed_now)
+    try:
+        assert (
+            await store.claim_activation_effect(_acted("e1"), match=None)
+            is ActivationEffectClaim.CLAIMED
+        )
+        nested = "[" * 100_000 + "]" * 100_000
+        with sqlite3.connect(path) as conn:
+            conn.execute(
+                "UPDATE activation_effects SET data = ? WHERE id = ?", (nested, "e1")
+            )
+        with pytest.raises(PlanningError, match="no longer validates"):
+            await store.activation_effects(["act-1"])
+        with pytest.raises(PlanningError, match="no longer validates"):
+            await store.export()
+    finally:
+        store.close()
