@@ -3992,3 +3992,17 @@ async def test_a_file_in_another_text_encoding_reads_and_fills_its_homes(
         assert await unidentified.get("activation:owners") is None
     finally:
         store.close()
+
+
+async def test_get_wraps_recursion_error_on_deeply_nested_stored_json(
+    make_store: Callable[..., SqliteMemoryStore],
+) -> None:
+    store = make_store()
+    await store.add(_semantic("1", "fine"))
+    store._conn.execute(
+        "UPDATE records SET data = ? WHERE id = ?", ("[" * 100_000 + "]" * 100_000, "1")
+    )
+    store._conn.commit()
+
+    with pytest.raises(MemoryStoreError, match="could not be decoded"):
+        await store.get("1")
